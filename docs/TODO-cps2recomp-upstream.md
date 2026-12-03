@@ -2,12 +2,14 @@
 
 Changes OSD/OS makes to [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) (GPL-3.0), or works around, that would be better made in CPS-2 Recomp itself. They are kept here until they are offered and settled; each names what OSD/OS carries today. Nothing here has been sent upstream yet.
 
+On 3 December 2026 none of them was in CPS-2 Recomp's issues or pull requests (165 issues and 419 pull requests, open and closed, read by title), nor the last one in SF3comp's or Spelunkomp's issues. The nearest are named under each.
+
 ## 1. FreeBSD and OpenBSD builds
 
 OSD/OS builds the games for the BSDs without game code ([BUILDING.md → CPS-2 Recomp without game code](../BUILDING.md#cps-2-recomp-without-game-code)), with [scripts/cps2recomp-bsd.patch](../scripts/cps2recomp-bsd.patch) applied to v2.1.0. Each of its four changes could go upstream as it is:
 
 - [ ] **Threads**: link every game's program with CMake's `Threads::Threads` (`CMakeLists.txt`). FreeBSD's compiler links no thread library to a C++ program unless asked, and the link stops at `pthread_create`.
-- [ ] **Byte order in the H.264 encoder**: `third_party/minih264e.h` reads the byte order from `__BYTE_ORDER` and `__BIG_ENDIAN`, which the BSDs' headers do not define (they have `_BYTE_ORDER` and `_BIG_ENDIAN`). On amd64 it takes the machine for big-endian and records byte-swapped video.
+- [ ] **Byte order in the H.264 encoder**: `third_party/minih264e.h` reads the byte order from `__BYTE_ORDER` and `__BIG_ENDIAN`, which the BSDs' headers do not define (they have `_BYTE_ORDER` and `_BIG_ENDIAN`). On amd64 it takes the machine for big-endian and records byte-swapped video. Video recording came in with CPS-2 Recomp's #376 and #403, and #412 fixed its sizes; none speaks of byte order.
 - [ ] **Online play's socket on OpenBSD**: OpenBSD has no IPv4-mapped addresses and refuses an IPv6 socket that also carries IPv4 (`port/netplay.cpp`). The program kept an IPv6-only socket that reached no IPv4 relay, STUN server or player; the patch falls back to its IPv4 socket.
 - [ ] **Sender addresses on the IPv4 socket**: give a sender's address in the IPv4-mapped form the program compares every address in (`port/netplay.cpp`), or each packet is dropped as coming from someone else. Upstream's own check (`tools/check_netplay.cpp`) passes with and without it.
 - [ ] **The BSDs in CPS-2 Recomp's own builds**: with the four changes in, a build without game code for FreeBSD and OpenBSD could be one of its release targets, and OSD/OS's patch would go.
@@ -18,7 +20,7 @@ OSD/OS builds the games for the BSDs without game code ([BUILDING.md → CPS-2 R
 
 ## 3. Bugs found
 
-- [ ] **`--net-forward off` never turns forwarding off**: `port/main.cpp` parses it as `o.net.forward = next() != "off";`, where `next()` returns a `const char *`, so it compares two pointers rather than the text, and is always true. `std::strcmp(next(), "off") != 0` (or a `std::string_view`) fixes it. SF3comp and Spelunkomp do not have this line.
+- [ ] **`--net-forward off` never turns forwarding off**: `port/main.cpp` parses it as `o.net.forward = next() != "off";`, where `next()` returns a `const char *`, so it compares two pointers rather than the text, and is always true. `std::strcmp(next(), "off") != 0` (or a `std::string_view`) fixes it. SF3comp and Spelunkomp do not have this line. The option came in with CPS-2 Recomp's #480 (the router asked to open a port, UPnP or NAT-PMP).
 
 ## 4. Local network play
 
