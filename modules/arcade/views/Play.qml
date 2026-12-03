@@ -331,7 +331,7 @@ FocusScope {
         // which machine should host, each where there is one
         // (hostingNote()). A recomp engine's game says its engine; hosted
         // with a password, it is out of its lobby, joined with the code the
-        // game shows.
+        // game shows; joined by its code (Join by Code), that code.
         Text {
             readonly property string withPassword: playRoot.withPassword ? " with a password" : ""
             readonly property string inEngine: playRoot.recompGame ? " in " + playRoot.engineName : ""
@@ -349,6 +349,8 @@ FocusScope {
                                                                        + ": others join from Online Games"
                                                                      : "Hosting online" + withPassword
                                                                        + ": others join from RetroArch's lobby")
+                  : playRoot.online.code ? "Joining match " + playRoot.online.code.slice(0, 3) + "-"
+                                           + playRoot.online.code.slice(3) + " online" + inEngine
                   : (playRoot.watching ? "Watching " : "Joining ") + Words.possessive(playRoot.online.host || "a player")
                     + " game " + (playRoot.online.lan ? "on this network" : "online") + inEngine
                     + (playRoot.recompGame ? "" : withPassword)

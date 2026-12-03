@@ -795,9 +795,14 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
             m_roomsProblem.clear();
             m_roomsRead = false;
             // The recomp engines' lobbies likewise: nothing is asked of their
-            // services with Online Play off.
+            // services with Online Play off. A code being looked up is
+            // dropped, and its screen told why.
             for (const auto &engine : m_recomps)
                 forgetRecompLobby(*engine);
+            const bool looking = !m_codeLookup.replies.isEmpty();
+            dropCodeLookup();
+            if (looking)
+                emit codeLookedUp(lookUpCode(QString()));
         }
         emit gamesChanged();
         emit statusIconsChanged();
@@ -1834,7 +1839,14 @@ QStringList ArcadeBackend::filterSets(const QString &filter) const {
 QVariantList ArcadeBackend::filterRooms(const QString &filter) const {
     if (filter == QLatin1String("lobby"))
         return m_onlinePlay ? lobby().value(QStringLiteral("rooms")).toList() : QVariantList();
-    return filter == QLatin1String("lan") ? lanRooms() : filter == QLatin1String("online") ? rooms() : QVariantList();
+    if (filter == QLatin1String("online")) {
+        // Join by Code last, after every room.
+        QVariantList list = rooms();
+        if (const std::optional<QVariantMap> code = codeRow())
+            list << *code;
+        return list;
+    }
+    return filter == QLatin1String("lan") ? lanRooms() : QVariantList();
 }
 
 QVariantList ArcadeBackend::filters() {
@@ -1861,8 +1873,14 @@ QVariantList ArcadeBackend::filters() {
     // is there while MAME is still asked too.
     if (const qsizetype lan = lanRooms().size(); lan > 0 || (m_lanPlay && haveGames))
         list << filter(QStringLiteral("lan"), QStringLiteral("LAN Games"), lan);
-    if (const qsizetype online = rooms().size(); online > 0 || (m_onlinePlay && haveGames))
-        list << filter(QStringLiteral("online"), QStringLiteral("Online Games"), online);
+    // Online Games' count has its Join by Code row in it, which the screen
+    // reads apart (codeRow) for what it says of the rooms.
+    if (const qsizetype online = rooms().size(); online > 0 || (m_onlinePlay && haveGames)) {
+        const bool code = codeRow().has_value();
+        QVariantMap made = filter(QStringLiteral("online"), QStringLiteral("Online Games"), online + (code ? 1 : 0));
+        made.insert(QStringLiteral("codeRow"), code);
+        list << made;
+    }
     if (m_onlinePlay && haveGames)
         list << filter(QStringLiteral("lobby"), QStringLiteral("RetroArch Lobby"), m_lobby.size());
     // RetroAchievements, Playable Online and Vertical Games, made of what
@@ -1916,7 +1934,15 @@ QVariantList ArcadeBackend::filterGames(const QString &filter, int first, int co
     const bool lobby = filter == QLatin1String("lobby");
     for (int i = first; i < last; ++i) {
         const QString &set = sets.at(i);
-        if (!rooms.isEmpty()) {
+        if (!rooms.isEmpty() && rooms.value(i).toMap().value(QStringLiteral("joinCode")).toBool()) {
+            // Online Games' Join by Code, which opens the code's keys.
+            const QVariantMap room = rooms.value(i).toMap();
+            games << QVariantMap{ { QStringLiteral("set"), QString() },
+                                  { QStringLiteral("name"), room.value(QStringLiteral("title")) },
+                                  { QStringLiteral("room"), room.value(QStringLiteral("id")) },
+                                  { QStringLiteral("joinCode"), true },
+                                  { QStringLiteral("info"), room.value(QStringLiteral("info")) } };
+        } else if (!rooms.isEmpty()) {
             const QVariantMap room = rooms.value(i).toMap();
             const QString host = room.value(QStringLiteral("host")).toString();
             // RetroArch Lobby's as its host named it; Online Games' and LAN
@@ -4908,6 +4934,251 @@ void ArcadeBackend::forgetRecompLobby(RecompEngine &engine) {
     engine.lobbyRead = false;
 }
 
+QStringList ArcadeBackend::codeEngines() const {
+    QStringList names;
+    if (!m_onlinePlay)
+        return names;
+    for (const auto &engine : m_recomps) {
+        if (recompInstalled(engine->project.id) && recompnet::joinsByCode(engine->project))
+            names << engine->project.name;
+    }
+    return names;
+}
+
+std::optional<QVariantMap> ArcadeBackend::codeRow() const {
+    const QStringList engines = codeEngines();
+    if (engines.isEmpty())
+        return std::nullopt;
+    const QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("code") },
+                            { QStringLiteral("id"), kJoinByCodeRoom },
+                            { QStringLiteral("engines"), engines } };
+    return QVariantMap{ { QStringLiteral("id"), kJoinByCodeRoom }, { QStringLiteral("set"), QString() },
+                        { QStringLiteral("title"), QStringLiteral("Join by Code") },
+                        { QStringLiteral("joinCode"), true }, { QStringLiteral("info"), info } };
+}
+
+QVariantMap ArcadeBackend::lookUpCode(const QString &typed) {
+    dropCodeLookup();
+    const auto refused = [](const QString &title, const QString &message) {
+        return QVariantMap{ { QStringLiteral("state"), QStringLiteral("error") }, { QStringLiteral("title"), title },
+                            { QStringLiteral("message"), message } };
+    };
+    if (!m_onlinePlay)
+        return refused(QStringLiteral("Online Play Is Off"),
+                       QStringLiteral("A code is looked up online: turn on Settings → Arcade → Online Play"));
+    // The engines whose services are asked: those installed here whose
+    // service has the route; and every project that has one, for the
+    // message where none is installed.
+    QList<RecompEngine *> asked;
+    QStringList could;
+    for (const auto &engine : m_recomps) {
+        if (!recompnet::joinsByCode(engine->project))
+            continue;
+        could << engine->project.name;
+        if (recompInstalled(engine->project.id))
+            asked << engine.get();
+    }
+    if (asked.isEmpty()) {
+        QString which = could.isEmpty() ? QStringLiteral("a recomp engine") : could.constLast();
+        if (could.size() > 1)
+            which = could.mid(0, could.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" or ") + which;
+        return refused(QStringLiteral("No Engine Joins by Code"),
+                       QStringLiteral("Install %1 in Settings → Arcade to join a match by its code").arg(which));
+    }
+    const QString code = recompnet::typedCode(typed);
+    if (code.isEmpty())
+        return refused(QStringLiteral("Not a Code"),
+                       QStringLiteral("A code is 6 letters and digits, as K7Q-M2X: no 0, 1, I, L or O"));
+    m_codeLookup.code = code;
+    if (!m_nam)
+        m_nam = new QNetworkAccessManager(this);
+    for (RecompEngine *engine : std::as_const(asked)) {
+        const QUrl url = recompnet::codeUrl(engine->service, code);
+        if (url.isEmpty()) {
+            m_codeLookup.unreached << QStringLiteral("%1's service has no address").arg(engine->project.name);
+            continue;
+        }
+        // As its lobby is read: the code and nothing else, no name, no
+        // account, no cookie kept or sent; a match's answer is a few lines.
+        QNetworkRequest request = requestFor(url, kLobbyTimeoutMs);
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+        QNetworkReply *reply = m_nam->get(request);
+        limitReply(reply, kRecompLobbyMaxBytes);
+        m_codeLookup.replies.insert(engine->project.id, reply);
+        connect(reply, &QNetworkReply::finished, this,
+                [this, id = engine->project.id, reply] { takeCodeAnswer(id, reply); });
+    }
+    if (m_codeLookup.replies.isEmpty()) {
+        QVariantMap verdict = codeVerdict();
+        m_codeLookup = {};
+        return verdict;
+    }
+    return { { QStringLiteral("state"), QStringLiteral("looking") }, { QStringLiteral("code"), code } };
+}
+
+void ArcadeBackend::takeCodeAnswer(const QString &id, QNetworkReply *reply) {
+    reply->deleteLater();
+    // An answer to a lookup since dropped goes nowhere.
+    if (m_codeLookup.replies.value(id) != reply)
+        return;
+    m_codeLookup.replies.remove(id);
+    const RecompEngine *engine = recompOf(id);
+    const QString name = engine ? engine->project.name : id;
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool big = tooBig(reply, kRecompLobbyMaxBytes);
+    const QByteArray body = big ? QByteArray() : reply->readAll();
+    const auto refuse = [this](const QString &kind, const QString &title, const QString &message) {
+        m_codeLookup.refusals << QVariantMap{ { QStringLiteral("kind"), kind }, { QStringLiteral("title"), title },
+                                              { QStringLiteral("message"), message } };
+    };
+    QString why;
+    const std::optional<recompnet::CodeMatch> match =
+        !engine || big || status != 200 ? std::nullopt : recompnet::readCodeAnswer(body, &why);
+    if (!engine) {
+        m_codeLookup.unreached << QStringLiteral("%1 is no longer here").arg(name);
+    } else if (big) {
+        m_codeLookup.unreached << QStringLiteral("%1's service sent more than a match's answer").arg(name);
+    } else if (status == 404) {
+        m_codeLookup.unknown << name;
+    } else if (status == 409 || status == 410) {
+        // The service's own words: full, or under way already.
+        const QString said = recompnet::serviceError(body);
+        refuse(QStringLiteral("service"), QStringLiteral("Match Can't Be Joined"),
+               said.isEmpty() ? QStringLiteral("%1's service won't let anyone join that match now").arg(name) : said);
+    } else if (status != 200) {
+        const QString said = recompnet::serviceError(body);
+        m_codeLookup.unreached << QStringLiteral("%1's service %2")
+                                      .arg(name, !said.isEmpty() ? QStringLiteral("said: ") + said
+                                                 : status > 0    ? QStringLiteral("answered %1").arg(status)
+                                                                 : QStringLiteral("can't be reached: ") + reply->errorString());
+    } else if (!match) {
+        m_codeLookup.unreached << QStringLiteral("%1's service: %2").arg(name, why);
+    } else {
+        // A match its program can join from here: the protocol the release
+        // installed speaks and its version, as a listed match's
+        // (recompMatchRow()); a game of the folder whose set passed the
+        // engine's check.
+        const QString yours = recompVersion(*engine);
+        const QString set = recompSetOf(*engine, match->game);
+        const recomp::Project &project = engine->project;
+        if (match->protocol != project.onlineProtocol || bareVersion(match->version) != bareVersion(yours)) {
+            refuse(QStringLiteral("version"), QStringLiteral("Another Version"),
+                   bareVersion(match->version) != bareVersion(yours) || match->version.isEmpty()
+                       ? QStringLiteral("The match is on %1 %2, and you have %3: the two can't play together")
+                             .arg(name, match->version.isEmpty() ? QStringLiteral("?") : match->version, yours)
+                       : QStringLiteral("The match's %1 %2 speaks protocol %3, and yours %4: the two can't play together")
+                             .arg(name, match->version).arg(match->protocol).arg(project.onlineProtocol));
+        } else if (set.isEmpty()) {
+            refuse(QStringLiteral("game"), QStringLiteral("Game Not in Your Library"),
+                   QStringLiteral("The match is of %1, which isn't in your games folder or hasn't passed "
+                                  "%2's set check")
+                       .arg(match->title, name));
+        } else {
+            const recomp::Game *game = recompCatalog(project.id).gameOf(set);
+            m_codeLookup.found << QVariantMap{ { QStringLiteral("engine"), project.id },
+                                               { QStringLiteral("core"), name },
+                                               { QStringLiteral("title"), titleOf(set) },
+                                               { QStringLiteral("set"), set },
+                                               { QStringLiteral("version"), match->version },
+                                               { QStringLiteral("players"), game ? game->players : match->players } };
+        }
+    }
+    if (!m_codeLookup.replies.isEmpty())
+        return;
+    const QVariantMap verdict = codeVerdict();
+    if (verdict.value(QStringLiteral("state")).toString() != QLatin1String("found"))
+        qInfo("[Arcade] Code %s: %s", qPrintable(m_codeLookup.code),
+              qPrintable(verdict.value(QStringLiteral("message")).toString()));
+    emit codeLookedUp(verdict);
+}
+
+QVariantMap ArcadeBackend::codeVerdict() const {
+    const CodeLookup &l = m_codeLookup;
+    const QString spaced = recompnet::spacedCode(l.code);
+    if (!l.found.isEmpty()) {
+        // In the engines' order, whichever service answered first.
+        QVariantList matches;
+        for (const auto &engine : m_recomps) {
+            for (const QVariant &found : l.found) {
+                if (found.toMap().value(QStringLiteral("engine")).toString() == engine->project.id)
+                    matches << found;
+            }
+        }
+        return { { QStringLiteral("state"), QStringLiteral("found") }, { QStringLiteral("code"), l.code },
+                 { QStringLiteral("matches"), matches } };
+    }
+    const auto said = [&l](const QString &title, const QString &message) {
+        return QVariantMap{ { QStringLiteral("state"), QStringLiteral("error") }, { QStringLiteral("code"), l.code },
+                            { QStringLiteral("title"), title }, { QStringLiteral("message"), message } };
+    };
+    // A match that can't be joined from here first, by what stands in the
+    // way: its version, its game, then its service's word.
+    for (const QString &kind : { QStringLiteral("version"), QStringLiteral("game"), QStringLiteral("service") }) {
+        for (const QVariantMap &refusal : l.refusals) {
+            if (refusal.value(QStringLiteral("kind")).toString() == kind)
+                return said(refusal.value(QStringLiteral("title")).toString(),
+                            refusal.value(QStringLiteral("message")).toString());
+        }
+    }
+    // Then no match with the code, where a service said so; the services
+    // that couldn't be asked said too.
+    if (!l.unknown.isEmpty()) {
+        QString message =
+            QStringLiteral("No match has the code %1. A code lasts 30 minutes: ask the host for the one their game "
+                           "shows now")
+                .arg(spaced);
+        if (!l.unreached.isEmpty())
+            message += QStringLiteral("\n") + l.unreached.join(QLatin1Char('\n'));
+        return said(QStringLiteral("No Match With That Code"), message);
+    }
+    return said(QStringLiteral("Service Not Reachable"), l.unreached.join(QLatin1Char('\n')));
+}
+
+void ArcadeBackend::cancelCodeLookup() {
+    dropCodeLookup();
+}
+
+void ArcadeBackend::dropCodeLookup() {
+    const QHash<QString, QNetworkReply *> replies = std::exchange(m_codeLookup.replies, {});
+    for (QNetworkReply *reply : replies) {
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+    m_codeLookup = {};
+}
+
+bool ArcadeBackend::joinCode(const QString &engineId, const QString &code) {
+    m_lastError.clear();
+    const QString wanted = recompnet::typedCode(code);
+    const RecompEngine *engine = recompOf(engineId);
+    if (!m_onlinePlay) {
+        m_lastError = QStringLiteral("Online Play is off: Settings → Arcade → Online Play");
+        return false;
+    }
+    // A match the last lookup found, of this engine, as it found it.
+    if (engine && !wanted.isEmpty() && wanted == m_codeLookup.code && m_codeLookup.replies.isEmpty()) {
+        for (const QVariant &value : std::as_const(m_codeLookup.found)) {
+            const QVariantMap found = value.toMap();
+            if (found.value(QStringLiteral("engine")).toString() != engineId)
+                continue;
+            // Its set as it was: still in the folder, its check passed.
+            const QString set = found.value(QStringLiteral("set")).toString();
+            const recomp::Game *game = recompCatalog(engineId).gameOf(set);
+            if (!game || !recompInstalled(engineId) || !recompnet::joinsByCode(engine->project)
+                || recompSetOf(*engine, game->id, set) != set)
+                break;
+            recompnet::Play play;
+            play.way = recompnet::Way::Join;
+            play.code = wanted;
+            return joinRecomp(*engine, set, play);
+        }
+    }
+    m_lastError = QStringLiteral("No match with the code %1 was found to join").arg(recompnet::spacedCode(wanted));
+    return false;
+}
+
 void ArcadeBackend::downloadGenres() {
     if (m_genresReply || !m_genresUrl.isValid()
         || (m_genresRetry.isValid() && m_genresRetry > QDateTime::currentDateTimeUtc()))
@@ -5167,6 +5438,17 @@ QVariantList ArcadeBackend::roomEntries() const {
                             { QStringLiteral("kind"), QStringLiteral("lobby") },
                             { QStringLiteral("detail"), QStringLiteral("Every game hosted in RetroArch's lobby, of every core, "
                                                                        "and what the lobby says of each") } };
+    // Join by Code last: a recomp engine's match out of its lobby, by the
+    // code its host's game shows (JoinCode.qml), in the engines that take
+    // one, which the line under the tree names (Rooms.codeAbout()).
+    if (const std::optional<QVariantMap> code = codeRow()) {
+        entries << QVariantMap{ { QStringLiteral("name"), code->value(QStringLiteral("title")) },
+                                { QStringLiteral("path"), QStringLiteral("code") },
+                                { QStringLiteral("isFolder"), false },
+                                { QStringLiteral("kind"), QStringLiteral("code") },
+                                { QStringLiteral("engines"),
+                                  code->value(QStringLiteral("info")).toMap().value(QStringLiteral("engines")) } };
+    }
     return entries;
 }
 

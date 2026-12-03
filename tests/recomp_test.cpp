@@ -487,6 +487,9 @@ exit 0
     // The release's archives as the stand-in serves them, by their path, and
     // every request it was sent, whole, in order.
     QHash<QByteArray, QByteArray> m_served;
+    // A service's answers that aren't a plain 200, by their path: the status
+    // and the body.
+    QHash<QByteArray, std::pair<int, QByteArray>> m_answered;
     QList<QByteArray> m_requests;
     QTcpServer m_server;
     QString base() const { return QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()); }
@@ -540,6 +543,11 @@ private slots:
                 if (m_served.contains(path))
                     socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(m_served.value(path).size())
                                   + "\r\nConnection: close\r\n\r\n" + m_served.value(path));
+                else if (m_answered.contains(path))
+                    socket->write("HTTP/1.1 " + QByteArray::number(m_answered.value(path).first)
+                                  + " Stand-in\r\nContent-Type: application/json\r\nContent-Length: "
+                                  + QByteArray::number(m_answered.value(path).second.size())
+                                  + "\r\nConnection: close\r\n\r\n" + m_answered.value(path).second);
                 else
                     socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 socket->disconnectFromHost();
@@ -2243,6 +2251,56 @@ private slots:
         QVERIFY(!recompnet::isCode(QStringLiteral("K7QM2")));
         QCOMPARE(recompnet::spacedCode(QStringLiteral("K7QM2X")), QStringLiteral("K7Q-M2X"));
 
+        // A code as it is typed: in capitals, its dash and spaces left out,
+        // nothing else let through; where a service is asked for it.
+        QCOMPARE(recompnet::typedCode(QStringLiteral(" k7q-m2x ")), QStringLiteral("K7QM2X"));
+        QCOMPARE(recompnet::typedCode(QStringLiteral("K7Q M2X")), QStringLiteral("K7QM2X"));
+        for (const char *typed : { "K7Q-M20", "K7Q-M2XA", "K7Q-M2", "K7Q_M2X", "" })
+            QVERIFY2(recompnet::typedCode(QLatin1String(typed)).isEmpty(), typed);
+        QCOMPARE(recompnet::codeUrl(cps2.online, QStringLiteral("K7QM2X")).toString(),
+                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/code/K7QM2X"));
+        QCOMPARE(recompnet::codeUrl(QStringLiteral("http://127.0.0.1:8/stand-in/?x=1"), QStringLiteral("K7QM2X")).toString(),
+                 QStringLiteral("http://127.0.0.1:8/stand-in/v1/code/K7QM2X"));
+        for (const char *service : { "", "ftp://example.invalid", "not a service" })
+            QVERIFY2(recompnet::codeUrl(QLatin1String(service), QStringLiteral("K7QM2X")).isEmpty(), service);
+        QVERIFY(recompnet::codeUrl(cps2.online, QStringLiteral("../x")).isEmpty());
+        QVERIFY(recompnet::codeUrl(cps2.online, QStringLiteral("k7qm2x")).isEmpty());
+        // A service's answer for a code, read as anyone could have written
+        // it; its refusal's words, printable.
+        QVERIFY(!recompnet::readCodeAnswer("<html>", &error));
+        QCOMPARE(error, QStringLiteral("its answer isn't a match's"));
+        QVERIFY(!recompnet::readCodeAnswer(R"({"game":"../x","version":"2.1.0"})", &error));
+        QCOMPARE(error, QStringLiteral("its answer names no game"));
+        const std::optional<recompnet::CodeMatch> answer = recompnet::readCodeAnswer(
+            QJsonDocument(QJsonObject{ { "game", "sfa2" }, { "title", QStringLiteral("Street Fighter\n  Alpha 2") },
+                                       { "version", "v2.1.0" }, { "protocol", 22 }, { "players", 40 } })
+                .toJson(),
+            &error);
+        QVERIFY(answer);
+        QCOMPARE(error, QString());
+        QCOMPARE(answer->game, QStringLiteral("sfa2"));
+        QCOMPARE(answer->title, QStringLiteral("Street Fighter Alpha 2"));
+        QCOMPARE(answer->version, QStringLiteral("v2.1.0"));
+        QCOMPARE(answer->protocol, 22);
+        QCOMPARE(answer->players, 8);
+        const std::optional<recompnet::CodeMatch> bare = recompnet::readCodeAnswer(R"({"game":"ssf2t"})");
+        QVERIFY(bare);
+        QCOMPARE(bare->title, QStringLiteral("ssf2t"));
+        QCOMPARE(bare->protocol, 0);
+        QCOMPARE(recompnet::serviceError(R"({"error":"That match is full.\u0007"})"), QStringLiteral("That match is full."));
+        QCOMPARE(recompnet::serviceError("<html>"), QString());
+        // The projects whose services have the route: all three's.
+        for (const recomp::Project &p : { cps2, sf3, cave }) {
+            QVERIFY2(p.onlineCodeLookup, qPrintable(p.id));
+            QVERIFY2(recompnet::joinsByCode(p), qPrintable(p.id));
+        }
+        recomp::Project noRoute = cps2;
+        noRoute.onlineCodeLookup = false;
+        QVERIFY(!recompnet::joinsByCode(noRoute));
+        recomp::Project offline = cps2;
+        offline.online.clear();
+        QVERIFY(!recompnet::joinsByCode(offline));
+
         // A host's match, from its program's last word of it.
         QCOMPARE(recompnet::matchUnderWay(QStringLiteral("ALSA lib pcm.c: Unknown PCM\n")), std::nullopt);
         QCOMPARE(recompnet::matchUnderWay(QStringLiteral("online: Waiting for a player on UDP 7845\n")),
@@ -2428,12 +2486,14 @@ private slots:
             QVERIFY(rows.at(0).toMap().value(QStringLiteral("id")).toInt() < ArcadeBackend::kRecompRoomBase);
             const auto names = [](const QVariantList &list) { return ids(list, "name"); };
             const QString sf2 = rows.at(0).toMap().value(QStringLiteral("title")).toString();
+            // Join by Code last, after every room.
             QCOMPARE(names(arcade.filterGames(QStringLiteral("online"), 0, 10)),
                      QStringList({ QStringLiteral("[RA] %1 (ann)").arg(sf2), "[CPS2R] Test Brawler (Bo)",
-                                   "[CPS2R] Test Fighter (Ann)" }));
+                                   "[CPS2R] Test Fighter (Ann)", "Join by Code" }));
             const QVariantList entries = arcade.requestEntries(QStringLiteral("online")).toList();
             QCOMPARE(names(entries), QStringList({ QStringLiteral("[RA] %1 (ann)").arg(sf2), "[CPS2R] Test Brawler (Bo)",
-                                                   "[CPS2R] Test Fighter (Ann)", "RetroArch Lobby" }));
+                                                   "[CPS2R] Test Fighter (Ann)", "RetroArch Lobby", "Join by Code" }));
+            QCOMPARE(entries.constLast().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("code"));
             QCOMPARE(entries.at(1).toMap().value(QStringLiteral("detail")).toString(),
                      QStringLiteral("Under way, hosted by Bo in CPS-2 Recomp's lobby • tbrawl.zip"));
             QCOMPARE(entries.at(2).toMap().value(QStringLiteral("detail")).toString(),
@@ -2538,6 +2598,7 @@ private slots:
             // Off: forgotten, nothing asked.
             arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("Off"));
             QVERIFY(arcade.rooms().isEmpty());
+            QVERIFY(arcade.filterGames(QStringLiteral("online"), 0, 10).isEmpty());
             QVERIFY(arcade.recompRoom(annId, false).isEmpty());
             const qsizetype before = m_requests.size();
             arcade.refreshRooms();
@@ -2563,6 +2624,329 @@ private slots:
         QCOMPARE(arcade.lastError(), QStringLiteral("CPS-2 Recomp can't take a password: set Host Password to None to host it"));
         QVERIFY(!arcade.running());
         QVERIFY(!QFileInfo::exists(log));
+    }
+
+    // Join by Code against stand-ins for the engines' services, CPS-2 Recomp
+    // and SF3comp installed, Spelunkomp's list there and the engine not: the
+    // row last in Online Games while Online Play is on, for the engines
+    // installed, gone when it is off. A code looked up on each installed
+    // engine's service as its lobby is read (the code alone, in capitals: no
+    // name, no cookie, no account), nothing asked of Spelunkomp's, nor while
+    // Online Play is off, nor for what isn't a code. Found: joined in its
+    // program as a listed match is, by its code, with Online Name, and
+    // nothing else joined by it. What stands in the way said: no match with
+    // the code; another version, both named; another protocol; a game not in
+    // the folder, named; the service's refusal in its words; a service that
+    // can't be asked, beside no match. Known to two services: both found, in
+    // the engines' order, each joined in its own program. A lookup stopped
+    // answers nothing; Online Play turned off during one says so. No engine
+    // installed: which ones to install. And the stand-in service an
+    // engine's OSDOS_<pins>_ONLINE_URL names, asked in its place.
+    void joinByCode() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        const QString data = setup.data.path();
+        const QString system = QStringLiteral("linux-x86_64");
+        writeSiblingCatalogs(data);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tstreet3.zip"), streetFiles());
+        writeSetZip(setup.games + QStringLiteral("/tshoot.zip"), shooterFiles());
+        const auto program = [](const QString &path) {
+            writeFile(path, kFakeProgram);
+            QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        program(recomp::programPath(cps2(), setup.folder, system, QStringLiteral("fighter")));
+        const QString sf3 = QStringLiteral("sf3comp");
+        const QString cave = QStringLiteral("spelunkomp");
+        const recomp::Project street = projectOf(sf3);
+        const QString streetFolder = recomp::installFolder(street, data);
+        writeFile(recomp::launcherPath(street, streetFolder, system), "a stand-in launcher\n");
+        program(recomp::programPath(street, streetFolder, system, QStringLiteral("street")));
+        const QString log = data + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([this] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            qunsetenv("OSDOS_CPS2RECOMP_ONLINE_URL");
+            m_answered.clear();
+        });
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString fighterArgs = QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin "
+                                                   "--settings %2/settings.ini --fullscreen")
+                                        .arg(setup.games, setup.folder + QStringLiteral("/user/Test Fighter"));
+        const QString streetArgs = QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin "
+                                                  "--settings %2/settings.ini --fullscreen")
+                                       .arg(setup.games, streetFolder + QStringLiteral("/user/Test Street III"));
+        // The answers: a match of the fighter at the version installed.
+        const auto said = [](const char *game, const QString &version, int protocol) {
+            return std::pair<int, QByteArray>{ 200, QJsonDocument(QJsonObject{ { "game", game }, { "title", "Its Title" },
+                                                                               { "version", version },
+                                                                               { "protocol", protocol }, { "players", 2 } })
+                                                         .toJson() };
+        };
+        const QString version = QStringLiteral("2.1.0");
+
+        // The code's requests, whole and by their first line.
+        const auto codeRequests = [this] {
+            QList<QByteArray> found;
+            for (const QByteArray &request : std::as_const(m_requests)) {
+                if (request.contains("/v1/code/"))
+                    found << request;
+            }
+            return found;
+        };
+        const auto firstLines = [&] {
+            QStringList lines;
+            for (const QByteArray &request : codeRequests())
+                lines << QString::fromLatin1(request.left(request.indexOf("\r\n")));
+            lines.sort();
+            return lines;
+        };
+        {
+            AppCore core(data, data);
+            ArcadeBackend arcade(data, data, &core, nullptr);
+            arcade.setLobbyUrl(QUrl(base() + QStringLiteral("/list")));
+            arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+            arcade.setRecompService(sf3, QUrl(base() + QStringLiteral("/sf3")));
+            arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
+            readAll(arcade);
+            QVERIFY(arcade.recompInstalled(kCps2));
+            QVERIFY(arcade.recompInstalled(sf3));
+            QVERIFY(!arcade.recompInstalled(cave));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+            m_requests.clear();
+            QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
+            QVariantMap first;   // what lookUpCode() answers at once
+            const auto lookUp = [&](const QString &typed) {
+                looked.clear();
+                first = arcade.lookUpCode(typed);
+                if (first.value(QStringLiteral("state")).toString() != QLatin1String("looking"))
+                    return first;
+                if (!QTest::qWaitFor([&] { return !looked.isEmpty(); }, 10000))
+                    return QVariantMap{ { QStringLiteral("state"), QStringLiteral("no answer") } };
+                return looked.first().at(0).toMap();
+            };
+            const auto online = [&] {
+                for (const QVariant &f : arcade.filters()) {
+                    if (f.toMap().value(QStringLiteral("id")).toString() == QLatin1String("online"))
+                        return f.toMap();
+                }
+                return QVariantMap();
+            };
+            const auto title = [](const QVariantMap &m) { return m.value(QStringLiteral("title")).toString(); };
+            const auto text = [](const QVariantMap &m) { return m.value(QStringLiteral("message")).toString(); };
+            QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+            const auto ended = [&](const std::function<bool()> &start) {
+                QFile::remove(log);
+                finished.clear();
+                if (!start())
+                    return QStringLiteral("not started: ") + arcade.lastError();
+                [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+                return finished.first().at(1).toString();
+            };
+
+            // Off: no row, nothing looked up, nothing joined.
+            QVERIFY(arcade.codeEngines().isEmpty());
+            QVERIFY(!online().value(QStringLiteral("codeRow")).toBool());
+            QVERIFY(arcade.filterGames(QStringLiteral("online"), 0, 10).isEmpty());
+            QVariantMap answer = lookUp(QStringLiteral("K7Q-M2X"));
+            QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("error"));
+            QCOMPARE(title(answer), QStringLiteral("Online Play Is Off"));
+            QCOMPARE(text(answer), QStringLiteral("A code is looked up online: turn on Settings → Arcade → Online Play"));
+            QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("K7QM2X")));
+            QCOMPARE(arcade.lastError(), QStringLiteral("Online Play is off: Settings → Arcade → Online Play"));
+
+            // On: the row last, for the engines installed.
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+            QCOMPARE(arcade.codeEngines(), QStringList({ "CPS-2 Recomp", "SF3comp" }));
+            QVERIFY(online().value(QStringLiteral("codeRow")).toBool());
+            QCOMPARE(online().value(QStringLiteral("count")).toInt(), 1);
+            const QVariantList rows = arcade.filterGames(QStringLiteral("online"), 0, 10);
+            QCOMPARE(ids(rows, "name"), QStringList({ "Join by Code" }));
+            QVERIFY(rows.at(0).toMap().value(QStringLiteral("joinCode")).toBool());
+            const QVariantMap info = rows.at(0).toMap().value(QStringLiteral("info")).toMap();
+            QCOMPARE(info.value(QStringLiteral("kind")).toString(), QStringLiteral("code"));
+            QCOMPARE(info.value(QStringLiteral("engines")).toStringList(), QStringList({ "CPS-2 Recomp", "SF3comp" }));
+
+            // What isn't a code: said so, nothing asked.
+            answer = lookUp(QStringLiteral("K7Q-M20"));
+            QCOMPARE(title(answer), QStringLiteral("Not a Code"));
+            QCOMPARE(text(answer), QStringLiteral("A code is 6 letters and digits, as K7Q-M2X: no 0, 1, I, L or O"));
+            QTest::qWait(200);
+            QCOMPARE(codeRequests().size(), 0);
+
+            // Found by CPS-2 Recomp's service: each installed engine's asked,
+            // as its lobby is read, Spelunkomp's not.
+            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 22));
+            answer = lookUp(QStringLiteral("k7q m2x"));
+            QCOMPARE(first.value(QStringLiteral("state")).toString(), QStringLiteral("looking"));
+            QCOMPARE(first.value(QStringLiteral("code")).toString(), QStringLiteral("K7QM2X"));
+            QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("found"));
+            QCOMPARE(answer.value(QStringLiteral("code")).toString(), QStringLiteral("K7QM2X"));
+            QVariantList matches = answer.value(QStringLiteral("matches")).toList();
+            QCOMPARE(matches.size(), 1);
+            QVariantMap match = matches.at(0).toMap();
+            QCOMPARE(match.value(QStringLiteral("engine")).toString(), kCps2);
+            QCOMPARE(match.value(QStringLiteral("core")).toString(), QStringLiteral("CPS-2 Recomp"));
+            QCOMPARE(match.value(QStringLiteral("set")).toString(), QStringLiteral("tfightu"));
+            QCOMPARE(match.value(QStringLiteral("version")).toString(), version);
+            QCOMPARE(match.value(QStringLiteral("players")).toInt(), 2);
+            QVERIFY(match.value(QStringLiteral("title")).toString().startsWith(QStringLiteral("Test Fighter")));
+            QCOMPARE(firstLines(), QStringList({ "GET /cps2/v1/code/K7QM2X HTTP/1.1", "GET /sf3/v1/code/K7QM2X HTTP/1.1" }));
+            for (const QByteArray &request : codeRequests()) {
+                const QByteArray lower = request.toLower();
+                QVERIFY2(!lower.contains("cookie:") && !lower.contains("authorization:") && !request.contains("Zed"),
+                         request.constData());
+                QVERIFY2(lower.contains("\r\nuser-agent: osd-os/"), request.constData());
+            }
+            // Joined as a listed match is; nothing else by it.
+            QCOMPARE(ended([&] { return arcade.joinCode(kCps2, QStringLiteral("K7Q-M2X")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --join K7QM2X --net-name Zed"));
+            QVERIFY(!arcade.joinCode(sf3, QStringLiteral("K7QM2X")));
+            QCOMPARE(arcade.lastError(), QStringLiteral("No match with the code K7Q-M2X was found to join"));
+            QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("ABCDEF")));
+            QCOMPARE(arcade.lastError(), QStringLiteral("No match with the code ABC-DEF was found to join"));
+
+            // No match with the code: both services' 404.
+            m_requests.clear();
+            answer = lookUp(QStringLiteral("ABC-DEF"));
+            QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("error"));
+            QCOMPARE(title(answer), QStringLiteral("No Match With That Code"));
+            QCOMPARE(text(answer), QStringLiteral("No match has the code ABC-DEF. A code lasts 30 minutes: ask the host for "
+                                                  "the one their game shows now"));
+            QCOMPARE(firstLines(), QStringList({ "GET /cps2/v1/code/ABCDEF HTTP/1.1", "GET /sf3/v1/code/ABCDEF HTTP/1.1" }));
+            QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("ABCDEF")));
+            // And a service that can't be asked, beside it.
+            m_answered.insert("/sf3/v1/code/ABCDEF", { 503, R"({"error":"Busy, try again."})" });
+            answer = lookUp(QStringLiteral("ABCDEF"));
+            QCOMPARE(text(answer), QStringLiteral("No match has the code ABC-DEF. A code lasts 30 minutes: ask the host for "
+                                                  "the one their game shows now\nSF3comp's service said: Busy, try again."));
+            m_answered.insert("/cps2/v1/code/ABCDEF", { 500, QByteArray() });
+            answer = lookUp(QStringLiteral("ABCDEF"));
+            QCOMPARE(title(answer), QStringLiteral("Service Not Reachable"));
+            QStringList unreached = text(answer).split(QLatin1Char('\n'));
+            unreached.sort();
+            QCOMPARE(unreached,
+                     QStringList({ "CPS-2 Recomp's service answered 500", "SF3comp's service said: Busy, try again." }));
+
+            // Another version, both named; another protocol.
+            m_answered.insert("/cps2/v1/code/MNPQRS", said("fighter", QStringLiteral("2.0.0"), 21));
+            answer = lookUp(QStringLiteral("MNP-QRS"));
+            QCOMPARE(title(answer), QStringLiteral("Another Version"));
+            QCOMPARE(text(answer), QStringLiteral("The match is on CPS-2 Recomp 2.0.0, and you have 2.1.0: the two can't "
+                                                  "play together"));
+            QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("MNPQRS")));
+            m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v2.1.0"), 21));
+            answer = lookUp(QStringLiteral("MNPQRT"));
+            QCOMPARE(title(answer), QStringLiteral("Another Version"));
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v2.1.0 speaks protocol 21, and yours 22: the "
+                                                  "two can't play together"));
+
+            // A game not in the folder, named.
+            m_answered.insert("/cps2/v1/code/HJKMNP",
+                              { 200, R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})" });
+            answer = lookUp(QStringLiteral("hjk-mnp"));
+            QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
+            QCOMPARE(text(answer), QStringLiteral("The match is of Test Vampire, which isn't in your games folder or "
+                                                  "hasn't passed CPS-2 Recomp's set check"));
+
+            // The service's refusal, in its words.
+            m_answered.insert("/cps2/v1/code/PQRSTU", { 409, R"({"error":"That match is full."})" });
+            answer = lookUp(QStringLiteral("PQRSTU"));
+            QCOMPARE(title(answer), QStringLiteral("Match Can't Be Joined"));
+            QCOMPARE(text(answer), QStringLiteral("That match is full."));
+            m_answered.insert("/cps2/v1/code/PQRSTU", { 409, QByteArray() });
+            answer = lookUp(QStringLiteral("PQRSTU"));
+            QCOMPARE(text(answer), QStringLiteral("CPS-2 Recomp's service won't let anyone join that match now"));
+
+            // Known to two services: both, in the engines' order, each joined
+            // in its own program.
+            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 22));
+            m_answered.insert("/sf3/v1/code/TWQ234", said("street", street.version, street.onlineProtocol));
+            answer = lookUp(QStringLiteral("TWQ-234"));
+            QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("found"));
+            matches = answer.value(QStringLiteral("matches")).toList();
+            QCOMPARE(ids(matches, "engine"), QStringList({ kCps2, sf3 }));
+            QCOMPARE(ids(matches, "core"), QStringList({ "CPS-2 Recomp", "SF3comp" }));
+            QCOMPARE(ids(matches, "set"), QStringList({ "tfightu", "tstreet3" }));
+            QCOMPARE(ended([&] { return arcade.joinCode(sf3, QStringLiteral("TWQ234")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), streetArgs + QStringLiteral(" --join TWQ234 --net-name Zed"));
+            QCOMPARE(ended([&] { return arcade.joinCode(kCps2, QStringLiteral("twq-234")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --join TWQ234 --net-name Zed"));
+
+            // Stopped: no answer, nothing to join.
+            looked.clear();
+            QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),
+                     QStringLiteral("looking"));
+            arcade.cancelCodeLookup();
+            QTest::qWait(300);
+            QCOMPARE(looked.size(), 0);
+            QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("K7QM2X")));
+
+            // Online Play turned off during one: said so; the row gone.
+            looked.clear();
+            QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),
+                     QStringLiteral("looking"));
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("Off"));
+            QCOMPARE(looked.size(), 1);
+            QCOMPARE(title(looked.first().at(0).toMap()), QStringLiteral("Online Play Is Off"));
+            QTest::qWait(300);
+            QCOMPARE(looked.size(), 1);
+            QVERIFY(arcade.codeEngines().isEmpty());
+            QVERIFY(!online().value(QStringLiteral("codeRow")).toBool());
+            QVERIFY(arcade.filterGames(QStringLiteral("online"), 0, 10).isEmpty());
+        }
+
+        // The stand-in OSDOS_CPS2RECOMP_ONLINE_URL names, asked in the
+        // service's place.
+        {
+            qputenv("OSDOS_CPS2RECOMP_ONLINE_URL", (base() + QStringLiteral("/stand-in")).toUtf8());
+            AppCore core(data, data);
+            ArcadeBackend arcade(data, data, &core, nullptr);
+            arcade.setLobbyUrl(QUrl(base() + QStringLiteral("/list")));
+            arcade.setRecompService(sf3, QUrl(base() + QStringLiteral("/sf3")));
+            arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
+            readAll(arcade);
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 22));
+            m_requests.clear();
+            QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
+            QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),
+                     QStringLiteral("looking"));
+            QTRY_COMPARE_WITH_TIMEOUT(looked.size(), 1, 10000);
+            QCOMPARE(looked.first().at(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("found"));
+            QCOMPARE(firstLines(),
+                     QStringList({ "GET /sf3/v1/code/K7QM2X HTTP/1.1", "GET /stand-in/v1/code/K7QM2X HTTP/1.1" }));
+            qunsetenv("OSDOS_CPS2RECOMP_ONLINE_URL");
+        }
+
+        // No engine installed that joins by code: which ones to install, the
+        // row not there, nothing asked.
+        QFile::remove(recomp::launcherPath(cps2(), setup.folder, system));
+        QFile::remove(recomp::launcherPath(street, streetFolder, system));
+        AppCore core(data, data);
+        ArcadeBackend arcade(data, data, &core, nullptr);
+        arcade.setLobbyUrl(QUrl(base() + QStringLiteral("/list")));
+        arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+        arcade.setRecompService(sf3, QUrl(base() + QStringLiteral("/sf3")));
+        arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
+        readAll(arcade);
+        arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+        QVERIFY(!arcade.recompInstalled(kCps2));
+        QVERIFY(arcade.codeEngines().isEmpty());
+        QVERIFY(arcade.filterGames(QStringLiteral("online"), 0, 10).isEmpty());
+        m_requests.clear();
+        const QVariantMap none = arcade.lookUpCode(QStringLiteral("K7QM2X"));
+        QCOMPARE(none.value(QStringLiteral("title")).toString(), QStringLiteral("No Engine Joins by Code"));
+        QCOMPARE(none.value(QStringLiteral("message")).toString(),
+                 QStringLiteral("Install CPS-2 Recomp, SF3comp or Spelunkomp in Settings → Arcade to join a match by its "
+                                "code"));
+        QTest::qWait(200);
+        QCOMPARE(codeRequests().size(), 0);
     }
 
     // LAN Play between two backends, a host's and another's, each with

@@ -20,12 +20,18 @@ import QtQuick
 // letters of fontSize, the box and the cursor only while it has the keys
 // (live). OK and back leave it to the view, OK taking nothing typed too
 // (allowEmpty), and ◄ ► past the keys' ends go on to the view (pastEnd).
+// For a code (alphabet: the only letters it takes, "23456789ABC…"), those
+// letters alone, eight to a row, then DEL and OK: a letter typed on a
+// keyboard in capitals, anything else (a dash, a space) left out; OK only
+// once minLength are typed, the box going to it once maxLength are; and the
+// line shown as format() gives it ("K7Q-M2X").
 FocusScope {
     id: osk
 
     property string title: "Search"
     property string text: ""
     property int maxLength: 40
+    property int minLength: 0
     property bool caseSensitive: false
     property bool masked: false
     // masked, shown as typed for now (SHOW).
@@ -33,6 +39,9 @@ FocusScope {
     property bool shifted: false
     property bool inline: false
     property bool allowEmpty: false
+    property string alphabet: ""
+    // What the line shows of what is typed; as typed where unset.
+    property var format: null
 
     signal accepted(string text)
     signal canceled()
@@ -40,7 +49,7 @@ FocusScope {
     signal pastEnd(int direction)
 
     function open(initial) {
-        text = initial || ""
+        text = alphabet !== "" ? taken(initial || "") : initial || ""
         shifted = false
         revealed = false
         // On text to edit, the box on OK, one select from keeping it; else on
@@ -68,7 +77,16 @@ FocusScope {
     readonly property var signs: ["@", "_", "!", "?", "#", "$", "%", "*", "+", "="]
     readonly property var moreSigns: shifted ? ["/", ":", "^", "`", "<", ">", "{", "}", "~", "|"]
                                              : ["/", ":", ",", ";", "(", ")", "[", "]", "\"", "\\"]
-    readonly property var rows: caseSensitive
+    // The grid's columns: a code's eight, every other keyboard's ten.
+    readonly property int columns: alphabet !== "" ? 8 : 10
+    readonly property var alphabetRows: {
+        var made = []
+        for (var i = 0; i < alphabet.length; i += columns)
+            made.push(alphabet.slice(i, i + columns).split(""))
+        return made
+    }
+    readonly property var rows: alphabet !== "" ? alphabetRows.concat([["DEL", "OK"]])
+        : caseSensitive
         ? letters.map(function(keys) {
               return keys.map(function(key) { return shifted ? key : key.toLowerCase() })
           }).concat([signs, moreSigns,
@@ -78,6 +96,20 @@ FocusScope {
     property int row: 0
     property int col: 0
     readonly property int okCol: rows[rows.length - 1].length - 1
+    // What of a text a code's keys take: its letters of the alphabet, in
+    // capitals, as many as fit.
+    function taken(typed) {
+        var made = ""
+        var upper = String(typed).toUpperCase()
+        for (var i = 0; i < upper.length && made.length < maxLength; i++) {
+            if (alphabet.indexOf(upper.charAt(i)) >= 0)
+                made += upper.charAt(i)
+        }
+        return made
+    }
+    // Whether OK takes what is typed.
+    readonly property bool complete: alphabet !== "" ? text.length >= Math.max(1, minLength)
+                                     : text.length >= minLength && (allowEmpty || text.trim() !== "")
 
     visible: false
     // The box on its key and the cursor after the line typed.
@@ -85,10 +117,10 @@ FocusScope {
 
     function press(key) {
         if (key === "OK") {
-            if (text.trim() === "" && !allowEmpty) return
+            if (!complete) return
             if (!inline)
                 close()
-            accepted(caseSensitive ? text : text.trim())
+            accepted(caseSensitive || alphabet !== "" ? text : text.trim())
         } else if (key === "DEL") {
             text = text.slice(0, -1)
         } else if (key === "SHIFT") {
@@ -97,13 +129,16 @@ FocusScope {
             revealed = key === "SHOW"
         } else if (text.length < maxLength) {
             text += key === "SPACE" ? " " : key
+            // A code typed whole: the box on OK, one select from taking it.
+            if (alphabet !== "" && text.length === maxLength)
+                moveTo(rows.length - 1, okCol)
         }
     }
     // What select does on the key in the box, for the hint bar.
     function selectHint() {
         var key = (rows[row] || [])[col] || ""
         if (key === "OK")
-            return text.trim() === "" && !allowEmpty ? "" : "select:OK"
+            return complete ? "select:OK" : ""
         if (key === "DEL")
             return "select:DELETE"
         if (key === "SHIFT" || key === "SHOW" || key === "HIDE")
@@ -111,14 +146,15 @@ FocusScope {
         return "select:TYPE"
     }
     // Down onto the last row's keys from the grid's column, and up from one
-    // of them: three keys over the grid's ten columns, or four.
+    // of them: three keys over the grid's ten columns, or four; a code's two
+    // over its eight.
     function lastKeyOf(column) {
         var count = rows[rows.length - 1].length
-        return count === 3 ? Math.floor(column / 4) : Math.floor(column * count / 10)
+        return count === 3 && columns === 10 ? Math.floor(column / 4) : Math.floor(column * count / columns)
     }
     function columnOf(key) {
         var count = rows[rows.length - 1].length
-        return count === 3 ? key * 4 : Math.round(key * 10 / count)
+        return count === 3 && columns === 10 ? key * 4 : Math.round(key * columns / count)
     }
     // The box on row r, column c, within the row.
     function moveTo(r, c) {
@@ -189,8 +225,17 @@ FocusScope {
             cancel()
     }
     // Typed on a real keyboard: straight in, and the box goes to OK. Not a
-    // control character (a Delete's U+007F).
+    // control character (a Delete's U+007F). A code's keys take their own
+    // letters alone, the box going to OK only once one is typed.
     function typeIn(typed) {
+        if (alphabet !== "") {
+            var letter = taken(typed)
+            if (letter !== "" && text.length < maxLength) {
+                text += letter
+                moveTo(rows.length - 1, okCol)
+            }
+            return
+        }
         var ch = caseSensitive ? typed : typed.toUpperCase()
         if (ch.length === 1 && ch >= " " && ch !== "\u007f" && text.length < maxLength) {
             text += ch
@@ -224,7 +269,7 @@ FocusScope {
     }
 
     property real fontSize: root.sh * 0.05 //24
-    readonly property real cellW: inline ? Math.floor(width / 10) : Math.floor(root.sw * 0.75 / 10) //48
+    readonly property real cellW: inline ? Math.floor(width / columns) : Math.floor(root.sw * 0.75 / columns) //48
     readonly property real cellH: inline ? Math.round(fontSize * 1.4) : root.sh * 0.0666667 //32
 
     // What it draws, the line and the keys, is made as it first shows and
@@ -269,7 +314,7 @@ FocusScope {
 
                 // What has been typed, with a block where the next letter goes.
                 Rectangle {
-                    width: osk.cellW * 10
+                    width: osk.cellW * osk.columns
                     height: osk.cellH + 2 * root.px
                     color: "transparent"
                     border.width: root.px
@@ -286,7 +331,8 @@ FocusScope {
                         Text {
                             id: typed
                             textFormat: Text.PlainText
-                            text: osk.masked && !osk.revealed ? "*".repeat(osk.text.length) : osk.text
+                            text: osk.masked && !osk.revealed ? "*".repeat(osk.text.length)
+                                  : osk.format ? osk.format(osk.text) : osk.text
                             color: root.primaryColor
                             font.family: root.globalFont
                             font.capitalization: osk.caseSensitive ? Font.MixedCase : Font.AllUppercase
@@ -320,8 +366,11 @@ FocusScope {
                             id: keyRow
                             required property int index
                             readonly property var keys: osk.rows[index]
-                            // The last row's keys share the grid's width.
-                            readonly property real keyW: keys.length === 10 ? osk.cellW : osk.cellW * 10 / keys.length
+                            // The last row's keys share the grid's width; a
+                            // row of the grid short of its columns (a code's
+                            // last letters) keeps their places.
+                            readonly property real keyW: index < osk.rows.length - 1 || keys.length === osk.columns
+                                                         ? osk.cellW : osk.cellW * osk.columns / keys.length
                             function keyAt(c) { return keyRepeater.itemAt(c) }
                             // A key for each place in the row, made once: SHIFT (and
                             // SHOW) change what the keys say, not the keys, which

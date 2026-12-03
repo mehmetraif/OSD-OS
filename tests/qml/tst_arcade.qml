@@ -15,7 +15,10 @@ import "../../views/Components/Hover.js" as Hover
 // credits going in with the game. The module's router, Root.qml: a game
 // played straight from the list with Start Info Screen off, under the
 // loading screen, every key kept from it meanwhile, back on it after, or
-// why it didn't play.
+// why it didn't play. Online Games' Join by Code: its row, last, on the
+// Arcade screen and in the tree, its page of keys (JoinCode.qml), what it
+// takes and how a code is looked up and joined, in the layout's frame on
+// every JAMMA screen.
 StandInRoot {
     id: root
     // White on navy, by the colours' names.
@@ -28,6 +31,12 @@ StandInRoot {
     helpLineMargin: sh * 0.1583333
     // Whether the effects rest for the module (its Root's restFor()).
     readonly property bool effectsResting: restLayers.length > 0
+    // The app's own font, for what is measured in it (Join by Code's keys
+    // against the frame on a JAMMA screen).
+    FontLoader {
+        id: vcrFont
+        source: "../../assets/fonts/VCR_OSD_MONO_1.001.ttf"
+    }
 
     // The module's router, as the views read it.
     QtObject {
@@ -79,7 +88,8 @@ StandInRoot {
             var lan = !!online && !!online.lan
             var password = netplayPassword
             netplayPassword = ""
-            var started = online && online.room !== undefined
+            var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
+                        : online && online.room !== undefined
                           ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
                                  : arcadeBackend.joinRoom(online.room, password))
                         : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set, password)
@@ -133,7 +143,9 @@ StandInRoot {
             return []
         }
         function filters() {
-            return filterList.map(function(f) { return { id: f.id, name: f.name, count: f.sets.length } })
+            return filterList.map(function(f) {
+                return { id: f.id, name: f.name, count: f.sets.length, codeRow: !!f.codeRow }
+            })
         }
         function filterGames(id, first, count) {
             // A filter's own rows (the lobby's rooms), else its sets', Search's
@@ -404,6 +416,24 @@ StandInRoot {
         function filterStatus(id) { return id === "lan" ? lanState : (filterStates[id] || {}) }
         function joinLanRoom(id, password) { lanJoined = lanJoined.concat([id]); return given(password) }
         function hostLanGame(set, password) { lanHosted = lanHosted.concat([set]); return given(password) }
+        // Join by Code: the engines installed that join by code, what
+        // lookUpCode() answers at once (codeAnswer, a lookup under way by
+        // default, answered with codeLookedUp()), and the codes looked up,
+        // the lookups stopped and the matches joined ("engine:CODE").
+        property var codeEngineNames: ["CPS-2 Recomp", "SF3comp"]
+        property var codeAnswer: ({ state: "looking", code: "K7QM2X" })
+        property var codesLooked: []
+        property int codeCancels: 0
+        property var codesJoined: []
+        signal codeLookedUp(var result)
+        function codeEngines() { return codeEngineNames }
+        function lookUpCode(typed) { codesLooked = codesLooked.concat([typed]); return codeAnswer }
+        function cancelCodeLookup() { codeCancels++ }
+        function joinCode(engine, code) {
+            codesJoined = codesJoined.concat([engine + ":" + code])
+            running = playResult
+            return playResult
+        }
         // Each game's RetroAchievements leaderboard, by set, as leaderboard()
         // gives it ("off" for any other); changed in place, so the screen
         // reads it again only on leaderboardReady().
@@ -685,6 +715,11 @@ StandInRoot {
             arcadeBackend.lanHosted = []
             arcadeBackend.passwordNotes = {}
             arcadeBackend.recompStore = { data: {} }
+            arcadeBackend.codeEngineNames = ["CPS-2 Recomp", "SF3comp"]
+            arcadeBackend.codeAnswer = { state: "looking", code: "K7QM2X" }
+            arcadeBackend.codesLooked = []
+            arcadeBackend.codeCancels = 0
+            arcadeBackend.codesJoined = []
             arcadeBackend.passwords = []
             moduleRoot.netplayPassword = ""
             arcadeBackend.lanReads = 0
@@ -734,6 +769,14 @@ StandInRoot {
         function cleanup() {
             loader.source = ""
             root.menuLayout = "Standard"
+            // The 640×480 screen the other tests are on, in the stand-in's
+            // font (Join by Code's test on JAMMA screens changes them).
+            root.width = 640
+            root.height = 480
+            root.px = 2
+            root.framed = false
+            root.setFrame([], 0, false, false)
+            root.globalFont = "monospace"
             root.leavingBarred = false
             moduleRoot.attractMode = "Off"
             moduleRoot.attractAfter = 60
@@ -3143,6 +3186,542 @@ StandInRoot {
             compare(root.navigations.length, 2)
             compare(root.navigations[1].path, "RecompRoom.qml")
             compare(root.navigations[1].params.room, 1073741826)
+        }
+
+        // ── Join by Code ─────────────────────────────────────────────────
+
+        // Join by Code's row as filterGames() gives it, Online Games' last
+        // (ArcadeBackend::codeRow()), with the engines installed that take
+        // a code; and Online Games with it after these rooms.
+        function codeRow(engines) {
+            var info = { kind: "code", id: 1073741823, engines: engines || ["CPS-2 Recomp", "SF3comp"] }
+            return { set: "", name: "Join by Code", room: info.id, joinCode: true, info: info }
+        }
+        function onlineWithCode(rows) {
+            return { id: "online", name: "Online Games", codeRow: true,
+                     sets: rows.map(function(r) { return r.set }).concat([""]), rows: rows.concat([codeRow()]) }
+        }
+        // A match a service knows the code of, as lookUpCode() finds it.
+        function codeMatch(engine, core, set, title) {
+            return { engine: engine, core: core, set: set, title: title, version: "2.1.0", players: 2 }
+        }
+
+        // On the Arcade screen: Online Games' last row, after every room, with
+        // no mark of a room. Its box says what it joins (a match out of its
+        // lobby, Host Password's), where the code comes from, what it is like,
+        // the engines installed that take one and what the game must be, a
+        // short line each; the help line the same in sentences, TYPE CODE in
+        // the hint bar. Select, and select held, open its keys (JoinCode.qml).
+        function test_codeRowScreen() {
+            var ann = lobbyRoom(11, "FinalBurn Neo", "Street Fighter II", "ann",
+                                { rom: "sf2", set: "sf2", country: "es", joinable: true, coreMatch: "same",
+                                  retroarchMatch: "same" })
+            var fighter = recompInfo(1073741825, "Super Street Fighter II Turbo", "Ann")
+            arcadeBackend.setLobby({ state: "ready", problem: "", yourCore: "v1.0.0.03", yourCoreState: "read",
+                                     yourRetroArch: "1.22.2", yourRetroArchState: "read", rooms: [ann] })
+            arcadeBackend.filterList = [onlineWithCode([Object.assign(onlineRow(ann), { name: "[RA] Street Fighter II (ann)" }),
+                                                        recompRow(fighter)])].concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = "online"
+            var screen = openScreen()
+            verify(screen.codeRow)
+            compare(screen.count, 3)
+            compare(screen.listed, 2)
+            compare(screen.emptyLine, "")
+            verify(findText(screen, "Join by Code", true) !== null)
+            verify(!screen.onCode)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            verify(screen.onCode)
+            compare(screen.current.name, "Join by Code")
+            compare(screen.roomKind, "code")
+            verify(!screen.showsCredits)
+            verify(!screen.gameBox)
+            compare(screen.roomLines.map(function(line) { return line.label }),
+                    ["Match", "E.g.", "Code", "Kind", "Example", "Dash", "From", "Engines", "", "Game", "Set Check"])
+            compare(screen.roomLines.map(function(line) { return line.value }),
+                    ["Not Listed", "Host Password", "6 Characters", "Letters/Digits", "K7Q-M2X", "Optional",
+                     "Host's Screen", "CPS-2 Recomp", "SF3comp", "In Library", "Must Pass"])
+            compare(roomLineLabels(screen), screen.roomLines.map(function(line) { return line.label }))
+            compare(findText(screen, "Hi-Score"), null)
+            verify(findText(screen, "Join a match that isn't in its lobby, such as one hosted with Host Password\n"
+                                    + "Type the code its host's game shows: 6 letters and digits, as K7Q-M2X, the dash optional\n"
+                                    + "In CPS-2 Recomp or SF3comp, with the game in your library, its set check passed\n"
+                                    + "Select to type it") !== null)
+            verify(findText(screen, ":TYPE CODE") !== null)
+            compare(findText(screen, ":JOIN"), null)
+            compare(findText(screen, "HOLD:"), null)
+            compare(marks(screen), [])
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "JoinCode.qml")
+            keyPress(Qt.Key_Return)
+            wait(1000)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].path, "JoinCode.qml")
+        }
+
+        // No one hosting: Join by Code alone, first, and on the row under it
+        // what Online Games says while it lists nothing, which the help line
+        // says after what Join by Code does.
+        function test_codeRowAlone() {
+            arcadeBackend.filterStates = { online: { name: "No Online Games",
+                                                     detail: "No one hosts a game you have: host one from a game's options" } }
+            arcadeBackend.filterList = [onlineWithCode([])].concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = "online"
+            var screen = openScreen()
+            compare(screen.count, 1)
+            compare(screen.listed, 0)
+            verify(screen.onCode)
+            compare(screen.emptyLine, "No Online Games")
+            compare(screen.emptyRow, 1)
+            verify(findText(screen, "No Online Games", true) !== null)
+            verify(findText(screen, "Select to type it\nNo one hosts a game you have: host one from a game's options") !== null)
+            verify(findText(screen, ":TYPE CODE") !== null)
+        }
+
+        // No engine installed that joins by code (and Online Play off, where
+        // Online Games isn't listed at all): no row, the rooms alone.
+        function test_codeRowHidden() {
+            var ann = lobbyRoom(11, "FinalBurn Neo", "Street Fighter II", "ann",
+                                { rom: "sf2", set: "sf2", country: "es", joinable: true })
+            arcadeBackend.filterList = [{ id: "online", name: "Online Games", sets: ["sf2"], rows: [onlineRow(ann)] }]
+                .concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = "online"
+            var screen = openScreen()
+            compare(screen.filterId, "online")
+            verify(!screen.codeRow)
+            compare(screen.count, 1)
+            compare(screen.listed, 1)
+            compare(findText(screen, "Join by Code"), null)
+            keyClick(Qt.Key_Down)
+            verify(!screen.onCode)
+            compare(findText(screen, ":TYPE CODE"), null)
+        }
+
+        // In the tree: Online Games' last row, after the rooms and RetroArch
+        // Lobby; the line under the tree says what it does, TYPE CODE in the
+        // hint bar, no options to the right; select opens its keys.
+        function test_codeTree() {
+            arcadeBackend.entries = Object.assign({}, arcadeBackend.entries, {
+                "top": [{ name: "Online Games", path: "online", isFolder: true }].concat(arcadeBackend.entries.top),
+                "online": [{ name: "[CPS2R] Super Street Fighter II Turbo (Ann)", path: "room:1073741825", isFolder: false,
+                             kind: "room", game: "ssf2t", room: 1073741825, host: "Ann", password: false,
+                             detail: "Hosted by Ann in CPS-2 Recomp's lobby • ssf2t.zip", engine: "cps2recomp" },
+                           { name: "RetroArch Lobby", path: "lobby", isFolder: false, kind: "lobby",
+                             detail: "Every game hosted in RetroArch's lobby, of every core, and what the lobby says of each" },
+                           { name: "Join by Code", path: "code", isFolder: false, kind: "code",
+                             engines: ["CPS-2 Recomp", "SF3comp", "Spelunkomp"] }]
+            })
+            var games = open("Games.qml")
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Hosted by Ann in CPS-2 Recomp's lobby") !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            tryVerify(function() { return findText(games, "In CPS-2 Recomp, SF3comp or Spelunkomp, with the game in your "
+                                                          + "library, its set check passed") !== null }, 1000)
+            verify(findText(games, "Join a match that isn't in its lobby, such as one hosted with Host Password") !== null)
+            verify(findText(games, ":TYPE CODE") !== null)
+            compare(findText(games, ":OPTIONS"), null)
+            keyClick(Qt.Key_Right)
+            compare(root.navigations.length, 0)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "JoinCode.qml")
+        }
+
+        // Its keys: the services' letters and digits alone, eight to a row,
+        // DEL and OK under them, the box on the first. A keyboard's letters
+        // in capitals; its dashes and spaces, and what a code hasn't (0, 1,
+        // I, L, O), left out; six at most, shown as the games show them, in
+        // two halves. OK only with the six typed, the box on it once they
+        // are; DEL takes the last back; a remote types on the keys. Back
+        // goes back to the list.
+        function test_joinCodeKeys() {
+            var page = open("JoinCode.qml")
+            verify(page.inFrame)
+            var keys = findChild(page, "codeKeys")
+            verify(keys.visible)
+            verify(keys.activeFocus)
+            verify(findText(page, "Join by Code", true) !== null)
+            verify(findText(page, "Type the code the host's game shows", true) !== null)
+            compare(keys.rows, [["2", "3", "4", "5", "6", "7", "8", "9"], ["A", "B", "C", "D", "E", "F", "G", "H"],
+                                ["J", "K", "M", "N", "P", "Q", "R", "S"], ["T", "U", "V", "W", "X", "Y", "Z"],
+                                ["DEL", "OK"]])
+            compare([keys.row, keys.col], [0, 0])
+            verify(findText(page, ":TYPE") !== null)
+            verify(findText(page, ":MOVE") !== null)
+            verify(findText(page, ":BACK") !== null)
+            // A keyboard: capitals, what isn't a code's left out.
+            var typed = ["k", "7", "q", "-", " ", "0", "o", "1", "i", "l"]
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            compare(keys.text, "K7Q")
+            verify(findText(page, "K7Q", true) !== null)
+            verify(!keys.complete)
+            compare(keys.rows[keys.row][keys.col], "OK")
+            compare(findText(page, ":OK"), null)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.codesLooked, [])
+            keyClick("M")
+            keyClick("2")
+            verify(findText(page, "K7Q-M2", true) !== null)
+            keyClick("x")
+            keyClick("a")
+            compare(keys.text, "K7QM2X")
+            verify(findText(page, "K7Q-M2X", true) !== null)
+            verify(keys.complete)
+            verify(findText(page, ":OK") !== null)
+            // DEL takes the last back; a remote types it again on the keys,
+            // the box on OK with the sixth.
+            keyClick(Qt.Key_Left)
+            compare(keys.rows[keys.row][keys.col], "DEL")
+            verify(findText(page, ":DELETE") !== null)
+            keyClick(Qt.Key_Return)
+            compare(keys.text, "K7QM2")
+            verify(!keys.complete)
+            keyClick(Qt.Key_Up)
+            compare(keys.rows[keys.row][keys.col], "T")
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            compare(keys.rows[keys.row][keys.col], "P")
+            // ◄ ► round a row's ends.
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            compare(keys.rows[keys.row][keys.col], "J")
+            keyClick(Qt.Key_Left)
+            compare(keys.rows[keys.row][keys.col], "S")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            compare(keys.text, "K7QM2K")
+            compare(keys.rows[keys.row][keys.col], "OK")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.codesLooked, ["K7QM2K"])
+            // Back from the keys: the list.
+            arcadeBackend.codeLookedUp({ state: "error", code: "K7QM2K", title: "No Match With That Code", message: "" })
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 0)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+        }
+
+        // OK looks the code up: the screen says so, the keys resting, back
+        // stopping it (an answer after goes nowhere) with the code there to
+        // change. Found by one engine's service, it is joined in it by its
+        // code; found by two, which engine is asked first, back from that
+        // the keys again. What stands in the way is said in the standard
+        // window, as the backend words it, back from which is the code as
+        // typed; said at once where nothing is asked (Online Play off).
+        function test_joinCodeLookUp() {
+            var page = open("JoinCode.qml")
+            var keys = findChild(page, "codeKeys")
+            var notice = findChild(page, "codeNotice")
+            var choice = findChild(page, "codeEngines")
+            var fighter = codeMatch("cps2recomp", "CPS-2 Recomp", "ssf2t", "Super Street Fighter II Turbo")
+            var street = codeMatch("sf3comp", "SF3comp", "sfiii3", "Street Fighter III 3rd Strike")
+            var typed = ["k", "7", "q", "m", "2", "x"]
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.codesLooked, ["K7QM2X"])
+            compare(page.looking, "K7QM2X")
+            verify(!keys.visible)
+            verify(findText(page, "Looking up K7Q-M2X…", true) !== null)
+            verify(findText(page, ":CANCEL") !== null)
+            compare(findText(page, ":TYPE"), null)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.codesLooked, ["K7QM2X"])
+            // Back: stopped, the code there to change.
+            keyClick(Qt.Key_Escape)
+            compare(arcadeBackend.codeCancels, 1)
+            compare(page.looking, "")
+            verify(keys.visible)
+            verify(keys.activeFocus)
+            compare(keys.text, "K7QM2X")
+            compare(root.backs, 0)
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X", matches: [fighter] })
+            compare(root.navigations.length, 0)
+
+            // Found by one engine's: joined in it, by its code.
+            keyClick(Qt.Key_Return)
+            compare(page.looking, "K7QM2X")
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X", matches: [fighter] })
+            compare(page.looking, "")
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "Play.qml")
+            compare(root.navigations[0].params.game, "ssf2t")
+            compare(root.navigations[0].params.title, "Super Street Fighter II Turbo")
+            compare(root.navigations[0].params.online.code, "K7QM2X")
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            compare(root.navigations[0].params.online.room, undefined)
+            verify(!notice.visible)
+            verify(keys.activeFocus)
+
+            // Found by two: which engine first, the second chosen.
+            keyClick(Qt.Key_Return)
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X", matches: [fighter, street] })
+            verify(choice.visible)
+            verify(findText(page, "Which Engine?", true) !== null)
+            verify(findText(page, "K7Q-M2X is a match in more than one: join it in", true) !== null)
+            verify(findText(page, "CPS-2 Recomp: Super Street Fighter II Turbo", true) !== null)
+            verify(findText(page, "SF3comp: Street Fighter III 3rd Strike", true) !== null)
+            compare(root.navigations.length, 1)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            verify(!choice.visible)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.game, "sfiii3")
+            compare(root.navigations[1].params.online.engine, "sf3comp")
+            compare(root.navigations[1].params.online.code, "K7QM2X")
+            verify(keys.activeFocus)
+            // Back from the question: the keys again, nothing joined.
+            keyClick(Qt.Key_Return)
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X", matches: [fighter, street] })
+            verify(choice.visible)
+            keyClick(Qt.Key_Escape)
+            verify(!choice.visible)
+            verify(keys.activeFocus)
+            compare(root.navigations.length, 2)
+            compare(root.backs, 0)
+
+            // What stands in the way, in the standard window; back from it,
+            // the code as typed.
+            var said = [["No Match With That Code", "No match has the code K7Q-M2X. A code lasts 30 minutes: ask the host for the one their game shows now"],
+                        ["Another Version", "The match is on CPS-2 Recomp 2.0.0, and you have 2.1.0: the two can't play together"],
+                        ["Game Not in Your Library", "The match is of Test Vampire, which isn't in your games folder or hasn't passed CPS-2 Recomp's set check"]]
+            for (var s = 0; s < said.length; ++s) {
+                keyClick(Qt.Key_Return)
+                arcadeBackend.codeLookedUp({ state: "error", code: "K7QM2X", title: said[s][0], message: said[s][1] })
+                verify(notice.visible, said[s][0])
+                verify(findText(page, said[s][0], true) !== null, said[s][0])
+                verify(findText(page, said[s][1], true) !== null, said[s][1])
+                keyClick(Qt.Key_Escape)
+                verify(!notice.visible)
+                verify(keys.activeFocus)
+                compare(keys.text, "K7QM2X")
+            }
+            compare(root.backs, 0)
+            // Said at once, nothing looked up: Online Play off, no engine.
+            arcadeBackend.codeAnswer = { state: "error", title: "Online Play Is Off",
+                                         message: "A code is looked up online: turn on Settings → Arcade → Online Play" }
+            keyClick(Qt.Key_Return)
+            compare(page.looking, "")
+            verify(notice.visible)
+            verify(findText(page, "Online Play Is Off", true) !== null)
+            verify(findText(page, "A code is looked up online: turn on Settings → Arcade → Online Play", true) !== null)
+            keyClick(Qt.Key_Return)
+            verify(!notice.visible)
+            verify(keys.activeFocus)
+            arcadeBackend.codeAnswer = { state: "error", title: "No Engine Joins by Code",
+                                         message: "Install CPS-2 Recomp, SF3comp or Spelunkomp in Settings → Arcade to join a match by its code" }
+            keyClick(Qt.Key_Return)
+            verify(findText(page, "No Engine Joins by Code", true) !== null)
+            keyClick(Qt.Key_Escape)
+            compare(root.navigations.length, 2)
+            // Gone while it is looked up: the lookup stopped.
+            arcadeBackend.codeAnswer = { state: "looking", code: "K7QM2X" }
+            keyClick(Qt.Key_Return)
+            compare(page.looking, "K7QM2X")
+            var cancels = arcadeBackend.codeCancels
+            loader.source = ""
+            tryCompare(arcadeBackend, "codeCancels", cancels + 1)
+        }
+
+        // Through the module's router: Join by Code's keys over the Arcade
+        // screen, in the layout's frame as Settings' pages are (inFrame);
+        // the match found joined by its code in its engine (Play.qml says so),
+        // the keys gone, and the game's end the list again, where it was.
+        function test_rootJoinCode() {
+            arcadeBackend.engines = { ssf2t: "cps2recomp" }
+            arcadeBackend.filterList = [onlineWithCode([])].concat(arcadeBackend.filterList)
+            var router = openRoot({ screen: "Arcade", start_filter: "online" })
+            var screen = shown(router)
+            var page = findChild(router, "pageLayer")
+            verify(screen.onCode)
+            verify(!router.inFrame)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null && page.item.objectName === "joinCode" })
+            tryVerify(function() { return findChild(page.item, "codeKeys").activeFocus })
+            verify(router.viewCovered)
+            verify(router.coverInFrame)
+            verify(router.inFrame)
+            verify(!screen.visible)
+            var typed = ["k", "7", "q", "m", "2", "x"]
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.codesLooked, ["K7QM2X"])
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X",
+                                         matches: [codeMatch("cps2recomp", "CPS-2 Recomp", "ssf2t", "Super Street Fighter II Turbo")] })
+            tryCompare(page, "item", null)
+            var play = shown(router)
+            compare(shownFile(router), "Play.qml")
+            verify(!router.inFrame)
+            verify(findText(play, "Joining match K7Q-M2X online in CPS-2 Recomp", true) !== null)
+            verify(findText(play, "Hold COIN + START to come back to OSD/OS") !== null)
+            tryCompare(play, "phase", "running", 6000)
+            compare(arcadeBackend.codesJoined, ["cps2recomp:K7QM2X"])
+            compare(appCore.added, [["com.osdos.arcade", "recent", "game:ssf2t"]])
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
+            tryCompare(router, "viewCovered", false)
+            compare(shown(router), screen)
+            verify(screen.visible)
+            tryVerify(function() { return screen.activeFocus })
+            verify(screen.onCode)
+            compare(root.backs, 0)
+            // Back from the keys: the list again.
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null })
+            tryVerify(function() { return findChild(page.item, "codeKeys").activeFocus })
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "item", null)
+            verify(!router.inFrame)
+            tryVerify(function() { return screen.activeFocus })
+            compare(root.backs, 0)
+        }
+
+        // Join by Code's keys, what is said while it is looked up, what
+        // stands in the way and the engine asked for, on each JAMMA
+        // preset's screen, upright and turned, in each Menu Layout: nothing
+        // of them crosses the layout's frame.
+        readonly property var jammaScreens: [
+            { tag: "JAMMA 720x240, 320x240, 1920x240", w: 320, h: 240, px: 1 },
+            { tag: "JAMMA 720x288, 1920x288", w: 384, h: 288, px: 1 },
+            { tag: "JAMMA 25 kHz", w: 512, h: 384, px: 1 },
+            { tag: "JAMMA 720x480i, 640x480i, 31 kHz", w: 640, h: 480, px: 2 },
+            { tag: "JAMMA 720x576i", w: 768, h: 576, px: 2 },
+            { tag: "JAMMA 240 lines turned", w: 240, h: 180, px: 1 },
+            { tag: "JAMMA 288 lines turned", w: 288, h: 216, px: 1 },
+            { tag: "JAMMA 25 kHz turned", w: 384, h: 288, px: 1 },
+            { tag: "JAMMA 480 lines turned", w: 480, h: 360, px: 1 },
+            { tag: "JAMMA 576 lines turned", w: 576, h: 432, px: 1 }
+        ]
+        // The frame a page's content stays within (tst_controllers.qml's):
+        // the content box in Standard, Camcorder's pane beside its icons,
+        // Studio Monitor's cover, Broadcast's and Flat Panel's pane.
+        function frameOf() {
+            if (root.studioLayout)
+                return root.chrome.cover
+            if (root.broadcastLayout || root.flatLayout)
+                return Qt.rect(root.paneX, root.chrome.cover.y, root.paneWidth, root.chrome.cover.height)
+            if (root.camcorderLayout)
+                return Qt.rect(root.paneX, root.contentBox.y, root.paneWidth, root.contentBox.height)
+            return root.contentBox
+        }
+        function settle(item) {
+            for (var round = 0; round < 10; round++) {
+                var pending = null
+                var find = function(i) {
+                    if (pending === null && isPolishScheduled(i))
+                        pending = i
+                    for (var c = 0; pending === null && c < i.children.length; c++)
+                        find(i.children[c])
+                }
+                find(item)
+                if (pending === null)
+                    return
+                verify(waitForItemPolished(pending))
+            }
+        }
+        // What a page draws outside the frame (tst_controllers.qml's), each
+        // as "<what> <side> by <pixels>"; a bar is the content box's.
+        function outsideFrame(page) {
+            settle(root)
+            var frame = frameOf(), out = []
+            var walk = function(item, inBar) {
+                if (!item.visible || item.opacity <= 0 || item.frameRole === "layer"
+                        || String(item).indexOf("IconColumn") === 0)
+                    return
+                inBar = inBar || ["title", "hints", "help"].indexOf(item.frameRole) >= 0
+                var text = item.contentWidth !== undefined && item.font !== undefined
+                var drawn = text ? String(item.text) !== ""
+                          : item.border !== undefined && item.radius !== undefined
+                            ? item.color.a > 0 || item.border.width > 0
+                          : item.requestPaint !== undefined
+                            || (item.sourceSize !== undefined && item.status === Image.Ready)
+                if (drawn && item.width > 0 && item.height > 0) {
+                    var w = text ? item.contentWidth : item.width
+                    var h = text ? item.contentHeight : item.height
+                    var x = !text ? 0 : item.horizontalAlignment === Text.AlignHCenter ? (item.width - w) / 2
+                          : item.horizontalAlignment === Text.AlignRight ? item.width - w : 0
+                    var y = !text ? 0 : item.verticalAlignment === Text.AlignVCenter ? (item.height - h) / 2
+                          : item.verticalAlignment === Text.AlignBottom ? item.height - h : 0
+                    var at = item.mapToItem(root, x, y)
+                    var l = at.x, t = at.y, r = at.x + w, b = at.y + h
+                    for (var a = item.parent; a && a !== root; a = a.parent) {
+                        if (!a.clip)
+                            continue
+                        var c = a.mapToItem(root, 0, 0)
+                        l = Math.max(l, c.x)
+                        t = Math.max(t, c.y)
+                        r = Math.min(r, c.x + a.width)
+                        b = Math.min(b, c.y + a.height)
+                    }
+                    var f = inBar ? root.contentBox : frame
+                    var by = { left: f.x - l, top: f.y - t, right: r - f.x - f.width, bottom: b - f.y - f.height }
+                    var name = (item.objectName || String(item).replace(/(_QML.*|\(.*)$/, ""))
+                               + (text ? " \"" + String(item.text).substring(0, 24) + "\"" : "")
+                    for (var side in by) {
+                        if (r > l && b > t && by[side] > 0.5)
+                            out.push(name + " " + side + " by " + by[side].toFixed(1))
+                    }
+                }
+                for (var i = 0; i < item.children.length; i++)
+                    walk(item.children[i], inBar)
+            }
+            walk(page, false)
+            return out
+        }
+        function test_joinCodeInFrame_data() {
+            var data = []
+            for (var s = 0; s < jammaScreens.length; s++) {
+                for (var l = 0; l < root.menuLayouts.length; l++)
+                    data.push(Object.assign({}, jammaScreens[s], { tag: jammaScreens[s].tag + ", " + root.menuLayouts[l],
+                                                                   layout: root.menuLayouts[l] }))
+            }
+            return data
+        }
+        function test_joinCodeInFrame(data) {
+            tryVerify(function() { return vcrFont.status === FontLoader.Ready })
+            root.globalFont = vcrFont.name
+            root.width = data.w
+            root.height = data.h
+            root.px = data.px
+            root.menuLayout = data.layout
+            root.framed = data.layout === "Camcorder"
+            root.setFrame([{ icon: "tv" }, { icon: "joystick" }, { icon: "gamepad" }, { icon: "gear" }], 1, false, false)
+            var look = function(what, page) { compare(outsideFrame(page).join("; "), "", what) }
+            var page = open("JoinCode.qml")
+            var keys = findChild(page, "codeKeys")
+            verify(keys.fontSize >= 6)
+            look("the keys", page)
+            // The message over the keys, not on them.
+            var message = findText(page, "Type the code the host's game shows", true)
+            verify(message.mapToItem(root, 0, message.contentHeight).y <= keys.mapToItem(root, 0, 0).y)
+            var typed = ["k", "7", "q", "m", "2", "x"]
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            look("the keys, the code typed", page)
+            keyClick(Qt.Key_Return)
+            look("looking it up", page)
+            arcadeBackend.codeLookedUp({ state: "error", code: "K7QM2X", title: "No Match With That Code",
+                                         message: "No match has the code K7Q-M2X. A code lasts 30 minutes: ask the host for the one their game shows now" })
+            look("no match", page)
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Return)
+            arcadeBackend.codeLookedUp({ state: "found", code: "K7QM2X",
+                                         matches: [codeMatch("cps2recomp", "CPS-2 Recomp", "ssf2t", "Super Street Fighter II Turbo"),
+                                                   codeMatch("sf3comp", "SF3comp", "sfiii3", "Street Fighter III 3rd Strike")] })
+            look("which engine", page)
         }
 
         // LAN Games in the tree: select joins a room at its host on the

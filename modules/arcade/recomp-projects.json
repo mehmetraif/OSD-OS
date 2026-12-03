@@ -24,6 +24,7 @@
         "name": ["--net-name", "{name}"],
         "spectators": ["--net-spectators"],
         "unlisted": true,
+        "codeLookup": true,
         "join": ["--join", "{code}"],
         "watch": ["--watch", "{code}"],
         "people": ["--net-people", "{people}"]
@@ -60,6 +61,7 @@
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
         "unlisted": true,
+        "codeLookup": true,
         "join": ["--join", "{code}"]
       },
       "lan": {
@@ -92,6 +94,7 @@
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
         "unlisted": true,
+        "codeLookup": true,
         "join": ["--join", "{code}"]
       },
       "lan": {

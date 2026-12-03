@@ -51,12 +51,16 @@ FocusScope {
     property url viewsUrl
 
     // A layer of the Root's own over the view (the Arcade's game or page,
-    // over its list): the view is kept, but not drawn, and not in the frame.
+    // over its list): the view is kept, but not drawn, and not in the frame;
+    // the layer itself is, where it says so (coverInFrame: the Arcade's code
+    // entry, a page of keys like Settings' own).
     property bool viewCovered: false
+    property bool coverInFrame: false
 
     // In the layout's frame (Main.qml) while the view shown takes its place
     // in it: a browser or a list does, a player does not.
-    readonly property bool inFrame: !viewCovered && !!internalLoader.item && internalLoader.item.inFrame === true
+    readonly property bool inFrame: viewCovered ? coverInFrame
+                                                : !!internalLoader.item && internalLoader.item.inFrame === true
 
     // The view shown, for the Root to give the keys back to.
     readonly property Item currentView: internalLoader.item

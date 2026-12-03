@@ -303,6 +303,10 @@ FocusScope {
     readonly property var filter: filters.length > 0 ? filters[Math.min(filterIndex, filters.length - 1)] : null
     readonly property string filterId: filter ? filter.id : ""
     readonly property int count: filter ? filter.count : 0
+    // Online Games' last row, Join by Code (ArcadeBackend::codeRow()), is in
+    // its count: what is said of its rooms goes by the rest (listed).
+    readonly property bool codeRow: !!filter && !!filter.codeRow
+    readonly property int listed: codeRow ? count - 1 : count
     // The game selected, by its place in the filter, and the page it is on.
     property int selected: 0
     readonly property int page: Math.floor(selected / perPage)
@@ -373,19 +377,23 @@ FocusScope {
     // read, and our own versions its rooms, and the local network's, are
     // matched against. A recomp engine's room, a match of its lobby's or a
     // game another OSD/OS announces (recompRoom: its info), is its own
-    // kind, "recomp", online or on the local network.
+    // kind, "recomp", online or on the local network. Online Games' Join by
+    // Code (onCode) is a row of rooms too, of the kind "code": its box says
+    // what it joins, how, and in which engines.
     readonly property var lobbyRoom: current && current.lobby ? current.lobby : null
     readonly property bool onRoom: !!current && current.room !== undefined
+    readonly property bool onCode: !!current && !!current.joinCode
     readonly property var roomInfo: !current ? null : current.lobby ? current.lobby : current.info ? current.info : null
     readonly property var recompRoom: onRoom && roomInfo && roomInfo.kind === "recomp" ? roomInfo : null
-    readonly property string roomKind: lobbyRoom ? "lobby" : recompRoom ? "recomp" : current && current.lan ? "lan" : "online"
+    readonly property string roomKind: onCode ? "code" : lobbyRoom ? "lobby" : recompRoom ? "recomp"
+                                       : current && current.lan ? "lan" : "online"
     readonly property bool roomFilter: filterId === "online" || filterId === "lan" || filterId === "lobby"
     readonly property var lobbyInfo: (revision, roomFilter && arcadeBackend ? arcadeBackend.lobby() : ({}))
     // What a filter says while it lists nothing (ArcadeBackend::filterStatus()):
-    // LAN Games and Online Games while no one hosts a game, Favorites and
-    // Recently Played with no game on them yet; RetroArch Lobby has the
-    // lobby's own state for it (lobbyInfo).
-    readonly property var emptyInfo: (revision, filterId !== "" && count === 0 && arcadeBackend
+    // LAN Games and Online Games while no one hosts a game (Online Games'
+    // Join by Code apart), Favorites and Recently Played with no game on
+    // them yet; RetroArch Lobby has the lobby's own state for it (lobbyInfo).
+    readonly property var emptyInfo: (revision, filterId !== "" && listed === 0 && arcadeBackend
                                       ? arcadeBackend.filterStatus(filterId) : ({}))
     // Counted up as a game's pictures come in (RetroAchievements'), so its
     // details are read again.
@@ -646,6 +654,8 @@ FocusScope {
         }
         if (onSearch)
             enterKeys("")
+        else if (onCode)
+            openCode()
         else if ((lobbyRoom && !lobbyRoom.joinable) || (recompRoom && !recompRoom.joinable))
             openRoom()
         else if (recompRoom)
@@ -659,9 +669,12 @@ FocusScope {
     }
 
     // Select held: a game's options; on a room of the lobby, or a recomp
-    // engine's, its page; on Search's own row, its keys.
+    // engine's, its page; on Search's own row, its keys; on Join by Code,
+    // the code's.
     function holdCurrent() {
-        if (lobbyRoom || recompRoom)
+        if (onCode)
+            openCode()
+        else if (lobbyRoom || recompRoom)
             openRoom()
         else if (onSearch)
             enterKeys("")
@@ -675,6 +688,10 @@ FocusScope {
             navigateTo("RecompRoom.qml", { room: current.room, lan: !!current.lan }, {})
         else
             navigateTo("Lobby.qml", { room: current.room }, {})
+    }
+    // Join by Code's keys, over the list (JoinCode.qml).
+    function openCode() {
+        navigateTo("JoinCode.qml", {}, {})
     }
 
     // Search's keys, in the picture's frame while Search is shown: as each
@@ -1115,7 +1132,7 @@ FocusScope {
         if (!orb)
             return []
         if (onRoom)
-            return roomLines.slice(0, 6).map(function(line) {
+            return roomLines.filter(function(line) { return !line.minor }).slice(0, 6).map(function(line) {
                 return { label: line.label || "", value: line.value || "", heading: false }
             })
         if (!gameBox)
@@ -1145,14 +1162,16 @@ FocusScope {
     // room of the lobby's, RetroArch Lobby's or Online Games', what the
     // lobby says of it (Rooms.about()); Search's, what to do there; the
     // lobby's why it couldn't be read, and LAN Games' why it has no game.
-    readonly property string about: recompRoom && current.lan
+    readonly property string about: onCode
+        ? [Rooms.about(roomInfo, lobbyInfo), listed === 0 ? emptyInfo.detail || "" : ""].filter(Boolean).join("\n")
+        : recompRoom && current.lan
         ? [arcadeBackend ? arcadeBackend.lanLinkWarning(current.room) : "", Rooms.about(recompRoom, lobbyInfo)]
             .filter(Boolean).join("\n")
         : roomInfo && roomKind !== "lan" ? Rooms.about(roomInfo, lobbyInfo)
         : onSearch ? (typing ? "The games found follow each letter typed: OK goes down to them, back to the list, and ◄ ► past the keys' ends go round the filters"
                              : "► or select to type what to look for: the games found follow each letter")
         : filterId === "lobby" && count === 0 ? lobbyInfo.problem || ""
-        : count === 0 && emptyInfo.detail ? emptyInfo.detail
+        : listed === 0 && emptyInfo.detail ? emptyInfo.detail
         : (current && current.lan ? [arcadeBackend ? arcadeBackend.lanLinkWarning(current.room) : "",
                                      current.detail || "",
                                      current.password ? "It has a password: select to type it and join" : ""]
@@ -1186,15 +1205,16 @@ FocusScope {
     // can't be reached, or has no room; on any other filter with nothing on
     // it, what the backend says of it (emptyInfo: on LAN Games and Online
     // Games, that the network or the lobby is being asked, can't be, or has
-    // no game of ours, or that FinalBurn Neo isn't installed; on Favorites
-    // and Recently Played, that no game is on them yet); under Search's own
-    // row, that its words find no game.
+    // no game of ours, or that FinalBurn Neo isn't installed, under its
+    // Join by Code where it has one; on Favorites and Recently Played, that
+    // no game is on them yet); under Search's own row, that its words find
+    // no game.
     readonly property bool noneFound: filterId === "search" && count === 1
     readonly property string emptyLine: noneFound ? "No Game Found"
                                         : filterId === "lobby" && count === 0 ? Rooms.emptyLine(lobbyInfo)
-                                        : count === 0 && !!emptyInfo.name ? emptyInfo.name : ""
-    // Its row: under Search's own, else the first.
-    readonly property int emptyRow: noneFound ? 1 : 0
+                                        : listed === 0 && !!emptyInfo.name ? emptyInfo.name : ""
+    // Its row: under Search's own, or Join by Code, else the first.
+    readonly property int emptyRow: noneFound || (codeRow && listed === 0) ? 1 : 0
 
     // ---
     // Search's keys, in the picture's frame while Search is shown
@@ -1271,6 +1291,8 @@ FocusScope {
             return leave
         if (onSearch)
             return leave.concat([select("SEARCH")])
+        if (onCode)
+            return leave.concat([select("TYPE CODE")])
         if (lobbyRoom)
             return leave.concat(lobbyRoom.joinable ? [select("JOIN"), { key: "HOLD", word: "DETAILS" }]
                                                    : [select("DETAILS")])

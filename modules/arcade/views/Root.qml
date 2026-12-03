@@ -68,8 +68,12 @@ ModuleRouter {
     // or the loading screen of a game played from it (playing) covers it
     // (viewCovered), which is then neither drawn nor in the frame. On a
     // monitor turned on its side the Arcade screen is taller than the stage
-    // the loading screen fills, and would show round it.
+    // the loading screen fills, and would show round it. A page over the
+    // list that is a page of keys, as Settings' are (Join by Code's,
+    // JoinCode.qml), is in the frame itself (coverInFrame), but under a
+    // game's screen.
     viewCovered: !!playLayer.item || !!pageLayer.item || playing !== null
+    coverInFrame: !playLayer.item && playing === null && !!pageLayer.item && pageLayer.item.inFrame === true
 
     // What stands in the way of the games (ArcadeBackend's problem), the
     // folder they go in, whether it can be read and whether they are being
@@ -134,7 +138,9 @@ ModuleRouter {
     // the lobby ({ room }) or hosts the game ({ hosting: true }) instead, of
     // the local network with lan too, with netplayPassword, which is then
     // forgotten. A recomp engine's room ({ room, engine, watch }) is joined
-    // or watched the same way: the backend knows it by its id. False, with arcadeBackend.lastError(), when it couldn't be
+    // or watched the same way: the backend knows it by its id; a recomp
+    // engine's match found by its code ({ code, engine }: Join by Code's),
+    // by that code. False, with arcadeBackend.lastError(), when it couldn't be
     // started: a game that never started, or was canceled before, isn't put
     // there (a LAN game joined is, as its host is asked for the ports: it
     // starts on the answer, or is said to have ended).
@@ -144,7 +150,8 @@ ModuleRouter {
         var lan = !!online && !!online.lan
         var password = netplayPassword
         netplayPassword = ""
-        var started = online && online.room !== undefined
+        var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
+                    : online && online.room !== undefined
                       ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
                              : arcadeBackend.joinRoom(online.room, password))
                     : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set, password)
@@ -192,13 +199,14 @@ ModuleRouter {
         if (playLayer.item)
             root.changeWindow(playLayer, "", {})
     }
-    // Game Details and a room's page over the list too (pageLayer): back
-    // from one is the list as it was left, at once, rather than
-    // made again from nothing, its rows, its dialogs and, in the Orb look,
-    // its 3D scene. The list rests under a page as it does under a game's
-    // screen: it is not drawn, and the keys are the page's.
+    // Game Details, a room's page and Join by Code's keys over the list too
+    // (pageLayer): back from one is the list as it was left, at once, rather
+    // than made again from nothing, its rows, its dialogs and, in the Orb
+    // look, its 3D scene. The list rests under a page as it does under a
+    // game's screen: it is not drawn, and the keys are the page's.
     function overList(path) {
         return path === "Details.qml" || path === "Lobby.qml" || path === "RecompRoom.qml"
+               || path === "JoinCode.qml"
     }
     function openPage(path, params) {
         root.changeWindow(pageLayer, Qt.resolvedUrl(path), { "navParams": params || {} })
@@ -207,12 +215,14 @@ ModuleRouter {
         if (pageLayer.item)
             root.changeWindow(pageLayer, "", {})
     }
-    // The keys to what is in front: a page over the list, else the list. As
-    // a layer's view goes (its onItemChanged), not as it is asked to: with a
-    // window transition on, root.changeWindow() makes the change a moment
-    // later, and the keys given back before it would be the view's that goes.
+    // The keys to what is in front: a game's screen, or while a game from
+    // the list runs, the keys kept from it (keyCatcher); else a page over the
+    // list, else the list. As a layer's view goes (its onItemChanged), not as
+    // it is asked to: with a window transition on, root.changeWindow() makes
+    // the change a moment later, and the keys given back before it would be
+    // the view's that goes.
     function focusFront() {
-        var front = pageLayer.item || currentView
+        var front = playLayer.item || (playing !== null ? keyCatcher : null) || pageLayer.item || currentView
         if (front)
             front.forceActiveFocus()
     }
@@ -325,9 +335,15 @@ ModuleRouter {
             target: pageLayer.item
             ignoreUnknownSignals: true
             function onNavigateTo(path, params) {
-                if (path === "Play.qml" && params && params.game)
+                // Join by Code's page goes once its match is chosen: the
+                // game's end is the list again, the code being good for that
+                // one match.
+                if (path === "Play.qml" && params && params.game) {
+                    var codePage = !!params.online && !!params.online.code
                     moduleRoot.playGame(params)
-                else if (path === "Account.qml")
+                    if (codePage)
+                        moduleRoot.closePage()
+                } else if (path === "Account.qml")
                     moduleRoot.openPage(path, params)
             }
             // A page opened from another over the list (Game Details'

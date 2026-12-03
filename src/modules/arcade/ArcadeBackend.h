@@ -457,9 +457,46 @@ public:
     // id, or LAN Games' (lan), as its row's info has it; {} for one no longer
     // listed.
     Q_INVOKABLE QVariantMap recompRoom(int id, bool lan) const;
-    // Where an engine's lobby is read: its project's service, or a
-    // stand-in's (a test's, or OSDOS_<pins>_ONLINE_URL's).
+    // Where an engine's lobby is read, and a code looked up: its project's
+    // service, or a stand-in's (a test's, or OSDOS_<pins>_ONLINE_URL's).
     void setRecompService(const QString &engine, const QUrl &url);
+    // Online Games' last row, Join by Code, after every room (filterRooms(),
+    // filters() and the tree's roomEntries(), not rooms()): a recomp
+    // engine's match out of its lobby (one hosted with Host Password, or
+    // with --host alone), joined by the code its host's game shows. There
+    // with Online Play on while an engine installed here asks its service
+    // which game a code is (recompnet::joinsByCode()): codeEngines(), their
+    // names in the projects' order. Its row is { set "", name, room
+    // (kJoinByCodeRoom, kept as the rooms come and go), joinCode true, info
+    // { kind "code", engines } }.
+    static constexpr int kJoinByCodeRoom = kRecompRoomBase - 1;
+    Q_INVOKABLE QStringList codeEngines() const;
+    // A code typed there looked up (recompnet::typedCode(): in capitals, its
+    // dashes and spaces left out): GET <service>/v1/code/<CODE> of each of
+    // those engines' services, asked as its lobby is (no name, no account,
+    // no cookie; an answer of a megabyte at most), with Online Play on
+    // alone. Returned at once: { state "looking", code } while they are
+    // asked; else { state "error", title, message }: Online Play off, no
+    // engine installed that joins by code, or not a code. codeLookedUp()
+    // then says what they answered: { state "found", code, matches: [{
+    // engine, core (its project's name), title, set, version, players }] },
+    // a match for each engine whose service knows the code and whose match
+    // can be joined from here (the protocol and the version installed here,
+    // a game of the folder whose set passed the engine's check); else {
+    // state "error", code, title, message }: no match with the code, one of
+    // another version (both said), of a game not in the folder (named), one
+    // its service won't let join (full, under way: its own words), or no
+    // service reached. One at a time: another, or cancelCodeLookup(), drops
+    // the one under way, whose answers then go nowhere; Online Play turned
+    // off drops it too.
+    Q_INVOKABLE QVariantMap lookUpCode(const QString &typed);
+    Q_INVOKABLE void cancelCodeLookup();
+    // A match the last lookup found, joined in its engine's program as a
+    // listed match is (joinRoom(): its --join with the code, the name Online
+    // Name has and the people at this machine): finished() when it ends;
+    // false, with lastError(), for an engine or a code the lookup didn't
+    // find, Online Play off, or a game that couldn't be started.
+    Q_INVOKABLE bool joinCode(const QString &engine, const QString &code);
     // The engine a game is played in over the network (lan: on the local
     // network), for the Play screen and the game's options: the recomp
     // engine it plays in (engineOf()) where that project plays so
@@ -869,6 +906,8 @@ signals:
     void statusIconsChanged();
     void roomsChanged();
     void lanRoomsChanged();
+    // What the services answered to a code (lookUpCode()).
+    void codeLookedUp(const QVariantMap &result);
     void fbneoChanged();
     // The download's progress, apart: what the page reads of the rest
     // (fbneoInfo()) isn't read again with each step of it.
@@ -1361,6 +1400,17 @@ private:
     // An engine's lobby forgotten, the read under way stopped (Online Play
     // off, the engine taken away).
     void forgetRecompLobby(RecompEngine &engine);
+    // Online Games' Join by Code row (kJoinByCodeRoom) as filterRooms()
+    // lists it; nothing where it isn't offered (codeEngines() none, Online
+    // Play off).
+    std::optional<QVariantMap> codeRow() const;
+    // An engine's service's answer to the code looked up (lookUpCode()),
+    // taken into m_codeLookup; once every service has answered, what they
+    // said (codeLookedUp()).
+    void takeCodeAnswer(const QString &engine, QNetworkReply *reply);
+    QVariantMap codeVerdict() const;
+    // The lookup under way dropped, its requests stopped (cancelCodeLookup()).
+    void dropCodeLookup();
     // Our own RetroArch's version (`retroarch --version`, RetroArch.app's
     // from its bundle) and FinalBurn Neo core's (a copy of the app run with
     // --core-info), each read again once its file is another, none given
@@ -1538,6 +1588,22 @@ private:
     };
     // The next recomp room's id (kRecompRoomBase and up).
     int m_recompNextRoom = kRecompRoomBase;
+    // A code looked up (lookUpCode()): the code, the services asked that
+    // haven't answered yet (by engine id), and what those that have said:
+    // the matches that can be joined from here (found: { engine, core,
+    // title, set, version, players }), and why another can't (refusals: {
+    // kind ("version", "game", "service"), title, message }), each service
+    // that doesn't know the code (unknown), and each that couldn't be
+    // reached (unreached: why). Kept once answered, for joinCode().
+    struct CodeLookup {
+        QString code;
+        QHash<QString, QNetworkReply *> replies;
+        QVariantList found;
+        QList<QVariantMap> refusals;
+        QStringList unknown;
+        QStringList unreached;
+    };
+    CodeLookup m_codeLookup;
     // A recomp game played over the network: how (none for one played
     // here alone).
     std::optional<recompnet::Way> m_playingRecompNet;

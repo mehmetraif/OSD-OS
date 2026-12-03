@@ -68,6 +68,63 @@ QString spacedCode(const QString &code) {
     return code.size() == kCodeLength ? code.left(3) + QLatin1Char('-') + code.mid(3) : code;
 }
 
+QString typedCode(const QString &typed) {
+    QString code = typed.toUpper();
+    code.remove(QLatin1Char('-'));
+    code.remove(QLatin1Char(' '));
+    return isCode(code) ? code : QString();
+}
+
+QUrl codeUrl(const QString &service, const QString &code) {
+    const QUrl base(service);
+    if (!isCode(code) || !base.isValid() || base.host().isEmpty()
+        || (base.scheme() != QLatin1String("https") && base.scheme() != QLatin1String("http")))
+        return QUrl();
+    QUrl url = base;
+    QString path = url.path();
+    while (path.endsWith(QLatin1Char('/')))
+        path.chop(1);
+    url.setPath(path + QStringLiteral("/v1/code/") + code);
+    url.setQuery(QString());
+    return url;
+}
+
+std::optional<CodeMatch> readCodeAnswer(const QByteArray &json, QString *error) {
+    QJsonParseError parse{};
+    const QJsonDocument document = QJsonDocument::fromJson(json, &parse);
+    if (parse.error != QJsonParseError::NoError || !document.isObject()) {
+        if (error)
+            *error = QStringLiteral("its answer isn't a match's");
+        return std::nullopt;
+    }
+    const QJsonObject o = document.object();
+    CodeMatch match;
+    match.game = o.value(QLatin1String("game")).toString();
+    if (!isWord(match.game, true)) {
+        if (error)
+            *error = QStringLiteral("its answer names no game");
+        return std::nullopt;
+    }
+    match.title = printable(o.value(QLatin1String("title")).toString(), kMostText);
+    if (match.title.isEmpty())
+        match.title = match.game;
+    match.version = printable(o.value(QLatin1String("version")).toString(), 32);
+    match.protocol = o.value(QLatin1String("protocol")).toInt();
+    match.players = std::clamp(o.value(QLatin1String("players")).toInt(), 0, 8);
+    if (error)
+        error->clear();
+    return match;
+}
+
+QString serviceError(const QByteArray &json) {
+    const QJsonDocument document = QJsonDocument::fromJson(json);
+    return document.isObject() ? printable(document.object().value(QLatin1String("error")).toString(), 120) : QString();
+}
+
+bool joinsByCode(const recomp::Project &project) {
+    return project.onlineCodeLookup && playsOnline(project);
+}
+
 QList<Match> readLobby(const QByteArray &json, QString *error) {
     QList<Match> matches;
     QJsonParseError parse{};

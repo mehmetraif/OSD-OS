@@ -200,9 +200,9 @@ Games on the local network play on a core OSD/OS builds for them: `osdos_lan_lib
 
 **Settings → Arcade → Online Play**, **On**, plays the games FinalBurn Neo has with others over the internet, through RetroArch's netplay and its lobby (lobby.libretro.com). The Arcade screen's **Playable Online** filter lists those games of yours.
 
-- **Joining**: **Online Games** lists the games hosted in the lobby that you have, each with who hosts it and where. Select joins one. A game with a password has a lock, and select asks for its password first ([Passwords](#passwords)).
+- **Joining**: **Online Games** lists the games hosted in the lobby that you have, each with who hosts it and where. Select joins one. A game with a password has a lock, and select asks for its password first ([Passwords](#passwords)). With a recomp engine installed, **Join by Code** is its last row, after every room ([Join by Code](#join-by-code)).
 - **Hosting**: **Host Online Game**, in a game's options, puts the game in the lobby under your name. It goes through the **Relay Server** chosen, so that no router has to let anyone in, and OSD/OS has RetroArch ask the router to open no port. The players join through the relay, but the lobby is public, and it lists the room with your connection's public address, the one RetroArch announced it from.
-- **The whole lobby**: **RetroArch Lobby** lists every game hosted there, of every core. A lock marks one with a password, ▶ any other you can join. It is a filter of the Arcade screen, and the last line of Online Games in the tree.
+- **The whole lobby**: **RetroArch Lobby** lists every game hosted there, of every core. A lock marks one with a password, ▶ any other you can join. It is a filter of the Arcade screen, and in the tree a line of Online Games after its rooms, followed only by **Join by Code** where that is there.
 - **A room's page** has what the lobby says of it, with ✓ on the core and versions that are yours. Select opens it in the tree; on the Arcade screen, select held does, or select on a room you can't join. **Join** comes first on it.
 - **Read again**: the lobby is read as Arcade opens, and every 20 seconds while it is shown.
 
@@ -238,18 +238,37 @@ A game that plays in [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Ar
 | **Joined** | By the match's code, which OSD/OS gives the program | At the host's address and port |
 | **Watched** | A match under way, in CPS-2 Recomp | A game under way, in CPS-2 Recomp |
 | **Players** | Two, a machine each; in CPS-2 Recomp's games of three or four players, as many as the host's game is set for, one or two at a machine by its controllers | The same |
-| **Password** | **Host Password** hosts the match out of the lobby instead | None |
+| **Password** | **Host Password** hosts the match out of the lobby instead, joined with **Join by Code** | None |
 
 - **The engine's mark.** Every row of Online Games and LAN Games starts with its engine's mark: `[RA]` for RetroArch's rooms, `[CPS2R]` for CPS-2 Recomp's, `[SF3C]` for SF3comp's and `[SPLK]` for Spelunkomp's. The room's page, and the box on the Arcade screen, name the engine in full. **RetroArch Lobby** stays RetroArch's own and lists no recomp game.
 - **What is listed.** A match is listed when you have its game, the game's set passed the engine's check, and your engine is the version of the match's host, as the two programs play only with the same version. On the local network a game of another version is listed with the reason it can't be joined.
 - **Joining.** Select joins a match. A match already under way shows **WATCH** where its engine lets others watch (CPS-2 Recomp): select watches it. Select held on the Arcade screen, or right in the tree, opens the room's page: its game and file, its engine, its code online or its host's address and port on the local network, its version against yours, its players, whether it is under way, and whether it can be joined and why not.
 - **Hosting online.** **Host Online Game** starts the game's program as a public host, listed in the project's lobby under your **Online Name**, so it appears in every OSD/OS's Online Games and in the project's own launcher. CPS-2 Recomp's host lets others watch, as its launcher does.
-- **Host Password.** The recomp engines take no password. With one set, **Host Online Game** hosts the match out of the lobby instead: only those given the code the game shows on screen can join it, from the project's own launcher. The password itself goes nowhere. A game that can't be hosted that way says `Host Password: Can't Take One`. On the local network a recomp game takes no password.
+- **Host Password.** The recomp engines take no password. With one set, **Host Online Game** hosts the match out of the lobby instead: only those given the code the game shows on screen can join it, with [Join by Code](#join-by-code) on another OSD/OS or from the project's own launcher. The password itself goes nowhere. A game that can't be hosted that way says `Host Password: Can't Take One`. On the local network a recomp game takes no password.
 - **On the local network.** **Host LAN Game** starts the game's program at UDP port 7845, without the project's service. The program tells the network nothing of its game, so OSD/OS answers for it while it runs: every OSD/OS whose LAN Games asks the network hears the game, who hosts it and its version. OSD/OS answers at its own port (UDP 55436), never at RetroArch's (55435), so RetroArch's own LAN list on another machine never lists a game it couldn't join, and a RetroArch game hosted on the same machine is never in the way: one game runs at a time. The answering stops as the game ends.
 - **Firewall.** On the OSD/OS image the [firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall) lets in UDP 7845 and 55436 from the home network's addresses alone, as it does every LAN game. The program asks the router to open no port on the local network.
 - **The name.** The others see your **Online Name**. Unset, a recomp game online goes under no name, and on the local network under the device's name. OSD/OS never sends an account's name or an email.
 - **Coming back.** Hold Coin and Start for two seconds, as in any recomp game; a tap opens the game's own menu.
-- **What OSD/OS asks the services.** With Online Play on, and only then, OSD/OS asks each installed engine's service for its lobby's list of matches, as it reads RetroArch's lobby: as Arcade opens and every 20 seconds while Online Games or a room's page is shown. The request names only the protocol the pinned version speaks. The program itself, once it hosts or joins, talks to its service as it always does.
+- **What OSD/OS asks the services.** With Online Play on, and only then, OSD/OS asks each installed engine's service for its lobby's list of matches, as it reads RetroArch's lobby: as Arcade opens and every 20 seconds while Online Games or a room's page is shown. The request names only the protocol the pinned version speaks. **Join by Code** asks the same services which match a code is for, and names only the code. Neither sends a name, an account or a cookie, and an answer larger than 1 MB is not read. The program itself, once it hosts or joins, talks to its service as it always does.
+
+### Join by Code
+
+A match hosted with **Host Password** is left out of its engine's lobby, so it is not in Online Games. Its host's game shows a code on screen instead, and **Join by Code** joins the match with that code.
+
+- **Where it is.** **Join by Code** is the last row of **Online Games**, after every room, on the Arcade screen (both looks) and in the tree. It is there while Online Play is on and at least one installed engine joins by code: CPS-2 Recomp, SF3comp and Spelunkomp all do. On the Arcade screen its box says, a short line each, that it joins a match out of the lobby (a Host Password one, say), that the code comes from the host's screen, that it is 6 letters and digits such as `K7Q-M2X` with the dash optional, which of your engines take one, and that the game must be in your library and pass its set check. The help line says the same in full, and the hint bar shows **TYPE CODE**.
+- **Typing the code.** Select opens the code's keys, in the Menu Layout's frame: the code's own letters and digits, eight to a row, then **DEL** and **OK**. The arrows move the box and select types the key in it, so a remote or a pad types the code on its own. A keyboard types straight in, in capitals; a dash or a space is left out, and so are the characters a code never has (0, 1, I, L and O). The code shows as the host's game shows it, `K7Q-M2X`. **OK** takes it once all six are typed, and back returns to the list.
+- **Looking it up.** **OK** asks each installed engine's service which match the code is for, the screen saying `Looking up K7Q-M2X…` meanwhile; back stops it. The match is joined when the service knows the code, the game is in your library and passed that engine's set check, and your engine is the host's version. It is then joined as a listed match is: in its engine's program, by its code, under your **Online Name**, with the players at this machine in a game of more than two, and Coin and Start held to come back. When more than one engine's service knows the code, OSD/OS asks which engine to join it in.
+- **When it can't be joined.** The standard window says why, and back from it returns to the code as typed:
+
+| Title | When |
+|---|---|
+| **No Match With That Code** | No installed engine's service knows the code. A code lasts 30 minutes, so ask the host for the one their game shows now |
+| **Game Not in Your Library** | The match is of a game you don't have, or whose set hasn't passed the engine's check. The window names the game |
+| **Another Version** | The host's engine is another version than yours, or speaks another protocol. The window names both versions |
+| **Match Can't Be Joined** | The service refuses it, in its own words (the match is full or already under way) |
+| **Online Play Is Off** | Settings → Arcade → Online Play is off; nothing is asked |
+| **No Engine Joins by Code** | No engine that joins by code is installed; the window names those you can install |
+| **Service Not Reachable** | No service could be asked, with each one's reason |
 
 ## Passwords
 

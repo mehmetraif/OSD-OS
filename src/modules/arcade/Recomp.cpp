@@ -113,6 +113,7 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.onlineWatch = stringsOf(netplay.value(QLatin1String("watch")));
         p.people = stringsOf(netplay.value(QLatin1String("people")));
         p.onlineUnlisted = netplay.value(QLatin1String("unlisted")).toBool();
+        p.onlineCodeLookup = netplay.value(QLatin1String("codeLookup")).toBool();
         const QJsonObject lan = o.value(QLatin1String("lan")).toObject();
         p.lanPort = lan.value(QLatin1String("port")).toInt();
         p.lanHost = stringsOf(lan.value(QLatin1String("host")));
