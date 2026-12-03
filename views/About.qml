@@ -145,6 +145,14 @@ FocusScope {
                        + " libretro's build server, buildbot.libretro.com"
                        + " • Free to use and share, never to sell; no ROMs come with it • {select}"
                        + " The license's text" },
+        { key: "recompbsd", label: "CPS-2 Recomp BSD", value: "GPL v3", license: "LICENSE",
+          licenseName: "GNU General Public License, version 3",
+          description: "On FreeBSD and OpenBSD, OSD/OS's package brings CPS-2 Recomp's game programs itself, built"
+                       + " from its source, github.com/tmcleroy/cps2recomp, with none of a game's code in them: they"
+                       + " play a player's own sets in its interpreters, more slowly than its releases • Free software"
+                       + " under the GNU General Public License, version 3, changed for the two systems in OSD/OS's"
+                       + " source (scripts/cps2recomp-bsd.patch) • Built in, with their notices beside the programs:"
+                       + " FAAC (LGPL v2.1), MAME's CPS-2 cipher and ymfm (BSD) • {select} The license's text" },
         { key: "openhi2txt", label: "openhi2txt", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
           description: "Reads MAME's high score files into the High Scores tables, by inigomonyota,"

@@ -734,6 +734,10 @@ mame galaga \
 
 Everything else is MAME's own settings: `/etc/mame/mame.ini` on the image, or a `mame.ini` of your own in `~/.mame`. A MAME of your own with its folders beside it runs in its own folder instead, and reads the `mame.ini` there.
 
+## CPS-2 Recomp on FreeBSD and OpenBSD
+
+On FreeBSD and OpenBSD, for which CPS-2 Recomp publishes no release, OSD/OS's package brings its own build of CPS-2 Recomp's game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them, which plays the same sets in the port's interpreters, more slowly than the release programs do elsewhere; whether it stays in step online with the release builds on other systems is still to be tested.
+
 ## Troubleshooting
 
 The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#arcade) page has the messages of a list that can't be read and of a game that can't start. These are the others:

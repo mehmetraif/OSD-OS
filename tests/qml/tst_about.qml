@@ -191,7 +191,7 @@ StandInRoot {
             compare(labels.slice(0, 2), ["Build", "Developer"])
             var at = labels.indexOf("# Arcade")
             verify(at > labels.indexOf("Data"))
-            compare(labels.slice(at + 1), ["MAME", "RetroArch", "FinalBurn Neo", "openhi2txt", "hi2txt", "RapidXML",
+            compare(labels.slice(at + 1), ["MAME", "RetroArch", "FinalBurn Neo", "CPS-2 Recomp BSD", "openhi2txt", "hi2txt", "RapidXML",
                                            "minizip, zlib", "LZMA SDK", "SDL 3", "Switchres", "RetroAchievements",
                                            "Online Play", "progetto-SNAPS", "ArcadeDB"])
             downTo(page, "Data")

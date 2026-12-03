@@ -4,9 +4,12 @@ name: OpenBSD build
 # makes OSD/OS's OpenBSD package (scripts/bsd-package.sh), with FinalBurn
 # Neo's core built from its source (scripts/build-fbneo.sh), which neither
 # libretro nor OpenBSD's packages build, and OSD/OS's own for CV1000 games on
-# the local network (scripts/build-fbneo-lan.sh). The package is then
-# installed in the same machine as a user installs it, the cores loaded from
-# it and the app started from it, and removed again. It is uploaded as the artifact
+# the local network (scripts/build-fbneo-lan.sh), and with CPS-2 Recomp's
+# game programs built from its source with no game code
+# (scripts/build-cps2recomp.sh), for want of an OpenBSD release of its. The
+# package is then installed in the same machine as a user installs it, the
+# cores loaded from it, CPS-2 Recomp's programs and the app started from it,
+# and removed again. It is uploaded as the artifact
 # osdos-openbsd-amd64; the release workflow calls this one for the tag and
 # publishes it. GitHub has no OpenBSD runners: the job starts an OpenBSD
 # virtual machine on a Linux runner, with the repository copied into it and
@@ -41,6 +44,8 @@ on:
       - 'scripts/build-fbneo-lan.sh'
       - 'scripts/fbneo-make.sh'
       - 'scripts/fbneo-lan.patch'
+      - 'scripts/build-cps2recomp.sh'
+      - 'scripts/cps2recomp-bsd.patch'
       - 'scripts/engines.env'
       - 'scripts/bsd-package.sh'
       - 'scripts/bsd-ci.sh'
@@ -98,13 +103,38 @@ jobs:
         if: steps.fbneo.outputs.cache-hit != 'true'
         run: bash scripts/build-fbneo-cores.sh download
 
+      # CPS-2 Recomp's game programs take longer to build than the app too:
+      # kept from a run before for the same version, commit, release, script
+      # and patch.
+      - name: CPS-2 Recomp's version
+        id: recomp
+        run: |
+          . scripts/engines.env
+          echo "key=cps2recomp-openbsd-$OPENBSD_RELEASE-$RECOMP_VERSION-$RECOMP_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Restore CPS-2 Recomp's programs
+        id: recomp-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cps2recomp
+          key: ${{ steps.recomp.outputs.key }}-${{ hashFiles('scripts/build-cps2recomp.sh', 'scripts/cps2recomp-bsd.patch') }}
+
+      # The tag scripts/engines.env names, checked to be its commit, and the
+      # FAAC archive its build compiles in, checked against its SHA-256.
+      - name: Download CPS-2 Recomp's source
+        if: steps.recomp-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-cps2recomp.sh download
+
       # The packages: Qt 6 with its QML, SVG and shader tools, SDL2
       # (gamepads), minizip (High Scores' tables, FinalBurn Neo's download),
-      # mpv (the package depends on it), GNU make for FinalBurn Neo, and what
+      # mpv (the package depends on it), GNU make for FinalBurn Neo, SDL 3,
+      # Python 3 and ccache for CPS-2 Recomp's programs and curl, which they
+      # ask its online service with (the package depends on both), and what
       # the tests run with (bash, Lua). The TLS library is the system's
       # LibreSSL; pkg-config is in the base system. Then scripts/bsd-ci.sh,
       # which the FreeBSD build runs too: the build, the tests, the cores,
-      # the package, and the package installed, tried and removed.
+      # CPS-2 Recomp's programs, the package, and the package installed,
+      # tried and removed.
       - name: Build, test and package in an OpenBSD VM
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
@@ -115,7 +145,7 @@ jobs:
           copyback: true
           prepare: |
             pkg_add -I cmake ninja bash lua%5.4 gmake \
-              qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv
+              qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv sdl3 python%3 ccache curl
           run: bash scripts/bsd-ci.sh "$VERSION"
 
       # The package's file, named by its version (pkg_add takes a package's
@@ -134,6 +164,13 @@ jobs:
         with:
           path: fbneo
           key: ${{ steps.fbneo.outputs.cache-primary-key }}
+
+      - name: Keep CPS-2 Recomp's programs
+        if: always() && steps.recomp-cache.outputs.cache-hit != 'true' && hashFiles('cps2recomp/share/osdos/cps2recomp/SOURCE.txt') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cps2recomp
+          key: ${{ steps.recomp-cache.outputs.cache-primary-key }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

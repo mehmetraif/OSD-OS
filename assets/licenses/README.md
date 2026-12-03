@@ -59,3 +59,19 @@ in `share/osdos/sdl3/licenses.txt`.
 
 FinalBurn Neo's licence comes with the core: on the OSD/OS image, or
 downloaded with it from Settings → Arcade → FinalBurn Neo.
+
+The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
+(GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from
+https://github.com/tmcleroy/cps2recomp at the tag and commit
+`scripts/engines.env` names, with none of a game's code in them (its
+`NO_GAME_CODE` build: they play a player's own sets in its interpreters) and
+without its launcher. They are a modified CPS-2 Recomp:
+`scripts/cps2recomp-bsd.patch` in OSD/OS's source changes it before the build
+so that it builds and runs on the two systems, and its header lists the
+changes. Beside them, in `share/osdos/cps2recomp/`, are its licence
+(`LICENSE.txt`), its `THIRD_PARTY_NOTICES.md`, the licences of the code built
+into them (`licenses/`: FAAC's LGPL v2.1, from
+https://github.com/knik0/faac's 2.2 release; minih264's and minimp4's CC0;
+stb_vorbis' and dr_libs' public domain or MIT; MAME's CPS-2 cipher and ymfm
+under the BSD-3-Clause licence, in the notices), the patch, and `SOURCE.txt`,
+which names the tag, the commit and the patch.
