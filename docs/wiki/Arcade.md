@@ -169,7 +169,7 @@ On a CRT, move each side to where the tube's edge cuts the picture off.
 |---|---|
 | **All Games** | Every game, by name. Always there |
 | **Favorites**, **Recently Played** | The favorites, by name; the games played last, up to 30 |
-| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby and the recomp engines' lobbies, that you have, each marked with its engine (`[RA]`, `[CPS2R]`...). Select joins one. With none, it says why |
+| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby and the recomp engines' lobbies, that you have, each marked with its engine (`[RA]`, `[CPS2R]`...). Select joins one. With none, it says why. Online Games ends with **Join by Code**, which joins a recomp engine's match out of its lobby by its code |
 | **RetroArch Lobby** | With **Online Play** on: every game hosted in RetroArch's lobby |
 | **RetroAchievements** | With **Online High Scores** on and a Web API key: the games RetroAchievements has achievements or a leaderboard for that play in FinalBurn Neo |
 | **Playable Online** | With **Online Play** on: the games FinalBurn Neo has that your machine has the memory to host, and the recomp engines' games |
@@ -564,7 +564,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
 - On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
 - Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
-- **Online Play** and **LAN Play** play its games in its own program: its matches are listed in **Online Games** and **LAN Games** with its mark, and **Host Online Game** and **Host LAN Game** host one ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
+- **Online Play** and **LAN Play** play its games in its own program: its matches are listed in **Online Games** and **LAN Games** with its mark, **Join by Code** joins one hosted out of its lobby, and **Host Online Game** and **Host LAN Game** host one ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
 
 ### On FreeBSD and OpenBSD
 
@@ -597,7 +597,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 - **LAN Play**: up to six players across the machines of your network, with no internet.
 - **Online Play**: through RetroArch's lobby and a relay, or a recomp engine's own lobby and service.
-- **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
+- **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Join by Code**, Online Games' last row, joins a recomp engine's match out of its lobby by the code its host's game shows ([Join by Code](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#join-by-code)). **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
 - A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
 
