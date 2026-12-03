@@ -126,7 +126,9 @@ ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project
     // folder the launcher is in goes into place: the release's folder, or
     // for macOS the archive's top, the app in it. Its user folder and
     // portable.txt are the player's and stay as an update replaces the
-    // rest, as its own launcher's updates keep them.
+    // rest, as its own launcher's updates keep them, and so do the copies of
+    // sets OSD/OS has made for its programs (recomp::copiesFolder()), which
+    // the next check takes away where the new version doesn't need them.
     Source source;
     source.name = project.name;
     source.version = project.version;
@@ -137,7 +139,7 @@ ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project
     source.sha256 = recomp::sha256Of(project, system);
     source.program = recomp::archiveProgram(project, system);
     source.target = recomp::installFolder(project, dataRoot);
-    source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt") };
+    source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt"), QStringLiteral("sets") };
     source.touch = { QStringLiteral("portable.txt") };
     // Some 240 MB for Linux on arm64; room for the others to grow.
     source.archiveMaxBytes = qint64(1024) * 1024 * 1024;

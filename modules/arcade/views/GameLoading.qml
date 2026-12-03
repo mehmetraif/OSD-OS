@@ -9,7 +9,10 @@ import Components
 // bar, and across the middle the game's name, what its name has in brackets
 // on a line of its own, LOADING... two lines below, and under that how to
 // come back where Start Info Screen says it. Nothing on it moves, as only one
-// frame of it is seen there; it stays up until the game ends.
+// frame of it is seen there; it stays up until the game ends. Before a game
+// whose engine needs its set unpacked first (ArcadeBackend's preparing: a
+// .7z set in SF3comp, the first time), a line under LOADING... says so while
+// it is, with the menus still on the screen.
 //
 //     GameLoading {
 //         anchors.fill: parent
@@ -25,6 +28,8 @@ Item {
     // Under LOADING..., smaller, line by line: how to come back; "" for
     // nothing.
     property string note: ""
+    // What the game waits on before it starts; "" for nothing.
+    readonly property string wait: arcadeBackend ? arcadeBackend.preparing || "" : ""
 
     // The name, which may take two lines, and what it has in brackets after
     // it (MAME's "(World 910522)", a room's host), on a line of its own.
@@ -90,6 +95,18 @@ Item {
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
             font.pixelSize: root.sh * 0.05 //24
+        }
+        Text {
+            visible: loading.wait !== ""
+            width: parent.width
+            text: loading.wait
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            font.pixelSize: root.sh * 0.0375 //18
+            wrapMode: Text.WordWrap
         }
     }
     Text {

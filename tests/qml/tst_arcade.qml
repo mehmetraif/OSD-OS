@@ -108,6 +108,9 @@ StandInRoot {
         property bool folderReadable: true
         property bool playResult: true
         property string error: ""
+        // What a game waits on before it starts (a set unpacked for its
+        // engine).
+        property string preparing: ""
         property var started: []
         property var credited: []
         property var entries: ({})
@@ -589,6 +592,7 @@ StandInRoot {
             arcadeBackend.folderReadable = true
             arcadeBackend.playResult = true
             arcadeBackend.error = ""
+            arcadeBackend.preparing = ""
             arcadeBackend.started = []
             arcadeBackend.entries = {
                 "top": [{ name: "Recently Played", path: "recent", isFolder: true },
@@ -4162,6 +4166,30 @@ StandInRoot {
             arcadeBackend.recompWay = "hold"
             arcadeBackend.engines = {}
             moduleRoot.credits = 0
+        }
+
+        // A game whose set its engine needs unpacked first (a .7z in
+        // SF3comp, the first time): the loading screen says so under
+        // LOADING... while it is, how to come back still under it, and no
+        // more once it is done.
+        function test_playPreparing() {
+            moduleRoot.screen = "Arcade"
+            arcadeBackend.engines = { sf2: "sf3comp" }
+            var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            var line = "Unpacking the set for SF3comp, the first time only"
+            keyClick(Qt.Key_Space)
+            tryCompare(play, "phase", "running")
+            var loading = findChild(play, "gameLoading")
+            compare(findText(loading, line, true), null)
+            arcadeBackend.preparing = line
+            verify(loading.visible)
+            verify(findText(loading, "Loading...", true) !== null)
+            verify(findText(loading, line, true) !== null)
+            verify(findText(loading, "Hold COIN + START to come back to OSD/OS", false) !== null)
+            arcadeBackend.preparing = ""
+            compare(findText(loading, line, true), null)
+            verify(loading.visible)
+            arcadeBackend.engines = {}
         }
 
         // From the Arcade screen: the credits going in, COIN for another and

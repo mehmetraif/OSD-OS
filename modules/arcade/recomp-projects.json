@@ -36,6 +36,7 @@
       "app": "SF3comp",
       "launcher": "sf3comp-launcher",
       "romOption": "--rom",
+      "romFormats": ["zip", "folder"],
       "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
       "dataFolders": ["saves"],
       "sets": "sf3comp-sets.json",

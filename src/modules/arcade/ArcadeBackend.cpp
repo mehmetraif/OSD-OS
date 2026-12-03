@@ -2609,7 +2609,7 @@ void ArcadeBackend::addPlayTime(const QString &set, qint64 seconds) {
 // Playing.
 
 bool ArcadeBackend::running() const {
-    return m_launcher->isBusy() || m_pendingJoin.has_value();
+    return m_launcher->isBusy() || m_pendingJoin.has_value() || m_pendingCopy.has_value();
 }
 
 QString ArcadeBackend::output() const {
@@ -3489,17 +3489,17 @@ QString ArcadeBackend::engineName(const QString &engine) const {
     return recompEngine ? recompEngine->project.name : QString();
 }
 
-bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) {
+QString ArcadeBackend::recompReady(const QString &name, const RecompEngine &engine) {
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(name);
     if (!game || !recompInstalled(project.id)) {
         m_lastError = QStringLiteral("%1 is not installed: Settings → Arcade → %1").arg(project.name);
-        return false;
+        return QString();
     }
     // Not over its programs being replaced or taken away.
     if (engine.installer->running() || engine.removing) {
         m_lastError = QStringLiteral("%1 is still downloading").arg(project.name);
-        return false;
+        return QString();
     }
     const QString program = recompProgram(engine, game->id);
     if (!QFileInfo(program).isFile()) {
@@ -3507,14 +3507,85 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
                           ? QStringLiteral("OSD/OS's package has no program of %1 for %2").arg(project.name, game->id)
                           : QStringLiteral("%1 has no program for %2: download it again in Settings → Arcade → %1")
                                 .arg(project.name, game->id);
-        return false;
+        return QString();
     }
     if (!m_sets.contains(name)) {
         m_lastError = QStringLiteral("The game is no longer in the games folder");
-        return false;
+        return QString();
     }
+    return program;
+}
+
+bool ArcadeBackend::recompBusy(const QString &id) const {
+    return (m_launcher->isBusy() && m_playingEngine == id) || (m_pendingCopy && m_pendingCopy->engine == id);
+}
+
+bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) {
+    const QString program = recompReady(name, engine);
+    if (program.isEmpty())
+        return false;
+    const recomp::Project &project = engine.project;
+    const recomp::Game &game = *recompCatalog(project.id).gameOf(name);
     // The set's own file: its zip, 7z or folder, the parent's beside it.
-    const QString rom = QDir::toNativeSeparators(m_gamesFolder + QLatin1Char('/') + m_sets.value(name));
+    const QString setPath = m_gamesFolder + QLatin1Char('/') + m_sets.value(name);
+    // Or its copy, where its programs don't read what it is: as the check
+    // said, or, before the check has said, where the set's own file is of a
+    // kind they don't read.
+    const recomp::Verdict *verdict = recompVerdict(project.id, name);
+    const bool copy = verdict ? verdict->copy
+                              : !project.romFormats.contains(recomp::formatOf(setPath))
+                                    && project.romFormats.contains(QLatin1String("folder"));
+    if (!copy)
+        return startRecomp(name, engine, program, setPath);
+    const QString copyPath = recomp::copyPath(project, m_dataRoot, name);
+    if (recomp::copyIsCurrent(game, setPath, copyPath))
+        return startRecomp(name, engine, program, copyPath);
+    // Made first, off the app's thread, MAME's asking stopped meanwhile as
+    // for a game; the loading screen says why it waits.
+    qInfo("[Arcade] %s in %s: its copy made first in %s", qPrintable(name), qPrintable(project.name),
+          qPrintable(copyPath));
+    pauseScan();
+    m_romCheck->pause();
+    m_pendingCopy = PendingCopy{ name, project.id };
+    m_preparing = QStringLiteral("Unpacking the set for %1, the first time only").arg(project.name);
+    emit runningChanged();
+    emit preparingChanged();
+    QtConcurrent::run([game, name, setPath, copyPath] { return recomp::makeCopy(game, name, setPath, copyPath); })
+        .then(this, [this, copyPath](const QString &why) {
+            m_preparing.clear();
+            emit preparingChanged();
+            // The loading screen drawn again without its line before the
+            // game takes the screen, as a headless Pi hands it over (the
+            // module's handOverDelay).
+            QTimer::singleShot(150, this, [this, copyPath, why] {
+                const PendingCopy pending = *std::exchange(m_pendingCopy, std::nullopt);
+                const RecompEngine *engine = recompOf(pending.engine);
+                const QString program = why.isEmpty() ? recompReady(pending.game, *engine) : QString();
+                if (!why.isEmpty()) {
+                    m_lastError = QStringLiteral("%1 could not unpack the set: %2").arg(engine->project.name, why);
+                    qWarning("[Arcade] %s", qPrintable(m_lastError));
+                }
+                // startRecomp() has MAME's asking go on where it fails.
+                const bool tried = !program.isEmpty();
+                if (tried && startRecomp(pending.game, *engine, program, copyPath))
+                    return;
+                // Not started after all, said so as a game that ended, as a
+                // join waiting for its ports is.
+                m_launcher->clearOutput();
+                emit runningChanged();
+                emit finished(1, QStringLiteral("failed_to_start"), m_lastError);
+                if (!tried)
+                    resumeMame();
+            });
+        });
+    return true;
+}
+
+bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine, const QString &program,
+                                const QString &setPath) {
+    const recomp::Project &project = engine.project;
+    const recomp::Game *game = recompCatalog(project.id).gameOf(name);
+    const QString rom = QDir::toNativeSeparators(setPath);
     // What it keeps between games in the folder its launcher keeps for the
     // game, made first: the programs make none.
     const QString data = recomp::dataFolder(project, m_dataRoot, *game, m_recompOs == QLatin1String("windows"));
@@ -5092,7 +5163,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
     // Not over the programs of a game playing, nor while they are taken
     // away.
     if (!engine || engine->installer->running() || engine->removing
-        || (m_launcher->isBusy() && m_playingEngine == id) || programs().recompPackaged.contains(id))
+        || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->message.clear();
     ProgramInstaller::Source source = ProgramInstaller::recomp(engine->project, m_dataRoot, recompSystem());
@@ -5107,7 +5178,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
 void ArcadeBackend::removeRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
     if (!engine || engine->installer->running() || engine->removing
-        || (m_launcher->isBusy() && m_playingEngine == id) || programs().recompPackaged.contains(id))
+        || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->removing = true;
     engine->message.clear();
@@ -5177,12 +5248,20 @@ bool ArcadeBackend::recompChecking(const QString &id) const {
 
 namespace {
 
-QHash<QString, recomp::Verdict> readRecompVerdicts(const QString &path, const QString &version) {
+// What the engine's programs read a set as, for its check's file: "" for
+// every kind, which a file without the key says.
+QString recompReads(const recomp::Project &project) {
+    return project.readsEveryFormat() ? QString() : project.romFormats.join(QLatin1Char(','));
+}
+
+// A check made for the same list and the same kinds read holds.
+QHash<QString, recomp::Verdict> readRecompVerdicts(const QString &path, const QString &version, const QString &reads) {
     QHash<QString, recomp::Verdict> verdicts;
     QJsonObject json;
     QString why;
     if (!filetext::readJsonObject(path, &json, &why) || json.value(QLatin1String("version")).toInt() != 1
-        || json.value(QLatin1String("sets")).isUndefined() || json.value(QLatin1String("list")).toString() != version)
+        || json.value(QLatin1String("sets")).isUndefined() || json.value(QLatin1String("list")).toString() != version
+        || json.value(QLatin1String("reads")).toString() != reads)
         return verdicts;
     const QJsonObject sets = json.value(QLatin1String("sets")).toObject();
     for (auto it = sets.constBegin(); it != sets.constEnd(); ++it) {
@@ -5190,6 +5269,7 @@ QHash<QString, recomp::Verdict> readRecompVerdicts(const QString &path, const QS
         recomp::Verdict verdict;
         verdict.ok = o.value(QLatin1String("ok")).toBool();
         verdict.problem = o.value(QLatin1String("problem")).toString();
+        verdict.copy = o.value(QLatin1String("copy")).toBool();
         const QJsonObject stamps = o.value(QLatin1String("stamps")).toObject();
         for (auto s = stamps.constBegin(); s != stamps.constEnd(); ++s)
             verdict.stamps.insert(s.key(), s.value().toString());
@@ -5198,7 +5278,8 @@ QHash<QString, recomp::Verdict> readRecompVerdicts(const QString &path, const QS
     return verdicts;
 }
 
-QByteArray recompVerdictsJson(const QHash<QString, recomp::Verdict> &verdicts, const QString &version) {
+QByteArray recompVerdictsJson(const QHash<QString, recomp::Verdict> &verdicts, const QString &version,
+                              const QString &reads) {
     QJsonObject sets;
     for (auto it = verdicts.constBegin(); it != verdicts.constEnd(); ++it) {
         QJsonObject stamps;
@@ -5207,11 +5288,15 @@ QByteArray recompVerdictsJson(const QHash<QString, recomp::Verdict> &verdicts, c
         QJsonObject o{ { QStringLiteral("ok"), it->ok }, { QStringLiteral("stamps"), stamps } };
         if (!it->problem.isEmpty())
             o.insert(QStringLiteral("problem"), it->problem);
+        if (it->copy)
+            o.insert(QStringLiteral("copy"), true);
         sets.insert(it.key(), o);
     }
-    return QJsonDocument(QJsonObject{ { QStringLiteral("version"), 1 }, { QStringLiteral("list"), version },
-                                      { QStringLiteral("sets"), sets } })
-        .toJson(QJsonDocument::Compact);
+    QJsonObject json{ { QStringLiteral("version"), 1 }, { QStringLiteral("list"), version },
+                      { QStringLiteral("sets"), sets } };
+    if (!reads.isEmpty())
+        json.insert(QStringLiteral("reads"), reads);
+    return QJsonDocument(json).toJson(QJsonDocument::Compact);
 }
 
 } // namespace
@@ -5247,8 +5332,9 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
     const bool load = !std::exchange(engine.verdictsLoaded, true);
     engine.checking = true;
     emit recompChanged();
-    QtConcurrent::run([catalog, sets, load, before = engine.verdicts, file = recompCheckFile(engine)]() {
-        QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version) : before;
+    QtConcurrent::run([catalog, sets, load, before = engine.verdicts, file = recompCheckFile(engine),
+                       formats = engine.project.romFormats, reads = recompReads(engine.project)]() {
+        QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version, reads) : before;
         QHash<QString, recomp::Verdict> verdicts;
         for (const auto &[set, path] : sets) {
             const recomp::Game *game = catalog.gameOf(set);
@@ -5257,10 +5343,11 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
                 verdicts.insert(set, *was);
                 continue;
             }
-            verdicts.insert(set, recomp::checkSet(*game, set, path));
+            // As its programs read it, a copy of it made where they don't.
+            verdicts.insert(set, recomp::checkSet(*game, set, path, formats));
         }
         // Kept for the next start, written whole.
-        const QByteArray json = recompVerdictsJson(verdicts, catalog.version);
+        const QByteArray json = recompVerdictsJson(verdicts, catalog.version, reads);
         if (json != filetext::readText(file, 16 * 1024 * 1024)) {
             QDir().mkpath(QFileInfo(file).absolutePath());
             if (!writeFileAtomically(file, json))
@@ -5281,6 +5368,17 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
                           it->ok ? "it plays" : qPrintable(it->problem));
             }
             engine->verdicts = verdicts;
+            // The copies of sets that are gone, or that now play from their
+            // own file, taken away, and any cut short: not while a game of it
+            // plays or waits on one.
+            if (!recompBusy(id)) {
+                QSet<QString> keep;
+                for (auto it = verdicts.cbegin(); it != verdicts.cend(); ++it) {
+                    if (it->ok && it->copy)
+                        keep.insert(it.key());
+                }
+                recomp::dropCopies(recomp::copiesFolder(engine->project, m_dataRoot), keep);
+            }
         }
         invalidate();
         emit gamesChanged();

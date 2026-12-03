@@ -26,6 +26,10 @@ name: Engines
 #   made again, and the pull request says so), and OSD/OS's SDL 3 for their
 #   games (RECOMP_SDL_VERSION, RECOMP_SDL_SHA256) rises with them to the SDL
 #   their games are built with, as they take only that version or newer.
+#   A row's romFormats (SF3comp's: zip and folder) isn't raised: where a
+#   release's notes say its programs read another kind (a .7z set), the
+#   reviewer adds it to the row in the pull request, and OSD/OS stops
+#   unpacking such sets for it (ARCHITECTURE.md, A set played from a copy).
 #
 # GitHub starts no workflow for a push or a pull request made with this
 # workflow's own token, so the branch's checks (those four, retroarch.yml and

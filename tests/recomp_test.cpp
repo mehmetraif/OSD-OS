@@ -216,6 +216,72 @@ class RecompTest : public QObject {
         for (const QString &name : names)
             writeFile(path + QLatin1Char('/') + name, name == changed ? QByteArray("another dump of it\n") : romData(name));
     }
+    // A 7z archive of those files (their names in it, their bytes) as the
+    // LZMA SDK reads one, made here: the files stored one after another
+    // (7-Zip's Copy method) in a single folder, the table plain after them
+    // with each file's size, CRC-32 and name.
+    static QByteArray sevenZip(const QList<std::pair<QString, QByteArray>> &entries) {
+        // 7z's numbers: as many bytes after the first as its top bits say.
+        const auto number = [](quint64 v) {
+            int extra = 0;
+            while (extra < 8 && v >= (quint64(1) << (7 * (extra + 1))))
+                ++extra;
+            QByteArray out;
+            out += char(extra == 8 ? 0xFF : ((0xFF << (8 - extra)) & 0xFF) | int(v >> (8 * extra)));
+            for (int i = 0; i < extra; ++i)
+                out += char((v >> (8 * i)) & 0xFF);
+            return out;
+        };
+        const auto little = [](quint64 v, int bytes) {
+            QByteArray out;
+            for (int i = 0; i < bytes; ++i)
+                out += char((v >> (8 * i)) & 0xFF);
+            return out;
+        };
+        QList<QByteArray> files;
+        QByteArray packed;
+        for (const auto &[name, data] : entries) {
+            files << data;
+            packed += data;
+        }
+        QByteArray header;
+        header += char(0x01);                                       // Header
+        header += char(0x04);                                       // MainStreamsInfo
+        header += char(0x06) + number(0) + number(1);               // PackInfo: at 0, one stream
+        header += char(0x09) + number(quint64(packed.size())) + char(0x00);
+        header += char(0x07) + QByteArray(1, char(0x0B)) + number(1) + char(0x00);   // one folder, here
+        header += number(1) + char(0x01) + char(0x00);              // one coder: Copy
+        header += char(0x0C) + number(quint64(packed.size())) + char(0x00);
+        header += char(0x08) + QByteArray(1, char(0x0D)) + number(quint64(files.size()));   // a file each
+        header += char(0x09);
+        for (qsizetype i = 0; i + 1 < files.size(); ++i)
+            header += number(quint64(files.at(i).size()));
+        header += char(0x0A) + QByteArray(1, char(0x01));           // every CRC-32 given
+        for (const QByteArray &file : std::as_const(files))
+            header += little(recomp::crc32Of(file), 4);
+        header += char(0x00);                                       // SubStreamsInfo's end
+        header += char(0x00);                                       // MainStreamsInfo's end
+        header += char(0x05) + number(quint64(files.size()));       // FilesInfo
+        QByteArray utf16(1, char(0x00));                            // not elsewhere
+        for (const auto &[name, data] : entries) {
+            for (const QChar c : name)
+                utf16 += little(c.unicode(), 2);
+            utf16 += QByteArray(2, '\0');
+        }
+        header += char(0x11) + number(quint64(utf16.size())) + utf16;   // their names
+        header += char(0x00);                                       // FilesInfo's end
+        header += char(0x00);                                       // Header's end
+        const QByteArray next = little(quint64(packed.size()), 8) + little(quint64(header.size()), 8)
+                                + little(recomp::crc32Of(header), 4);
+        return QByteArray("7z\xBC\xAF\x27\x1C\x00\x04", 8) + little(recomp::crc32Of(next), 4) + next + packed + header;
+    }
+    // A set's 7z of those files, as writeSetZip() makes its zip.
+    static void writeSet7z(const QString &path, const QStringList &names, const QString &changed = QString()) {
+        QList<std::pair<QString, QByteArray>> entries;
+        for (const QString &name : names)
+            entries.append({ name, name == changed ? QByteArray("another dump of it\n") : romData(name) });
+        writeFile(path, sevenZip(entries));
+    }
     static QStringList fighterFiles() {
         return { "tfu.03", "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m", "tfightu.key" };
     }
@@ -487,14 +553,16 @@ private slots:
         QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
         QVERIFY(!p.prereleases);
-        // Its programs keep their settings and the game's EEPROM where they
-        // are told to (its launcher's options).
+        // Its programs read every kind of set, and keep their settings and
+        // the game's EEPROM where they are told to (its launcher's options).
+        QCOMPARE(p.romFormats, QStringList({ "zip", "7z", "folder" }));
+        QVERIFY(p.readsEveryFormat());
         QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(p.dataFolders, QStringList({ "saves" }));
         // Rows that aren't one: an id another engine's or a list's, a sets
         // file that is a path, a prefix engines.env pins no version under, a
-        // folder for what it keeps that would be out of the game's; and a
-        // file that isn't there.
+        // kind of set no program reads or none at all, a folder for what it
+        // keeps that would be out of the game's; and a file that isn't there.
         QTemporaryDir dir;
         const QString bad = dir.path() + QStringLiteral("/projects.json");
         const auto row = [](const char *id, const char *pins, const char *sets, const QJsonObject &more = {}) {
@@ -510,6 +578,10 @@ private slots:
                                                         row("favorites", "CPS2RECOMP", "a.json"),
                                                         row("arecomp", "CPS2RECOMP", "../a.json"),
                                                         row("brecomp", "NOSUCHPROJECT", "b.json"),
+                                                        row("drecomp", "CPS2RECOMP", "d.json",
+                                                            { { "romFormats", QJsonArray{ "zip", "rar" } } }),
+                                                        row("erecomp", "CPS2RECOMP", "e.json",
+                                                            { { "romFormats", QJsonArray{} } }),
                                                         row("frecomp", "CPS2RECOMP", "f.json",
                                                             { { "dataFolders", QJsonArray{ "../saves" } } }),
                                                         row("grecomp", "CPS2RECOMP", "g.json",
@@ -521,7 +593,8 @@ private slots:
         QCOMPARE(left.first().id, QStringLiteral("crecomp"));
         QCOMPARE(left.first().romOption, QStringLiteral("--rom"));   // unsaid: --rom
         QCOMPARE(left.first().version, p.version);                    // the prefix's pins
-        // Unsaid: nothing kept between games.
+        // Unsaid: every kind of set read, and nothing kept between games.
+        QVERIFY(left.first().readsEveryFormat());
         QCOMPARE(left.first().dataArgs, QStringList());
         QCOMPARE(left.first().dataFolders, QStringList());
         QVERIFY(recomp::readProjects(dir.path() + QStringLiteral("/none.json"), &error).isEmpty());
@@ -604,12 +677,12 @@ private slots:
                  QStringLiteral("CPS-2 Recomp.app/Contents/MacOS/cps2recomp-launcher"));
         QCOMPARE(recomp::archiveProgram(cps2(), QString()), QString());
 
-        // The installer's source for each: the user's folder and portable.txt
-        // kept, portable.txt made.
+        // The installer's source for each: the user's folder, portable.txt
+        // and the copies of sets kept, portable.txt made.
         const ProgramInstaller::Source source = ProgramInstaller::recomp(cps2(), QStringLiteral("/data"), QStringLiteral("macos"));
         QVERIFY(source.available);
         QCOMPARE(source.target, folder);
-        QCOMPARE(source.keep, QStringList({ "user", "portable.txt" }));
+        QCOMPARE(source.keep, QStringList({ "user", "portable.txt", "sets" }));
         QCOMPARE(source.touch, QStringList({ "portable.txt" }));
         QCOMPARE(source.sha256, recomp::sha256Of(cps2(), QStringLiteral("macos")));
         QVERIFY(!ProgramInstaller::recomp(cps2(), QStringLiteral("/data"), QString()).available);
@@ -652,7 +725,10 @@ private slots:
         QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(sf3.lanWatch, QStringList());
         QVERIFY(sf3.prereleases);
-        // Its options for what it keeps CPS-2 Recomp's.
+        // 0.2.0-beta.2 reads a set's zip or folder, never a 7z; its options
+        // for what it keeps CPS-2 Recomp's.
+        QCOMPARE(sf3.romFormats, QStringList({ "zip", "folder" }));
+        QVERIFY(!sf3.readsEveryFormat());
         QCOMPARE(sf3.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(sf3.dataFolders, QStringList({ "saves" }));
 
@@ -672,8 +748,9 @@ private slots:
         QCOMPARE(cave.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(cave.lanWatch, QStringList());
         QVERIFY(cave.prereleases);
-        // Its settings and its saves (high scores, save states) in the
-        // folders it is given.
+        // Every kind; its settings and its saves (high scores, save states)
+        // in the folders it is given.
+        QVERIFY(cave.readsEveryFormat());
         QCOMPARE(cave.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
         QCOMPARE(cave.dataFolders, QStringList({ "saves" }));
 
@@ -1096,6 +1173,131 @@ private slots:
         verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
         QVERIFY(!verdict.ok);
         QCOMPARE(verdict.problem, QStringLiteral("tfightu.zip is not a zip or 7z file it can read"));
+    }
+
+    // A set its programs can't read as it is (recomp::checkSet() with the
+    // kinds they read: SF3comp's zips and folders). A 7z, its files whole,
+    // plays from a copy of them in a folder; one whose parent's files are in
+    // a 7z beside it, or in a 7z inside a folder set, too; where they read
+    // no folder either, not at all, saying what they need. The copy
+    // (recomp::makeCopy()): the files taken by their CRC-32 whatever their
+    // names in the archive, under the names the list gives them, current
+    // while its places are as they were (copyIsCurrent()), nothing of it left
+    // where a file is missing; and those no set needs, and one cut short,
+    // taken away (dropCopies()).
+    void copies() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        writeSiblingCatalogs(dir.path());
+        const recomp::Catalog catalog = recomp::readCatalog(dir.path() + QStringLiteral("/modules/arcade/sf3comp-sets.json"));
+        const recomp::Game *street = catalog.gameOf(QStringLiteral("tstreet3"));
+        QVERIFY(street);
+        const QStringList reads{ "zip", "folder" };
+        const QString games = dir.path() + QStringLiteral("/games");
+        const QString set = games + QStringLiteral("/tstreet3.7z");
+        QList<std::pair<QString, QByteArray>> renamed;
+        for (const QString &name : streetFiles())
+            renamed.append({ QStringLiteral("dump/") + name.toUpper(), romData(name) });
+        writeFile(set, sevenZip(renamed));
+
+        // Read as OSD/OS reads it, it is whole.
+        recomp::Verdict verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(!verdict.copy);
+        QCOMPARE(recomp::formatOf(set), QStringLiteral("7z"));
+        // As its programs read it: from a copy.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set, reads);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(verdict.copy);
+        QVERIFY(verdict.stamps.contains(set));
+        // Programs that read zips alone: not at all.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set, { QStringLiteral("zip") });
+        QVERIFY(!verdict.ok);
+        QVERIFY(!verdict.copy);
+        QCOMPARE(verdict.problem, QStringLiteral("needs a .zip"));
+        // A folder of the files is one they read as it is.
+        const QString folderSet = games + QStringLiteral("/folders/tstreet3");
+        writeSetFolder(folderSet, streetFiles());
+        QCOMPARE(recomp::formatOf(folderSet), QStringLiteral("folder"));
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), folderSet, reads);
+        QVERIFY2(verdict.ok && !verdict.copy, qPrintable(verdict.problem));
+        // A 7z missing a file is no set, copy or not.
+        writeSet7z(games + QStringLiteral("/short/tstreet3.7z"), { "ts3.u2", "ts3-simm1.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), games + QStringLiteral("/short/tstreet3.7z"), reads);
+        QVERIFY(!verdict.ok);
+        QVERIFY(!verdict.copy);
+        QVERIFY2(verdict.problem.startsWith(QStringLiteral("The set has no ts3-simm3.0")), qPrintable(verdict.problem));
+
+        // The copy: the list's names, the files' bytes, and what it is made
+        // from beside it.
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        QCOMPARE(recomp::copiesFolder(sf3, dir.path()), dir.path() + QStringLiteral("/arcade/sf3comp/sets"));
+        const QString copy = recomp::copyPath(sf3, dir.path(), QStringLiteral("tstreet3"));
+        QCOMPARE(copy, dir.path() + QStringLiteral("/arcade/sf3comp/sets/tstreet3"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+        QStringList made = QDir(copy).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name);
+        QStringList expected = streetFiles();
+        expected.sort();
+        QCOMPARE(made, expected);
+        for (const QString &name : streetFiles())
+            QCOMPARE(contents(copy + QLatin1Char('/') + name), romData(name));
+        QVERIFY(QFileInfo(copy + QStringLiteral(".source")).isFile());
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        // As its programs see it: a folder, whole.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), copy, reads);
+        QVERIFY2(verdict.ok && !verdict.copy, qPrintable(verdict.problem));
+        // The set changed: no longer current. One a file of which is
+        // another dump: not made, the one before left as it was, nothing of
+        // the new one left.
+        writeSet7z(set, streetFiles(), QStringLiteral("ts3-simm3.0"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QStringLiteral("Missing file: ts3-simm3.0"));
+        QVERIFY(!QFileInfo::exists(recomp::copiesFolder(sf3, dir.path()) + QStringLiteral("/.tstreet3.part")));
+        QCOMPARE(contents(copy + QStringLiteral("/ts3-simm3.0")), romData(QStringLiteral("ts3-simm3.0")));
+        // Whole again: made again, current.
+        writeSet7z(set, streetFiles());
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        // Its .source gone (a copy cut short before it was written): not
+        // current.
+        QFile::remove(copy + QStringLiteral(".source"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+
+        // A clone's: its own file in its 7z, the rest in its parent's 7z
+        // beside it.
+        const QString clone = games + QStringLiteral("/clone/tstreet3.7z");
+        writeSet7z(clone, { "ts3.u2" });
+        writeSet7z(games + QStringLiteral("/clone/tstreet.7z"), { "ts3-simm1.0", "ts3-simm3.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), clone, reads);
+        QVERIFY2(verdict.ok && verdict.copy, qPrintable(verdict.problem));
+        const QString cloneCopy = dir.path() + QStringLiteral("/clone-copy/tstreet3");
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), clone, cloneCopy), QString());
+        QCOMPARE(QDir(cloneCopy).entryList(QDir::Files, QDir::Name), expected);
+        // A folder set whose parent's files are in a 7z inside it.
+        const QString inside = games + QStringLiteral("/inside/tstreet3");
+        writeSetFolder(inside, { "ts3.u2" });
+        writeSet7z(inside + QStringLiteral("/tstreet.7z"), { "ts3-simm1.0", "ts3-simm3.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), inside, reads);
+        QVERIFY2(verdict.ok && verdict.copy, qPrintable(verdict.problem));
+        const QString insideCopy = dir.path() + QStringLiteral("/inside-copy/tstreet3");
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), inside, insideCopy), QString());
+        QCOMPARE(QDir(insideCopy).entryList(QDir::Files, QDir::Name), expected);
+
+        // The copies no set needs taken away, with what made them, and one
+        // cut short; the one kept as it is.
+        const QString copies = recomp::copiesFolder(sf3, dir.path());
+        writeSetFolder(copies + QStringLiteral("/tgone"), { "ts3.u2" });
+        writeFile(copies + QStringLiteral("/tgone.source"), "{}");
+        writeFile(copies + QStringLiteral("/.tcut.part/ts3.u2"), "half");
+        writeFile(copies + QStringLiteral("/tlost.source"), "{}");
+        recomp::dropCopies(copies, { QStringLiteral("tstreet3") });
+        QCOMPARE(QDir(copies).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name),
+                 QStringList({ "tstreet3", "tstreet3.source" }));
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        recomp::dropCopies(copies, {});
+        QVERIFY(QDir(copies).isEmpty());
     }
 
     // The engine a game plays in. Not installed: nothing of CPS-2 Recomp
@@ -1691,6 +1893,144 @@ private slots:
                  QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
                      .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+    }
+
+    // A .7z set in SF3comp, whose programs read zips and folders: it plays
+    // there all the same, on Auto and in its filter, from a copy of its files
+    // in a folder made the first time it is played (the program given the
+    // copy, the loading screen's line saying so meanwhile, the game
+    // counted as running, the engine neither downloaded again nor removed
+    // under it, a second game refused), and from that copy after; made again
+    // as the set changes, and the game ending as never started where it
+    // can't be made; taken away once the set is gone, and with the engine.
+    // Spelunkomp's programs read a 7z: its own played as it is, with no copy.
+    void sevenZipPlay() {
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        const QString set = setup.games + QStringLiteral("/tstreet3.7z");
+        writeSet7z(set, streetFiles());
+        writeSet7z(setup.games + QStringLiteral("/tshoot.7z"), shooterFiles());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const QString cave = QStringLiteral("spelunkomp");
+        const QString system = QStringLiteral("linux-x86_64");
+        for (const auto &[id, game] : { std::pair{ sf3, QStringLiteral("street") }, std::pair{ cave, QStringLiteral("shooter") } }) {
+            const recomp::Project project = projectOf(id);
+            const QString folder = recomp::installFolder(project, setup.data.path());
+            writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+            const QString program = recomp::programPath(project, folder, system, game);
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QString sf3Folder = recomp::installFolder(projectOf(sf3), setup.data.path());
+        const QString copies = sf3Folder + QStringLiteral("/sets");
+        const QString copy = copies + QStringLiteral("/tstreet3");
+        const QString streetData = sf3Folder + QStringLiteral("/user/Test Street III");
+        const QString shooterData = recomp::installFolder(projectOf(cave), setup.data.path()) + QStringLiteral("/user/Test Shooter");
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(ids(arcade.filterGames(sf3, 0, 10), "set"), QStringList({ "tstreet3" }));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        // The check kept with the kinds it was made for, the set's copy said.
+        QJsonObject checked = QJsonDocument::fromJson(contents(setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json"))).object();
+        QCOMPARE(checked.value(QStringLiteral("reads")).toString(), QStringLiteral("zip,folder"));
+        QVERIFY(checked.value(QStringLiteral("sets")).toObject().value(QStringLiteral("tstreet3")).toObject().value(QStringLiteral("copy")).toBool());
+        checked = QJsonDocument::fromJson(contents(setup.data.path() + QStringLiteral("/arcade/recomp-spelunkomp-check.json"))).object();
+        QVERIFY(!checked.contains(QStringLiteral("reads")));
+        QVERIFY(!QFileInfo::exists(copy));
+
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QSignalSpy preparing(&arcade, &ArcadeBackend::preparingChanged);
+        QSignalSpy running(&arcade, &ArcadeBackend::runningChanged);
+        const auto play = [&](const QString &name) {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(name))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        const QString args = QStringLiteral("args --rom %1 --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen")
+                                 .arg(copy, streetData);
+
+        // The first time: the copy made first, the loading screen saying so,
+        // the game running meanwhile and the engine kept as it is.
+        QVERIFY(arcade.play(QStringLiteral("tstreet3")));
+        QVERIFY(arcade.running());
+        QCOMPARE(running.size(), 1);
+        QCOMPARE(arcade.preparing(), QStringLiteral("Unpacking the set for SF3comp, the first time only"));
+        QCOMPARE(preparing.size(), 1);
+        arcade.removeRecomp(sf3);
+        arcade.downloadRecomp(sf3);
+        QVERIFY(!removing(arcade, sf3) && !downloading(arcade, sf3));
+        QVERIFY(!arcade.play(QStringLiteral("tshoot")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("A game is still running"));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(arcade.preparing(), QString());
+        QCOMPARE(preparing.size(), 2);
+        QCOMPARE(linesOf(log).value(0), args);
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(sf3Folder));
+        QStringList expected = streetFiles();
+        expected.sort();
+        QCOMPARE(QDir(copy).entryList(QDir::Files, QDir::Name), expected);
+        QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
+        // After: from the copy, nothing unpacked.
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(preparing.size(), 2);
+        QCOMPARE(linesOf(log).value(0), args);
+
+        // Spelunkomp's: its 7z as it is.
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.7z --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        QVERIFY(QFileInfo(shooterData + QStringLiteral("/saves")).isDir());
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(projectOf(cave), setup.data.path()) + QStringLiteral("/sets")));
+        QCOMPARE(preparing.size(), 2);
+
+        // The set changed since its copy: made again as it starts.
+        QList<std::pair<QString, QByteArray>> again;
+        for (const QString &name : streetFiles())
+            again.prepend({ name, romData(name) });
+        writeFile(set, sevenZip(again));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(preparing.size(), 4);
+        QCOMPARE(linesOf(log).value(0), args);
+        // One that can't be made (a file of it another dump since it was
+        // checked): never started, saying why, nothing of it left.
+        writeSet7z(set, streetFiles(), QStringLiteral("ts3-simm3.0"));
+        QTest::ignoreMessage(QtWarningMsg, "[Arcade] SF3comp could not unpack the set: Missing file: ts3-simm3.0");
+        QVERIFY(!play(QStringLiteral("tstreet3")));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed_to_start"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("SF3comp could not unpack the set: Missing file: ts3-simm3.0"));
+        QVERIFY(!QFileInfo::exists(log));
+        QVERIFY(!arcade.running());
+        QVERIFY(!QFileInfo::exists(copies + QStringLiteral("/.tstreet3.part")));
+
+        // The set gone: its copy taken away at the next check.
+        QFile::remove(set);
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompVerdict(sf3, QStringLiteral("tstreet3")) && !arcade.recompChecking(sf3), 10000);
+        QCOMPARE(QDir(copies).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList());
+        // Back, played: its copy made; the engine removed: gone with it.
+        writeSet7z(set, streetFiles());
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompPlays(sf3, QStringLiteral("tstreet3")) && !arcade.recompChecking(sf3), 10000);
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QVERIFY(QFileInfo(copy).isDir());
+        arcade.removeRecomp(sf3);
+        QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade, sf3), 10000);
+        QVERIFY(!QFileInfo::exists(sf3Folder));
     }
 
     // The way back from it: Coin and Start held on a pad (a stand-in node of

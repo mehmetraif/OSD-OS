@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSysInfo>
 #include <QSet>
 #include <algorithm>
@@ -30,6 +31,11 @@ const std::pair<QString, const char *> kShaKeys[] = {
     { kLinuxArm64, "_LINUX_ARM64_SHA256" }, { kLinuxX8664, "_LINUX_X86_64_SHA256" },
     { kWindows, "_WINDOWS_X64_SHA256" }, { kMacos, "_MACOS_SHA256" },
 };
+// The kinds of set a program may read (a row's romFormats).
+const QString kZip = QStringLiteral("zip");
+const QString k7z = QStringLiteral("7z");
+const QString kFolder = QStringLiteral("folder");
+const QStringList kFormats{ kZip, k7z, kFolder };
 
 QStringList stringsOf(const QJsonValue &value) {
     QStringList list;
@@ -51,6 +57,10 @@ bool relativeInside(const QString &path) {
 }
 
 } // namespace
+
+bool Project::readsEveryFormat() const {
+    return std::all_of(kFormats.cbegin(), kFormats.cend(), [this](const QString &f) { return romFormats.contains(f); });
+}
 
 QString pin(const QString &key) {
     // engines.env's lines as CMake passes them: KEY=value, a comma apart.
@@ -104,8 +114,14 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.lanJoin = words("join");
         p.lanWatch = words("watch");
         p.prereleases = o.value(QLatin1String("prereleases")).toBool();
+        // Every kind of set, where the row doesn't say.
+        const QJsonValue formats = o.value(QLatin1String("romFormats"));
+        p.romFormats = formats.isUndefined() ? kFormats : stringsOf(formats);
         p.dataArgs = stringsOf(o.value(QLatin1String("dataArgs")));
         p.dataFolders = stringsOf(o.value(QLatin1String("dataFolders")));
+        const bool formatsKnown = !p.romFormats.isEmpty()
+                                  && std::all_of(p.romFormats.cbegin(), p.romFormats.cend(),
+                                                 [](const QString &f) { return kFormats.contains(f); });
         const bool foldersInside = std::all_of(p.dataFolders.cbegin(), p.dataFolders.cend(), relativeInside);
         p.version = pin(p.pins + QStringLiteral("_VERSION"));
         for (const auto &[system, key] : kShaKeys)
@@ -124,9 +140,11 @@ QList<Project> readProjects(const QString &path, QString *error) {
             return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))
                    && name != QLatin1String(".") && name != QLatin1String("..");
         };
-        // Its folders for what it keeps in the game's own folder.
+        // Its kinds of set known, and its folders for what it keeps in the
+        // game's own folder.
         if (!id.match(p.id).hasMatch() || taken.contains(p.id) || p.name.isEmpty() || !plain(p.archive)
-            || !plain(p.launcher) || !plain(p.sets) || (!p.app.isEmpty() && !plain(p.app)) || !foldersInside) {
+            || !plain(p.launcher) || !plain(p.sets) || (!p.app.isEmpty() && !plain(p.app)) || !formatsKnown
+            || !foldersInside) {
             qWarning("[Arcade] %s: a recomp project that isn't one (%s) is left out", qPrintable(path), qPrintable(p.id));
             continue;
         }
@@ -550,16 +568,38 @@ QHash<QString, QString> stampsOf(const Game &game, const QString &setPath) {
     return stamps;
 }
 
-Verdict checkSet(const Game &game, const QString &set, const QString &setPath) {
+QString formatOf(const QString &setPath) {
+    if (QFileInfo(setPath).isDir())
+        return kFolder;
+    return setPath.endsWith(QLatin1String(".7z"), Qt::CaseInsensitive) ? k7z : kZip;
+}
+
+namespace {
+
+// What a program needs a set as where it reads only formats.
+QString needs(const QStringList &formats) {
+    return formats.contains(kZip) ? QStringLiteral("needs a .zip")
+         : formats.contains(k7z)  ? QStringLiteral("needs a .7z")
+                                  : QStringLiteral("needs a folder of its files");
+}
+
+// The set checked as a program that reads formats (every kind for none)
+// looks for its files: the set's own file of a kind it doesn't read is no
+// set to it, an archive beside it of such a kind not looked in.
+Verdict checkAs(const Game &game, const QString &set, const QString &setPath, const QStringList &formats) {
     Verdict verdict;
-    verdict.stamps = stampsOf(game, setPath);
+    const auto reads = [&formats](const QString &kind) { return formats.isEmpty() || formats.contains(kind); };
+    if (!reads(formatOf(setPath))) {
+        verdict.problem = needs(formats);
+        return verdict;
+    }
     QList<Place> places;
     const QStringList paths = placesOf(game, setPath);
     for (qsizetype i = 0; i < paths.size(); ++i) {
         const QFileInfo info(paths.at(i));
         if (!info.exists())
             continue;
-        if (i > 0 && !isArchive(paths.at(i)))
+        if (i > 0 && (!isArchive(paths.at(i)) || !reads(formatOf(paths.at(i)))))
             continue;
         Place place = read(paths.at(i));
         if (!place.readable) {
@@ -625,6 +665,219 @@ Verdict checkSet(const Game &game, const QString &set, const QString &setPath) {
     }
     verdict.ok = true;
     return verdict;
+}
+
+} // namespace
+
+Verdict checkSet(const Game &game, const QString &set, const QString &setPath, const QStringList &formats) {
+    // As OSD/OS reads it: every kind.
+    Verdict verdict = checkAs(game, set, setPath, {});
+    verdict.stamps = stampsOf(game, setPath);
+    if (!verdict.ok || formats.isEmpty())
+        return verdict;
+    // As its programs read it, where one of its places is of a kind they
+    // don't.
+    const QStringList paths = placesOf(game, setPath);
+    const bool unread = std::any_of(paths.cbegin(), paths.cend(), [&](const QString &path) {
+        const bool own = path == paths.first();
+        return (own || isArchive(path)) && QFileInfo::exists(path) && !formats.contains(formatOf(path));
+    });
+    if (!unread || checkAs(game, set, setPath, formats).ok)
+        return verdict;
+    if (formats.contains(kFolder)) {
+        verdict.copy = true;
+    } else {
+        verdict.ok = false;
+        verdict.problem = needs(formats);
+    }
+    return verdict;
+}
+
+QString copiesFolder(const Project &project, const QString &dataRoot) {
+    return installFolder(project, dataRoot) + QStringLiteral("/sets");
+}
+
+QString copyPath(const Project &project, const QString &dataRoot, const QString &set) {
+    return copiesFolder(project, dataRoot) + QLatin1Char('/') + set;
+}
+
+namespace {
+
+const QLatin1String kSourceEnding(".source");
+
+QByteArray stampsJson(const QHash<QString, QString> &stamps) {
+    QJsonObject o;
+    for (auto it = stamps.constBegin(); it != stamps.constEnd(); ++it)
+        o.insert(it.key(), it.value());
+    return QJsonDocument(o).toJson(QJsonDocument::Compact);
+}
+
+// An archive's files as its table gives them: name, CRC-32, whether it
+// gives one. Empty for one that can't be read.
+struct Listed {
+    QString name;
+    quint32 crc = 0;
+    bool hasCrc = true;
+};
+QList<Listed> listed(const QString &path) {
+    QList<Listed> files;
+    if (formatOf(path) == k7z) {
+        for (const sevenzip::Entry &e : sevenzip::entries(path))
+            files.append({ e.name, e.crc, e.hasCrc || e.size == 0 });
+    } else {
+        for (const zipfiles::Entry &e : zipfiles::entries(path))
+            files.append({ e.name, e.crc, true });
+    }
+    return files;
+}
+
+} // namespace
+
+bool copyIsCurrent(const Game &game, const QString &setPath, const QString &copy) {
+    if (!QFileInfo(copy).isDir())
+        return false;
+    QJsonObject json;
+    if (!filetext::readJsonObject(copy + kSourceEnding, &json))
+        return false;
+    QHash<QString, QString> made;
+    for (auto it = json.constBegin(); it != json.constEnd(); ++it)
+        made.insert(it.key(), it.value().toString());
+    return made == stampsOf(game, setPath);
+}
+
+QString makeCopy(const Game &game, const QString &set, const QString &setPath, const QString &copy) {
+    // What it is made from, as it is before anything of it is read: a
+    // place changed meanwhile has the copy made again.
+    const QHash<QString, QString> stamps = stampsOf(game, setPath);
+    const QFileInfo target(copy);
+    const QString part = target.absolutePath() + QStringLiteral("/.") + target.fileName() + QStringLiteral(".part");
+    QDir(part).removeRecursively();
+    if (!QDir().mkpath(part))
+        return QStringLiteral("%1 could not be made").arg(part);
+    const auto fail = [&part](const QString &why) {
+        QDir(part).removeRecursively();
+        return why;
+    };
+    // The files its program may read, each once: a name of the list's own,
+    // never a path. Those of a variant the set doesn't hold are left out
+    // below, as the check passes them by.
+    QList<File> needed;
+    QSet<std::pair<QString, quint32>> listedOnce;
+    const auto add = [&](const QList<File> &files) {
+        for (const File &file : files) {
+            if (!listedOnce.contains({ file.name, file.crc })) {
+                listedOnce.insert({ file.name, file.crc });
+                needed.append(file);
+            }
+        }
+    };
+    add(game.own.program);
+    add(game.own.key);
+    for (const Variant &other : game.others) {
+        add(other.program);
+        add(other.key);
+    }
+    add(game.graphics);
+    add(game.soundProgram);
+    add(game.samples);
+    for (const File &file : std::as_const(needed)) {
+        if (sevenzip::safeRelativePath(file.name) != file.name || file.name.contains(QLatin1Char('/')))
+            return fail(QStringLiteral("%1 is not a file's name").arg(file.name));
+    }
+    QSet<QString> placed;
+    const QStringList paths = placesOf(game, setPath);
+    int unpacked = 0;
+    for (qsizetype i = 0; i < paths.size(); ++i) {
+        const QString &path = paths.at(i);
+        const QFileInfo info(path);
+        if (!info.exists() || (i > 0 && !isArchive(path)))
+            continue;
+        if (info.isDir()) {
+            // A folder's files by their names, as the check reads them.
+            for (const File &file : std::as_const(needed)) {
+                const QString from = path + QLatin1Char('/') + file.name;
+                if (placed.contains(file.name) || !QFileInfo(from).isFile())
+                    continue;
+                if (!QFile::copy(from, part + QLatin1Char('/') + file.name))
+                    return fail(QStringLiteral("%1 could not be copied").arg(from));
+                placed.insert(file.name);
+            }
+            continue;
+        }
+        // An archive's by their CRC-32 (by name where its table gives none),
+        // as the check finds them: only one with a file still wanted is
+        // unpacked, aside, and what is wanted of it taken.
+        QList<std::pair<File, QString>> here;
+        const QList<Listed> files = listed(path);
+        for (const File &file : std::as_const(needed)) {
+            if (placed.contains(file.name))
+                continue;
+            for (const Listed &entry : files) {
+                if (sevenzip::safeRelativePath(entry.name).isEmpty())
+                    continue;
+                const bool byCrc = file.crc != 0 && entry.hasCrc;
+                if (byCrc ? entry.crc == file.crc : entry.name.section(QLatin1Char('/'), -1) == file.name) {
+                    here.append({ file, entry.name });
+                    break;
+                }
+            }
+        }
+        if (here.isEmpty())
+            continue;
+        const QString aside = part + QStringLiteral("/.unpacked-") + QString::number(unpacked++);
+        // As much as an install of the programs may unpack (ProgramInstaller):
+        // far more than any set the catalogs list.
+        constexpr qint64 kMostBytes = qint64(3) * 1024 * 1024 * 1024;
+        constexpr qint64 kMostBlockBytes = qint64(1536) * 1024 * 1024;
+        const QString why = formatOf(path) == k7z ? sevenzip::extract(path, aside, kMostBytes, kMostBlockBytes)
+                                                  : zipfiles::extract(path, aside, kMostBytes);
+        if (!why.isEmpty())
+            return fail(QStringLiteral("%1: %2").arg(info.fileName(), why));
+        // An entry two of its files are (the same bytes under two names)
+        // moved once and copied after.
+        QHash<QString, QString> taken;
+        for (const auto &[file, entry] : std::as_const(here)) {
+            const QString to = part + QLatin1Char('/') + file.name;
+            const auto first = taken.constFind(entry);
+            const bool ok = first != taken.constEnd()
+                                ? QFile::copy(*first, to)
+                                : QFile::rename(aside + QLatin1Char('/') + sevenzip::safeRelativePath(entry), to);
+            if (!ok)
+                return fail(QStringLiteral("%1 of %2 could not be taken").arg(entry, info.fileName()));
+            taken.insert(entry, to);
+            placed.insert(file.name);
+        }
+        QDir(aside).removeRecursively();
+    }
+    // The copy checked as its program reads it, a folder with nothing beside.
+    const Verdict made = checkAs(game, set, part, { kFolder });
+    if (!made.ok)
+        return fail(made.problem);
+    // In place whole: the copy before it, and what said it was made, gone
+    // first; what it is made from written last, as what says it is whole.
+    QFile::remove(copy + kSourceEnding);
+    QDir(copy).removeRecursively();
+    if (!QDir().rename(part, copy))
+        return fail(QStringLiteral("%1 could not be put in place").arg(copy));
+    QSaveFile source(copy + kSourceEnding);
+    if (!source.open(QIODevice::WriteOnly) || source.write(stampsJson(stamps)) < 0 || !source.commit())
+        return QStringLiteral("%1 could not be written").arg(source.fileName());
+    return QString();
+}
+
+void dropCopies(const QString &folder, const QSet<QString> &keep) {
+    const QDir dir(folder);
+    for (const QFileInfo &entry : dir.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)) {
+        const QString name = entry.fileName();
+        const QString set = name.endsWith(kSourceEnding) ? name.chopped(kSourceEnding.size()) : name;
+        // A copy cut short (".<set>.part"), and one no set needs.
+        if (!name.startsWith(QLatin1Char('.')) && keep.contains(set))
+            continue;
+        if (entry.isDir() && !entry.isSymLink())
+            QDir(entry.absoluteFilePath()).removeRecursively();
+        else
+            QFile::remove(entry.absoluteFilePath());
+    }
 }
 
 } // namespace recomp

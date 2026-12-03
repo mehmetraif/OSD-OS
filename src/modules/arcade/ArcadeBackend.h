@@ -103,6 +103,10 @@ class ArcadeBackend : public QObject, private ArcadePictures::Catalog {
     // waits longer before MAME takes the screen, for how to come back to be
     // read.
     Q_PROPERTY(bool played READ played NOTIFY playedChanged)
+    // A recomp engine's game waiting on a copy of its set that its programs
+    // can read (recomp::makeCopy(), the first time a .7z set is played in
+    // SF3comp): the loading screen's line meanwhile; "" otherwise.
+    Q_PROPERTY(QString preparing READ preparing NOTIFY preparingChanged)
     // The RetroAchievements account RetroArch plays FinalBurn Neo's games under
     // (Online High Scores): RetroAchievementsAccount's user(), state() and
     // message().
@@ -754,6 +758,7 @@ public:
     QString problem() const { return m_problem; }
     bool    folderReadable() const { return m_folderReadable; }
     bool    played() const { return m_played; }
+    QString preparing() const { return m_preparing; }
     QString achievementsUser() const;
     QString achievementsState() const;
     QString achievementsMessage() const;
@@ -794,6 +799,7 @@ signals:
     // isn't as it was, or Menu Filters has changed.
     void gamesChanged();
     void runningChanged();
+    void preparingChanged();
     // A look at the games folder found it as it was last read (refresh()).
     void lookedAtNames();
     void scanningChanged();
@@ -1081,8 +1087,28 @@ private:
     // through the module's ScriptLauncher as a takeover, as MAME is
     // (DisplayHandoff on a Pi's console), on the game's own mode where
     // Game's Own Mode gives one, the hold watched (PadHold) while it runs.
+    // A set its programs can't read as it is (Verdict::copy) plays from its
+    // copy (recomp::copyPath()), made first off the app's thread where it
+    // isn't current: play() answers at once, the loading screen saying why
+    // it waits (preparing), and the game starts once the copy is made, or
+    // ends as failed_to_start, as a join waiting for its ports does.
     struct RecompEngine;
     bool playRecomp(const QString &name, const RecompEngine &engine);
+    // The game's program, the engine there and not being replaced, the set
+    // still in the folder; "" with m_lastError saying why not.
+    QString recompReady(const QString &name, const RecompEngine &engine);
+    // The program started on rom (the set's file, or its copy).
+    bool startRecomp(const QString &name, const RecompEngine &engine, const QString &program, const QString &rom);
+    // The game waiting on its set's copy, and its engine.
+    struct PendingCopy {
+        QString game;
+        QString engine;
+    };
+    std::optional<PendingCopy> m_pendingCopy;
+    QString m_preparing;
+    // A game of the engine playing, or waiting on its copy: its programs
+    // and its copies are not to be replaced or taken away.
+    bool recompBusy(const QString &id) const;
     // What a recomp game's end says, from its exit code and output.
     QString recompNotice(const RecompEngine &engine, int exitCode, const QString &reason) const;
     // A set's figures for it: MAME's of the set; for a set MAME doesn't

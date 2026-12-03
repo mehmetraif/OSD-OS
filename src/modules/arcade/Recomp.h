@@ -2,6 +2,7 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -57,12 +58,19 @@ struct Project {
     int lanPort = 0;
     QStringList lanHost, lanJoin, lanWatch;
     bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // What its programs (of the version pinned) read a set as: "zip", "7z",
+    // "folder" (the row's "romFormats"; all three where it says none). A set
+    // of another kind that OSD/OS reads plays from a folder of its files that
+    // OSD/OS makes (makeCopy()), where its programs read a folder.
+    QStringList romFormats;
     // Its programs' own options for what they keep, as its launcher gives
     // them: "{data}" in them the game's folder (dataFolder()), and the
     // folders made in that folder before a game starts ("saves"). None, and
     // its programs keep nothing between games.
     QStringList dataArgs;
     QStringList dataFolders;
+    // Whether its programs read a set of every kind (romFormats).
+    bool readsEveryFormat() const;
     // From engines.env: the version OSD/OS downloads, and each system's
     // archive's SHA-256.
     QString version;
@@ -231,6 +239,10 @@ struct Verdict {
     // Why not, as the program's launcher says it: the file missing or not
     // the one expected, with its CRC-32.
     QString problem;
+    // It plays from a copy of its files in a folder (makeCopy()): every file
+    // is there, but some only in an archive of a kind its programs don't
+    // read (a .7z, for a version that reads zips and folders).
+    bool copy = false;
     // The places as they were (stampsOf()).
     QHash<QString, QString> stamps;
 };
@@ -240,7 +252,39 @@ struct Verdict {
 // archive a file is found by its CRC-32 whatever its name, in a folder by
 // its name. The program and its key are the set's own, else another
 // region's whose files are all there (the set named first), as the program
-// takes them; the graphics, sound program and samples every region's.
-Verdict checkSet(const Game &game, const QString &set, const QString &setPath);
+// takes them; the graphics, sound program and samples every region's. With
+// formats (a project's romFormats; none for every kind) that leave out a
+// kind the set's places have, the set is checked again as the programs
+// would see it: where it passes only with every kind, it plays from a copy
+// (copy) where they read a folder, else not ("needs a .zip").
+Verdict checkSet(const Game &game, const QString &set, const QString &setPath, const QStringList &formats = {});
+// The kind a set's own file is: "folder", "7z" or "zip".
+QString formatOf(const QString &setPath);
+
+// --- A set played from a copy of its files (Verdict::copy) ---
+
+// The folder of an engine's copies, <data>/arcade/<its id>/sets, taken away
+// with the engine; a set's copy in it, sets/<set>, a folder of the files its
+// program reads under the names its list gives them, and beside it
+// <set>.source, the places it was made from as they were (stampsOf()),
+// written last: a copy without it, or whose places have changed since, is
+// made again.
+QString copiesFolder(const Project &project, const QString &dataRoot);
+QString copyPath(const Project &project, const QString &dataRoot, const QString &set);
+// Whether the set's copy is there, made from its places as they are now.
+bool copyIsCurrent(const Game &game, const QString &setPath, const QString &copy);
+// The copy of set (one of the game's) made at copy from its places
+// (setPath's, as placesOf() has them): each archive with a file it needs
+// unpacked aside (a 7z's solid blocks decoded in memory, as ProgramInstaller
+// allows them), the files taken by their CRC-32, a folder's by name, all of
+// it in a folder beside the copy (".<set>.part") checked as a folder
+// (checkSet()) and renamed into place once whole, its .source after. "" once
+// made, else why not, nothing left of it. Slow for a big set: never on the
+// UI thread.
+QString makeCopy(const Game &game, const QString &set, const QString &setPath, const QString &copy);
+// The copies in folder other than keep's (a set gone from the folder, or
+// that now plays from its own file), and what a copy cut short left,
+// taken away.
+void dropCopies(const QString &folder, const QSet<QString> &keep);
 
 } // namespace recomp
