@@ -24,8 +24,9 @@
 #   from their own release when asked. What makes them draw on the console
 #   without a desktop comes with the app (/opt/osdos/lib/osdos/libSDL3.so.0,
 #   scripts/build-sdl3.sh: SDL 3 with KMS/DRM, which they take through SDL's
-#   dynamic API). The library is loaded here, in the image, to see that it
-#   loads on its C library and is the version pinned, with KMS/DRM.
+#   dynamic API), and their Vulkan driver, Mesa's v3dv, from 00-packages-nr.
+#   The library is loaded here, in the image, to see that it loads on its
+#   C library and is the version pinned, with KMS/DRM.
 #
 # FinalBurn Neo's licence lets it be shared with its text, which goes with it,
 # but never sold, nor used by a project that asks for donations; OSD/OS does
@@ -90,7 +91,7 @@ fi
 
 # The app's SDL 3 for CPS-2 Recomp's games, opened in the image as their SDL
 # opens it (by its path): its version, and its video drivers, KMS/DRM among
-# them.
+# them. And Mesa's Vulkan driver for the Pi's GPU (v3dv), which they draw with.
 sdl=$(on_chroot << 'EOF' | grep -a '^sdl ' | tail -n1
 python3 -I -c '
 import ctypes
@@ -110,6 +111,11 @@ case " ${sdl} " in
 		exit 1
 		;;
 esac
+if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/broadcom_icd*.json" > /dev/null; then
+	echo "The image has no Vulkan driver for the Pi's GPU (mesa-vulkan-drivers' v3dv)," \
+		"which CPS-2 Recomp's games draw with" >&2
+	exit 1
+fi
 
 echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame}," \
 	"FinalBurn Neo ${FBNEO_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's games, as engines.env pins them"

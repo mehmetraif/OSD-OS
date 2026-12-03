@@ -697,6 +697,7 @@ cp /media/OSD-OS/config.json /media/OSD-OS/lists.json ~/.local/share/OSD-OS/
 | `/usr/games/mame`, `/etc/mame/mame.ini`, `/usr/bin/retroarch` | MAME, its settings, and RetroArch |
 | `/opt/osdos/lib/osdos/retroarch` | The RetroArch the games play in: the same version, built by OSD/OS with TLS, a few fixes and Show Stats' machine state (`scripts/retroarch-fixes.patch` and `scripts/retroarch-stats.patch` in OSD/OS's source). It comes with the app, and an update brings a new one |
 | `/opt/osdos/lib/osdos/libSDL3.so.0` | SDL 3 for CPS-2 Recomp's games, built by OSD/OS with KMS/DRM, so that they draw on the console with no desktop (they take it through SDL's dynamic API, `SDL3_DYNAMIC_API`). It comes with the app; the games don't come with the image |
+| `/usr/share/vulkan/icd.d/broadcom_icd*.json` | Mesa's Vulkan driver for the Pi's GPU (v3dv, `mesa-vulkan-drivers`), which CPS-2 Recomp's games draw with |
 | `/usr/share/doc/osdos/NOTICE` | What the image is made of, and its licences |
 | `/tmp/runtime-pi/osdos-mpv.log` | mpv's own log |
 
@@ -782,7 +783,7 @@ All of them come through the environment:
 | `OSDOS_DISPLAY` | `hdmi` | The display preset the image starts on: `hdmi`, `crt-ntsc`, `crt-pal`, `crt-gpio-ntsc`, `crt-gpio-pal`, `scart-rgb-ntsc`, `scart-rgb-pal`, `scart-rgb-240p`, `scart-rgb-288p`, `jamma-240p`, `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super`, `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-25k`, `jamma-31k` ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)) |
 | `OSDOS_STREAMING` | `1` | `0` leaves out Chromium, Widevine, cage and wtype, about 400 MB |
 | `OSDOS_YOUTUBE` | `1` | `0` leaves out yt-dlp, Deno and ffmpeg, about 90 MB |
-| `OSDOS_ARCADE` | `1` | `0` leaves out MAME (`mame`, `mame-data`), about 450 MB, and RetroArch with FinalBurn Neo, about 230 MB |
+| `OSDOS_ARCADE` | `1` | `0` leaves out MAME (`mame`, `mame-data`), about 450 MB, RetroArch with FinalBurn Neo, about 230 MB, and the Vulkan driver CPS-2 Recomp's games draw with (`mesa-vulkan-drivers`), about 71 MB |
 | `OSDOS_ROOT_SIZE` | `8` | GiB the system keeps of the card, a whole number. `0`: no film partition |
 | `ENABLE_SSH` | `0` | `1` enables SSH |
 | `TARGET_HOSTNAME` | `osdos` | The hostname |
@@ -842,7 +843,7 @@ The parts are the folders of [`os/stage-osdos`](https://github.com/mehmetraif/OS
 | `05-media` | `exfatprogs`, the `resize_early` override, `/media/OSD-OS`, its `fstab` line, `osdos-media-check.service`, `osdos-media-folders.service` and `OSDOS_MEDIA_DIR` | `OSDOS_ROOT_SIZE=0` |
 | `06-youtube` | Python with pycryptodome, requests and brotli; ffmpeg; yt-dlp's nightly build; Deno, pinned (today `v2.9.8`); the update timer | `OSDOS_YOUTUBE=0` |
 | `07-usb` | `ntfs-3g`, the USB rule, unit and script, `/media/usb` | |
-| `08-arcade` | Debian's `mame`, `mame-data` and `retroarch`, checked against the versions `scripts/engines.env` names, and the app's own RetroArch started once; the app's own SDL 3 for CPS-2 Recomp's games loaded once | `OSDOS_ARCADE=0` |
+| `08-arcade` | Debian's `mame`, `mame-data` and `retroarch`, checked against the versions `scripts/engines.env` names, and the app's own RetroArch started once; `mesa-vulkan-drivers` (v3dv) for CPS-2 Recomp's games, and the app's own SDL 3 for them loaded once | `OSDOS_ARCADE=0` |
 
 To put another package on the image, add its name to [`os/stage-osdos/00-packages/00-packages-nr`](https://github.com/mehmetraif/OSD-OS/blob/main/os/stage-osdos/00-packages/00-packages-nr), for example a line with `mc` for Midnight Commander.
 

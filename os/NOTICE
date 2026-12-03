@@ -100,9 +100,10 @@ ChatGPT (OpenAI).
 The rest of the system comes from Debian's and Raspberry Pi's packages,
 installed unmodified from the Debian archive (https://deb.debian.org/debian)
 and the Raspberry Pi archive (https://archive.raspberrypi.com/debian): the
-Linux kernel, the firmware, Qt, SDL2, mpv and libmpv, FFmpeg, Chromium,
-Python and everything else. Each package keeps its own copyright and
-licence, in /usr/share/doc/<package>/copyright on the image, and the GNU
+Linux kernel, the firmware, Qt, SDL2, Mesa's graphics drivers (OpenGL ES and
+Vulkan), mpv and libmpv, FFmpeg, Chromium, Python and everything else. Each
+package keeps its own copyright and licence, in
+/usr/share/doc/<package>/copyright on the image, and the GNU
 licences many of them use are in /usr/share/common-licenses. Which
 packages, at which versions, the image says itself: `dpkg-query -W` on it.
 
