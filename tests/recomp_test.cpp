@@ -1,6 +1,7 @@
 #include "AppCore.h"
 #include "modetest/GameMode.h"
 #include "modules/arcade/ArcadeBackend.h"
+#include "modules/arcade/Libretro.h"
 #include "modules/arcade/PadHold.h"
 #include "modules/arcade/ProgramInstaller.h"
 #include "modules/arcade/Recomp.h"
@@ -322,6 +323,7 @@ exit 0
 	echo "cwd $(pwd)"
 	echo "preload ${LD_PRELOAD:-}"
 	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
+	echo "sdl ${SDL3_DYNAMIC_API:-none} ${SDL_VIDEO_DRIVER:-none}"
 } >> "$RECOMP_LOG"
 case "$RECOMP_MODE" in
 refuse)
@@ -957,8 +959,8 @@ private slots:
     }
 
     // Why a program stopped, from its output: its own line, "<game>: why",
-    // else its last but ALSA's; and what a console needs of its SDL, to come
-    // from OSD/OS's SDL helper, nothing yet.
+    // else its last but ALSA's; and a pad's Back and Start as PadHold reads
+    // them.
     void programOutput() {
         QCOMPARE(recomp::lastError(QStringLiteral("starting\nTest Fighter: the set has no tfu.03\nALSA lib x\n"),
                                    QStringLiteral("Test Fighter")),
@@ -966,7 +968,6 @@ private slots:
         QCOMPARE(recomp::lastError(QStringLiteral("one\nsdl: no video device\nALSA lib y\n\n"), QStringLiteral("Test Fighter")),
                  QStringLiteral("sdl: no video device"));
         QCOMPARE(recomp::lastError(QString(), QStringLiteral("Test Fighter")), QString());
-        QVERIFY(recomp::consoleEnvironment().isEmpty());
         // A pad's Back and Start as OSD/OS's SDL maps it, by its GUID; the
         // kernel's BTN_SELECT and BTN_START without a mapping; none for a
         // node with neither.
@@ -1008,9 +1009,21 @@ private slots:
         const QString log = setup.data.path() + QStringLiteral("/program.log");
         qputenv("RECOMP_LOG", log.toUtf8());
         qputenv("RECOMP_MODE", "");
-        const auto unset = qScopeGuard([] {
+        // A console: no display server. The package's prefix the test's,
+        // without OSD/OS's SDL 3 at first.
+        const QByteArray display = qgetenv("DISPLAY");
+        const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        libretro::setPackagePrefix(setup.data.path() + QStringLiteral("/prefix"));
+        const auto unset = qScopeGuard([display, wayland] {
             qunsetenv("RECOMP_LOG");
             qunsetenv("RECOMP_MODE");
+            if (!display.isEmpty())
+                qputenv("DISPLAY", display);
+            if (!wayland.isEmpty())
+                qputenv("WAYLAND_DISPLAY", wayland);
+            libretro::setPackagePrefix(QString());
         });
         DisplayHandoff handoff;
         QStringList asked;
@@ -1047,7 +1060,8 @@ private slots:
         QCOMPARE(lines.value(1), QStringLiteral("cwd %1").arg(setup.folder));
         QCOMPARE(lines.value(2), QStringLiteral("preload "));
         QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
-        QCOMPARE(lines.value(4), QStringLiteral("end"));
+        QCOMPARE(lines.value(4), QStringLiteral("sdl none none"));   // no SDL 3 of OSD/OS's: its own
+        QCOMPARE(lines.value(5), QStringLiteral("end"));
         QVERIFY(!handoff.held());
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         QVERIFY(arcade.played());
@@ -1082,7 +1096,11 @@ private slots:
 
         // Game's Own Mode on a Pi 5's 15 kHz output: the board's 224 lines
         // at its 59.637 Hz, set before the program starts, which is
-        // preloaded with what keeps it; its arguments the same.
+        // preloaded with what keeps it; its arguments the same. And OSD/OS's
+        // SDL 3 in the package's library folder: the program's SDL pointed
+        // at it, on KMS/DRM.
+        const QString sdl = setup.data.path() + QStringLiteral("/prefix/lib/osdos/libSDL3.so.0");
+        writeFile(sdl, "a stand-in library\n");
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
@@ -1096,6 +1114,7 @@ private slots:
         lines = linesOf(log);
         QCOMPARE(lines.value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
         QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
+        QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
     }
@@ -1262,7 +1281,7 @@ private slots:
             ::close(pipe[1]);
         });
         arcade.padHold()->adoptForTest(pipe[0], BTN_SELECT, BTN_START);
-        QTRY_VERIFY(linesOf(log).size() >= 4);
+        QTRY_VERIFY(linesOf(log).size() >= 5);
 
         // A tap: the game's menu, nothing from here.
         key(pipe[1], BTN_SELECT, 1);

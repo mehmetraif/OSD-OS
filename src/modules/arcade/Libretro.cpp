@@ -339,6 +339,10 @@ void setPackagePrefix(const QString &prefix) {
     g_packagedProgramLeft = false;
 }
 
+QString packageLibraryFolder() {
+    return packagePrefix() + QStringLiteral("/lib/osdos");
+}
+
 QString packagedProgramToPlay(const QString &program, bool certificates, bool left) {
     if (program.isEmpty() || !certificates || left)
         return QString();

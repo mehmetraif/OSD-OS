@@ -49,6 +49,11 @@ QString packagedProgramToPlay(const QString &program, bool certificates, bool le
 // For the tests: a folder taken for the prefix the app is installed under
 // ("" for the app's own again), with the package's RetroArch not left.
 void setPackagePrefix(const QString &prefix);
+// The folder a Linux package of OSD/OS's keeps its own libraries in,
+// <prefix>/lib/osdos (/opt/osdos/lib/osdos on the image): FinalBurn Neo's
+// cores, its RetroArch, and the SDL 3 the recomp engines' games draw on a
+// console with (recompsdl::consoleEnvironment()).
+QString packageLibraryFolder();
 // Where Settings → Arcade → FinalBurn Neo puts RetroArch on Windows:
 // <data>/arcade/retroarch/RetroArch-Win64/retroarch.exe.
 QString downloadedRetroArch(const QString &dataRoot);

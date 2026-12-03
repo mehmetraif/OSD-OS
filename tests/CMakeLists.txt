@@ -313,6 +313,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/arcade/RetroAchievementsAccount.cpp
         ../src/modules/arcade/ArcadeDb.cpp
         ../src/modules/arcade/RomCheck.cpp
+        ../src/util/RecompSdl.cpp
         ../src/util/SevenZip.cpp
         ../src/util/TarGz.cpp
         ../src/util/ZipFiles.cpp)

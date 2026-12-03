@@ -9,6 +9,7 @@
 #include "../../util/FileText.h"
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
+#include "../../util/RecompSdl.h"
 #include "../../wifi/LinkAdvice.h"
 #include "../../system/SystemLocale.h"
 #include "ArcadeDb.h"
@@ -3516,15 +3517,14 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
     // Where its files are (its shaders, librashader beside it).
     entry.workingDirectory = recomp::programsFolder(project, folder, recompSystem());
     // The pads as the menus know them, as MAME's and RetroArch's SDL are
-    // told (SDL 3 reads the same variables), then what a console needs
-    // (recomp::consoleEnvironment(): OSD/OS's own SDL with KMS/DRM, where
-    // there is no display server).
+    // told (SDL 3 reads the same variables), then what a console needs: on
+    // a Linux console with no display server, OSD/OS's own SDL 3 with
+    // KMS/DRM in the package's library folder, which the program's SDL
+    // takes over its own through SDL's dynamic API (SDL3_DYNAMIC_API,
+    // SDL_VIDEO_DRIVER=kmsdrm); nothing on a desktop or elsewhere, where
+    // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
-    for (const QString &variable : recomp::consoleEnvironment()) {
-        const qsizetype equals = variable.indexOf(QLatin1Char('='));
-        if (equals > 0)
-            entry.environment << qMakePair(variable.left(equals), variable.mid(equals + 1));
-    }
+    entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
     entry.nice = GameSystem::emulatorNice();
     // Emulator Video → Game's Own Mode: the screen on the board's lines and
     // rate (its program's: 224 at 59.637 Hz, CPS-1 and CPS-2 alike), the

@@ -103,12 +103,6 @@ QString archiveProgram(const Project &project, const QString &system);
 // (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
 QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
 
-// What a game's program is started with beside the pads' variables, as
-// "NAME=value": on a Linux console with no display server, the SDL with
-// KMS/DRM that OSD/OS brings in its place (its programs carry an SDL
-// without it); nothing elsewhere, where their own SDL draws as it is. The
-// one place OSD/OS's SDL helper is called.
-QStringList consoleEnvironment();
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file
 // missing, the ROM not found), else its last line but ALSA's own; "" for

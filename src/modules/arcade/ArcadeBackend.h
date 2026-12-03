@@ -1061,7 +1061,8 @@ private:
     // A game started in a recomp engine (play() hands it here): its
     // program (recomp::programPath(), by the game's id) with its project's
     // ROM option (--rom) and the set's file, and --fullscreen, in its
-    // folder, the pads' environment and recomp::consoleEnvironment()'s,
+    // folder, the pads' environment and OSD/OS's SDL 3 on a console
+    // (recompsdl::consoleEnvironment()),
     // through the module's ScriptLauncher as a takeover, as MAME is
     // (DisplayHandoff on a Pi's console), on the game's own mode where
     // Game's Own Mode gives one, the hold watched (PadHold) while it runs.

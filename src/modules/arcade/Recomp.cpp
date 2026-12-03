@@ -220,14 +220,6 @@ QString installedVersion(const Project &project, const QString &installFolder, c
     return match.hasMatch() ? match.captured(1) : QString();
 }
 
-QStringList consoleEnvironment() {
-    // To come: return recompsdl::environment(...), OSD/OS's SDL helper
-    // (src/util/RecompSdl.h): SDL3_DYNAMIC_API naming OSD/OS's own libSDL3
-    // built with KMS/DRM, and SDL_VIDEO_DRIVER=kmsdrm, on a Linux console
-    // without a display server; nothing elsewhere.
-    return {};
-}
-
 QString lastError(const QString &output, const QString &gameName) {
     const QStringList lines = output.split(QLatin1Char('\n'));
     QString last;
