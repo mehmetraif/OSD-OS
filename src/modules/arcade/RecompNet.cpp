@@ -12,6 +12,9 @@ namespace {
 
 // The letters of the services' codes: no 0, 1, I, L or O.
 const QString kCodeLetters = QStringLiteral("23456789ABCDEFGHJKMNPQRSTUVWXYZ");
+// The announcement's first line, and the query's.
+const QByteArray kAnnounced = "OSDOS RECOMP 1";
+const QByteArray kQuery = "OSDOS RECOMP?";
 
 // An engine's id, a program's and a set's, as the projects and the lists of
 // sets have them.
@@ -167,6 +170,83 @@ QStringList arguments(const recomp::Project &project, const Play &play) {
     if (!watching && peopleFor(play.gamePlayers, play.controllers) > 0)
         out << filled(project.people, values);
     return out;
+}
+
+std::optional<bool> matchUnderWay(const QString &output) {
+    const qsizetype on = output.lastIndexOf(QLatin1String("online: the match is on"));
+    const qsizetype waiting = output.lastIndexOf(QLatin1String("online: Waiting for"));
+    if (on < 0 && waiting < 0)
+        return std::nullopt;
+    return on > waiting;
+}
+
+QByteArray lanQuery() {
+    return kQuery;
+}
+
+bool isLanQuery(const QByteArray &packet) {
+    return packet == kQuery;
+}
+
+QByteArray announcement(const Announcement &game) {
+    QByteArray out = kAnnounced + '\n';
+    const auto line = [&out](const char *key, const QString &value) {
+        out += key;
+        out += '=';
+        out += value.toUtf8();
+        out += '\n';
+    };
+    line("engine", game.engine);
+    line("game", game.game);
+    line("set", game.set);
+    line("version", printable(game.version, 32));
+    line("port", QString::number(game.port));
+    line("players", QString::number(game.players));
+    line("watch", game.spectators ? QStringLiteral("1") : QStringLiteral("0"));
+    line("playing", game.playing ? QStringLiteral("1") : QStringLiteral("0"));
+    // The name last, cut short to what is left of the packet.
+    line("name", printable(game.name, 32));
+    return out.left(kMostAnnouncement);
+}
+
+std::optional<Announcement> readAnnouncement(const QByteArray &packet) {
+    if (packet.size() > kMostAnnouncement || !packet.startsWith(kAnnounced + '\n'))
+        return std::nullopt;
+    Announcement game;
+    bool portSaid = false;
+    const QList<QByteArray> lines = packet.mid(kAnnounced.size() + 1).split('\n');
+    for (const QByteArray &line : lines) {
+        const qsizetype equals = line.indexOf('=');
+        if (equals <= 0)
+            continue;
+        const QByteArray key = line.left(equals);
+        const QString value = QString::fromUtf8(line.mid(equals + 1));
+        if (key == "engine") {
+            game.engine = value;
+        } else if (key == "game") {
+            game.game = value;
+        } else if (key == "set") {
+            game.set = value;
+        } else if (key == "version") {
+            game.version = printable(value, 32);
+        } else if (key == "name") {
+            game.name = printable(value, 32);
+        } else if (key == "port") {
+            bool ok = false;
+            game.port = value.toInt(&ok);
+            portSaid = ok;
+        } else if (key == "players") {
+            game.players = std::clamp(value.toInt(), 2, 8);
+        } else if (key == "watch") {
+            game.spectators = value == QLatin1String("1");
+        } else if (key == "playing") {
+            game.playing = value == QLatin1String("1");
+        }
+    }
+    if (!isWord(game.engine, false) || !isWord(game.game, true) || !isWord(game.set, true) || game.version.isEmpty()
+        || !portSaid || game.port <= 0 || game.port > 65535)
+        return std::nullopt;
+    return game;
 }
 
 } // namespace recompnet

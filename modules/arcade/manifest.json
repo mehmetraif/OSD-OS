@@ -271,7 +271,7 @@
       "type": "list_single",
       "options": ["Off", "On"],
       "default": "Off",
-      "description": "Playing a game with someone on the same network, in FinalBurn Neo: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network that you have, and a game's options can host one. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
+      "description": "Playing a game with someone on the same network, in FinalBurn Neo, or a recomp engine's game in its own program: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network that you have, each marked with its engine, and a game's options can host one. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
     },
     {
       "key": "lan_sync",

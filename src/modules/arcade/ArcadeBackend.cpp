@@ -391,6 +391,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                       || (reason == QLatin1String("failed") && (alone || (!m_launcher->lastRunCrashed() && !run.started)));
         } else if (const RecompEngine *engine = recompOf(m_playingEngine)) {
             m_padHold->stop();
+            // Hosted on the local network: announced no more, from now on
+            // answered for by no one.
+            m_lan->stopAnnouncing();
             // Ended by the hold of Coin and Start: as from its menu's Quit.
             if (std::exchange(m_recompLeaving, false) && reason == QLatin1String("stopped"))
                 reason = QStringLiteral("ok");
@@ -457,6 +460,15 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
               qPrintable(engine->project.name));
         m_recompLeaving = true;
         m_launcher->requestStop();
+    });
+    // A recomp game hosted on the local network: announced as under way once
+    // its program says its match is on, and as waiting for players once it
+    // says so again (its "online: " lines).
+    connect(m_launcher, &ScriptLauncher::outputChanged, this, [this] {
+        if (m_playingRecompNet != recompnet::Way::LanHost || !m_lan->announcing())
+            return;
+        if (const std::optional<bool> playing = recompnet::matchUnderWay(m_launcher->outputText()))
+            m_lan->setAnnouncedPlaying(*playing);
     });
     m_netplayWatch = new QTimer(this);
     m_netplayWatch->setInterval(kNetplayWatchMs);
@@ -2547,13 +2559,12 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
         return lanRoomEntries();
     }
     // Online Games and LAN Games first, with Online Play and LAN Play on,
-    // and FinalBurn Neo, or for Online Games a recomp engine that plays
-    // online.
+    // and FinalBurn Neo or a recomp engine that plays so.
     QVariantList top;
     const bool fbneo = (m_onlinePlay || m_lanPlay) && fbneoReady();
     if (m_onlinePlay && (fbneo || recompPlaysNet(false)))
         top << folder(QStringLiteral("Online Games"), QStringLiteral("online"));
-    if (m_lanPlay && fbneo)
+    if (m_lanPlay && (fbneo || recompPlaysNet(true)))
         top << folder(QStringLiteral("LAN Games"), QStringLiteral("lan"));
     if (scanning()) {
         // The lists at once; the rest once MAME has said what the sets are.
@@ -3708,6 +3719,11 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     m_playingRecompNet = net.way;
     m_playClock.start();
     m_gameSystem->started(false);
+    // Hosted on the local network: said there while it runs, for LAN Games
+    // on the other machines, as its program says nothing of it. The game is
+    // hosted all the same where it can't be (LanRooms::startAnnouncing()).
+    if (net.announce)
+        m_lan->startAnnouncing(*net.announce);
     // Coin and Start held: the way back (Linux), over the network too.
     m_padHold->start(controllers::padMappings());
     if (!m_played) {
@@ -4165,16 +4181,26 @@ QString ArcadeBackend::netEngine(const QString &set, bool lan) const {
 
 QVariantMap ArcadeBackend::hostPassword(const QString &set) const {
     const RecompEngine *online = m_onlinePlay ? netRecomp(set, false) : nullptr;
-    if (!online)
+    const RecompEngine *lan = m_lanPlay ? netRecomp(set, true) : nullptr;
+    const RecompEngine *engine = online ? online : lan;
+    if (!engine)
         return { { QStringLiteral("taken"), true }, { QStringLiteral("note"), QString() } };
-    const QString &name = online->project.name;
-    // A match out of its lobby, which only those given its code join: the
-    // password itself goes nowhere.
-    const bool unlisted = online->project.onlineUnlisted;
-    const QString note = unlisted ? QStringLiteral("%1 takes no password: with one set, Host Online Game hosts it out "
-                                                   "of the lobby, joined only with the code the game shows").arg(name)
-                                  : QStringLiteral("%1 can't take a password: its games are hosted for anyone to join")
-                                        .arg(name);
+    const QString &name = engine->project.name;
+    // Online, a match out of its lobby, which only those given its code
+    // join: the password itself goes nowhere. On the local network, where
+    // OSD/OS announces it, nothing of the kind.
+    const bool unlisted = online && online->project.onlineUnlisted;
+    QString note;
+    if (unlisted) {
+        note = QStringLiteral("%1 takes no password: with one set, Host Online Game hosts it out of the lobby, "
+                              "joined only with the code the game shows").arg(name);
+        if (lan)
+            note += QStringLiteral("; Host LAN Game takes none");
+    } else if (online) {
+        note = QStringLiteral("%1 can't take a password: its games are hosted for anyone to join").arg(name);
+    } else {
+        note = QStringLiteral("%1 can't take a password on the local network").arg(name);
+    }
     return { { QStringLiteral("taken"), unlisted }, { QStringLiteral("note"), note } };
 }
 
@@ -4189,7 +4215,7 @@ bool ArcadeBackend::canHost(const QString &set) const {
 
 bool ArcadeBackend::hostGame(const QString &set, const QString &password) {
     if (const RecompEngine *engine = m_onlinePlay ? netRecomp(set, false) : nullptr)
-        return hostRecomp(set, *engine, password);
+        return hostRecomp(set, *engine, false, password);
     return playFbneo(set, libretro::Launch::Netplay::Host, QString(), -1, 0, libretro::Launch::Layout::Classic, false, 0,
                      password);
 }
@@ -4254,7 +4280,7 @@ bool ArcadeBackend::joinRecomp(const RecompEngine &engine, const QString &set, r
     return playRecomp(set, engine, net);
 }
 
-bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, const QString &password) {
+bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, bool lan, const QString &password) {
     m_lastError.clear();
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(set);
@@ -4262,16 +4288,19 @@ bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, c
         m_lastError = QStringLiteral("%1 doesn't play this game").arg(project.name);
         return false;
     }
-    // A password: a match out of the lobby, which only those given the code
-    // its game shows join, where the project hosts one; the password itself
-    // goes nowhere.
-    if (!password.isEmpty() && !project.onlineUnlisted) {
-        m_lastError = QStringLiteral("%1 can't take a password: set Host Password to None to host it").arg(project.name);
+    // A password: online, a match out of the lobby, which only those given
+    // the code its game shows join, where the project hosts one; the
+    // password itself goes nowhere. Nothing of the kind on the local network.
+    if (!password.isEmpty() && (lan || !project.onlineUnlisted)) {
+        m_lastError = lan ? QStringLiteral("%1 takes no password on the local network: set Host Password to None "
+                                           "to host it here").arg(project.name)
+                          : QStringLiteral("%1 can't take a password: set Host Password to None to host it")
+                                .arg(project.name);
         return false;
     }
     recompnet::Play play;
-    play.way = password.isEmpty() ? recompnet::Way::Host : recompnet::Way::Unlisted;
-    play.name = recompName(false);
+    play.way = lan ? recompnet::Way::LanHost : password.isEmpty() ? recompnet::Way::Host : recompnet::Way::Unlisted;
+    play.name = recompName(lan);
     play.gamePlayers = game->players;
     play.controllers = libretro::localPorts(controllers::playerGuids());
     RecompNet net;
@@ -4281,7 +4310,26 @@ bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, c
         m_lastError = QStringLiteral("%1 can't host a game this way").arg(project.name);
         return false;
     }
+    if (lan) {
+        // What the other machines' LAN Games list it as: the name it goes by
+        // there (this device's, else OSD/OS's), whether viewers are let in
+        // (the project's default, as hosted).
+        recompnet::Announcement announce;
+        announce.engine = project.id;
+        announce.game = game->id;
+        announce.set = set;
+        announce.version = recompVersion(engine);
+        announce.name = play.name.isEmpty() ? QStringLiteral("OSD-OS") : play.name;
+        announce.port = project.lanPort;
+        announce.players = game->players;
+        announce.spectators = recompnet::canWatch(project, true) && !project.onlineSpectators.isEmpty();
+        net.announce = announce;
+    }
     return playRecomp(set, engine, net);
+}
+
+bool ArcadeBackend::announcingLan() const {
+    return m_lan->announcing();
 }
 
 QString ArcadeBackend::recompVersion(const RecompEngine &engine) const {
@@ -4317,7 +4365,11 @@ void ArcadeBackend::setRecompService(const QString &engine, const QUrl &url) {
 }
 
 bool ArcadeBackend::canHostLan(const QString &set) const {
-    return m_lanPlay && netplayRefusal(set, playsOnLanCore(set), true).isEmpty();
+    if (!m_lanPlay)
+        return false;
+    if (netRecomp(set, true))
+        return true;
+    return netplayRefusal(set, playsOnLanCore(set), true).isEmpty();
 }
 
 QString ArcadeBackend::hostAdvice() const {
@@ -4329,6 +4381,8 @@ QString ArcadeBackend::hostAdvice() const {
 }
 
 bool ArcadeBackend::hostLanGame(const QString &set, const QString &password) {
+    if (const RecompEngine *engine = m_lanPlay ? netRecomp(set, true) : nullptr)
+        return hostRecomp(set, *engine, true, password);
     return playFbneo(set, libretro::Launch::Netplay::LanHost, QString(), -1, 0, libretro::Launch::Layout::Classic,
                      false, 0, password);
 }
@@ -4340,6 +4394,29 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         if (running()) {
             m_lastError = QStringLiteral("A game is still running");
             return false;
+        }
+        // A recomp engine's game another OSD/OS hosts: joined at its host's
+        // address and port in the engine's program, or watched, under way;
+        // the two of the same version alone.
+        if (!room.engine.isEmpty()) {
+            const RecompEngine *engine = recompOf(room.engine);
+            const QString set = engine && recompInstalled(room.engine) ? recompSetOf(*engine, room.rom, room.game)
+                                                                       : QString();
+            if (!engine || set.isEmpty() || !recompnet::playsOnLan(engine->project)) {
+                m_lastError = QStringLiteral("No game of yours plays it: %1 isn't installed, or doesn't play the set")
+                                  .arg(engine ? engine->project.name : room.engine);
+                return false;
+            }
+            if (const QString yours = recompVersion(*engine); bareVersion(yours) != bareVersion(room.coreVersion)) {
+                m_lastError = QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
+                                  .arg(engine->project.name, room.coreVersion, yours);
+                return false;
+            }
+            recompnet::Play play;
+            play.way = room.playing ? recompnet::Way::LanWatch : recompnet::Way::LanJoin;
+            play.address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
+            play.port = room.joinAddress.section(QLatin1Char('|'), 1, 1).toInt();
+            return joinRecomp(*engine, set, play);
         }
         // Said before the host's OSD/OS is asked for ports it would give
         // for nothing.
@@ -4403,12 +4480,22 @@ void ArcadeBackend::setLanClaimPort(quint16 port) {
 
 QVariantList ArcadeBackend::lanRooms() const {
     QVariantList list;
-    if (!m_lanPlay || m_lan->rooms().isEmpty() || !fbneoReady())
+    if (!m_lanPlay || m_lan->rooms().isEmpty())
         return list;
+    const bool ready = fbneoReady();
     const QDateTime now = QDateTime::currentDateTimeUtc();
     // Whether OSD/OS's own core is here, looked for once (two files' worth).
-    const bool lanCoreHere = !libretro::lanCorePath(m_dataRoot).isEmpty();
+    const bool lanCoreHere = ready && !libretro::lanCorePath(m_dataRoot).isEmpty();
     for (const libretro::Room &room : m_lan->rooms()) {
+        // A recomp engine's game another OSD/OS announced: listed where an
+        // engine here plays it (recompLanRow()), FinalBurn Neo or not.
+        if (!room.engine.isEmpty()) {
+            if (const std::optional<QVariantMap> row = recompLanRow(room))
+                list << *row;
+            continue;
+        }
+        if (!ready)
+            continue;
         // As rooms(): a game in the folder FinalBurn Neo plays, whole as far
         // as Check ROMs found, with the memory to join it on the core it is
         // hosted with (netplayRefusal()), with a password or without. One on
@@ -4430,7 +4517,9 @@ QVariantList ArcadeBackend::lanRooms() const {
         list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
                              { QStringLiteral("title"), titleOf(room.game) }, { QStringLiteral("host"), room.host },
                              { QStringLiteral("detail"), lanDetail(room) },
-                             { QStringLiteral("password"), room.asksPassword() }, { QStringLiteral("info"), info } };
+                             { QStringLiteral("password"), room.asksPassword() },
+                             { QStringLiteral("engine"), QStringLiteral("fbneo") },
+                             { QStringLiteral("tag"), QLatin1String(kRetroArchTag) }, { QStringLiteral("info"), info } };
     }
     return list;
 }
@@ -4510,6 +4599,59 @@ std::optional<QVariantMap> ArcadeBackend::recompMatchRow(const RecompEngine &eng
                         { QStringLiteral("country"), QString() }, { QStringLiteral("password"), false },
                         { QStringLiteral("engine"), project.id }, { QStringLiteral("tag"), project.tag },
                         { QStringLiteral("watch"), match.watching }, { QStringLiteral("info"), info } };
+}
+
+std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &room) const {
+    const RecompEngine *engine = recompOf(room.engine);
+    if (!engine || !recompInstalled(room.engine) || !recompnet::playsOnLan(engine->project))
+        return std::nullopt;
+    const recomp::Project &project = engine->project;
+    // A game of the folder the engine plays, the host's set where it is one;
+    // under way, only where the project lets viewers in, which watch it.
+    const QString set = recompSetOf(*engine, room.rom, room.game);
+    const bool watch = room.playing;
+    if (set.isEmpty() || (watch && !(room.watchable && recompnet::canWatch(project, true))))
+        return std::nullopt;
+    const recomp::Game *game = recompCatalog(project.id).gameOf(set);
+    const QString yours = recompVersion(*engine);
+    const bool same = bareVersion(room.coreVersion) == bareVersion(yours);
+    const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
+    const QString why = same ? QString()
+                             : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
+                                   .arg(project.name, room.coreVersion, yours);
+    // What the line under the list says: who hosts it and where, the file,
+    // and the versions.
+    const QString detail = QStringList{ QStringLiteral("Hosted by %1 at %2 on this network")
+                                            .arg(room.host.isEmpty() ? QStringLiteral("someone") : room.host, address),
+                                        m_sets.value(set),
+                                        same ? QStringLiteral("%1 %2, the same as yours").arg(project.name, yours) : why }
+                               .join(QStringLiteral(" • "));
+    const QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("recomp") },
+                            { QStringLiteral("id"), room.id },
+                            { QStringLiteral("engine"), project.id },
+                            { QStringLiteral("core"), project.name },
+                            { QStringLiteral("tag"), project.tag },
+                            { QStringLiteral("title"), titleOf(set) },
+                            { QStringLiteral("set"), set },
+                            { QStringLiteral("file"), m_sets.value(set) },
+                            { QStringLiteral("game"), room.rom },
+                            { QStringLiteral("host"), room.host },
+                            { QStringLiteral("address"), address },
+                            { QStringLiteral("port"), room.joinAddress.section(QLatin1Char('|'), 1, 1).toInt() },
+                            { QStringLiteral("version"), room.coreVersion },
+                            { QStringLiteral("yourVersion"), yours },
+                            { QStringLiteral("minutes"), -1 },
+                            { QStringLiteral("watching"), watch },
+                            { QStringLiteral("action"), watch ? QStringLiteral("watch") : QStringLiteral("join") },
+                            { QStringLiteral("players"), game ? game->players : room.players },
+                            { QStringLiteral("joinable"), same },
+                            { QStringLiteral("why"), why },
+                            { QStringLiteral("lan"), true } };
+    return QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), set },
+                        { QStringLiteral("title"), titleOf(set) }, { QStringLiteral("host"), room.host },
+                        { QStringLiteral("detail"), detail }, { QStringLiteral("password"), false },
+                        { QStringLiteral("engine"), project.id }, { QStringLiteral("tag"), project.tag },
+                        { QStringLiteral("watch"), watch }, { QStringLiteral("info"), info } };
 }
 
 QVariantMap ArcadeBackend::recompRoom(int id, bool lan) const {
@@ -5061,8 +5203,9 @@ QVariantList ArcadeBackend::lanRoomEntries() const {
 }
 
 QVariantMap ArcadeBackend::lanStatus() const {
-    // FinalBurn Neo first: without it no game hosted there is one to join.
-    if (!fbneoReady())
+    // FinalBurn Neo first: without it, or a recomp engine that plays on the
+    // local network, no game hosted there is one to join.
+    if (!fbneoReady() && !recompPlaysNet(true))
         return filterSays(QStringLiteral("FinalBurn Neo Not Installed"),
                           QStringLiteral("LAN games play in FinalBurn Neo: Settings → Arcade → FinalBurn Neo"));
     if (!m_lan->asked())

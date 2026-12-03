@@ -2928,6 +2928,44 @@ StandInRoot {
             compare(root.navigations[3].params.online.engine, undefined)
         }
 
+        // A recomp engine's room on LAN Games: its host's address and port
+        // in the box, the warning of this machine's link to its host first on
+        // the help line; one of another version can't be joined, select
+        // opening its page, saying why.
+        function test_recompLanScreen() {
+            arcadeBackend.linkWarning = "Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable"
+            var ann = recompInfo(3, "Super Street Fighter II Turbo", "Ann",
+                                 { lan: true, address: "192.168.1.20", port: 7845, minutes: -1, code: "" })
+            var old = recompInfo(4, "Super Street Fighter II Turbo", "Cy",
+                                 { lan: true, address: "192.168.1.30", port: 7845, minutes: -1, code: "", version: "2.0.0",
+                                   joinable: false, why: "Its CPS-2 Recomp is 2.0.0, yours 2.1.0: the two can't play together" })
+            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["ssf2t", "ssf2t"],
+                                          rows: [recompRow(ann), recompRow(old)] }].concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = "lan"
+            var screen = openScreen()
+            compare(screen.roomKind, "recomp")
+            compare(screen.roomLines.map(function(line) { return line.label }),
+                    ["Game", "File", "Engine", "Host", "Address", "Port", "Version", "Players", "Match", "Connection",
+                     "Can Join"])
+            verify(findText(screen, "Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable\nCPS-2 Recomp 2.1.0 (yours too)") !== null)
+            verify(findText(screen, "Hosted by Ann at 192.168.1.20 on this network") !== null)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations[0].params.online.room, 3)
+            verify(root.navigations[0].params.online.lan)
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            keyClick(Qt.Key_Down)
+            compare(screen.roomLines[6].icons, ["no"])
+            verify(findText(screen, "Its CPS-2 Recomp is 2.0.0, yours 2.1.0: the two can't play together") !== null)
+            verify(findText(screen, ":DETAILS") !== null)
+            compare(findText(screen, ":JOIN"), null)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations[1].path, "RecompRoom.qml")
+            compare(root.navigations[1].params.room, 4)
+            verify(root.navigations[1].params.lan)
+        }
+
         // A recomp engine's room's page: Join first, its engine by name and
         // its code, read from its lobby as it opens; select joins it with its
         // engine. Read again as the rooms come: under way, Watch; gone from
@@ -2994,7 +3032,8 @@ StandInRoot {
         // A recomp engine's game over the network on its screen: joined, or
         // watched, in its engine, which says how to come back (Coin and Start
         // held), its coins its own; hosted online from Online Games, with a
-        // password out of its lobby.
+        // password out of its lobby, and on the local network from LAN
+        // Games.
         function test_playRecompOnline() {
             arcadeBackend.engines = { ssf2t: "cps2recomp" }
             var play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo (Ann)",
@@ -3033,6 +3072,11 @@ StandInRoot {
             play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo", online: { hosting: true } })
             verify(findText(play, "Hosting online in CPS-2 Recomp, out of its lobby: others join with the code the game shows") !== null)
             compare(findText(play, "with a password"), null)
+            loader.source = ""
+            moduleRoot.netplayPassword = ""
+            play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo",
+                                      online: { hosting: true, lan: true } })
+            verify(findText(play, "Hosting on this network in CPS-2 Recomp: others join from LAN Games") !== null)
         }
 
         // Host Password for a game a recomp engine hosts: what it does there

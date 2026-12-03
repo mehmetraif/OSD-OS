@@ -12,9 +12,12 @@
 // whose lobby lists the matches hosted there for anyone to join, a match
 // joined by its code; and on the local network straight between two
 // programs, a game hosted at the project's port (recomp::Project::lanPort)
-// with no service at all. What is here is what a lobby says and what the
-// programs are started with, with nothing of a process or the network, so
-// tests/recomp_test.cpp drives it.
+// with no service at all. The programs never say on the local network that
+// they host, so OSD/OS says it for them, on a socket of its own, while a
+// game it started hosts there (announcement()). What is here is what a
+// lobby says, what the programs are started with and what the announcement
+// is, with nothing of a process or the network, so tests/recomp_test.cpp
+// drives it.
 namespace recompnet {
 
 // --- A project's lobby ---
@@ -53,8 +56,8 @@ QList<Match> readLobby(const QByteArray &json, QString *error = nullptr);
 constexpr int kCodeLength = 6;
 bool isCode(const QString &code);
 QString spacedCode(const QString &code);
-// A text a lobby carries, with no control characters, its spaces' runs
-// one, at most most characters.
+// A text a lobby or an announcement carries, with no control characters,
+// its spaces' runs one, at most most characters.
 QString printable(const QString &text, int most);
 
 // --- What the programs are started with ---
@@ -101,5 +104,47 @@ QStringList arguments(const recomp::Project &project, const Play &play);
 int peopleFor(int gamePlayers, int controllers);
 // A row's words with each "{key}" the value given.
 QStringList filled(const QStringList &words, const QList<std::pair<QString, QString>> &values);
+
+// Whether a host's match is under way, from its program's output so far
+// (its last lines; recomp-common's "online: ..." lines on stderr): true
+// once its last word of it is that the match is on, false once it is
+// waiting for players again, nothing where its lines say neither.
+std::optional<bool> matchUnderWay(const QString &output);
+
+// --- On the local network ---
+
+// A game a program hosts on the local network, as OSD/OS announces it: the
+// engine's id, the game's program's id and the set it is played from, the
+// project's version, the name its host's machine goes by, the port the
+// program hosts at, the players a match of it is for, whether its viewers
+// are let in, and whether it is under way.
+struct Announcement {
+    QString engine;
+    QString game;
+    QString set;
+    QString version;
+    QString name;
+    int port = 0;
+    int players = 2;
+    bool spectators = false;
+    bool playing = false;
+};
+// The query a machine looking for games broadcasts, at OSD/OS's own port
+// on the local network (libretro::kLanClaimPort, where a host of
+// RetroArch's games gives the machines joining it their seats: a packet of
+// another kind is no claim, and is left there), and an OSD/OS hosting a
+// recomp game answers to the machine that asked, its answer a few lines of
+// text: "OSDOS RECOMP 1", then a "key=value" each. Never RetroArch's port
+// and answer: RetroArch on any machine of the network would list the game
+// as a room of its own, which it can't join, and on a machine that hosts
+// RetroArch's netplay the port is RetroArch's. At most kMostAnnouncement
+// bytes.
+constexpr int kMostAnnouncement = 512;
+QByteArray lanQuery();
+bool isLanQuery(const QByteArray &packet);
+QByteArray announcement(const Announcement &game);
+// An answer read back: its texts made printable, nothing for a packet that
+// isn't one or names no engine, game, set, version or port that can be one.
+std::optional<Announcement> readAnnouncement(const QByteArray &packet);
 
 } // namespace recompnet

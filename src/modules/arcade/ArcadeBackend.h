@@ -542,12 +542,17 @@ public:
     // LAN Play (Settings → Arcade → LAN Play): the games RetroArch hosts on
     // the local network, found by a query broadcast there that each host
     // answers (libretro::readLanAnswer()), of the folder's games FinalBurn
-    // Neo plays: [{ id, set, title, host, detail, password, info
-    // (what the host answered with, as lobby() has a room, matched against
-    // ours, with address, the host's on this network, and file, the game's
-    // in the folder: the Arcade screen's box) }], an
+    // Neo plays: [{ id, set, title, host, detail, password, engine, tag,
+    // info (what the host answered with, as lobby() has a room, matched
+    // against ours, with address, the host's on this network, and file, the
+    // game's in the folder: the Arcade screen's box) }], an
     // id kept while the host answers with the same game, and a room kept
-    // through one query it isn't heard in. refreshLanRooms() asks again, once
+    // through one query it isn't heard in; and the recomp engines' games
+    // another OSD/OS hosts there and announces (recompnet::Announcement), of
+    // the folder's games that pass the engine's check, with watch and info
+    // as rooms() has them (a game under way is watched, where the project
+    // lets viewers in, and isn't listed where it doesn't).
+    // refreshLanRooms() asks again, once
     // at a time, and listens a second: lanRoomsChanged(), and the LAN Games
     // folder and filter listed again (entriesReady(), gamesChanged()) once
     // the rooms, their lines or why there are none are other than they were.
@@ -569,11 +574,19 @@ public:
     Q_INVOKABLE QVariantMap filterStatus(const QString &filter) const;
     // A room joined straight at its host, or a game hosted on the local
     // network alone (libretro::Launch::Netplay::LanHost), as play() starts a
-    // game, with a password as joinRoom() and hostGame() take one.
+    // game, with a password as joinRoom() and hostGame() take one. A recomp
+    // engine's room is joined, or watched, at its host's address and port
+    // in its program, without its service (recompnet::Way::LanJoin,
+    // LanWatch); a recomp engine's game hosted at its project's port without
+    // the service (LanHost), and announced on the local network while it
+    // runs (LanRooms::startAnnouncing()), as under way once its program says
+    // its match is on (recompnet::matchUnderWay()): no password there.
     Q_INVOKABLE bool joinLanRoom(int id, const QString &password = QString());
     Q_INVOKABLE bool hostLanGame(const QString &set, const QString &password = QString());
     // canHost() for LAN Play.
     Q_INVOKABLE bool canHostLan(const QString &set) const;
+    // LanRooms' announcement of the recomp game hosted here, for tests.
+    bool announcingLan() const;
     // The one line of advice Host LAN Game gives on this machine, or "" for
     // none (libretro::hostAdvice()): read as it is shown, as LAN Sync and the
     // network may have changed. setOverWifi() for a test's network.
@@ -1132,11 +1145,14 @@ private:
     // it waits (preparing), and the game starts once the copy is made, or
     // ends as failed_to_start, as a join waiting for its ports does.
     struct RecompEngine;
-    // Over the network (net): how (recompnet::Way), and the arguments its
-    // program is given after --fullscreen for it (recompnet::arguments()).
+    // Over the network (net): how (recompnet::Way), the arguments its
+    // program is given after --fullscreen for it (recompnet::arguments()),
+    // and, hosted on the local network, what is announced there while it
+    // runs.
     struct RecompNet {
         std::optional<recompnet::Way> way;
         QStringList args;
+        std::optional<recompnet::Announcement> announce;
     };
     bool playRecomp(const QString &name, const RecompEngine &engine, const RecompNet &net);
     // The game's program, the engine there and not being replaced, the set
@@ -1321,8 +1337,9 @@ private:
     // network (lan): Online Games and LAN Games are there without FinalBurn
     // Neo.
     bool recompPlaysNet(bool lan) const;
-    // A recomp engine's game hosted from here, online (hostGame()).
-    bool hostRecomp(const QString &set, const RecompEngine &engine, const QString &password);
+    // A recomp engine's game hosted from here, online or on the local
+    // network (hostGame(), hostLanGame()).
+    bool hostRecomp(const QString &set, const RecompEngine &engine, bool lan, const QString &password);
     // A recomp engine's room joined, or watched (joinRoom(), joinLanRoom()).
     bool joinRecomp(const RecompEngine &engine, const QString &set, recompnet::Play play);
     // The version of an engine installed here, as its SOURCE.txt names its
@@ -1332,9 +1349,11 @@ private:
     // "sfa2"), its check passed: the one named (preferred, a host's) where
     // it is one, else the first; "" for none.
     QString recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred = QString()) const;
-    // A recomp room's row, Online Games' (a match of the engine's lobby);
-    // none for one this machine doesn't list.
+    // A recomp room's row, Online Games' (a match of the engine's lobby) or
+    // LAN Games' (room, one another OSD/OS announced); none for one this
+    // machine doesn't list.
     std::optional<QVariantMap> recompMatchRow(const RecompEngine &engine, const recompnet::Match &match, int id) const;
+    std::optional<QVariantMap> recompLanRow(const libretro::Room &room) const;
     // Each installed engine's lobby read (refreshRooms()), and the matches it
     // listed as last read put in order, with their ids.
     void readRecompLobby(RecompEngine &engine);

@@ -116,6 +116,9 @@ void LanRooms::query() {
                 sent = true;
             else if (m_lanFailure.isEmpty())
                 m_lanFailure = m_lanSocket->errorString();
+            // The recomp engines' games OSD/OS hosts, at its own port, to the
+            // same hosts: the network reached or not as RetroArch's says.
+            m_lanSocket->writeDatagram(recompnet::lanQuery(), target, m_claimPort);
         }
         if (sent)
             m_lanFailure.clear();
@@ -148,10 +151,30 @@ void LanRooms::readLanAnswers() {
             continue;
         const QHostAddress from(datagram.senderAddress().toIPv4Address());
         std::optional<libretro::Room> room = libretro::readLanAnswer(datagram.data(), from.toString());
+        // Else an OSD/OS's announcement of a recomp engine's game it hosts:
+        // a room of it, joined at the address it came from, at the port it
+        // says.
+        if (!room) {
+            if (const std::optional<recompnet::Announcement> game = recompnet::readAnnouncement(datagram.data())) {
+                libretro::Room made;
+                made.engine = game->engine;
+                made.core = game->engine;
+                made.game = game->set;
+                made.rom = game->game;
+                made.coreVersion = game->version;
+                made.host = game->name;
+                made.players = game->players;
+                made.watchable = game->spectators;
+                made.playing = game->playing;
+                made.joinAddress = QStringLiteral("%1|%2").arg(from.toString()).arg(game->port);
+                made.joinable = true;
+                room = made;
+            }
+        }
         // Only those that can be listed, so many at most: FinalBurn Neo's,
-        // with a password (typed as the room is joined) or without. A host
-        // once: the query reaches it by more than one broadcast address, and
-        // it answers each.
+        // with a password (typed as the room is joined) or without, and the
+        // recomp engines' games OSD/OS hosts. A host once: the query reaches
+        // it by more than one broadcast address, and it answers each.
         if (!room || !room->joinable || m_lanHeard.size() >= kMostLanRooms
             || hostedAt(m_lanHeard, room->joinAddress))
             continue;
@@ -489,6 +512,53 @@ void LanRooms::stopClaims() {
     m_claimSocket = nullptr;
     delete m_claimCheck;
     m_claimCheck = nullptr;
+}
+
+bool LanRooms::startAnnouncing(const recompnet::Announcement &game) {
+    stopAnnouncing();
+    m_announced = game;
+    m_announceSocket = new QUdpSocket(this);
+    if (!m_announceSocket->bind(QHostAddress(QHostAddress::AnyIPv4), m_claimPort)) {
+        qWarning("[Arcade] The game hosted can't be announced on the local network: %s",
+                 qPrintable(m_announceSocket->errorString()));
+        stopAnnouncing();
+        return false;
+    }
+    connect(m_announceSocket, &QUdpSocket::readyRead, this, &LanRooms::answerAnnouncement);
+    qInfo("[Arcade] %s announced on the local network at UDP %u, its game at UDP %d", qPrintable(game.game),
+          unsigned(m_claimPort), game.port);
+    return true;
+}
+
+void LanRooms::setAnnouncedPlaying(bool playing) {
+    m_announced.playing = playing;
+}
+
+void LanRooms::answerAnnouncement() {
+    while (m_announceSocket && m_announceSocket->hasPendingDatagrams()) {
+        // From the local network alone, as the claims and the rooms' answers
+        // are taken; nothing but the query is answered.
+        const QNetworkDatagram packet = m_announceSocket->receiveDatagram(64);
+        if (!libretro::isLanSender(packet.senderAddress()) || !recompnet::isLanQuery(packet.data()))
+            continue;
+        m_announceSocket->writeDatagram(recompnet::announcement(m_announced), packet.senderAddress(),
+                                        packet.senderPort());
+    }
+}
+
+void LanRooms::stopAnnouncing() {
+    if (!m_announceSocket)
+        return;
+    // Its own signal may be what is being handled: freed once that is done.
+    m_announceSocket->disconnect(this);
+    m_announceSocket->close();
+    std::exchange(m_announceSocket, nullptr)->deleteLater();
+}
+
+quint16 LanRooms::announcePort() const {
+    return m_announceSocket && m_announceSocket->state() == QAbstractSocket::BoundState
+               ? m_announceSocket->localPort()
+               : 0;
 }
 
 quint16 LanRooms::queryPort() const {
