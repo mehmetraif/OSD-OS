@@ -372,6 +372,10 @@ StandInRoot {
         function engineOf(set) {
             return engines[set] || (fbneoSets.indexOf(set) >= 0 ? "fbneo" : "mame")
         }
+        // How a game in an engine is left: a CPS-2 Recomp game's way, "hold"
+        // (Linux) or "menu" (elsewhere), by recompWay.
+        property string recompWay: "hold"
+        function wayBack(engine) { return engine === "cps2recomp" ? recompWay : "together" }
         function engineChoices(set) {
             if (fbneoSets.indexOf(set) < 0)
                 return [{ id: "auto", label: "Auto (MAME)", current: true }, { id: "mame", label: "MAME", current: false }]
@@ -3684,6 +3688,37 @@ StandInRoot {
             // The screen there as it plays.
             compare(screen.filterId, "favorites")
             compare(screen.currentSet, "sf2")
+        }
+
+        // A CPS-2 Recomp game: its pad's Back and Start held to come back, a
+        // tap opening its menu (Linux); elsewhere pressed for its menu and
+        // Quit there; on the loading screen too. No credits go in, COIN
+        // buying none: its coins are its own.
+        function test_playRecomp() {
+            moduleRoot.screen = "Arcade"
+            moduleRoot.credits = 2
+            arcadeBackend.engines = { sf2: "cps2recomp" }
+            var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            compare(play.wayBack, "hold")
+            verify(findText(play, "Hold COIN + START to come back to OSD/OS") !== null)
+            verify(findText(play, "A tap opens the game's menu") !== null)
+            verify(findText(play, "CPS-2 Recomp: insert a coin in the game, or Free play in its menu") !== null)
+            verify(!play.takesCoin)
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 2)
+            keyClick(Qt.Key_Space)
+            var loading = findChild(play, "gameLoading")
+            verify(findText(loading, "Hold COIN + START to come back to OSD/OS\nA tap opens the game's menu\n"
+                                     + "Esc on a keyboard, and Quit there", true) !== null)
+            tryCompare(play, "phase", "running")
+            loader.source = ""
+            arcadeBackend.recompWay = "menu"
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            verify(findText(play, "Press COIN + START together") !== null)
+            verify(findText(play, "for the game's menu, and Quit there") !== null)
+            arcadeBackend.recompWay = "hold"
+            arcadeBackend.engines = {}
+            moduleRoot.credits = 0
         }
 
         // From the Arcade screen: the credits going in, COIN for another and

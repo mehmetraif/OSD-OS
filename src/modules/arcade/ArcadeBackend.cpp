@@ -15,6 +15,7 @@
 #include "FbneoInstaller.h"
 #include "GameSystem.h"
 #include "LanRooms.h"
+#include "PadHold.h"
 #include "ProgramInstaller.h"
 #include "Recomp.h"
 #include "Http.h"
@@ -373,6 +374,18 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             // which the launcher counts a crash: not a game played either.
             refused = reason == QLatin1String("failed_to_start")
                       || (reason == QLatin1String("failed") && (alone || (!m_launcher->lastRunCrashed() && !run.started)));
+        } else if (m_playingEngine == QLatin1String(recomp::kEngine)) {
+            m_padHold->stop();
+            // Ended by the hold of Coin and Start: as from its menu's Quit.
+            if (std::exchange(m_recompLeaving, false) && reason == QLatin1String("stopped"))
+                reason = QStringLiteral("ok");
+            notice = recompNotice(exitCode, reason);
+            // The time it ran counts as played, unless it never ran: it
+            // couldn't start, or refused the set or its arguments (exit 1
+            // or 2, before its first frame).
+            refused = reason == QLatin1String("failed_to_start")
+                      || (reason == QLatin1String("failed") && !m_launcher->lastRunCrashed()
+                          && (exitCode == 1 || exitCode == 2));
         } else {
             notice = noticeFor(exitCode, reason);
             // The time it ran counts as played, unless MAME refused the game
@@ -404,6 +417,17 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         m_playing.clear();
         emit finished(exitCode, reason, notice);
         resumeMame();
+    });
+    // CPS-2 Recomp's way back: Coin and Start held, which asks its program
+    // to close, as its menu's Quit does (SIGTERM, which its SDL turns into
+    // a quit).
+    m_padHold = new PadHold(this);
+    connect(m_padHold, &PadHold::held, this, [this] {
+        if (m_playingEngine != QLatin1String(recomp::kEngine) || !m_launcher->isRunning())
+            return;
+        qInfo("[Arcade] Coin and Start held: ending %s in CPS-2 Recomp", qPrintable(m_playing));
+        m_recompLeaving = true;
+        m_launcher->requestStop();
     });
     m_netplayWatch = new QTimer(this);
     m_netplayWatch->setInterval(kNetplayWatchMs);
@@ -2566,6 +2590,8 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     if (engineOf(name) == QLatin1String("fbneo"))
         return playFbneo(name, libretro::Launch::Netplay::None, QString(), -1, 0, libretro::Launch::Layout::Classic,
                          false, credits);
+    if (engineOf(name) == QLatin1String(recomp::kEngine))
+        return playRecomp(name);
     // Not beside MAME's download, which puts its MAME in the folder this one
     // may run from (mameMayRun()): FinalBurn Neo's games play meanwhile.
     if (m_mameInstaller->running()) {
@@ -2852,13 +2878,14 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
     return listed;
 }
 
-std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine) const {
+std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
+                                                         const std::optional<mame::Machine> &figures) const {
     if (!m_ownMode)
         return std::nullopt;
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty());
+        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty());
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),
@@ -3366,6 +3393,115 @@ QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
     return libretro::hostLayout(panels, binds, gamePlayers(set)) == libretro::Launch::Layout::Panel
                ? QStringLiteral("panel")
                : QStringLiteral("classic");
+}
+
+QString ArcadeBackend::wayBack(const QString &engine) const {
+    if (engine != QLatin1String(recomp::kEngine))
+        return QStringLiteral("together");
+    return PadHold::available() ? QStringLiteral("hold") : QStringLiteral("menu");
+}
+
+bool ArcadeBackend::playRecomp(const QString &name) {
+    const recomp::Game *game = recompCatalog().gameOf(name);
+    if (!game || !recompInstalled()) {
+        m_lastError = QStringLiteral("CPS-2 Recomp is not installed: Settings → Arcade → CPS-2 Recomp");
+        return false;
+    }
+    // Not over its programs being replaced or taken away.
+    if (m_recompInstaller->running() || m_recompRemoving) {
+        m_lastError = QStringLiteral("CPS-2 Recomp is still downloading");
+        return false;
+    }
+    const QString program = recomp::programPath(recompFolder(), recompSystem(), game->id);
+    if (!QFileInfo(program).isFile()) {
+        m_lastError = QStringLiteral("CPS-2 Recomp has no program for %1: download it again in Settings → Arcade → "
+                                     "CPS-2 Recomp").arg(game->id);
+        return false;
+    }
+    if (!m_sets.contains(name)) {
+        m_lastError = QStringLiteral("The game is no longer in the games folder");
+        return false;
+    }
+    // The set's own file: its zip, 7z or folder, the parent's beside it.
+    const QString rom = QDir::toNativeSeparators(m_gamesFolder + QLatin1Char('/') + m_sets.value(name));
+    const QStringList args{ QStringLiteral("--rom"), rom, QStringLiteral("--fullscreen") };
+
+    ScriptEntry entry;
+    entry.path = program;
+    entry.basename = game->id;
+    entry.meta.name = descriptionOf(name);
+    entry.meta.mode = QStringLiteral("takeover");
+    // The program is the whole run, as MAME is.
+    entry.meta.wait = QStringLiteral("program");
+    entry.argv = args;
+    // Where its files are (its shaders, librashader beside it).
+    entry.workingDirectory = recomp::programsFolder(recompFolder(), recompSystem());
+    // The pads as the menus know them, as MAME's and RetroArch's SDL are
+    // told (SDL 3 reads the same variables), then what a console needs
+    // (recomp::consoleEnvironment(): OSD/OS's own SDL with KMS/DRM, where
+    // there is no display server).
+    entry.environment = padEnvironment(m_dataRoot);
+    for (const QString &variable : recomp::consoleEnvironment()) {
+        const qsizetype equals = variable.indexOf(QLatin1Char('='));
+        if (equals > 0)
+            entry.environment << qMakePair(variable.left(equals), variable.mid(equals + 1));
+    }
+    entry.nice = GameSystem::emulatorNice();
+    // Emulator Video → Game's Own Mode: the screen on the board's lines and
+    // rate (its program's: 224 at 59.637 Hz, CPS-1 and CPS-2 alike), the
+    // game's turn as MAME knows it, with what keeps the mode found, as for
+    // MAME. Its program draws full screen on the mode the screen is on.
+    mame::Machine figures = ownModeFigures(name);
+    figures.width = game->width;
+    figures.height = game->height;
+    figures.refresh = game->refresh;
+    figures.screens = 1;
+    if (const std::optional<modetest::ModeLine> mode = ownMode(name, QStringLiteral("CPS-2 Recomp"), figures)) {
+        entry.mode = mode;
+        entry.modeArgv = args;
+        entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
+    }
+    qInfo("[Arcade] %s in CPS-2 Recomp: %s %s", qPrintable(name), qPrintable(QFileInfo(program).fileName()),
+          qPrintable(args.join(QLatin1Char(' '))));
+
+    // MAME's -listxml stopped meanwhile, as for any game.
+    pauseScan();
+    m_romCheck->pause();
+    QString error;
+    m_recompLeaving = false;
+    if (!m_launcher->start(entry, &error)) {
+        m_lastError = error;
+        resumeMame();
+        return false;
+    }
+    m_playing = name;
+    m_playingEngine = QLatin1String(recomp::kEngine);
+    m_playingNetplay = libretro::Launch::Netplay::None;
+    m_playClock.start();
+    m_gameSystem->started(false);
+    // Coin and Start held: the way back (Linux).
+    m_padHold->start(controllers::padMappings());
+    if (!m_played) {
+        m_played = true;
+        emit playedChanged();
+    }
+    return true;
+}
+
+QString ArcadeBackend::recompNotice(int exitCode, const QString &reason) const {
+    if (reason == QLatin1String("ok"))
+        return QString();
+    if (reason == QLatin1String("failed_to_start"))
+        return QStringLiteral("CPS-2 Recomp's program did not start");
+    if (reason == QLatin1String("stopped"))
+        return QStringLiteral("The game was stopped");
+    if (m_launcher->lastRunCrashed())
+        return QStringLiteral("CPS-2 Recomp closed unexpectedly (signal %1)").arg(exitCode);
+    const recomp::Game *game = recompCatalog().gameOf(m_playing);
+    const QString line = recomp::lastError(m_launcher->outputText(), game ? game->name : QString());
+    if (line.isEmpty())
+        return QStringLiteral("CPS-2 Recomp closed with error %1").arg(exitCode);
+    return QStringLiteral("CPS-2 Recomp stopped: ") + line;
 }
 
 bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,

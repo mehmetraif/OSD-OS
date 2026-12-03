@@ -306,6 +306,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/arcade/Libretro.cpp
         ../src/modules/arcade/FbneoInstaller.cpp
         ../src/modules/arcade/GameSystem.cpp
+        ../src/modules/arcade/PadHold.cpp
         ../src/modules/arcade/ProgramInstaller.cpp
         ../src/modules/arcade/Recomp.cpp
         ../src/modules/arcade/RetroAchievements.cpp
@@ -351,9 +352,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     # CPS-2 Recomp, the Arcade's third engine: its release for each system
     # from a stand-in for its project's releases (archives made by the test),
-    # unpacked into place and taken away again.
+    # unpacked into place and taken away again; its sets' check, the engine
+    # a game plays in, and a game started in a stand-in program the test
+    # writes, on its own mode as MAME is, ended by Coin and Start held on a
+    # stand-in pad.
     add_executable(recomp_test recomp_test.cpp ${osdos_arcade_sources})
     osdos_arcade_target(recomp_test)
+    add_dependencies(recomp_test osdos_keepmode)
+    target_compile_definitions(recomp_test PRIVATE KEEPMODE_LIBRARY="$<TARGET_FILE:osdos_keepmode>")
     add_test(NAME recomp COMMAND recomp_test)
     set_tests_properties(recomp PROPERTIES TIMEOUT 120)
 

@@ -30,6 +30,7 @@ class ArcadeDb;
 class DisplayHandoff;
 class FbneoInstaller;
 class LanRooms;
+class PadHold;
 class ProgramInstaller;
 struct ProcessEnd;
 class RetroAchievements;
@@ -321,9 +322,19 @@ public:
 
     // Starts a game in its engine (engineOf()), which has the screen until it
     // ends: finished(). credits: the coins MAME puts in as it starts (9 at
-    // most; FinalBurn Neo takes them from the coin button). False, with
+    // most; FinalBurn Neo takes them from the coin button; CPS-2 Recomp's
+    // games none, their coins going in in the game). False, with
     // lastError(), when it couldn't be started; nothing was.
     Q_INVOKABLE bool play(const QString &name, int credits = 0);
+    // How a game in that engine is left, for the screens that say it
+    // ("mame", "fbneo", "cps2recomp"): "together", Coin and Start pressed
+    // together at once (MAME's and RetroArch's own); "hold", held for two
+    // seconds, a tap opening the game's own menu (CPS-2 Recomp's on Linux,
+    // where OSD/OS reads the pads beside it: PadHold); "menu", from the
+    // game's menu's Quit, which the two open (CPS-2 Recomp's elsewhere).
+    Q_INVOKABLE QString wayBack(const QString &engine) const;
+    // The hold's watch, for a test's stand-in pad.
+    PadHold *padHold() const { return m_padHold; }
     // The engine a game plays in: "cps2recomp", CPS-2 Recomp, for a set it
     // plays (recompPlays(): installed, one of its sets, its check passed),
     // chosen in its options or by itself (Auto); "fbneo", RetroArch with the
@@ -1026,13 +1037,25 @@ private:
     QStringList connectorModes() const;
     bool mameVsync() const;
     // Emulator Video → Game's Own Mode: the video mode a game is started on
-    // in that engine ("MAME", "FinalBurn Neo"), made from its lines and
-    // refresh rate within the monitor's ranges (mame::ownModeFor()); none
-    // with the setting off, where it can do nothing (ownModeUnavailable()),
-    // and for a game that gets none. With the setting on, the log has one
-    // line for each game started: the mode asked for and what it was made
-    // from, or why there is none.
-    std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine) const;
+    // in that engine ("MAME", "FinalBurn Neo", "CPS-2 Recomp"), made from its
+    // lines and refresh rate within the monitor's ranges (mame::ownModeFor()),
+    // figures' where given (CPS-2 Recomp's, its program's own picture and
+    // rate), else ownModeFigures()'s; none with the setting off, where it
+    // can do nothing (ownModeUnavailable()), and for a game that gets none.
+    // With the setting on, the log has one line for each game started: the
+    // mode asked for and what it was made from, or why there is none.
+    std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
+                                              const std::optional<mame::Machine> &figures = std::nullopt) const;
+    // A game started in CPS-2 Recomp (play() hands it here): its program
+    // (recomp::programPath(), by the game's id) with --rom <the set's file>
+    // and --fullscreen, in its folder, the pads' environment and
+    // recomp::consoleEnvironment()'s, through the module's ScriptLauncher
+    // as a takeover, as MAME is (DisplayHandoff on a Pi's console), on the
+    // game's own mode where Game's Own Mode gives one, the hold watched
+    // (PadHold) while it runs.
+    bool playRecomp(const QString &name);
+    // What a CPS-2 Recomp game's end says, from its exit code and output.
+    QString recompNotice(int exitCode, const QString &reason) const;
     // A set's figures for it: MAME's of the set; for a set MAME doesn't
     // know, FinalBurn Neo's list's size with its parent's refresh rate where
     // MAME knows the parent at that size (a hack or a later version of a
@@ -1334,6 +1357,10 @@ private:
     QString m_recompSha256;
     bool m_recompRemoving = false;
     QString m_recompMessage;
+    // Coin and Start held during a CPS-2 Recomp game (PadHold), and the game
+    // asked to end for it: its end is the player's, not a stop.
+    PadHold *m_padHold = nullptr;
+    bool m_recompLeaving = false;
     // Its list of sets (recompCatalog()), and its check of the folder's
     // sets: what it said of each, by set (kept in recomp-check.json, as it
     // holds while the set's archives are as they were), the check under
@@ -1494,7 +1521,7 @@ private:
     bool    m_folderReadable = true;
     QString m_lastError;
     QString m_playing;
-    QString m_playingEngine;      // "mame" or "fbneo"
+    QString m_playingEngine;      // "mame", "fbneo" or "cps2recomp"
     libretro::Launch::Netplay m_playingNetplay = libretro::Launch::Netplay::None;   // FinalBurn Neo's, hosted or joined
     libretro::Launch::LanSync m_playingLanSync = libretro::Launch::LanSync::Follow;  // and how, and through which relay
     QString m_playingRelay;

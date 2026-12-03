@@ -119,6 +119,7 @@ add_executable(osdos
     src/modules/arcade/Libretro.cpp
     src/modules/arcade/FbneoInstaller.cpp
     src/modules/arcade/GameSystem.cpp
+    src/modules/arcade/PadHold.cpp
     src/modules/arcade/ProgramInstaller.cpp
     src/modules/arcade/Recomp.cpp
     src/modules/arcade/RetroAchievements.cpp

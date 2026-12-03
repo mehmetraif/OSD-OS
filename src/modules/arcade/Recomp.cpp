@@ -152,6 +152,30 @@ QString installedVersion(const QString &installFolder, const QString &system) {
     return match.hasMatch() ? match.captured(1) : QString();
 }
 
+QStringList consoleEnvironment() {
+    // To come: return recompsdl::environment(...), OSD/OS's SDL helper
+    // (src/util/RecompSdl.h): SDL3_DYNAMIC_API naming OSD/OS's own libSDL3
+    // built with KMS/DRM, and SDL_VIDEO_DRIVER=kmsdrm, on a Linux console
+    // without a display server; nothing elsewhere.
+    return {};
+}
+
+QString lastError(const QString &output, const QString &gameName) {
+    const QStringList lines = output.split(QLatin1Char('\n'));
+    QString last;
+    const QString prefix = gameName.isEmpty() ? QString() : gameName + QStringLiteral(": ");
+    for (auto it = lines.crbegin(); it != lines.crend(); ++it) {
+        const QString line = it->trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1String("ALSA lib")))
+            continue;
+        if (!prefix.isEmpty() && line.startsWith(prefix))
+            return line.mid(prefix.size());
+        if (last.isEmpty())
+            last = line;
+    }
+    return last;
+}
+
 namespace {
 
 QList<File> filesOf(const QJsonValue &value) {

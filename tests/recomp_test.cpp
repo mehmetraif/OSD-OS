@@ -1,7 +1,10 @@
 #include "AppCore.h"
+#include "modetest/GameMode.h"
 #include "modules/arcade/ArcadeBackend.h"
+#include "modules/arcade/PadHold.h"
 #include "modules/arcade/ProgramInstaller.h"
 #include "modules/arcade/Recomp.h"
+#include "util/DisplayHandoff.h"
 #include "util/TarGz.h"
 #include "util/ZipFiles.h"
 
@@ -20,6 +23,8 @@
 #include <QtTest>
 
 #include <cstring>
+#include <linux/input.h>
+#include <unistd.h>
 #ifdef OSDOS_MINIZIP
 #include <minizip/zip.h>
 #include <zlib.h>
@@ -35,7 +40,11 @@
 // (its list, made up here with CRCs of the test's own files) checked as its
 // programs look for their files, and the engine a game plays in, its
 // choices and its list on the Arcade screen and the tree, with it installed
-// and not, against a stand-in for MAME.
+// and not, against a stand-in for MAME. A game started in a stand-in for its
+// program the test writes: its arguments, folder and environment, the
+// screen handed over, its own video mode, how it ended (played, refused,
+// crashed, never started) and the play time; and Coin and Start held on a
+// stand-in pad ending it, a tap not.
 class RecompTest : public QObject {
     Q_OBJECT
 
@@ -266,6 +275,47 @@ exit 0
         return out;
     }
 
+    // A stand-in for a game's program: what it was started with, in
+    // RECOMP_LOG; how it goes by RECOMP_MODE: played a second, a set it
+    // refuses (exit 1, saying why as the programs do), a crash, or waiting
+    // until it is asked to close (SIGTERM, which it takes as SDL's quit).
+    static constexpr const char *kFakeProgram = R"SH(#!/bin/sh
+{
+	echo "args $*"
+	echo "cwd $(pwd)"
+	echo "preload ${LD_PRELOAD:-}"
+	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
+} >> "$RECOMP_LOG"
+case "$RECOMP_MODE" in
+refuse)
+	echo "ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix" >&2
+	echo "Test Fighter: the set has no tfu.03 (CRC32 0000abcd)" >&2
+	exit 1 ;;
+crash)
+	kill -SEGV $$ ;;
+wait)
+	trap 'echo "quit" >> "$RECOMP_LOG"; exit 0' TERM
+	while :; do sleep 0.1; done ;;
+esac
+sleep 1
+echo "end" >> "$RECOMP_LOG"
+exit 0
+)SH";
+    static QStringList linesOf(const QString &path) {
+        return QString::fromUtf8(contents(path)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    }
+    // A key of the stand-in pad, pressed (1) or let go (0).
+    static void key(int fd, int code, int value) {
+        struct input_event ev {};
+        ev.type = EV_KEY;
+        ev.code = quint16(code);
+        ev.value = value;
+        QVERIFY(::write(fd, &ev, sizeof ev) == ssize_t(sizeof ev));
+        struct input_event sync {};
+        sync.type = EV_SYN;
+        QVERIFY(::write(fd, &sync, sizeof sync) == ssize_t(sizeof sync));
+    }
+
     // The release's archives as the stand-in serves them, by their path.
     QHash<QByteArray, QByteArray> m_served;
     QTcpServer m_server;
@@ -306,6 +356,10 @@ exit 0
 
 private slots:
     void initTestCase() {
+        // No catver.ini downloaded, no ArcadeDB asked: a test machine may be
+        // on line.
+        qputenv("OSDOS_GENRES_URL", "");
+        qputenv("OSDOS_ARCADEDB_URL", "");
         connect(&m_server, &QTcpServer::newConnection, this, [this] {
             QTcpSocket *socket = m_server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
@@ -810,6 +864,214 @@ private slots:
             QVERIFY(!ids(arcade.filters()).contains(QStringLiteral("cps2recomp")));
             QVERIFY(!ids(arcade.engineChoices(QStringLiteral("tbrawl"))).contains(QStringLiteral("cps2recomp")));
         }
+    }
+
+    // Why a program stopped, from its output: its own line, "<game>: why",
+    // else its last but ALSA's; and what a console needs of its SDL, to come
+    // from OSD/OS's SDL helper, nothing yet.
+    void programOutput() {
+        QCOMPARE(recomp::lastError(QStringLiteral("starting\nTest Fighter: the set has no tfu.03\nALSA lib x\n"),
+                                   QStringLiteral("Test Fighter")),
+                 QStringLiteral("the set has no tfu.03"));
+        QCOMPARE(recomp::lastError(QStringLiteral("one\nsdl: no video device\nALSA lib y\n\n"), QStringLiteral("Test Fighter")),
+                 QStringLiteral("sdl: no video device"));
+        QCOMPARE(recomp::lastError(QString(), QStringLiteral("Test Fighter")), QString());
+        QVERIFY(recomp::consoleEnvironment().isEmpty());
+        // A pad's Back and Start as OSD/OS's SDL maps it, by its GUID; the
+        // kernel's BTN_SELECT and BTN_START without a mapping; none for a
+        // node with neither.
+        const QString guid = PadHold::guidOf(3, 0x0079, 0x0006, 0x0110);
+        QCOMPARE(guid, QStringLiteral("03000000790000000600000010010000"));
+        const QList<int> generic{ BTN_TRIGGER, BTN_THUMB, BTN_THUMB2, BTN_TOP, BTN_TOP2, BTN_PINKIE,
+                                  BTN_BASE, BTN_BASE2, BTN_BASE3, BTN_BASE4 };
+        const QStringList mappings{ QStringLiteral("03000000790000000600000010010000,Generic USB Joystick,a:b2,b:b1,"
+                                                   "back:b8,start:b9,platform:Linux") };
+        QCOMPARE(PadHold::exitKeys(generic, guid, mappings), std::make_pair(int(BTN_BASE3), int(BTN_BASE4)));
+        // Another version of the same pad: its mapping all the same.
+        QCOMPARE(PadHold::exitKeys(generic, PadHold::guidOf(3, 0x0079, 0x0006, 0x0111), mappings),
+                 std::make_pair(int(BTN_BASE3), int(BTN_BASE4)));
+        QCOMPARE(PadHold::exitKeys(generic, PadHold::guidOf(3, 0x1234, 0x0006, 0x0110), mappings), std::make_pair(-1, -1));
+        const QList<int> gamepad{ BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START,
+                                  BTN_MODE };
+        QCOMPARE(PadHold::exitKeys(gamepad, PadHold::guidOf(3, 0x045e, 0x028e, 0x0114), {}),
+                 std::make_pair(int(BTN_SELECT), int(BTN_START)));
+    }
+
+    // A game in CPS-2 Recomp: its program, by the game's id, started with
+    // the set's file and full screen and nothing of RetroArch's netplay, in
+    // its folder, with the pads' variables; the screen handed over as for
+    // MAME, Game's Own Mode on a Pi 5's 15 kHz output putting it on the
+    // board's 224 lines at 59.637 Hz with osdos_keepmode.so preloaded; the
+    // time it played counted, a set it refused saying why with no time
+    // counted, a crash and a program that never started saying so, and
+    // one whose program is gone refused before anything starts.
+    void launch() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        const QString program = recomp::programPath(setup.folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        DisplayHandoff handoff;
+        QStringList asked;
+        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *) {
+            asked << QString::fromStdString(modetest::describe(m));
+            return true;
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(QStringLiteral("tfightu")));
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&](const char *mode) {
+            QFile::remove(log);
+            finished.clear();
+            qputenv("RECOMP_MODE", mode);
+            const bool started = arcade.play(QStringLiteral("tfightu"), 3);
+            if (started)
+                [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return started;
+        };
+
+        QCOMPARE(arcade.wayBack(QStringLiteral("cps2recomp")), QStringLiteral("hold"));
+        QCOMPARE(arcade.wayBack(QStringLiteral("mame")), QStringLiteral("together"));
+        QCOMPARE(arcade.wayBack(QStringLiteral("fbneo")), QStringLiteral("together"));
+
+        // Played: its arguments, folder and environment; a second played.
+        QVERIFY(play(""));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QStringList lines = linesOf(log);
+        QCOMPARE(lines.value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        QCOMPARE(lines.value(1), QStringLiteral("cwd %1").arg(setup.folder));
+        QCOMPARE(lines.value(2), QStringLiteral("preload "));
+        QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
+        QCOMPARE(lines.value(4), QStringLiteral("end"));
+        QVERIFY(!handoff.held());
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        QVERIFY(arcade.played());
+
+        // Refused: why, as it said; no time counted.
+        QVERIFY(play("refuse"));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(finished.first().at(2).toString(),
+                 QStringLiteral("CPS-2 Recomp stopped: the set has no tfu.03 (CRC32 0000abcd)"));
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        // A crash.
+        QVERIFY(play("crash"));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp closed unexpectedly (signal 11)"));
+        // A program that can't be run: it never started.
+        writeFile(program, QByteArray("\x01\x02 not a program", 17));
+        QVERIFY(play(""));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed_to_start"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp's program did not start"));
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        // Gone: refused before anything starts.
+        QFile::remove(program);
+        QVERIFY(!play(""));
+        QVERIFY2(arcade.lastError().contains(QStringLiteral("no program for fighter")), qPrintable(arcade.lastError()));
+        QVERIFY(!arcade.running());
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        // A game whose engine is MAME plays as ever, the program not asked.
+        arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("auto"));
+
+        // Game's Own Mode on a Pi 5's 15 kHz output: the board's 224 lines
+        // at its 59.637 Hz, set before the program starts, which is
+        // preloaded with what keeps it; its arguments the same.
+        arcade.setBoard(board::Family::Pi5);
+        arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
+        arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("ON"));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tfightu in CPS-2 Recomp: 1920x224 .* asked for, from its 384x224 at 59\\.637405 Hz$")));
+        QVERIFY(play(""));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.64 Hz")),
+                 qPrintable(asked.first()));
+        lines = linesOf(log);
+        QCOMPARE(lines.value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
+        QVERIFY(!handoff.held() && !handoff.modeSet());
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+    }
+
+    // The way back from it: Coin and Start held on a pad (a stand-in node of
+    // input_event's) for the hold's time ask its program to close, once,
+    // which it does as from its menu's Quit, and the game ends played out;
+    // a tap of the two, or either alone, does nothing from here.
+    void holdToLeave() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        const QString program = recomp::programPath(setup.folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "wait");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QSignalSpy held(arcade.padHold(), &PadHold::held);
+        arcade.padHold()->setHoldMs(400);
+        QVERIFY(arcade.play(QStringLiteral("tfightu")));
+        QVERIFY(arcade.padHold()->watching());
+        int pipe[2];
+        QVERIFY(::pipe(pipe) == 0);
+        const auto closePipe = qScopeGuard([&pipe] {
+            ::close(pipe[0]);
+            ::close(pipe[1]);
+        });
+        arcade.padHold()->adoptForTest(pipe[0], BTN_SELECT, BTN_START);
+        QTRY_VERIFY(linesOf(log).size() >= 4);
+
+        // A tap: the game's menu, nothing from here.
+        key(pipe[1], BTN_SELECT, 1);
+        key(pipe[1], BTN_START, 1);
+        QTest::qWait(150);
+        key(pipe[1], BTN_START, 0);
+        key(pipe[1], BTN_SELECT, 0);
+        // Start alone, held long.
+        key(pipe[1], BTN_START, 1);
+        QTest::qWait(700);
+        key(pipe[1], BTN_START, 0);
+        QCOMPARE(held.size(), 0);
+        QVERIFY(arcade.running());
+        QVERIFY(!linesOf(log).contains(QStringLiteral("quit")));
+
+        // Held: the program asked to close, once; the game played out.
+        key(pipe[1], BTN_SELECT, 1);
+        key(pipe[1], BTN_START, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(held.size(), 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QVERIFY(linesOf(log).contains(QStringLiteral("quit")));
+        QCOMPARE(held.size(), 1);
+        QVERIFY(!arcade.padHold()->watching());
+        QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong() >= 1);
     }
 
     // Where its project has no release (the BSDs), or the app no list of

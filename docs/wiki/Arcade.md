@@ -412,6 +412,8 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back.
 
+A [CPS-2 Recomp](#cps-2-recomp) game opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows and macOS, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which.
+
 MAME's own menu is **Tab** on a keyboard, or the controller's guide button: **MODE** on the JAMMA board.
 
 A game that couldn't start, or that MAME ended with an error, shows what went wrong and MAME's last lines ([Troubleshooting](#troubleshooting)).
