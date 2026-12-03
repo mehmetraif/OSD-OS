@@ -60,7 +60,7 @@ FocusScope {
     property string output: ""
     // Player 1's Coin and Start, their Arcade Buttons' off line, as their
     // controller's labels name them ("COIN + START" on a JAMMA stick, "BACK +
-    // START" on an Xbox pad); "" with no controller. A recomp engine's
+    // START" on a pad with A below); "" with no controller. A recomp engine's
     // game's are the pad's own Back and Start, which its program reads.
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
