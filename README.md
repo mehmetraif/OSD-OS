@@ -32,21 +32,6 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
 
 <p align="center"><img src="docs/images/orb-look.gif" width="640" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></p>
 
-## How it differs
-
-A media centre and an arcade under one menu, drawn for a tube and set up from its own Settings.
-
-| | OSD/OS | Media centres (Kodi, LibreELEC) | Retro gaming systems (RetroPie, Batocera, Recalbox) |
-|---|---|---|---|
-| Films, streaming and arcade games in one menu | Yes | Films and streaming; games through add-ons | Games; films through Kodi |
-| Menus drawn for a 240p CRT | Yes: two colors, large type | Skins for HD screens | Themes for HD screens, some for CRTs |
-| Composite, SCART RGB and JAMMA picked in Settings | Yes | No | Config files, or the system's own board |
-| A JAMMA cabinet's monitor, sticks and buttons | Yes, with Cabinet Lock and TATE | No | With their own boards, or by hand |
-| LAN play with no internet, six players across machines | Yes: the network's games listed in the app | No | Yes, set up by hand in RetroArch's netplay menu |
-| The same app on macOS, Windows, Linux and the BSDs | Yes | Kodi: yes | No: each is a system of its own |
-
-As of November 2026. Corrections are welcome in an [issue](https://github.com/mehmetraif/OSD-OS/issues).
-
 ## What it does
 
 ### TV / Movie
