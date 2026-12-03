@@ -20,8 +20,11 @@ import "Rooms.js" as Rooms
 // shown and again every 5 s while they are. Both list the recomp engines'
 // rooms beside RetroArch's, each marked with its engine ("[CPS2R]",
 // "[RA]"): select joins one, or watches it under way, and right opens its
-// page (RecompRoom.qml). A game's screen, Game Details, a room's page
-// and the lobby open over the tree (Root.qml's playLayer, pageLayer), which
+// page (RecompRoom.qml). Online Games' very last line, Join by Code, opens
+// the keys a recomp engine's match out of its lobby is joined with by its
+// code (JoinCode.qml). A game's screen, Game Details, a room's page, the
+// code's keys and the lobby open over the tree (Root.qml's playLayer,
+// pageLayer), which
 // coming back finds as it was left. Opened with the startup favourite
 // (navParams.startupPlay), it plays that at once, the tree open on it in
 // Favorites.
@@ -128,6 +131,8 @@ FocusScope {
                 osk.open("")
             else if (item.kind === "lobby")
                 gamesRoot.navigateTo("Lobby.qml", {}, {})
+            else if (item.kind === "code")
+                gamesRoot.navigateTo("JoinCode.qml", {}, {})
             else if (item.game)
                 gamesRoot.play(item)
         }
@@ -189,7 +194,9 @@ FocusScope {
     // A room on the local network, the warning of this machine's link to
     // its host first, where there is one (2.4 GHz Wi-Fi with Bluetooth
     // pads, lanLinkWarning()); a room with a password, that it is typed as
-    // it is joined, last. What stands in the way of the list comes first.
+    // it is joined, last. Join by Code, what it joins and how, in which
+    // engines (Rooms.codeAbout()). What stands in the way of the list comes
+    // first.
     HelpLine {
         id: infoLine
         visible: !tree.rootEmpty && !osk.visible && !options.menuUp
@@ -199,6 +206,7 @@ FocusScope {
                 ? [entry.lan && arcadeBackend ? arcadeBackend.lanLinkWarning(entry.room) : "", entry.detail || "",
                    entry.password ? "It has a password: select to type it and join" : ""].filter(Boolean).join("\n")
               : entry && entry.kind === "search" ? "Find a game by its name"
+              : entry && entry.kind === "code" ? Rooms.codeAbout(entry)
               : moduleRoot.scanning ? "Reading the games…"
               : "Games folder: " + moduleRoot.gamesFolder
     }
@@ -222,7 +230,8 @@ FocusScope {
                         : root.hints.arrows + ":NAVIGATE ")
               + (entry && (entry.kind === "unknown" || entry.kind === "message") ? ""
                  : root.hints.select + (onRoom ? (entry.watch ? ":WATCH" : ":JOIN") : onGame ? ":PLAY"
-                                        : entry && entry.kind === "search" ? ":SEARCH" : ":OPEN"))
+                                        : entry && entry.kind === "search" ? ":SEARCH"
+                                        : entry && entry.kind === "code" ? ":TYPE CODE" : ":OPEN"))
     }
 
     OnScreenKeyboard {

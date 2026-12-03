@@ -106,7 +106,10 @@ Item {
                 id: numberText
                 x: row.gap + root.px
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.game.search ? "" : ("00" + row.number).slice(-Math.max(3, String(row.number).length))
+                // None on Search's own row and Online Games' Join by Code,
+                // which do rather than list.
+                text: row.game.search || row.game.joinCode ? ""
+                      : ("00" + row.number).slice(-Math.max(3, String(row.number).length))
                 color: row.ink
                 font.family: root.globalFont
                 font.pixelSize: Math.round(arcadeScreen.textLines * row.size * arcadeScreen.v)
@@ -386,9 +389,10 @@ Item {
     // ---
 
     // In the list's place, why a filter lists nothing (arcadeScreen's
-    // emptyLine), in its row: under Search's own, else the first.
+    // emptyLine), in its row (emptyRow): under Search's own, or Online
+    // Games' Join by Code, else the first.
     Text {
-        readonly property int rowTop: !arcadeScreen.noneFound ? arcadeScreen.listTop
+        readonly property int rowTop: arcadeScreen.emptyRow === 0 ? arcadeScreen.listTop
                                       : arcadeScreen.wheel ? arcadeScreen.wheelTops[1] || arcadeScreen.listTop
                                       : arcadeScreen.listTop + arcadeScreen.pitch
         visible: arcadeScreen.emptyLine !== ""

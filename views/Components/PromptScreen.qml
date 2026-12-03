@@ -86,6 +86,11 @@ Item {
         readonly property bool columned: ground.inLayout && root.framed === true
         readonly property bool paned: monitor || columned
     }
+    // The room between the bars that what is in it is centred in (or a
+    // monitor layout's pane's), and its width: for items inside it that size
+    // themselves to fit (a code's keys, JoinCode.qml).
+    readonly property real middleHeight: middle.height
+    readonly property real middleWidth: prompt.paned ? root.paneWidth : root.contentBox.width
 
     anchors.fill: parent
 
@@ -139,7 +144,7 @@ Item {
         // In the middle of the pane (the window's, with no frame).
         x: prompt.paned ? root.paneX : root.contentBox.x
         anchors.verticalCenter: middle.verticalCenter
-        width: prompt.paned ? root.paneWidth : root.contentBox.width
+        width: prompt.middleWidth
         // What is in it stays in the middle, clear of the bars or of a
         // monitor layout's title and key guide, wherever the room between
         // its parts is all it lacks: on a short pane (Broadcast's, between

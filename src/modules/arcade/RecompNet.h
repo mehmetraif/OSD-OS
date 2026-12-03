@@ -60,6 +60,38 @@ QString spacedCode(const QString &code);
 // its spaces' runs one, at most most characters.
 QString printable(const QString &text, int most);
 
+// --- A match joined by its code alone ---
+
+// A code as typed (Online Games' Join by Code): in capitals, its dashes and
+// spaces left out, "k7q-m2x" and "K7Q M2X" both "K7QM2X"; "" for what isn't
+// a code even so (another letter, another length).
+QString typedCode(const QString &typed);
+// Where a project's service says which match a code is: GET
+// <service>/v1/code/<CODE>, which a match out of the lobby answers too (one
+// hosted with --host alone, Host Password's). An empty URL for a service or a
+// code that isn't one.
+QUrl codeUrl(const QString &service, const QString &code);
+// What the service says of the match, taken as anyone could have written it
+// (its texts made printable and cut short): its game, by the id of the
+// program that plays it, its title and version as its host's program said
+// them, the protocol that program speaks, and the players a match of it is
+// for (0 where the service doesn't say). Nothing, with why, for an answer
+// that isn't one or names no game that can be one.
+struct CodeMatch {
+    QString game;
+    QString title;
+    QString version;
+    int protocol = 0;
+    int players = 0;
+};
+std::optional<CodeMatch> readCodeAnswer(const QByteArray &json, QString *error = nullptr);
+// The service's own words of a refusal ({"error": "That match is full."}),
+// made printable; "" for an answer that has none.
+QString serviceError(const QByteArray &json);
+// Whether a project's service is asked for a code: it plays online
+// (playsOnline()) and its service has the route (onlineCodeLookup).
+bool joinsByCode(const recomp::Project &project);
+
 // --- What the programs are started with ---
 
 // How a game is played over the network, as its program is told.

@@ -62,10 +62,14 @@ struct Project {
     // and, in a game of more than two, say how many play at this machine
     // ("{people}"); and whether a match hosted without onlineListed is one
     // only those given its code join (onlineUnlisted), what Host Password
-    // hosts with (recompnet::Way::Unlisted).
+    // hosts with (recompnet::Way::Unlisted); and whether its service says
+    // which game a code is (onlineCodeLookup: the row's "codeLookup", GET
+    // <service>/v1/code/<CODE>), which Online Games' Join by Code asks it
+    // for a match out of its lobby.
     int onlineProtocol = 0;
     QStringList onlineHost, onlineListed, onlineName, onlineSpectators, onlineJoin, onlineWatch, people;
     bool onlineUnlisted = false;
+    bool onlineCodeLookup = false;
     // Its play on a home network without the service, for LAN Games: the
     // UDP port its programs host on, and the arguments that host, join and
     // watch such a game, "{port}" and "{address}" in them the host's

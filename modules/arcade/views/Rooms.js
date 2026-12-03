@@ -8,7 +8,8 @@
 // address and the game's file), with lobby its read (yourCore,
 // yourRetroArch and their states); or a recomp engine's room, a match of its
 // lobby's or a game another OSD/OS announces on the local network (kind
-// "recomp": rooms()' and lanRooms()' info).
+// "recomp": rooms()' and lanRooms()' info); or Online Games' last row, Join
+// by Code (kind "code": ArcadeBackend::codeRow()'s info, its engines).
 
 // How long ago a room was hosted: "5M Ago", "1H 20M Ago".
 function ago(minutes) {
@@ -33,6 +34,8 @@ function notKnown(state, program) {
 // hosts it, its RetroArch, how it is reached, and whether it can be joined.
 // A recomp engine's: recompAbout().
 function about(r, lobby) {
+    if (r.kind === "code")
+        return codeAbout(r)
     if (r.kind === "recomp")
         return recompAbout(r)
     var parts = [r.core + (r.coreVersion ? " " + r.coreVersion : "") + yours(r.coreMatch, lobby.yourCore)]
@@ -189,6 +192,47 @@ function recompLines(r) {
     return made
 }
 
+// --- Online Games' Join by Code ---
+
+// The engines that take a code, "CPS-2 Recomp, SF3comp or Spelunkomp".
+function codeEngines(r) {
+    var names = (r && r.engines) || []
+    return names.length > 1 ? names.slice(0, -1).join(", ") + " or " + names[names.length - 1] : names.join("")
+}
+
+// What the help line says of it (the tree's too, whose rows have no box):
+// what it joins, where the code comes from and what it is like, the engines
+// that take one, and what the game must be.
+function codeAbout(r) {
+    return ["Join a match that isn't in its lobby, such as one hosted with Host Password",
+            "Type the code its host's game shows: 6 letters and digits, as K7Q-M2X, the dash optional",
+            "In " + codeEngines(r) + ", with the game in your library, its set check passed",
+            "Select to type it"].join("\n")
+}
+
+// Its lines in the box, short enough for the narrowest box at 640x480, a
+// line each: what it joins (a match not listed, Host Password's), what the
+// code is like (6 of the services' letters and digits, "K7Q-M2X", the dash
+// optional) and where it comes from, the engines installed that take one, a
+// line each, and that the game must be in the library, its set check
+// passed. The Orb look's panel, of six lines, leaves out those marked
+// minor, which its help line says.
+function codeLines(r) {
+    var made = [{ label: "Match", value: "Not Listed" },
+                { label: "E.g.", value: "Host Password", minor: true },
+                { label: "Code", value: "6 Characters" },
+                { label: "Kind", value: "Letters/Digits", minor: true },
+                { label: "Example", value: "K7Q-M2X" },
+                { label: "Dash", value: "Optional", minor: true },
+                { label: "From", value: "Host's Screen" }]
+    var names = (r && r.engines) || []
+    for (var i = 0; i < names.length; i++)
+        made.push({ label: i > 0 ? "" : names.length > 1 ? "Engines" : "Engine", value: names[i], minor: i > 0 })
+    made.push({ label: "Game", value: "In Library" })
+    made.push({ label: "Set Check", value: "Must Pass", minor: true })
+    return made
+}
+
 // What the lobby says while it has no room to list: being read, not
 // reached, or no one hosting.
 function emptyLine(lobby) {
@@ -210,9 +254,12 @@ function emptyLine(lobby) {
 // is reached over the local network, and the ROM's CRC and the core's
 // subsystem where the host says; its core marked as missing here where it
 // is (coreHere false: OSD/OS's own for CV1000 games). A recomp engine's
-// ("recomp") has its page's lines (recompLines(), but Join and Watch). The
-// screen shows as many as the box has room for; the help line has the rest.
+// ("recomp") has its page's lines (recompLines(), but Join and Watch); Join
+// by Code ("code"), codeLines(). The screen shows as many as the box has
+// room for; the help line has the rest.
 function roomLines(r, lobby, kind) {
+    if (kind === "code")
+        return codeLines(r)
     if (kind === "recomp")
         return recompLines(r).filter(function(line) { return line.type !== "join" })
     if (kind !== "lan") {
