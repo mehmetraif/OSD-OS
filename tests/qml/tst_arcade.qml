@@ -176,7 +176,9 @@ StandInRoot {
         function filterPending(id) { return pendingFilters.indexOf(id) >= 0 }
         function gameDetails(set) {
             var details = gameInfo[set]
-            return details ? Object.assign({}, details, { engine: engineOf(set) }) : ({})
+            var engine = engineOf(set)
+            return details ? Object.assign({}, details, { engine: engine, engineName: engineName(engine),
+                                                          recompEngine: engine === "cps2recomp" }) : ({})
         }
         function play(name, credits) {
             started = started.concat([name])
@@ -217,19 +219,44 @@ StandInRoot {
         property int mameDownloads: 0
         function mameInfo() { return mame }
         function downloadMame() { mameDownloads++; mameDownloading = true; mameProgress = 20; mameChanged() }
-        // CPS-2 Recomp's page, its download and its removal: recomp's own
-        // change signal stands for the backend's recompChanged().
+        // A recomp engine's page (CPS-2 Recomp's, the one project here), its
+        // download and its removal: recomp's own change signal stands for
+        // the backend's recompChanged(), recompInfo() what the page reads.
         property var recomp: ({ offered: true, installed: false, canDownload: true, pinned: "2.1.0",
                                 archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" })
+        readonly property var recompProject: ({ name: "CPS-2 Recomp", license: "GPL-3.0", size: "some 250 MB",
+                                                repo: "tmcleroy/cps2recomp",
+                                                about: "Native ports of Capcom's CPS-2 and CPS-1 games" })
         property bool recompDownloading: false
         property int recompProgress: 0
         property string recompMessage: ""
         property bool recompRemoving: false
         property int recompDownloads: 0
         property int recompRemovals: 0
-        function recompInfo() { return recomp }
-        function downloadRecomp() { recompDownloads++; recompDownloading = true; recompProgress = 30; recompChanged() }
-        function removeRecomp() { recompRemovals++; recompRemoving = true; recompChanged() }
+        function recompInfo(project) {
+            return project !== "cps2recomp" ? ({})
+                 : Object.assign({}, recompProject, recomp, { downloading: recompDownloading, progress: recompProgress,
+                                                              message: recompMessage, removing: recompRemoving })
+        }
+        function downloadRecomp(project) {
+            if (project !== "cps2recomp")
+                return
+            recompDownloads++
+            recompDownloading = true
+            recompProgress = 30
+            recompChanged()
+        }
+        function removeRecomp(project) {
+            if (project !== "cps2recomp")
+                return
+            recompRemovals++
+            recompRemoving = true
+            recompChanged()
+        }
+        function engineName(engine) {
+            return engine === "cps2recomp" ? "CPS-2 Recomp" : engine === "fbneo" ? "FinalBurn Neo"
+                 : engine === "mame" ? "MAME" : ""
+        }
         // fbneo's own change signal stands for the backend's fbneoChanged().
         property int downloads: 0
         function fbneoInfo() { return fbneo }
@@ -1440,12 +1467,16 @@ StandInRoot {
         // failed; installed, its version, Download Again or Update to the
         // version pinned, and Remove, asked first.
         function test_recompPage() {
-            var page = open("Recomp.qml")
+            var page = open("Recomp.qml", { project: "cps2recomp" })
             compare(page.keys, ["recomp", "download"])
+            compare(page.subtitle, "CPS-2 Recomp")
             verify(findText(page, "Not Installed") !== null)
+            verify(findText(page, "Native ports of Capcom's CPS-2 and CPS-1 games • Free software under GPL-3.0:"
+                                  + " github.com/tmcleroy/cps2recomp") !== null)
             keyClick(Qt.Key_Down)
             compare(page.currentKey, "download")
-            verify(findText(page, "from its project's releases on GitHub, which hold the games' translated code") !== null)
+            verify(findText(page, "CPS-2 Recomp 2.1.0's programs, from its project's releases on GitHub, which hold the"
+                                  + " games' translated code: CPS2Recomp-linux-arm64.tar.gz, some 250 MB") !== null)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.recompDownloads, 1)
             tryVerify(function() { return findText(page, "30%") !== null }, 1000)
@@ -4195,7 +4226,7 @@ StandInRoot {
                     { tag: "screen adjustment", params: { adjustScreen: true }, own: true, file: "ArcadeScreen.qml" },
                     { tag: "mame", params: { mame: true }, own: false, file: "Mame.qml" },
                     { tag: "fbneo", params: { fbneo: true }, own: false, file: "Fbneo.qml" },
-                    { tag: "recomp", params: { recomp: true }, own: false, file: "Recomp.qml" },
+                    { tag: "recomp", params: { recomp: "cps2recomp" }, own: false, file: "Recomp.qml" },
                     { tag: "account", params: { achievements: true }, own: false, file: "Account.qml" },
                     { tag: "pictures", params: { pictures: true }, own: false, file: "Pictures.qml" },
                     { tag: "check roms", params: { romCheck: true }, own: false, file: "RomCheck.qml" },

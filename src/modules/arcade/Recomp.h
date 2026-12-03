@@ -6,28 +6,65 @@
 #include <QStringList>
 #include <QUrl>
 
-// CPS-2 Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only), the Arcade's
-// third engine: native ports of Capcom's CPS-2 and CPS-1 games, each game's
-// 68000 and Z80 programs translated ahead of time to C++ and built into a
-// program of its own, each for one exact ROM set (modules/arcade/
-// recomp-sets.json). OSD/OS starts a game's program itself, never its
-// launcher. Its programs hold the games' translated code, so OSD/OS never
-// ships them: Settings → Arcade → CPS-2 Recomp downloads the project's
-// release that scripts/engines.env pins, when the user asks, checked against
-// its SHA-256 (ProgramInstaller::recomp()), into <data>/arcade/cps2recomp,
-// with an empty portable.txt that keeps the programs' settings and saves in
-// its user folder there. What is here: where it goes and its programs are
-// on each system its releases are for, with nothing of a process or the
-// network, so tests/recomp_test.cpp drives it.
+// The Arcade's recomp engines: projects of one author's toolkit
+// (recomp-common), each a program per game, each game's code translated
+// ahead of time to C++ and built into a program of its own for one exact ROM
+// set, with a launcher OSD/OS never starts and its own online service. CPS-2
+// Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only: Capcom's CPS-2 and
+// CPS-1 games) is the first; others of the toolkit (SF3comp, Spelunkomp)
+// come the same way. Each is a row of modules/arcade/recomp-projects.json
+// (Project), its version and archives' SHA-256 in scripts/engines.env under
+// its own prefix, and the list of the sets it plays (its sets file, made by
+// scripts/make-recomp-sets.py): data, not code. Their programs hold the
+// games' translated code, so OSD/OS never ships them: Settings → Arcade →
+// <its name> downloads the project's release that engines.env pins, when the
+// user asks, checked against its SHA-256 (ProgramInstaller::recomp()), into
+// <data>/arcade/<its id>, with an empty portable.txt that keeps the
+// programs' settings and saves in its user folder there. What is here: the
+// projects, where each goes and its programs are on each system their
+// releases are for, the sets each plays and their check, with nothing of a
+// process or the network, so tests/recomp_test.cpp drives it.
 namespace recomp {
 
-// The engine's id, as a game's options and Settings' engines keep it.
-inline constexpr const char *kEngine = "cps2recomp";
+// The engines' kind.
+inline constexpr const char *kKind = "recomp";
 
-// The release OSD/OS downloads (scripts/engines.env's RECOMP_VERSION).
-QString version();
+// A project, as recomp-projects.json has it, its pins from engines.env.
+struct Project {
+    QString id;          // "cps2recomp": its engine's id (games' options, Settings' engines, its filter)
+    QString name;        // "CPS-2 Recomp": what OSD/OS calls it
+    QString about;       // what it is, a line for its page
+    QString license;     // "GPL-3.0"
+    QString size;        // its download's size, about: "some 250 MB"
+    QString repo;        // "tmcleroy/cps2recomp": its GitHub repository, whose releases it comes from
+    QString pins;        // "CPS2RECOMP": engines.env's prefix (<pins>_VERSION, <pins>_LINUX_ARM64_SHA256 ...)
+    QString archive;     // "CPS2Recomp": its archives' names' start, and the folder in Linux's and Windows'
+    QString app;         // "CPS-2 Recomp": its macOS app, "<app>.app"
+    QString launcher;    // "cps2recomp-launcher": its launcher, which says the release is there
+    QString romOption;   // "--rom" ("--roms" for Spelunkomp's): what its programs take a set by
+    QString sets;        // "recomp-sets.json": the list of the sets it plays, beside the projects' file
+    QString online;      // its online service, for its rooms
+    // Its play on a home network without the service, for LAN Games (to
+    // come): the UDP port its programs host on, and the arguments that
+    // host, join and watch such a game, "{port}" and "{address}" in them
+    // the host's ("--host {port} --net-service off").
+    int lanPort = 0;
+    QStringList lanHost, lanJoin, lanWatch;
+    bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // From engines.env: the version OSD/OS downloads, and each system's
+    // archive's SHA-256.
+    QString version;
+    QHash<QString, QString> sha256;
+};
+// The projects (modules/arcade/recomp-projects.json), their pins read from
+// engines.env as the build took it (OSDOS_ENGINE_PINS); none, with why, for a
+// file that can't be read. A project without a version pinned is left out.
+QList<Project> readProjects(const QString &path, QString *error = nullptr);
+// A key of engines.env as the build took it ("CPS2RECOMP_VERSION"); "" for
+// none.
+QString pin(const QString &key);
 
-// The system a release is for, by the name its archive carries:
+// The system a release is for, by the name its archives carry:
 // "linux-arm64", "linux-x86_64", "windows-x64" or "macos"; "" for one it
 // has none for (FreeBSD, OpenBSD, another processor). os is the
 // system's ("linux", "windows", "macos", "freebsd", "openbsd"), arch
@@ -37,33 +74,34 @@ QString thisOs();
 QString thisSystem();
 // Why there is no release for that system, for Settings' row; "" where
 // there is one.
-QString unavailableReason(const QString &os, const QString &arch);
+QString unavailableReason(const Project &project, const QString &os, const QString &arch);
 
-// The release's archive for a system ("CPS2Recomp-linux-arm64.tar.gz"), the
-// SHA-256 engines.env pins for it, and where it is downloaded from: the
-// project's GitHub release of the version. "" (an empty URL) for none.
-QString archiveName(const QString &system);
-QString sha256Of(const QString &system);
-QUrl archiveUrl(const QString &system);
+// The release's archive for a system ("CPS2Recomp-linux-arm64.tar.gz",
+// "CPS2Recomp-windows-x64.zip", "CPS2Recomp-macOS.zip"), the SHA-256
+// engines.env pins for it, and where it is downloaded from: the project's
+// GitHub release of the version. "" (an empty URL) for none.
+QString archiveName(const Project &project, const QString &system);
+QString sha256Of(const Project &project, const QString &system);
+QUrl archiveUrl(const Project &project, const QString &system);
 
-// Where it is installed: <data>/arcade/cps2recomp, the release's CPS2Recomp
-// folder (Linux, Windows), or the folder "CPS-2 Recomp.app" is in (macOS),
-// portable.txt and the user folder at its top either way.
-QString installFolder(const QString &dataRoot);
+// Where it is installed: <data>/arcade/<its id>, the release's folder
+// (Linux, Windows), or the folder its app is in (macOS), portable.txt and
+// the user folder at its top either way.
+QString installFolder(const Project &project, const QString &dataRoot);
 // The folder the programs are in: the installed folder, or on macOS the
 // app's Contents/MacOS.
-QString programsFolder(const QString &installFolder, const QString &system);
+QString programsFolder(const Project &project, const QString &installFolder, const QString &system);
 // A game's program by its id ("sfa2"; "sfa2.exe" on Windows), and the
 // project's launcher, which says the release is there (OSD/OS never starts
 // it).
-QString programPath(const QString &installFolder, const QString &system, const QString &id);
-QString launcherPath(const QString &installFolder, const QString &system);
+QString programPath(const Project &project, const QString &installFolder, const QString &system, const QString &id);
+QString launcherPath(const Project &project, const QString &installFolder, const QString &system);
 // The launcher's path from the archive's top, at the top or a folder down:
 // what ProgramInstaller looks for in it.
-QString archiveProgram(const QString &system);
+QString archiveProgram(const Project &project, const QString &system);
 // The version installed, as its SOURCE.txt names its source's tag
-// (".../tree/v2.1.0"); "" where it doesn't say.
-QString installedVersion(const QString &installFolder, const QString &system);
+// (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
+QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
 
 // What a game's program is started with beside the pads' variables, as
 // "NAME=value": on a Linux console with no display server, the SDL with
@@ -128,7 +166,7 @@ struct Catalog {
 Catalog readCatalog(const QString &path, QString *error = nullptr);
 
 // --- A set checked against what its program reads, as the program itself
-// looks for its files (cps2recomp's machine/romset.cpp, LoadRomSet()) ---
+// looks for its files (CPS-2 Recomp's machine/romset.cpp, LoadRomSet()) ---
 
 // Where a set's files are looked for: the set's own zip, 7z or folder
 // (setPath), then the zips and 7zs named after the game's set, its parent

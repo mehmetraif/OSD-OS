@@ -30,9 +30,10 @@ import Components
 // The way back is MAME's own, Coin and Start together on any player's
 // controller or Esc on a keyboard (the controller file ArcadeBackend writes),
 // so that MAME saves the game's high scores and settings as it closes, and
-// RetroArch's the same. A CPS-2 Recomp game opens its own menu on those
-// (ArcadeBackend::wayBack()): on Linux the two held for two seconds end it
-// (PadHold), a tap opening the menu; elsewhere its menu's Quit is the way.
+// RetroArch's the same. A recomp engine's game (CPS-2 Recomp's) opens its
+// own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
+// seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
+// Quit is the way.
 // While it runs every key reaches this view too (both read the controllers)
 // and is taken here, so none acts on the menus underneath.
 FocusScope {
@@ -59,22 +60,25 @@ FocusScope {
     property string output: ""
     // Player 1's Coin and Start, their Arcade Buttons' off line, as their
     // controller's labels name them ("COIN + START" on a JAMMA stick, "BACK +
-    // START" on an Xbox pad); "" with no controller. A CPS-2 Recomp game's
-    // are the pad's own Back and Start, which its program reads.
+    // START" on an Xbox pad); "" with no controller. A recomp engine's
+    // game's are the pad's own Back and Start, which its program reads.
     property string exitKeys: ""
-    // The engine it plays in, and how it is left there (wayBack()):
-    // "together", "hold" or "menu". Over the network, FinalBurn Neo's.
-    readonly property string engine: !!online ? "fbneo"
-                                     : arcadeBackend && game !== "" ? arcadeBackend.gameDetails(game).engine || "" : ""
+    // The engine it plays in, whether that is a recomp engine and its name
+    // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
+    // "hold" or "menu". Over the network, FinalBurn Neo's.
+    readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
+    readonly property string engine: !!online ? "fbneo" : details.engine || ""
+    readonly property bool recompGame: !online && !!details.recompEngine
+    readonly property string engineName: details.engineName || ""
     readonly property string wayBack: arcadeBackend && engine !== "" ? arcadeBackend.wayBack(engine) : "together"
     // Played from the Arcade screen rather than the original tree.
     readonly property bool arcade: moduleRoot.arcadeScreen
     // The credits bought beforehand go in a game played here, in MAME or
     // FinalBurn Neo; one over the network takes none, its coins going in the
-    // game, nor one in CPS-2 Recomp, whose program has its own coins (and
-    // its menu its own Free play). On Free Play every game starts with the
-    // most (Root.qml).
-    readonly property bool takesCredits: !online && engine !== "cps2recomp"
+    // game, nor one in a recomp engine (CPS-2 Recomp), whose program has
+    // its own coins (and its menu its own Free play). On Free Play every
+    // game starts with the most (Root.qml).
+    readonly property bool takesCredits: !online && !recompGame
     // The loading screen up: from just before the game is started until it
     // ends.
     readonly property bool loadingShown: phase === "loading" || phase === "running"
@@ -150,7 +154,7 @@ FocusScope {
         // as it starts, so its pad's own binds are assumed here.
         var padsOwn = !!online && !(online.hosting && arcadeBackend
                                     && arcadeBackend.onlineLayout(playRoot.game, true) === "panel")
-        if (key && (padsOwn || engine === "cps2recomp"))
+        if (key && (padsOwn || recompGame))
             exitKeys = inputManager.buttonLabel(key, "back") + " + " + inputManager.buttonLabel(key, "start")
         else if (key)
             exitKeys = inputManager.arcadeLabel(key, "coin") + " + " + inputManager.arcadeLabel(key, "start")
@@ -330,7 +334,7 @@ FocusScope {
         Text {
             visible: playRoot.arcade && playRoot.before
             width: parent.width
-            text: playRoot.engine === "cps2recomp" ? "CPS-2 Recomp: insert a coin in the game, or Free play in its menu"
+            text: playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game, or Free play in its menu"
                   : !playRoot.takesCredits ? "Over the network: insert a coin in the game"
                   : moduleRoot.freePlay ? "Free Play: " + moduleRoot.maxCredits + " credits go in as the game starts"
                   : moduleRoot.credits === 0 ? "No credit: insert a coin in the game"

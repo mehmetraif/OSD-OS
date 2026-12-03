@@ -83,9 +83,9 @@ fi
 check "nothing written for a run refused" "no" "$([ -e "$work/twice.json" ] || [ -e "$work/bad.json" ] && echo yes || echo no)"
 
 # The file the app ships is the one the script makes of its own release's
-# games: the version engines.env pins.
+# games: the version engines.env pins for CPS-2 Recomp.
 here=$(dirname "$script")/..
-pinned=$(sed -n 's/^RECOMP_VERSION=//p' "$here/scripts/engines.env")
+pinned=$(sed -n 's/^CPS2RECOMP_VERSION=//p' "$here/scripts/engines.env")
 check "the shipped list is of the pinned release" "$pinned" \
       "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$here/modules/arcade/recomp-sets.json")"
 

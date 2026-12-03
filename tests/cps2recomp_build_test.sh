@@ -68,7 +68,7 @@ standin_source() {
     mkdir -p "$s/games/aaa" "$s/games/bbb" "$s/tools" "$s/third_party"
     echo "id = aaa" > "$s/games/aaa/game.cfg"
     echo "id = bbb" > "$s/games/bbb/game.cfg"
-    echo "$RECOMP_VERSION" > "$s/VERSION"
+    echo "$CPS2RECOMP_VERSION" > "$s/VERSION"
     echo "GNU GENERAL PUBLIC LICENSE Version 3" > "$s/LICENSE"
     echo "# Third-party notices" > "$s/THIRD_PARTY_NOTICES.md"
     for f in minih264e minimp4; do
@@ -183,32 +183,32 @@ build() {
 if download 0123456789abcdef0123456789abcdef01234567; then status=0; else status=$?; fi
 check "a tag that isn't engines.env's commit refused" "1 no archive" \
     "$status $([ -e cps2recomp-src.tar.gz ] && echo archive || echo no archive)"
-grep -q "is commit 0123456789abcdef0123456789abcdef01234567, not $RECOMP_COMMIT" "$work/run/err" ||
+grep -q "is commit 0123456789abcdef0123456789abcdef01234567, not $CPS2RECOMP_COMMIT" "$work/run/err" ||
     { echo "FAIL: the refusal names both commits"; cat "$work/run/err"; failures=$((failures + 1)); }
 
-download "$RECOMP_COMMIT"
+download "$CPS2RECOMP_COMMIT"
 check "the tag fetched, and FAAC from the address CMakeLists.txt names" \
-    "git clone -q --depth 1 --branch v$RECOMP_VERSION https://github.com/tmcleroy/cps2recomp.git
+    "git clone -q --depth 1 --branch v$CPS2RECOMP_VERSION https://github.com/tmcleroy/cps2recomp.git
 curl -fsSL --retry 3 -o faac-src.tar.gz $faac_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
 check "the source archived under one folder" "cps2recomp/VERSION" \
     "$(tar -tzf cps2recomp-src.tar.gz | grep VERSION)"
-download "$RECOMP_COMMIT"
+download "$CPS2RECOMP_COMMIT"
 check "FAAC's archive already there with its SHA-256 kept" "git clone" "$(cut -d' ' -f1,2 "$CALLS")"
 
 echo "not FAAC" > "$work/other.tar.gz"
 rm faac-src.tar.gz
-if STANDIN_FAAC="$work/other.tar.gz" download "$RECOMP_COMMIT"; then status=0; else status=$?; fi
+if STANDIN_FAAC="$work/other.tar.gz" download "$CPS2RECOMP_COMMIT"; then status=0; else status=$?; fi
 check "an archive that isn't the one CMakeLists.txt pins refused and removed" "1 no archive" \
     "$status $([ -e faac-src.tar.gz ] && echo archive || echo no archive)"
 
 # The build.
-download "$RECOMP_COMMIT"
+download "$CPS2RECOMP_COMMIT"
 build || { echo "FAIL: the build"; cat "$work/run/build.log"; exit 1; }
 src=./cps2recomp-src/cps2recomp build_dir=./cps2recomp-build faac=./cps2recomp-faac/faac-faac-2.2
 check "each game configured with no translated code and FAAC's source, then stripped" \
-    "RECOMP_COMMIT=${RECOMP_COMMIT:0:8}-osdos cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DGAME_DIR=$src/games/aaa -DWORK_DIR=$build_dir/no-game-code-aaa -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
+    "RECOMP_COMMIT=${CPS2RECOMP_COMMIT:0:8}-osdos cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DGAME_DIR=$src/games/aaa -DWORK_DIR=$build_dir/no-game-code-aaa -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
 strip ./out/lib/osdos/cps2recomp/aaa
-RECOMP_COMMIT=${RECOMP_COMMIT:0:8}-osdos cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DGAME_DIR=$src/games/bbb -DWORK_DIR=$build_dir/no-game-code-bbb -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
+RECOMP_COMMIT=${CPS2RECOMP_COMMIT:0:8}-osdos cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DGAME_DIR=$src/games/bbb -DWORK_DIR=$build_dir/no-game-code-bbb -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
 strip ./out/lib/osdos/cps2recomp/bbb" "$(cat "$CALLS")"
 check "every game's program, from the patched source" "aaa free_play patched
 bbb free_play patched" "$(out/lib/osdos/cps2recomp/aaa --list-features | grep free_play
@@ -237,7 +237,7 @@ dr_flac (third_party/dr_flac.h):
 ALTERNATIVE 1 - Public Domain
 dr_flac text" "$(cat out/share/osdos/cps2recomp/licenses/video-encoders.txt
     sed -n '1,7p' out/share/osdos/cps2recomp/licenses/sound-decoders.txt)"
-if grep -q "at tag v$RECOMP_VERSION, commit $RECOMP_COMMIT," out/share/osdos/cps2recomp/SOURCE.txt &&
+if grep -q "at tag v$CPS2RECOMP_VERSION, commit $CPS2RECOMP_COMMIT," out/share/osdos/cps2recomp/SOURCE.txt &&
     grep -q "^Modified by OSD/OS: cps2recomp-bsd.patch" out/share/osdos/cps2recomp/SOURCE.txt &&
     grep -q "in unchanged from $faac_url" out/share/osdos/cps2recomp/SOURCE.txt; then
     echo "PASS: SOURCE.txt names the tag, the commit, the patch and FAAC's archive"
@@ -256,7 +256,7 @@ refused() {
     rm -rf "$work/changed"
     standin_source "$work/changed"
     echo "$words" > "$work/changed/$file"
-    STANDIN_SOURCE="$work/changed" download "$RECOMP_COMMIT"
+    STANDIN_SOURCE="$work/changed" download "$CPS2RECOMP_COMMIT"
     if build; then status=0; else status=$?; fi
     check "$name" "1 $message " "$status $(grep -o "$message" "$work/run/build.log") $(ls out/lib/osdos/cps2recomp)"
     rm -rf cps2recomp-src cps2recomp-faac cps2recomp-build
@@ -266,10 +266,10 @@ refused "a program with translated code refused" kind "translated" "aaa's progra
 
 # A patch that does not apply: nothing built.
 sed -i 's/unpatched/as it was/' "$work/source/features"
-download "$RECOMP_COMMIT"
+download "$CPS2RECOMP_COMMIT"
 if build; then status=0; else status=$?; fi
 check "a patch that does not apply refused, nothing built" "1 " "$status $(cat "$CALLS")"
-grep -q "scripts/cps2recomp-bsd.patch does not apply to CPS-2 Recomp v$RECOMP_VERSION" "$work/run/build.log" ||
+grep -q "scripts/cps2recomp-bsd.patch does not apply to CPS-2 Recomp v$CPS2RECOMP_VERSION" "$work/run/build.log" ||
     { echo "FAIL: the refusal says which patch"; cat "$work/run/build.log"; failures=$((failures + 1)); }
 
 if bash "$script" > /dev/null 2>&1; then status=0; else status=$?; fi

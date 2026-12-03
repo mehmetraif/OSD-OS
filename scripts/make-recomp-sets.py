@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The Arcade module's list of the sets CPS-2 Recomp plays
-(modules/arcade/recomp-sets.json), made here from the game repository's
+"""The Arcade module's list of the sets a recomp engine plays (CPS-2
+Recomp's: modules/arcade/recomp-sets.json, its project's "sets" in
+modules/arcade/recomp-projects.json), made here from the project's
 games/<id>/game.cfg at the release OSD/OS downloads (scripts/engines.env's
-RECOMP_VERSION).
+<its prefix>_VERSION: CPS2RECOMP_VERSION).
 
 CPS-2 Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only) is a program per
 game, each translated from one exact ROM set: game.cfg names that set
@@ -23,8 +24,8 @@ can't start. A set two games claim fails the run.
     python3 -I scripts/make-recomp-sets.py <checkout>/games 2.1.0
 
 It needs Python 3 alone and writes the file in place (or to the path given
-third). .github/workflows/engines.yml runs it at each release it raises
-RECOMP_VERSION to, on a checkout of that release's tag.
+third). .github/workflows/engines.yml runs it at each release it raises a
+project's version to, on a checkout of that release's tag.
 """
 import json
 import os

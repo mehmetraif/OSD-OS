@@ -105,7 +105,7 @@ jobs:
         id: recomp
         run: |
           . scripts/engines.env
-          echo "key=cps2recomp-freebsd-$FREEBSD_RELEASE-$RECOMP_VERSION-$RECOMP_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "key=cps2recomp-freebsd-$FREEBSD_RELEASE-$CPS2RECOMP_VERSION-$CPS2RECOMP_COMMIT" >> "$GITHUB_OUTPUT"
 
       - name: Restore CPS-2 Recomp's programs
         id: recomp-cache

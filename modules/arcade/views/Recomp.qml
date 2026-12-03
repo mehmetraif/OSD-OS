@@ -1,29 +1,35 @@
 import QtQuick
 import Components
 
-// Settings → Arcade → CPS-2 Recomp: the third engine, native ports of
-// Capcom's CPS-2 and CPS-1 games, a program per game, each for one set. Its
-// programs hold the games' translated code, so OSD/OS never ships them: its
-// download (ArcadeBackend::downloadRecomp()) fetches the project's release
-// for this system, the version OSD/OS pins, when the user asks, into
-// OSD/OS's own folder, and Remove (removeRecomp()) takes it away again,
-// once asked. Installed, it plays the sets it knows at once (Auto); the
-// page says how many of the folder's sets it plays. Offered where its
-// project has a release (Linux on arm64 and x86_64, Windows, macOS): the
-// row is dimmed elsewhere, with why (machineCapabilities()).
+// Settings → Arcade → a recomp engine's page (CPS-2 Recomp's), opened with
+// its project's id (navParams.project): one of the engines whose games'
+// code is translated ahead of time, a program per game, each for one set.
+// Their programs hold the games' translated code, so OSD/OS never ships
+// them: its download (ArcadeBackend::downloadRecomp()) fetches the
+// project's release for this system, the version OSD/OS pins, when the user
+// asks, into OSD/OS's own folder, and Remove (removeRecomp()) takes it away
+// again, once asked. Installed, it plays the sets it knows at once (Auto);
+// the page says how many of the folder's sets it plays. Everything it says
+// of the project is the project's (recompInfo(): its name, what it is, its
+// licence, its download's size), so another project's page is this one.
+// Offered where its project has a release (Linux on arm64 and x86_64,
+// Windows, macOS): the row is dimmed elsewhere, with why
+// (machineCapabilities()).
 KeyedPage {
     id: recompRoot
-    subtitle: "CPS-2 Recomp"
+    subtitle: info.name || ""
 
-    readonly property bool downloading: arcadeBackend ? arcadeBackend.recompDownloading : false
-    readonly property int progress: arcadeBackend ? arcadeBackend.recompProgress : 0
-    readonly property string failure: arcadeBackend ? arcadeBackend.recompMessage : ""
-    readonly property bool removing: arcadeBackend ? arcadeBackend.recompRemoving : false
-    // Read again as a download or a removal ends, and as the games are read
-    // again after.
+    readonly property string project: navParams.project || ""
+    // Read again as a download goes on and ends, as a removal ends, and as
+    // the games are read again after.
     property int revision: 0
-    readonly property var info: (revision, downloading, removing, arcadeBackend ? arcadeBackend.recompInfo() : ({}))
+    readonly property var info: (revision, arcadeBackend && project !== "" ? arcadeBackend.recompInfo(project) : ({}))
+    readonly property bool downloading: !!info.downloading
+    readonly property int progress: info.progress || 0
+    readonly property string failure: info.message || ""
+    readonly property bool removing: !!info.removing
     readonly property bool busy: downloading || removing
+    readonly property string name: info.name || ""
     // A newer version pinned than the one installed: the download updates.
     readonly property bool outdated: !!info.installed && !!info.version && info.version !== info.pinned
 
@@ -42,7 +48,7 @@ KeyedPage {
 
     function labelOf(key) {
         switch (key) {
-        case "recomp": return "CPS-2 Recomp"
+        case "recomp": return name
         case "download": return !info.installed ? "Download" : outdated ? "Update to " + info.pinned : "Download Again"
         case "games": return "Games It Plays"
         case "remove": return "Remove"
@@ -61,16 +67,15 @@ KeyedPage {
         switch (key) {
         case "recomp":
             return info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
-                 : "Native ports of Capcom's CPS-2 and CPS-1 games, a program per game, with training mode,"
-                   + " widescreen and its own menu • Free software under GPL-3.0: github.com/tmcleroy/cps2recomp"
+                 : (info.about || name) + " • Free software under " + info.license + ": github.com/" + info.repo
         case "download":
             return failure !== "" ? failure
-                 : "CPS-2 Recomp " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"
-                   + " games' translated code: " + info.archive + ", some 250 MB, into OSD/OS's own folder"
-                   + (info.installed ? ", its settings and saves kept" : "")
+                 : name + " " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"
+                   + " games' translated code: " + info.archive + (info.size ? ", " + info.size : "")
+                   + ", into OSD/OS's own folder" + (info.installed ? ", its settings and saves kept" : "")
         case "games":
             return "The games folder's sets it plays, each checked file by file against the set its program is made"
-                   + " from: Auto plays them in CPS-2 Recomp, and the CPS-2 Recomp list has them"
+                   + " from: Auto plays them in " + name + ", and the " + name + " list has them"
                    + (info.failed > 0 ? " • " + info.failed + (info.failed === 1 ? " set of its games doesn't pass:"
                                                                                      : " sets of its games don't pass:")
                                         + " its Game Details say which file" : "")
@@ -88,6 +93,7 @@ KeyedPage {
         target: arcadeBackend
         ignoreUnknownSignals: true
         function onRecompChanged() { recompRoot.revision++ }
+        function onRecompProgressChanged() { recompRoot.revision++ }
         function onScanningChanged() { recompRoot.revision++ }
         function onGamesChanged() { recompRoot.revision++ }
     }
@@ -99,12 +105,12 @@ KeyedPage {
         if (!arcadeBackend || busy)
             return
         if (key === "download")
-            arcadeBackend.downloadRecomp()
+            arcadeBackend.downloadRecomp(project)
         else if (key === "remove")
-            ask("Remove CPS-2 Recomp?", "Its programs go, with their settings and saves", "Remove", "remove")
+            ask("Remove " + name + "?", "Its programs go, with their settings and saves", "Remove", "remove")
     }
     function confirmed(action) {
         if (arcadeBackend && action === "remove" && !busy)
-            arcadeBackend.removeRecomp()
+            arcadeBackend.removeRecomp(project)
     }
 }

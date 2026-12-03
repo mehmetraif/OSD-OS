@@ -41,7 +41,8 @@ ModuleRouter {
     readonly property var hintBarShown: arcadeScreen && !settingsPage ? hintBar : undefined
     readonly property var helpLineShown: arcadeScreen && !settingsPage ? helpLine : undefined
     // Settings → Arcade's pages, by what Settings opens the module with
-    // (navParams): MAME's, FinalBurn Neo's, CPS-2 Recomp's, the
+    // (navParams): MAME's, FinalBurn Neo's, a recomp engine's (its id: the
+    // page's project), the
     // RetroAchievements account's, the game pictures', Check ROMs', the
     // favorites' and the online name's.
     readonly property var settingsPages: ({ mame: "Mame.qml", fbneo: "Fbneo.qml", recomp: "Recomp.qml",
@@ -377,7 +378,7 @@ ModuleRouter {
         if (navParams.adjustScreen)
             navigateToView("ArcadeScreen.qml", { adjust: true })
         else if (settingsPage)
-            navigateToView(settingsFile, {})
+            navigateToView(settingsFile, settingsFile === "Recomp.qml" ? { project: navParams.recomp } : {})
         else
             navigateToView(arcadeScreen ? "ArcadeScreen.qml" : "Games.qml", { startupPlay: navParams.startupPlay })
     }

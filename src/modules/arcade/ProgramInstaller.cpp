@@ -117,22 +117,24 @@ ProgramInstaller::Source ProgramInstaller::mame(const QString &dataRoot) {
     return source;
 }
 
-ProgramInstaller::Source ProgramInstaller::recomp(const QString &dataRoot, const QString &system) {
+ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project, const QString &dataRoot,
+                                                  const QString &system) {
     // The project's release of the version engines.env pins: one archive a
-    // system, CPS2Recomp/ in Linux's .tar.gz and Windows' zip with a program
-    // per game beside the launcher, "CPS-2 Recomp.app" in macOS's zip with
-    // them in its Contents/MacOS. The folder the launcher is in goes into
-    // place: CPS2Recomp's, or for macOS the archive's top, the app in it.
-    // Its user folder and portable.txt are the player's and stay as an
-    // update replaces the rest, as its own launcher's updates keep them.
+    // system, its folder (CPS2Recomp/) in Linux's .tar.gz and Windows' zip
+    // with a program per game beside the launcher, its app ("CPS-2
+    // Recomp.app") in macOS's zip with them in its Contents/MacOS. The
+    // folder the launcher is in goes into place: the release's folder, or
+    // for macOS the archive's top, the app in it. Its user folder and
+    // portable.txt are the player's and stay as an update replaces the
+    // rest, as its own launcher's updates keep them.
     Source source;
-    source.name = QStringLiteral("CPS-2 Recomp");
-    source.version = recomp::version();
-    source.available = !recomp::archiveName(system).isEmpty();
-    source.archive = recomp::archiveUrl(system);
-    source.sha256 = recomp::sha256Of(system);
-    source.program = recomp::archiveProgram(system);
-    source.target = recomp::installFolder(dataRoot);
+    source.name = project.name;
+    source.version = project.version;
+    source.available = !recomp::archiveName(project, system).isEmpty();
+    source.archive = recomp::archiveUrl(project, system);
+    source.sha256 = recomp::sha256Of(project, system);
+    source.program = recomp::archiveProgram(project, system);
+    source.target = recomp::installFolder(project, dataRoot);
     source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt") };
     source.touch = { QStringLiteral("portable.txt") };
     // Some 240 MB for Linux on arm64; room for the others to grow.

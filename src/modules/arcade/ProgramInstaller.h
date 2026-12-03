@@ -5,6 +5,9 @@
 #include <QUrl>
 
 class QNetworkAccessManager;
+namespace recomp {
+struct Project;
+}
 
 // What Settings → Arcade's downloads share (FbneoInstaller, ProgramInstaller):
 // one at a time (running()), its progress from 0 to 100, and finished() once
@@ -77,13 +80,13 @@ public:
         QString target;
         // What of the folder before, by name at its top, is carried into
         // the new one rather than going with it, where the new one hasn't
-        // its own: the user's things kept there (CPS-2 Recomp's user folder
-        // and portable.txt). None for RetroArch and MAME, whose folder is
-        // replaced whole.
+        // its own: the user's things kept there (a recomp engine's user
+        // folder and portable.txt). None for RetroArch and MAME, whose folder
+        // is replaced whole.
         QStringList keep;
-        // Empty files made at the new folder's top where there are none:
-        // CPS-2 Recomp's portable.txt, which keeps its settings and saves in
-        // that folder.
+        // Empty files made at the new folder's top where there are none: a
+        // recomp engine's portable.txt, which keeps its settings and saves
+        // in that folder.
         QStringList touch;
         // The most the archive may be (0: 512 MB).
         qint64 archiveMaxBytes = 0;
@@ -91,10 +94,11 @@ public:
     // libretro's RetroArch and mamedev's MAME, for a 64-bit Windows.
     static Source retroarch(const QString &dataRoot);
     static Source mame(const QString &dataRoot);
-    // CPS-2 Recomp's release for a system (recomp::systemOf(): "linux-arm64",
-    // "linux-x86_64", "windows-x64", "macos"; "" for one it has none for,
-    // which isn't available), into <data>/arcade/cps2recomp.
-    static Source recomp(const QString &dataRoot, const QString &system);
+    // A recomp engine's release for a system (recomp::systemOf():
+    // "linux-arm64", "linux-x86_64", "windows-x64", "macos"; "" for one it
+    // has none for, which isn't available), into <data>/arcade/<its id>
+    // (CPS-2 Recomp's: <data>/arcade/cps2recomp).
+    static Source recomp(const recomp::Project &project, const QString &dataRoot, const QString &system);
     // The name of the 64-bit Windows build in mamedev's release of a
     // version: mame0276b_64bit.exe up to 0.280, mame0281b_x64.exe from 0.281.
     static QString mameWindowsFile(const QString &version);

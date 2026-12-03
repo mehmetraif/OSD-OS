@@ -16,7 +16,7 @@
 #   scripts/build-cps2recomp.sh build <folder for the programs> <folder for the licences>
 #
 # download fetches the tag with git into cps2recomp-src.tar.gz in the current
-# folder, once its commit is the one engines.env names (RECOMP_COMMIT), and
+# folder, once its commit is the one engines.env names (CPS2RECOMP_COMMIT), and
 # FAAC's release archive, which every game's program compiles in for its
 # video recording's sound, into faac-src.tar.gz, checked against the SHA-256
 # the source's CMakeLists.txt pins (an archive already there with that SHA-256
@@ -41,8 +41,8 @@ usage="usage: build-cps2recomp.sh download | build <folder for the programs> <fo
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=engines.env
 . "$here/engines.env"
-version=$RECOMP_VERSION
-commit=$RECOMP_COMMIT
+version=$CPS2RECOMP_VERSION
+commit=$CPS2RECOMP_COMMIT
 source_archive="cps2recomp-src.tar.gz"
 faac_archive="faac-src.tar.gz"
 patch_file=$here/cps2recomp-bsd.patch

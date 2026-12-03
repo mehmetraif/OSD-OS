@@ -20,26 +20,102 @@ namespace recomp {
 
 namespace {
 
-// The version and each archive's SHA-256 (scripts/engines.env, which CMake
-// passes in).
-constexpr const char *kVersion = OSDOS_RECOMP_VERSION;
-constexpr const char *kLinuxArm64Sha256 = OSDOS_RECOMP_LINUX_ARM64_SHA256;
-constexpr const char *kLinuxX8664Sha256 = OSDOS_RECOMP_LINUX_X86_64_SHA256;
-constexpr const char *kWindowsSha256 = OSDOS_RECOMP_WINDOWS_X64_SHA256;
-constexpr const char *kMacosSha256 = OSDOS_RECOMP_MACOS_SHA256;
-
 const QString kLinuxArm64 = QStringLiteral("linux-arm64");
 const QString kLinuxX8664 = QStringLiteral("linux-x86_64");
 const QString kWindows = QStringLiteral("windows-x64");
 const QString kMacos = QStringLiteral("macos");
-// The app the macOS release's programs are in, and the launcher.
-const QString kApp = QStringLiteral("CPS-2 Recomp.app");
-const QString kLauncher = QStringLiteral("cps2recomp-launcher");
+// engines.env's keys of each system's archive's SHA-256, after the project's
+// prefix.
+const std::pair<QString, const char *> kShaKeys[] = {
+    { kLinuxArm64, "_LINUX_ARM64_SHA256" }, { kLinuxX8664, "_LINUX_X86_64_SHA256" },
+    { kWindows, "_WINDOWS_X64_SHA256" }, { kMacos, "_MACOS_SHA256" },
+};
 
 } // namespace
 
-QString version() {
-    return QLatin1String(kVersion);
+QString pin(const QString &key) {
+    // engines.env's lines as CMake passes them: KEY=value, a comma apart.
+    static const QHash<QString, QString> pins = [] {
+        QHash<QString, QString> out;
+        for (const QString &pair : QStringLiteral(OSDOS_ENGINE_PINS).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const qsizetype equals = pair.indexOf(QLatin1Char('='));
+            if (equals > 0)
+                out.insert(pair.left(equals), pair.mid(equals + 1));
+        }
+        return out;
+    }();
+    return pins.value(key);
+}
+
+QList<Project> readProjects(const QString &path, QString *error) {
+    QList<Project> projects;
+    QJsonObject json;
+    QString why;
+    if (!filetext::readJsonObject(path, &json, &why)) {
+        if (error)
+            *error = why.isEmpty() ? QStringLiteral("%1 is not there").arg(path) : why;
+        return projects;
+    }
+    static const QRegularExpression id(QStringLiteral("^[a-z0-9]+$"));
+    for (const QJsonValue &v : json.value(QLatin1String("projects")).toArray()) {
+        const QJsonObject o = v.toObject();
+        Project p;
+        p.id = o.value(QLatin1String("id")).toString();
+        p.name = o.value(QLatin1String("name")).toString();
+        p.about = o.value(QLatin1String("about")).toString();
+        p.license = o.value(QLatin1String("license")).toString();
+        p.size = o.value(QLatin1String("size")).toString();
+        p.repo = o.value(QLatin1String("repo")).toString();
+        p.pins = o.value(QLatin1String("pins")).toString();
+        p.archive = o.value(QLatin1String("archive")).toString();
+        p.app = o.value(QLatin1String("app")).toString();
+        p.launcher = o.value(QLatin1String("launcher")).toString();
+        p.romOption = o.value(QLatin1String("romOption")).toString(QStringLiteral("--rom"));
+        p.sets = o.value(QLatin1String("sets")).toString();
+        p.online = o.value(QLatin1String("online")).toString();
+        const QJsonObject lan = o.value(QLatin1String("lan")).toObject();
+        p.lanPort = lan.value(QLatin1String("port")).toInt();
+        const auto words = [&lan](const char *key) {
+            QStringList list;
+            for (const QJsonValue &word : lan.value(QLatin1String(key)).toArray())
+                list << word.toString();
+            return list;
+        };
+        p.lanHost = words("host");
+        p.lanJoin = words("join");
+        p.lanWatch = words("watch");
+        p.prereleases = o.value(QLatin1String("prereleases")).toBool();
+        p.version = pin(p.pins + QStringLiteral("_VERSION"));
+        for (const auto &[system, key] : kShaKeys)
+            p.sha256.insert(system, pin(p.pins + QLatin1String(key)));
+        // The engine's id is a word of its own, never another engine's nor
+        // one of the Arcade's lists' and folders' (its filter's and its
+        // folder's are its id).
+        static const QStringList taken{ QStringLiteral("mame"), QStringLiteral("fbneo"), QStringLiteral("auto"),
+                                        QStringLiteral("all"), QStringLiteral("recent"), QStringLiteral("favorites"),
+                                        QStringLiteral("search"), QStringLiteral("unknown"), QStringLiteral("vertical"),
+                                        QStringLiteral("netplay"), QStringLiteral("achievements"), QStringLiteral("lan"),
+                                        QStringLiteral("online"), QStringLiteral("lobby"), QStringLiteral("players"),
+                                        QStringLiteral("years"), QStringLiteral("makers"), QStringLiteral("top") };
+        // Its names in paths are a name each, never a path.
+        const auto plain = [](const QString &name) {
+            return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))
+                   && name != QLatin1String(".") && name != QLatin1String("..");
+        };
+        if (!id.match(p.id).hasMatch() || taken.contains(p.id) || p.name.isEmpty() || !plain(p.archive)
+            || !plain(p.launcher) || !plain(p.sets) || (!p.app.isEmpty() && !plain(p.app))) {
+            qWarning("[Arcade] %s: a recomp project that isn't one (%s) is left out", qPrintable(path), qPrintable(p.id));
+            continue;
+        }
+        if (p.version.isEmpty()) {
+            qWarning("[Arcade] %s is left out: engines.env pins no %s_VERSION", qPrintable(p.name), qPrintable(p.pins));
+            continue;
+        }
+        if (std::any_of(projects.cbegin(), projects.cend(), [&p](const Project &q) { return q.id == p.id; }))
+            continue;
+        projects.append(p);
+    }
+    return projects;
 }
 
 QString systemOf(const QString &os, const QString &arch) {
@@ -75,79 +151,71 @@ QString thisSystem() {
     return systemOf(thisOs(), QSysInfo::currentCpuArchitecture());
 }
 
-QString unavailableReason(const QString &os, const QString &arch) {
+QString unavailableReason(const Project &project, const QString &os, const QString &arch) {
     if (!systemOf(os, arch).isEmpty())
         return QString();
     if (os == QLatin1String("freebsd") || os == QLatin1String("openbsd"))
-        return QStringLiteral("CPS-2 Recomp's releases are for Linux, Windows and macOS, not the BSDs");
+        return QStringLiteral("%1's releases are for Linux, Windows and macOS, not the BSDs").arg(project.name);
     if (os == QLatin1String("windows"))
-        return QStringLiteral("CPS-2 Recomp's release for Windows is for 64-bit Intel and AMD processors");
+        return QStringLiteral("%1's release for Windows is for 64-bit Intel and AMD processors").arg(project.name);
     if (os == QLatin1String("linux"))
-        return QStringLiteral("CPS-2 Recomp's releases for Linux are for arm64 and x86_64 processors");
-    return QStringLiteral("CPS-2 Recomp has no release for this system");
+        return QStringLiteral("%1's releases for Linux are for arm64 and x86_64 processors").arg(project.name);
+    return QStringLiteral("%1 has no release for this system").arg(project.name);
 }
 
-QString archiveName(const QString &system) {
+QString archiveName(const Project &project, const QString &system) {
     if (system == kLinuxArm64 || system == kLinuxX8664)
-        return QStringLiteral("CPS2Recomp-%1.tar.gz").arg(system);
+        return QStringLiteral("%1-%2.tar.gz").arg(project.archive, system);
     if (system == kWindows)
-        return QStringLiteral("CPS2Recomp-windows-x64.zip");
+        return project.archive + QStringLiteral("-windows-x64.zip");
     if (system == kMacos)
-        return QStringLiteral("CPS2Recomp-macOS.zip");
+        return project.archive + QStringLiteral("-macOS.zip");
     return QString();
 }
 
-QString sha256Of(const QString &system) {
-    if (system == kLinuxArm64)
-        return QLatin1String(kLinuxArm64Sha256);
-    if (system == kLinuxX8664)
-        return QLatin1String(kLinuxX8664Sha256);
-    if (system == kWindows)
-        return QLatin1String(kWindowsSha256);
-    if (system == kMacos)
-        return QLatin1String(kMacosSha256);
-    return QString();
+QString sha256Of(const Project &project, const QString &system) {
+    return project.sha256.value(system);
 }
 
-QUrl archiveUrl(const QString &system) {
-    const QString name = archiveName(system);
-    if (name.isEmpty())
+QUrl archiveUrl(const Project &project, const QString &system) {
+    const QString name = archiveName(project, system);
+    if (name.isEmpty() || project.repo.isEmpty())
         return QUrl();
-    return QUrl(QStringLiteral("https://github.com/tmcleroy/cps2recomp/releases/download/v%1/%2").arg(version(), name));
+    return QUrl(QStringLiteral("https://github.com/%1/releases/download/v%2/%3").arg(project.repo, project.version, name));
 }
 
-QString installFolder(const QString &dataRoot) {
-    return dataRoot + QStringLiteral("/arcade/cps2recomp");
+QString installFolder(const Project &project, const QString &dataRoot) {
+    return dataRoot + QStringLiteral("/arcade/") + project.id;
 }
 
-QString programsFolder(const QString &installFolder, const QString &system) {
-    return system == kMacos ? installFolder + QLatin1Char('/') + kApp + QStringLiteral("/Contents/MacOS")
+QString programsFolder(const Project &project, const QString &installFolder, const QString &system) {
+    return system == kMacos ? installFolder + QLatin1Char('/') + project.app + QStringLiteral(".app/Contents/MacOS")
                             : installFolder;
 }
 
-QString programPath(const QString &installFolder, const QString &system, const QString &id) {
-    return programsFolder(installFolder, system) + QLatin1Char('/') + id
+QString programPath(const Project &project, const QString &installFolder, const QString &system, const QString &id) {
+    return programsFolder(project, installFolder, system) + QLatin1Char('/') + id
            + (system == kWindows ? QStringLiteral(".exe") : QString());
 }
 
-QString launcherPath(const QString &installFolder, const QString &system) {
-    return programPath(installFolder, system, kLauncher);
+QString launcherPath(const Project &project, const QString &installFolder, const QString &system) {
+    return programPath(project, installFolder, system, project.launcher);
 }
 
-QString archiveProgram(const QString &system) {
+QString archiveProgram(const Project &project, const QString &system) {
     if (system == kMacos)
-        return kApp + QStringLiteral("/Contents/MacOS/") + kLauncher;
-    if (archiveName(system).isEmpty())
+        return project.app + QStringLiteral(".app/Contents/MacOS/") + project.launcher;
+    if (archiveName(project, system).isEmpty())
         return QString();
-    return kLauncher + (system == kWindows ? QStringLiteral(".exe") : QString());
+    return project.launcher + (system == kWindows ? QStringLiteral(".exe") : QString());
 }
 
-QString installedVersion(const QString &installFolder, const QString &system) {
+QString installedVersion(const Project &project, const QString &installFolder, const QString &system) {
     // Beside the programs; in a Mac's app, with its other notices.
-    const QString source = system == kMacos
-                               ? installFolder + QLatin1Char('/') + kApp + QStringLiteral("/Contents/Resources/SOURCE.txt")
-                               : installFolder + QStringLiteral("/SOURCE.txt");
-    static const QRegularExpression tag(QStringLiteral(R"(/tree/v([0-9]+(?:\.[0-9]+)+))"));
+    const QString source = system == kMacos ? installFolder + QLatin1Char('/') + project.app
+                                                  + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
+                                            : installFolder + QStringLiteral("/SOURCE.txt");
+    static const QRegularExpression tag(QStringLiteral(R"(/tree/v([0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z.]+)?))"));
     const QRegularExpressionMatch match = tag.match(QString::fromUtf8(filetext::readText(source, 4096)));
     return match.hasMatch() ? match.captured(1) : QString();
 }
@@ -276,7 +344,7 @@ QString find(const File &file, const QList<Place> &places, const QString &parent
     if (!crc->has_value())
         return QStringLiteral("Missing file: %1").arg(file.name);
     if (file.crc && **crc != file.crc)
-        return QStringLiteral("%1 is not the file CPS-2 Recomp is made from (CRC32 %2, expected %3)")
+        return QStringLiteral("%1 is not the file its program is made from (CRC32 %2, expected %3)")
             .arg(file.name, hex(**crc), hex(file.crc));
     return QString();
 }
@@ -435,9 +503,9 @@ Verdict checkSet(const Game &game, const QString &set, const QString &setPath) {
             if (!why.isEmpty())
                 return why;
         }
-        if (!game.cps1) {
-            if (variant.key.isEmpty())
-                return QStringLiteral("Its CPS-2 key is not known");
+        // Its key, where the board has one (a CPS-2's; scripts/make-recomp-
+        // sets.py lists none for a CPS-1 and refuses a CPS-2 game without).
+        if (!variant.key.isEmpty()) {
             const QString why = find(variant.key.first(), places, parentArchive, &folderCrcs);
             if (!why.isEmpty())
                 return why;
