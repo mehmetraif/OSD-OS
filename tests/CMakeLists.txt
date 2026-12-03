@@ -59,6 +59,10 @@ osdos_cpp_test(install_hint)
 # The small files the app reads whole, and its JSON told apart from a file
 # that isn't there and one that is broken (util/FileText.h).
 osdos_cpp_test(file_text)
+# What a CPS-2 Recomp game is started with to draw through OSD/OS's own
+# SDL 3 on a console, and nothing on a desktop or another system
+# (util/RecompSdl.h).
+osdos_cpp_test(recomp_sdl SOURCES ../src/util/RecompSdl.cpp)
 # The signals that end the app (SIGTERM, SIGINT, SIGHUP), handled from the
 # event loop with nothing polling for them (util/TermSignals).
 if(NOT WIN32)
