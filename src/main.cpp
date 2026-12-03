@@ -134,8 +134,8 @@ static void registerQmlTypes() {
 // runs this as it is built (os/stage-osdos/01-app), as the user the app runs
 // as, so that the first start finds it all there: the cache is the user's,
 // kept by each file's path and time, which a file changed (an update) makes
-// it compile again. Off the screen (the offscreen platform). What can't be
-// compiled is named, and counts for nothing else.
+// it compile again. With no screen (main() gives it no platform plugin).
+// What can't be compiled is named, and counts for nothing else.
 static int compileQml(const QString &appRoot) {
     QQmlEngine engine;
     engine.addImportPath(appRoot + "/views");
@@ -208,11 +208,24 @@ int main(int argc, char *argv[]) {
     // video played inside the window is drawn on the GPU into textures it
     // shows as they are (EmbeddedMpv). Before the application exists.
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
-    // The QML compiled into the cache and no more (compileQml()): off the
-    // screen, which the image's build has none of.
-    const bool compileOnly = argc == 2 && std::strcmp(argv[1], "--compile-qml") == 0;
-    if (compileOnly)
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    // The QML compiled into the cache and no more (compileQml()), with no
+    // screen at all: a plain QCoreApplication loads no platform plugin. The
+    // image's build has no screen, and the Windows and macOS packages carry
+    // their own platform's plugin alone: the offscreen one this asked for
+    // before wasn't there, and Qt stopped the copy a new build starts
+    // (QmlWarmUp) with a message box, after every start on Windows.
+    if (argc == 2 && std::strcmp(argv[1], "--compile-qml") == 0) {
+        QCoreApplication app(argc, argv);
+        app.setApplicationName("OSD-OS");
+        app.setApplicationVersion(QStringLiteral(APP_VERSION));
+        const QString appRoot = resolveAppRoot();
+        if (appRoot.isEmpty()) {
+            qCritical("[main] APP_ROOT names a folder that doesn't exist: %s",
+                      qPrintable(qEnvironmentVariable("APP_ROOT")));
+            return 1;
+        }
+        return compileQml(appRoot);
+    }
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("OSD-OS");
@@ -257,8 +270,6 @@ int main(int argc, char *argv[]) {
                   qPrintable(qEnvironmentVariable(appRoot.isEmpty() ? "APP_ROOT" : "DATA_ROOT")));
         return 1;
     }
-    if (compileOnly)
-        return compileQml(appRoot);
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
     logfile::open(dataRoot);
 #endif
