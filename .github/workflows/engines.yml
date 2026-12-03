@@ -16,9 +16,10 @@ name: Engines
 #   for every package. The pull request's own checks build it on every
 #   system (fbneo.yml, windows.yml, freebsd.yml, openbsd.yml), and the CV1000
 #   LAN core's patch has to apply to it.
-# - The recomp engines (modules/arcade/recomp-projects.json, CPS-2 Recomp's
-#   the one row): each project's newest release, which Settings → Arcade
-#   downloads when the user asks, never shipped. Its archives' SHA-256 come
+# - The recomp engines (modules/arcade/recomp-projects.json: CPS-2 Recomp's,
+#   SF3comp's and Spelunkomp's rows, the last two taking pre-releases):
+#   each project's newest release, which Settings → Arcade downloads when
+#   the user asks, never shipped. Its archives' SHA-256 come
 #   from the release's SHA256SUMS.txt, its list of sets is made again from
 #   the tag (scripts/make-recomp-sets.py), the tag's commit is pinned where
 #   the BSD packages build its programs themselves (their patch has to be
@@ -352,10 +353,11 @@ jobs:
               failed=true
               continue
             fi
-            # The SDL its games are built with.
+            # The SDL its games are built with: the two lines, a comment
+            # after the value allowed (Spelunkomp's "SDL_VERSION=3.4.16  # ...").
             lib=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/${repo}/${tag}/tools/release/lib.sh" || true)
-            lib_version=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_VERSION=\([0-9][0-9.]*\)[[:space:]]*$/\1/p' | head -n1)
-            lib_sha256=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_SHA256=\([0-9a-fA-F]*\)[[:space:]]*$/\1/p' | head -n1 | tr 'A-F' 'a-f')
+            lib_version=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_VERSION=\([0-9][0-9.]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n1)
+            lib_sha256=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_SHA256=\([0-9a-fA-F]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n1 | tr 'A-F' 'a-f')
             sdl_line=""
             if [[ "$lib_version" =~ ^[0-9]+(\.[0-9]+)+$ && "$lib_sha256" =~ ^[0-9a-f]{64}$ ]]; then
               sdl_line=" Its games are built with SDL ${lib_version} (its tools/release/lib.sh)."
