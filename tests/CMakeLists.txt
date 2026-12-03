@@ -295,9 +295,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The Arcade module against a stand-in for MAME (a shell script): what
     # MAME says of the games folder's sets and the tree made of it, a game
     # started with the players' controllers and a way out, and how one that
-    # didn't play ended.
-    add_executable(arcade_test
-        arcade_test.cpp
+    # didn't play ended. The module's sources, which the CPS-2 Recomp test
+    # below is built with too.
+    set(osdos_arcade_sources
         ../src/modules/arcade/ArcadeBackend.cpp
         ../src/modules/arcade/ArcadePictures.cpp
         ../src/modules/arcade/LanRooms.cpp
@@ -307,22 +307,31 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/arcade/FbneoInstaller.cpp
         ../src/modules/arcade/GameSystem.cpp
         ../src/modules/arcade/ProgramInstaller.cpp
+        ../src/modules/arcade/Recomp.cpp
         ../src/modules/arcade/RetroAchievements.cpp
         ../src/modules/arcade/RetroAchievementsAccount.cpp
         ../src/modules/arcade/ArcadeDb.cpp
         ../src/modules/arcade/RomCheck.cpp
-        ../src/util/SevenZip.cpp)
-    target_include_directories(arcade_test PRIVATE ../src ${Libdrm_INCLUDE_DIRS})
-    target_compile_definitions(arcade_test PRIVATE TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    osdos_engine_definitions(arcade_test)
-    target_link_libraries(arcade_test PRIVATE osdos_test_launch osdos_test_system
-        Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Qml Qt6::Test ${Libdrm_LIBRARIES} osdos_lzma)
-    # FinalBurn Neo's download unpacks its core with minizip, where there is one.
-    if(OPENHI2TXT_FOUND)
-        target_compile_definitions(arcade_test PRIVATE OSDOS_MINIZIP=1)
-        target_include_directories(arcade_test PRIVATE ${MINIZIP_INCLUDE_DIR})
-        target_link_libraries(arcade_test PRIVATE ${MINIZIP_LIBRARY})
-    endif()
+        ../src/util/SevenZip.cpp
+        ../src/util/TarGz.cpp
+        ../src/util/ZipFiles.cpp)
+    function(osdos_arcade_target target)
+        target_include_directories(${target} PRIVATE ../src ${Libdrm_INCLUDE_DIRS})
+        target_compile_definitions(${target} PRIVATE TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        osdos_engine_definitions(${target})
+        target_link_libraries(${target} PRIVATE osdos_test_launch osdos_test_system
+            Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Qml Qt6::Test ${Libdrm_LIBRARIES} osdos_lzma)
+        # FinalBurn Neo's download unpacks its core with minizip, where
+        # there is one, and CPS-2 Recomp's its zips with it and its .tar.gz
+        # with zlib.
+        if(OPENHI2TXT_FOUND)
+            target_compile_definitions(${target} PRIVATE OSDOS_MINIZIP=1)
+            target_include_directories(${target} PRIVATE ${MINIZIP_INCLUDE_DIR})
+            target_link_libraries(${target} PRIVATE ${MINIZIP_LIBRARY} ZLIB::ZLIB)
+        endif()
+    endfunction()
+    add_executable(arcade_test arcade_test.cpp ${osdos_arcade_sources})
+    osdos_arcade_target(arcade_test)
     add_test(NAME arcade COMMAND arcade_test)
     # Its stand-ins for MAME and RetroArch run as processes and its timers
     # for real, test after test: close to a minute in all, the minute CI
@@ -339,6 +348,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_dependencies(arcade_test osdos_keepmode)
     target_compile_definitions(arcade_test PRIVATE KEEPMODE_LIBRARY="$<TARGET_FILE:osdos_keepmode>")
     target_compile_definitions(arcade_test PRIVATE TEST_CORE="$<TARGET_FILE:arcade_test_core>")
+
+    # CPS-2 Recomp, the Arcade's third engine: its release for each system
+    # from a stand-in for its project's releases (archives made by the test),
+    # unpacked into place and taken away again.
+    add_executable(recomp_test recomp_test.cpp ${osdos_arcade_sources})
+    osdos_arcade_target(recomp_test)
+    add_test(NAME recomp COMMAND recomp_test)
+    set_tests_properties(recomp PROPERTIES TIMEOUT 120)
 
     # A playlist's m3u: owner-only and whole, the one before removed once it
     # is written, and one a full card can't take reported, the one before

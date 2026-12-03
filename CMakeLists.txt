@@ -120,6 +120,7 @@ add_executable(osdos
     src/modules/arcade/FbneoInstaller.cpp
     src/modules/arcade/GameSystem.cpp
     src/modules/arcade/ProgramInstaller.cpp
+    src/modules/arcade/Recomp.cpp
     src/modules/arcade/RetroAchievements.cpp
     src/modules/arcade/RetroAchievementsAccount.cpp
     src/modules/arcade/ArcadeDb.cpp
@@ -137,6 +138,8 @@ add_executable(osdos
     src/util/YtDlpLocator.cpp
     src/util/MpvLocator.cpp
     src/util/SevenZip.cpp
+    src/util/TarGz.cpp
+    src/util/ZipFiles.cpp
     src/util/ExecPath.cpp
     src/util/DisplayHandoff.cpp
     src/util/OsdIconProvider.cpp
@@ -308,12 +311,14 @@ endif()
 # reads MAME's high score files through hi2txt's game definitions, a zip it
 # opens with minizip. Optional: without minizip the module is there but says
 # its tables were left out. The Arcade module unpacks the FinalBurn Neo core it
-# downloads with minizip too (OSDOS_MINIZIP).
+# downloads with minizip too (OSDOS_MINIZIP), and CPS-2 Recomp's releases, a
+# zip for Windows and macOS (src/util/ZipFiles) and a .tar.gz for Linux, which
+# zlib, minizip's own, inflates (src/util/TarGz).
 include(cmake/openhi2txt.cmake)
 if(OPENHI2TXT_FOUND)
     target_compile_definitions(osdos PRIVATE OSDOS_HIGH_SCORES=1 OSDOS_MINIZIP=1)
     target_include_directories(osdos PRIVATE ${MINIZIP_INCLUDE_DIR})
-    target_link_libraries(osdos PRIVATE openhi2txt::openhi2txt ${MINIZIP_LIBRARY})
+    target_link_libraries(osdos PRIVATE openhi2txt::openhi2txt ${MINIZIP_LIBRARY} ZLIB::ZLIB)
 else()
     message(STATUS "minizip not found — High Scores will show no tables")
 endif()

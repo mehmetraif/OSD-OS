@@ -126,6 +126,13 @@ class ArcadeBackend : public QObject, private ArcadePictures::Catalog {
     Q_PROPERTY(bool mameDownloading READ mameDownloading NOTIFY mameChanged)
     Q_PROPERTY(int mameProgress READ mameProgress NOTIFY mameProgressChanged)
     Q_PROPERTY(QString mameMessage READ mameMessage NOTIFY mameChanged)
+    // Settings → Arcade → CPS-2 Recomp's download (downloadRecomp()) and
+    // removal (removeRecomp()), the same three; removing while it is taken
+    // away.
+    Q_PROPERTY(bool recompDownloading READ recompDownloading NOTIFY recompChanged)
+    Q_PROPERTY(int recompProgress READ recompProgress NOTIFY recompProgressChanged)
+    Q_PROPERTY(QString recompMessage READ recompMessage NOTIFY recompChanged)
+    Q_PROPERTY(bool recompRemoving READ recompRemoving NOTIFY recompChanged)
     // The look through every game for pictures (downloadPictures(), Read
     // the Games Again): { active (under way, or waiting to go on), source
     // ("RetroAchievements" or "progetto-SNAPS", the pass it is on), done and
@@ -586,6 +593,40 @@ public:
     // Where downloadMame() takes MAME's archive from: mamedev's release, on
     // a machine it is built for; or a stand-in's (a test's), on any.
     void setMameArchive(const QUrl &url) { m_mameArchive = url; }
+
+    // Settings → Arcade → CPS-2 Recomp (Recomp.qml): { offered (its project
+    // has a release for this system, and the app its list of sets:
+    // recompOffered()), why (it hasn't: the BSDs, another processor), installed (its programs are in <data>/arcade/cps2recomp),
+    // folder, version (the one installed, as its SOURCE.txt says; "" where
+    // it doesn't), pinned (the one downloadRecomp() fetches, engines.env's),
+    // canDownload (offered, and this build unpacks its archive: minizip and
+    // zlib), archive (its file's name) }.
+    Q_INVOKABLE QVariantMap recompInfo() const;
+    // Downloads CPS-2 Recomp's release for this system, the version
+    // engines.env pins, checked against its SHA-256, into
+    // <data>/arcade/cps2recomp (ProgramInstaller::recomp()), over one
+    // downloaded before, whose user folder and portable.txt stay; only when
+    // the user asks, never by itself. recompProgressChanged() as it goes,
+    // recompChanged() as it starts and ends, and the games read again once
+    // it is in: the engine is in use at once. Not beside a game of its own.
+    Q_INVOKABLE void downloadRecomp();
+    // Its folder taken away whole, its programs, settings and saves (off
+    // the app's thread, recompChanged() as it starts and ends), and the
+    // games read again: nothing of the engine is offered after. Not beside a
+    // game, nor its download.
+    Q_INVOKABLE void removeRecomp();
+    // Its programs are there (recomp::launcherPath(), looked for with the
+    // others: programs()).
+    bool recompInstalled() const;
+    // The system CPS-2 Recomp's release is chosen for: this machine's, or a
+    // test's (recomp::systemOf()'s os and arch).
+    void setRecompSystem(const QString &os, const QString &arch);
+    // Where downloadRecomp() takes the archive from and the SHA-256 it is
+    // checked against: the project's release; or a stand-in's (a test's).
+    void setRecompArchive(const QUrl &url, const QString &sha256) {
+        m_recompArchive = url;
+        m_recompSha256 = sha256;
+    }
     Q_INVOKABLE QString lastError() const { return m_lastError; }
     // What MAME printed in the last game's run.
     Q_INVOKABLE QString output() const;
@@ -672,6 +713,10 @@ public:
     bool    mameDownloading() const;
     int     mameProgress() const;
     QString mameMessage() const { return m_mameMessage; }
+    bool    recompDownloading() const;
+    int     recompProgress() const;
+    QString recompMessage() const { return m_recompMessage; }
+    bool    recompRemoving() const { return m_recompRemoving; }
     QStringList statusIcons() const;
 
 public slots:
@@ -721,6 +766,9 @@ signals:
     // MAME's page the same way (mameInfo(), downloadMame()).
     void mameChanged();
     void mameProgressChanged();
+    // CPS-2 Recomp's (recompInfo(), downloadRecomp(), removeRecomp()).
+    void recompChanged();
+    void recompProgressChanged();
     // reason: "ok", "failed", "stopped" or "failed_to_start" (ScriptLauncher's);
     // notice: what to tell the player, else "": why it isn't "ok", and after
     // any end the Pi short of power or throttled during it (GameSystem).
@@ -733,6 +781,8 @@ private:
     // looked for anew).
     struct Programs {
         QString mame, retroarch, core;
+        // CPS-2 Recomp's launcher, "" where it isn't installed.
+        QString recomp;
         QString snapFolder;
         bool snapWritable = false;
         QElapsedTimer looked;
@@ -1257,6 +1307,26 @@ private:
     ProgramInstaller *m_retroarchInstaller = nullptr;
     ProgramInstaller *m_mameInstaller = nullptr;
     QUrl m_mameArchive;   // setMameArchive()
+    // CPS-2 Recomp's download, the system it is for (setRecompSystem()), a
+    // test's archive (setRecompArchive()), and its removal under way.
+    ProgramInstaller *m_recompInstaller = nullptr;
+    QString m_recompOs;
+    QString m_recompArch;
+    QUrl m_recompArchive;
+    QString m_recompSha256;
+    bool m_recompRemoving = false;
+    QString m_recompMessage;
+    // The system's release as setRecompSystem() has it ("" for none).
+    QString recompSystem() const;
+    // Its installed folder: <data>/arcade/cps2recomp.
+    QString recompFolder() const;
+    // The list of the sets it plays: the app's modules/arcade/
+    // recomp-sets.json.
+    QString recompCatalogPath() const;
+    // Whether it is offered here: a release for this system, and the list
+    // of its sets with the app (an app without it, as a test's, has none of
+    // it).
+    bool recompOffered() const;
     RetroAchievements *m_retroAchievements = nullptr;
     // madeSets(), by filter, made again once gamesChanged() or invalidate()
     // says the filters may hold other games.

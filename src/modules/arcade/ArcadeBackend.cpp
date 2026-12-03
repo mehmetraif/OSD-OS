@@ -16,6 +16,7 @@
 #include "GameSystem.h"
 #include "LanRooms.h"
 #include "ProgramInstaller.h"
+#include "Recomp.h"
 #include "Http.h"
 #include "Libretro.h"
 #include "RetroAchievements.h"
@@ -41,6 +42,7 @@
 #include <QUrl>
 #include <QVersionNumber>
 #include <QFuture>
+#include <QSysInfo>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
@@ -463,6 +465,24 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         resumeMame();
         emit mameChanged();
     });
+    // CPS-2 Recomp's release for this machine, as its project names it.
+    m_recompOs = recomp::thisOs();
+    m_recompArch = QSysInfo::currentCpuArchitecture();
+    m_recompInstaller = new ProgramInstaller(this);
+    connect(m_recompInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::recompProgressChanged);
+    connect(m_recompInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
+        forgetPrograms();
+        m_recompMessage = message;
+        // In use at once: the games read again, their sets checked for it.
+        if (ok) {
+            qInfo("[Arcade] CPS-2 Recomp %s installed in %s",
+                  qPrintable(recomp::installedVersion(recompFolder(), recompSystem())), qPrintable(recompFolder()));
+            invalidate();
+            refresh();
+            emit gamesChanged();
+        }
+        emit recompChanged();
+    });
 
     m_retroAchievements = new RetroAchievements(m_home, RetroAchievements::kApi, RetroAchievements::kMedia, this);
     // The RetroAchievements account (its key the Web API is read with); its
@@ -818,6 +838,8 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.mame = mame::programPath(m_dataRoot);
         m_programs.retroarch = libretro::programPath(m_dataRoot);
         m_programs.core = libretro::corePath(m_dataRoot);
+        const QString launcher = recomp::launcherPath(recompFolder(), recompSystem());
+        m_programs.recomp = recompOffered() && QFileInfo(launcher).isFile() ? launcher : QString();
         m_programs.snapFolder.clear();
         m_programs.looked.start();
     }
@@ -1183,7 +1205,7 @@ void ArcadeBackend::refresh() {
 QString ArcadeBackend::programsStamp() const {
     m_programs.looked.invalidate();
     QString stamp;
-    for (const QString &path : { programs().mame, programs().retroarch, programs().core }) {
+    for (const QString &path : { programs().mame, programs().retroarch, programs().core, programs().recomp }) {
         const QFileInfo info(path);
         stamp += (path.isEmpty() || !info.exists() ? QStringLiteral("none") : path + QLatin1Char(' ') + fileStamp(info))
                  + QLatin1Char('\n');
@@ -2284,6 +2306,10 @@ void ArcadeBackend::machineCapabilities() {
         capabilities << QStringLiteral("raspberry_pi");
     if (ownModeUnavailable().isEmpty())
         capabilities << QStringLiteral("own_video_mode");
+    // Settings → Arcade → CPS-2 Recomp, where its project has a release
+    // (and the app has the list of the sets it plays).
+    if (recompOffered())
+        capabilities << QStringLiteral("cps2recomp");
     emit dynamicOptionsReady(QStringLiteral("_capabilities"), capabilities);
 }
 
@@ -4605,6 +4631,107 @@ void ArcadeBackend::downloadMame() {
     m_romCheck->pause();
     m_mameInstaller->start(source);
     emit mameChanged();
+}
+
+QString ArcadeBackend::recompSystem() const {
+    return recomp::systemOf(m_recompOs, m_recompArch);
+}
+
+QString ArcadeBackend::recompFolder() const {
+    return recomp::installFolder(m_dataRoot);
+}
+
+QString ArcadeBackend::recompCatalogPath() const {
+    return m_appRoot + QStringLiteral("/modules/arcade/recomp-sets.json");
+}
+
+bool ArcadeBackend::recompOffered() const {
+    return !recompSystem().isEmpty() && QFileInfo::exists(recompCatalogPath());
+}
+
+void ArcadeBackend::setRecompSystem(const QString &os, const QString &arch) {
+    m_recompOs = os;
+    m_recompArch = arch;
+    forgetPrograms();
+}
+
+bool ArcadeBackend::recompInstalled() const {
+    return !programs().recomp.isEmpty();
+}
+
+QVariantMap ArcadeBackend::recompInfo() const {
+    const QString system = recompSystem();
+    const bool installed = recompInstalled();
+#ifdef OSDOS_MINIZIP
+    const bool unpacks = true;
+#else
+    const bool unpacks = false;
+#endif
+    QString why = recomp::unavailableReason(m_recompOs, m_recompArch);
+    if (why.isEmpty() && !QFileInfo::exists(recompCatalogPath()))
+        why = QStringLiteral("This OSD/OS has no list of the sets it plays (%1)").arg(recompCatalogPath());
+    if (why.isEmpty() && !unpacks)
+        why = QStringLiteral("This build of OSD/OS can't unpack its download (no minizip and zlib)");
+    return { { QStringLiteral("offered"), recompOffered() },
+             { QStringLiteral("why"), why },
+             { QStringLiteral("installed"), installed },
+             { QStringLiteral("folder"), recompFolder() },
+             { QStringLiteral("version"), installed ? recomp::installedVersion(recompFolder(), system) : QString() },
+             { QStringLiteral("pinned"), recomp::version() },
+             { QStringLiteral("canDownload"), recompOffered() && unpacks },
+             { QStringLiteral("archive"), recomp::archiveName(system) } };
+}
+
+void ArcadeBackend::downloadRecomp() {
+    // Not over the programs of a game playing, nor while they are taken
+    // away.
+    if (m_recompInstaller->running() || m_recompRemoving
+        || (m_launcher->isBusy() && m_playingEngine == QLatin1String(recomp::kEngine)))
+        return;
+    m_recompMessage.clear();
+    ProgramInstaller::Source source = ProgramInstaller::recomp(m_dataRoot, recompSystem());
+    if (!m_recompArchive.isEmpty()) {
+        source.archive = m_recompArchive;
+        source.sha256 = m_recompSha256;
+    }
+    m_recompInstaller->start(source);
+    emit recompChanged();
+}
+
+void ArcadeBackend::removeRecomp() {
+    if (m_recompInstaller->running() || m_recompRemoving
+        || (m_launcher->isBusy() && m_playingEngine == QLatin1String(recomp::kEngine)))
+        return;
+    m_recompRemoving = true;
+    m_recompMessage.clear();
+    emit recompChanged();
+    // Hundreds of megabytes of files: off the app's thread.
+    const QString folder = recompFolder();
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder] {
+        watcher->deleteLater();
+        m_recompRemoving = false;
+        if (watcher->result()) {
+            qInfo("[Arcade] CPS-2 Recomp removed from %s", qPrintable(folder));
+        } else {
+            m_recompMessage = QStringLiteral("%1 could not be removed whole").arg(folder);
+            qWarning("[Arcade] %s", qPrintable(m_recompMessage));
+        }
+        forgetPrograms();
+        invalidate();
+        refresh();
+        emit gamesChanged();
+        emit recompChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([folder] { return QDir(folder).removeRecursively(); }));
+}
+
+bool ArcadeBackend::recompDownloading() const {
+    return m_recompInstaller->running();
+}
+
+int ArcadeBackend::recompProgress() const {
+    return m_recompInstaller->progress();
 }
 
 bool ArcadeBackend::mameDownloading() const {

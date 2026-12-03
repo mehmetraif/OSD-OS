@@ -343,6 +343,14 @@
       "description": "The second engine, RetroArch with the FinalBurn Neo core, for online high scores and play: what is installed, and the core's download"
     },
     {
+      "key": "cps2recomp",
+      "label": "CPS-2 Recomp",
+      "type": "module_view",
+      "params": { "recomp": true },
+      "requires_capability": { "name": "cps2recomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which CPS-2 Recomp has releases for" },
+      "description": "The third engine, native ports of Capcom's CPS-2 and CPS-1 games with training mode, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+    },
+    {
       "key": "emulator_video",
       "label": "Emulator Video",
       "type": "submenu",

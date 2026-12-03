@@ -41,9 +41,11 @@ ModuleRouter {
     readonly property var hintBarShown: arcadeScreen && !settingsPage ? hintBar : undefined
     readonly property var helpLineShown: arcadeScreen && !settingsPage ? helpLine : undefined
     // Settings → Arcade's pages, by what Settings opens the module with
-    // (navParams): MAME's, FinalBurn Neo's, the RetroAchievements account's,
-    // the game pictures', Check ROMs', the favorites' and the online name's.
-    readonly property var settingsPages: ({ mame: "Mame.qml", fbneo: "Fbneo.qml", achievements: "Account.qml",
+    // (navParams): MAME's, FinalBurn Neo's, CPS-2 Recomp's, the
+    // RetroAchievements account's, the game pictures', Check ROMs', the
+    // favorites' and the online name's.
+    readonly property var settingsPages: ({ mame: "Mame.qml", fbneo: "Fbneo.qml", recomp: "Recomp.qml",
+                                            achievements: "Account.qml",
                                             pictures: "Pictures.qml", romCheck: "RomCheck.qml",
                                             favorites: "Favorites.qml", onlineName: "OnlineName.qml" })
     // The one opened on, "" for none: the module opened on a page of

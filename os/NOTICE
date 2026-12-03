@@ -143,6 +143,13 @@ the image.
   licence's full text is in /opt/osdos/share/osdos/fbneo/license.txt. No
   ROM images come with it.
 
+- CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp), the Arcade
+  module's third engine, by Tommy McLeroy and its contributors, under the
+  GNU General Public License, version 3 only, is not on the image: its
+  programs hold the games' translated code, and Settings → Arcade → CPS-2
+  Recomp downloads its project's release only when the user asks, with its
+  licence and notices beside it.
+
 - RetroArch (https://github.com/libretro/RetroArch), by libretro and its
   contributors, under the GNU General Public License, version 3: Debian's
   retroarch package, and /opt/osdos/lib/osdos/retroarch, which comes with
