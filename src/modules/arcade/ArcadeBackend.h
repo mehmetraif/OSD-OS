@@ -632,18 +632,23 @@ public:
     // Settings → Arcade → a recomp engine's page (Recomp.qml, opened with
     // its project's id), by its id: { name (its project's, "CPS-2 Recomp"),
     // about, license and size (its page's words), repo (its GitHub
-    // repository), offered (its project has a release for
-    // this system, and the app its list of sets: recompOffered()), why (it
-    // hasn't: the BSDs, another processor), installed (its programs are in
-    // <data>/arcade/<its id>), folder, version (the one installed, as its
-    // SOURCE.txt says; "" where it doesn't), pinned (the one
-    // downloadRecomp() fetches, engines.env's), canDownload (offered, and
-    // this build unpacks its archive: minizip and zlib), archive (its file's
-    // name), games (the folder's sets it plays, their check passed), failed
-    // (those of its sets whose check didn't), checking (the check under
-    // way), downloading, progress (0-100), message (why its download or
-    // removal failed, "" for none), removing }; none for an id no project
-    // has. recompChanged() and recompProgressChanged() say it has changed.
+    // repository), offered (its project has a release for this system and
+    // engines.env a SHA-256 for its archive, or OSD/OS's package brings its
+    // programs; and the app has its list of sets: recompOffered()), why
+    // (it isn't: the BSDs without the package's programs, another
+    // processor, a release without this system's archive), packaged (its
+    // programs are the package's own build, recomp::packagedFolder():
+    // nothing to download or remove), installed (its programs are in
+    // <data>/arcade/<its id>, or the package's), folder, version (the one
+    // installed, as its SOURCE.txt says; "" where it doesn't), pinned (the
+    // one downloadRecomp() fetches, engines.env's), canDownload (offered,
+    // not the package's, and this build unpacks its archive: minizip and
+    // zlib), archive (its file's name), games (the folder's sets it plays,
+    // their check passed), failed (those of its sets whose check didn't),
+    // checking (the check under way), downloading, progress (0-100),
+    // message (why its download or removal failed, "" for none), removing };
+    // none for an id no project has. recompChanged() and
+    // recompProgressChanged() say it has changed.
     Q_INVOKABLE QVariantMap recompInfo(const QString &engine) const;
     // Downloads a recomp engine's release for this system, the version
     // engines.env pins, checked against its SHA-256, into <data>/arcade/
@@ -651,15 +656,18 @@ public:
     // whose user folder and portable.txt stay; only when the user asks,
     // never by itself. recompProgressChanged() as it goes, recompChanged()
     // as it starts and ends, and the games read again once it is in: the
-    // engine is in use at once. Not beside a game of its own.
+    // engine is in use at once. Not beside a game of its own, nor where the
+    // package brings its programs.
     Q_INVOKABLE void downloadRecomp(const QString &engine);
     // Its folder taken away whole, its programs, settings and saves (off
     // the app's thread, recompChanged() as it starts and ends), and the
     // games read again: nothing of the engine is offered after, the other
-    // engines' as they were. Not beside a game of its own, nor its download.
+    // engines' as they were. Not beside a game of its own, nor its download,
+    // nor the package's programs.
     Q_INVOKABLE void removeRecomp(const QString &engine);
-    // Its programs are there (recomp::launcherPath(), looked for with the
-    // others: programs()).
+    // Its programs are there: the package's own (recomp::packagedFolder(),
+    // a program there for a game of its list), else a download's
+    // (recomp::launcherPath()), looked for with the others: programs().
     bool recompInstalled(const QString &engine) const;
     // The system the recomp engines' releases are chosen for: this
     // machine's, or a test's (recomp::systemOf()'s os and arch).
@@ -822,8 +830,10 @@ private:
     // looked for anew).
     struct Programs {
         QString mame, retroarch, core;
-        // The recomp engines' launchers, by id, those installed.
+        // The recomp engines installed, by id: the download's launcher, or
+        // the package's folder of programs; those of the package's.
         QHash<QString, QString> recomp;
+        QSet<QString> recompPackaged;
         QString snapFolder;
         bool snapWritable = false;
         QElapsedTimer looked;
@@ -1059,7 +1069,7 @@ private:
     std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
                                               const std::optional<mame::Machine> &figures = std::nullopt) const;
     // A game started in a recomp engine (play() hands it here): its
-    // program (recomp::programPath(), by the game's id) with its project's
+    // program (recompProgram(), by the game's id) with its project's
     // ROM option (--rom) and the set's file, and --fullscreen, in its
     // folder, the pads' environment and OSD/OS's SDL 3 on a console
     // (recompsdl::consoleEnvironment()),
@@ -1405,14 +1415,26 @@ private:
     }
     // The system's release as setRecompSystem() has it ("" for none).
     QString recompSystem() const;
-    // An engine's installed folder: <data>/arcade/<its id>.
+    // An engine's download's folder: <data>/arcade/<its id>.
     QString recompFolder(const RecompEngine &engine) const;
+    // The package's own programs of it, where it brings them: their folder
+    // (recomp::packagedFolder() under libretro::packageLibraryFolder()),
+    // holding the program of one of its list's games at least; "" where it
+    // doesn't. Looked at with the programs (programs().recompPackaged).
+    QString recompPackagedFolder(const RecompEngine &engine) const;
+    // The folder its programs are started in, and a game's program, by its
+    // id: the package's, else the download's for this system.
+    QString recompProgramsFolder(const RecompEngine &engine) const;
+    QString recompProgram(const RecompEngine &engine, const QString &id) const;
     // The list of the sets it plays: its sets file beside the app's
     // modules/arcade/recomp-projects.json.
     QString recompCatalogPath(const RecompEngine &engine) const;
-    // Whether it is offered here: a release for this system, and the list
-    // of its sets with the app (an app without it, as a test's, has none of
-    // it).
+    // Whether its release can be downloaded here: one for this system with
+    // engines.env's SHA-256 for its archive, and the list of its sets with
+    // the app (an app without it, as a test's, has none of it).
+    bool recompDownloadable(const RecompEngine &engine) const;
+    // Whether it is offered here: downloadable, or its programs the
+    // package's (with the list of its sets).
     bool recompOffered(const RecompEngine &engine) const;
     RetroAchievements *m_retroAchievements = nullptr;
     // madeSets(), by filter, made again once gamesChanged() or invalidate()

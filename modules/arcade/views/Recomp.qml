@@ -13,8 +13,10 @@ import Components
 // of the project is the project's (recompInfo(): its name, what it is, its
 // licence, its download's size), so another project's page is this one.
 // Offered where its project has a release (Linux on arm64 and x86_64,
-// Windows, macOS): the row is dimmed elsewhere, with why
-// (machineCapabilities()).
+// Windows, macOS), or where OSD/OS's package brings its own build of the
+// programs, with none of a game's code (FreeBSD's and OpenBSD's: CPS-2
+// Recomp's), which is part of the package, with nothing to download or
+// remove; the row is dimmed elsewhere, with why (machineCapabilities()).
 KeyedPage {
     id: recompRoot
     subtitle: info.name || ""
@@ -34,13 +36,16 @@ KeyedPage {
     readonly property bool outdated: !!info.installed && !!info.version && info.version !== info.pinned
 
     // The page's lines, by key: what is installed, the download under it,
-    // the games it plays once it is there, and its removal last.
+    // the games it plays once it is there, and its removal last (none of
+    // the package's own).
     function updateKeys() {
         var made = ["recomp"]
         if (info.canDownload)
             made.push("download")
         if (info.installed)
-            made.push("games", "remove")
+            made.push("games")
+        if (info.installed && !info.packaged)
+            made.push("remove")
         setKeys(made)
     }
     onInfoChanged: updateKeys()
@@ -66,7 +71,10 @@ KeyedPage {
     function descriptionOf(key) {
         switch (key) {
         case "recomp":
-            return info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
+            return info.packaged ? (info.version ? "Version " + info.version + ", p" : "P") + "art of OSD/OS's package,"
+                                   + " in " + info.folder + ": built by OSD/OS from its source with none of a game's"
+                                   + " code, its programs play the sets more slowly than its releases"
+                 : info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
                  : (info.about || name) + " • Free software under " + info.license + ": github.com/" + info.repo
         case "download":
             return failure !== "" ? failure

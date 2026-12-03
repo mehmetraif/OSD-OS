@@ -343,6 +343,10 @@ QString packageLibraryFolder() {
     return packagePrefix() + QStringLiteral("/lib/osdos");
 }
 
+QString packageShareFolder() {
+    return packagePrefix() + QStringLiteral("/share/osdos");
+}
+
 QString packagedProgramToPlay(const QString &program, bool certificates, bool left) {
     if (program.isEmpty() || !certificates || left)
         return QString();

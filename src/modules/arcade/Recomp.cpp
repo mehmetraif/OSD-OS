@@ -152,10 +152,15 @@ QString thisSystem() {
 }
 
 QString unavailableReason(const Project &project, const QString &os, const QString &arch) {
-    if (!systemOf(os, arch).isEmpty())
+    if (const QString system = systemOf(os, arch); !system.isEmpty()) {
+        // A release without this system's archive: nothing pinned for it.
+        if (sha256Of(project, system).isEmpty())
+            return QStringLiteral("%1 %2 has no release for this system").arg(project.name, project.version);
         return QString();
+    }
     if (os == QLatin1String("freebsd") || os == QLatin1String("openbsd"))
-        return QStringLiteral("%1's releases are for Linux, Windows and macOS, not the BSDs").arg(project.name);
+        return QStringLiteral("%1's releases are for Linux, Windows and macOS, and this OSD/OS's package doesn't bring"
+                              " its own build of it for the BSDs").arg(project.name);
     if (os == QLatin1String("windows"))
         return QStringLiteral("%1's release for Windows is for 64-bit Intel and AMD processors").arg(project.name);
     if (os == QLatin1String("linux"))
@@ -210,14 +215,36 @@ QString archiveProgram(const Project &project, const QString &system) {
     return project.launcher + (system == kWindows ? QStringLiteral(".exe") : QString());
 }
 
-QString installedVersion(const Project &project, const QString &installFolder, const QString &system) {
-    // Beside the programs; in a Mac's app, with its other notices.
-    const QString source = system == kMacos ? installFolder + QLatin1Char('/') + project.app
-                                                  + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
-                                            : installFolder + QStringLiteral("/SOURCE.txt");
-    static const QRegularExpression tag(QStringLiteral(R"(/tree/v([0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z.]+)?))"));
+namespace {
+
+// The version a SOURCE.txt names by its source's tag: a release's
+// ".../tree/v2.1.0", OSD/OS's own build's "at tag v2.1.0".
+QString versionIn(const QString &source) {
+    static const QRegularExpression tag(
+        QStringLiteral(R"((?:/tree/|\btag )v([0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z.]+)?))"));
     const QRegularExpressionMatch match = tag.match(QString::fromUtf8(filetext::readText(source, 4096)));
     return match.hasMatch() ? match.captured(1) : QString();
+}
+
+} // namespace
+
+QString installedVersion(const Project &project, const QString &installFolder, const QString &system) {
+    // Beside the programs; in a Mac's app, with its other notices.
+    return versionIn(system == kMacos ? installFolder + QLatin1Char('/') + project.app
+                                            + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
+                                      : installFolder + QStringLiteral("/SOURCE.txt"));
+}
+
+QString packagedFolder(const Project &project, const QString &libraryFolder) {
+    return libraryFolder + QLatin1Char('/') + project.id;
+}
+
+QString packagedNotices(const Project &project, const QString &shareFolder) {
+    return shareFolder + QLatin1Char('/') + project.id;
+}
+
+QString packagedVersion(const Project &project, const QString &shareFolder) {
+    return versionIn(packagedNotices(project, shareFolder) + QStringLiteral("/SOURCE.txt"));
 }
 
 QString lastError(const QString &output, const QString &gameName) {

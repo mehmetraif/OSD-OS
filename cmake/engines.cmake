@@ -8,9 +8,10 @@
 # engines' lines as "KEY=value" a comma apart (recomp::pin()): for each
 # project of modules/arcade/recomp-projects.json, by its "pins" prefix,
 # <prefix>_VERSION and <prefix>_<SYSTEM>_SHA256 for LINUX_ARM64,
-# LINUX_X86_64, WINDOWS_X64 and MACOS. A hash may be empty (not checked);
-# one given must be 64 hexadecimal digits. A change to either file
-# configures the build again.
+# LINUX_X86_64, WINDOWS_X64 and MACOS. A hash may be empty: RetroArch's is
+# then not checked, and a recomp engine's release is then not offered for
+# that system. One given must be 64 hexadecimal digits. A change to either
+# file configures the build again.
 set(OSDOS_ENGINES_FILE "${CMAKE_CURRENT_LIST_DIR}/../scripts/engines.env")
 set(OSDOS_RECOMP_PROJECTS_FILE "${CMAKE_CURRENT_LIST_DIR}/../modules/arcade/recomp-projects.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${OSDOS_ENGINES_FILE}"

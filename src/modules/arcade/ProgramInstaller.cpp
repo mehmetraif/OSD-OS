@@ -130,7 +130,9 @@ ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project
     Source source;
     source.name = project.name;
     source.version = project.version;
-    source.available = !recomp::archiveName(project, system).isEmpty();
+    // Never one unchecked: a system the release engines.env pins has no
+    // archive for has no SHA-256 there, and isn't available.
+    source.available = !recomp::archiveName(project, system).isEmpty() && !recomp::sha256Of(project, system).isEmpty();
     source.archive = recomp::archiveUrl(project, system);
     source.sha256 = recomp::sha256Of(project, system);
     source.program = recomp::archiveProgram(project, system);

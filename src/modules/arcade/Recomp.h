@@ -20,10 +20,12 @@
 // <its name> downloads the project's release that engines.env pins, when the
 // user asks, checked against its SHA-256 (ProgramInstaller::recomp()), into
 // <data>/arcade/<its id>, with an empty portable.txt that keeps the
-// programs' settings and saves in its user folder there. What is here: the
-// projects, where each goes and its programs are on each system their
-// releases are for, the sets each plays and their check, with nothing of a
-// process or the network, so tests/recomp_test.cpp drives it.
+// programs' settings and saves in its user folder there. Where a project has
+// no release (FreeBSD, OpenBSD), OSD/OS's package may bring its own build of
+// the programs instead, made from the project's source with none of a game's
+// code (packagedFolder()). What is here: the projects, where each goes and
+// its programs are on each system, the sets each plays and their check, with
+// nothing of a process or the network, so tests/recomp_test.cpp drives it.
 namespace recomp {
 
 // The engines' kind.
@@ -72,8 +74,10 @@ QString pin(const QString &key);
 QString systemOf(const QString &os, const QString &arch);
 QString thisOs();
 QString thisSystem();
-// Why there is no release for that system, for Settings' row; "" where
-// there is one.
+// Why there is nothing to download for that system, for Settings' row:
+// none of the project's releases is for it, or the release engines.env
+// pins has no archive for it (no SHA-256 pinned for it); "" where there is
+// one.
 QString unavailableReason(const Project &project, const QString &os, const QString &arch);
 
 // The release's archive for a system ("CPS2Recomp-linux-arm64.tar.gz",
@@ -102,6 +106,21 @@ QString archiveProgram(const Project &project, const QString &system);
 // The version installed, as its SOURCE.txt names its source's tag
 // (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
 QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
+
+// The programs OSD/OS's own package brings where the project has no release
+// for the system: FreeBSD's and OpenBSD's packages carry CPS-2 Recomp's,
+// built by OSD/OS from its source at the version engines.env pins with none
+// of a game's code in them (scripts/build-cps2recomp.sh), which play the
+// sets in its interpreters, more slowly than its releases. A program per
+// game, by the game's id, in <prefix>/lib/osdos/<its id> (libraryFolder is
+// <prefix>/lib/osdos), without the launcher; their licences and the
+// SOURCE.txt naming their tag in <prefix>/share/osdos/<its id> (shareFolder
+// is <prefix>/share/osdos).
+QString packagedFolder(const Project &project, const QString &libraryFolder);
+QString packagedNotices(const Project &project, const QString &shareFolder);
+// The version those programs are built from, as their SOURCE.txt names
+// its tag ("at tag v2.1.0"); "" where it doesn't say.
+QString packagedVersion(const Project &project, const QString &shareFolder);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file

@@ -1512,6 +1512,28 @@ StandInRoot {
             tryVerify(function() { return root.backs === 1 }, 1000)
         }
 
+        // The package's own programs (FreeBSD's and OpenBSD's): its version
+        // and folder, saying how they are built, and the games it plays,
+        // with nothing to download or remove.
+        function test_recompPackaged() {
+            var downloads = arcadeBackend.recompDownloads
+            var removals = arcadeBackend.recompRemovals
+            arcadeBackend.recomp = { offered: true, installed: true, packaged: true, canDownload: false, pinned: "2.1.0",
+                                     version: "2.1.0", folder: "/usr/local/lib/osdos/cps2recomp" }
+            var page = open("Recomp.qml", { project: "cps2recomp" })
+            compare(page.keys, ["recomp", "games"])
+            verify(findText(page, "2.1.0", true) !== null)
+            verify(findText(page, "Version 2.1.0, part of OSD/OS's package, in /usr/local/lib/osdos/cps2recomp: built"
+                                  + " by OSD/OS from its source with none of a game's code, its programs play the sets"
+                                  + " more slowly than its releases") !== null)
+            page.currentIndex = page.keys.indexOf("games")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompDownloads, downloads)
+            compare(arcadeBackend.recompRemovals, removals)
+            arcadeBackend.recomp = { offered: true, installed: false, canDownload: true, pinned: "2.1.0",
+                                     archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
+        }
+
         function test_mamePage() {
             var page = open("Mame.qml")
             verify(findText(page, "Installed", true) !== null)

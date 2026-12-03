@@ -54,6 +54,10 @@ void setPackagePrefix(const QString &prefix);
 // cores, its RetroArch, and the SDL 3 the recomp engines' games draw on a
 // console with (recompsdl::consoleEnvironment()).
 QString packageLibraryFolder();
+// And the one it keeps its own data in, <prefix>/share/osdos: the
+// licences of the programs it brings (the BSD packages' CPS-2 Recomp's, in
+// cps2recomp/).
+QString packageShareFolder();
 // Where Settings → Arcade → FinalBurn Neo puts RetroArch on Windows:
 // <data>/arcade/retroarch/RetroArch-Win64/retroarch.exe.
 QString downloadedRetroArch(const QString &dataRoot);

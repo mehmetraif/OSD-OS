@@ -884,9 +884,17 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.retroarch = libretro::programPath(m_dataRoot);
         m_programs.core = libretro::corePath(m_dataRoot);
         m_programs.recomp.clear();
+        m_programs.recompPackaged.clear();
         for (const auto &engine : m_recomps) {
+            // The package's own build of its programs where it brings them
+            // (FreeBSD's and OpenBSD's), else a download's.
+            if (const QString packaged = recompPackagedFolder(*engine); !packaged.isEmpty()) {
+                m_programs.recomp.insert(engine->project.id, packaged);
+                m_programs.recompPackaged.insert(engine->project.id);
+                continue;
+            }
             const QString launcher = recomp::launcherPath(engine->project, recompFolder(*engine), recompSystem());
-            if (recompOffered(*engine) && QFileInfo(launcher).isFile())
+            if (recompDownloadable(*engine) && QFileInfo(launcher).isFile())
                 m_programs.recomp.insert(engine->project.id, launcher);
         }
         m_programs.snapFolder.clear();
@@ -3491,11 +3499,12 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
         m_lastError = QStringLiteral("%1 is still downloading").arg(project.name);
         return false;
     }
-    const QString folder = recompFolder(engine);
-    const QString program = recomp::programPath(project, folder, recompSystem(), game->id);
+    const QString program = recompProgram(engine, game->id);
     if (!QFileInfo(program).isFile()) {
-        m_lastError = QStringLiteral("%1 has no program for %2: download it again in Settings → Arcade → %1")
-                          .arg(project.name, game->id);
+        m_lastError = programs().recompPackaged.contains(project.id)
+                          ? QStringLiteral("OSD/OS's package has no program of %1 for %2").arg(project.name, game->id)
+                          : QStringLiteral("%1 has no program for %2: download it again in Settings → Arcade → %1")
+                                .arg(project.name, game->id);
         return false;
     }
     if (!m_sets.contains(name)) {
@@ -3515,7 +3524,7 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
     entry.meta.wait = QStringLiteral("program");
     entry.argv = args;
     // Where its files are (its shaders, librashader beside it).
-    entry.workingDirectory = recomp::programsFolder(project, folder, recompSystem());
+    entry.workingDirectory = recompProgramsFolder(engine);
     // The pads as the menus know them, as MAME's and RetroArch's SDL are
     // told (SDL 3 reads the same variables), then what a console needs: on
     // a Linux console with no display server, OSD/OS's own SDL 3 with
@@ -4930,8 +4939,39 @@ QString ArcadeBackend::recompCatalogPath(const RecompEngine &engine) const {
     return m_appRoot + QStringLiteral("/modules/arcade/") + engine.project.sets;
 }
 
+QString ArcadeBackend::recompPackagedFolder(const RecompEngine &engine) const {
+    const QString folder = recomp::packagedFolder(engine.project, libretro::packageLibraryFolder());
+    if (!QFileInfo(folder).isDir())
+        return QString();
+    // Its programs, not a folder left behind: one of its games' at least.
+    const recomp::Catalog &catalog = recompCatalog(engine.project.id);
+    for (const recomp::Game &game : catalog.games) {
+        if (QFileInfo(folder + QLatin1Char('/') + game.id).isFile())
+            return folder;
+    }
+    return QString();
+}
+
+QString ArcadeBackend::recompProgramsFolder(const RecompEngine &engine) const {
+    if (programs().recompPackaged.contains(engine.project.id))
+        return programs().recomp.value(engine.project.id);
+    return recomp::programsFolder(engine.project, recompFolder(engine), recompSystem());
+}
+
+QString ArcadeBackend::recompProgram(const RecompEngine &engine, const QString &id) const {
+    if (programs().recompPackaged.contains(engine.project.id))
+        return programs().recomp.value(engine.project.id) + QLatin1Char('/') + id;
+    return recomp::programPath(engine.project, recompFolder(engine), recompSystem(), id);
+}
+
+bool ArcadeBackend::recompDownloadable(const RecompEngine &engine) const {
+    const QString system = recompSystem();
+    return !system.isEmpty() && !recomp::sha256Of(engine.project, system).isEmpty()
+           && QFileInfo::exists(recompCatalogPath(engine));
+}
+
 bool ArcadeBackend::recompOffered(const RecompEngine &engine) const {
-    return !recompSystem().isEmpty() && QFileInfo::exists(recompCatalogPath(engine));
+    return recompDownloadable(engine) || programs().recompPackaged.contains(engine.project.id);
 }
 
 void ArcadeBackend::setRecompSystem(const QString &os, const QString &arch) {
@@ -4957,9 +4997,14 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
         return {};
     const recomp::Project &project = engine->project;
     const QString system = recompSystem();
-    const QString folder = recompFolder(*engine);
     const bool installed = recompInstalled(id);
     const bool offered = recompOffered(*engine);
+    // The package's own programs: nothing to download or remove.
+    const bool packaged = programs().recompPackaged.contains(id);
+    const QString folder = packaged ? recompProgramsFolder(*engine) : recompFolder(*engine);
+    const QString version = !installed ? QString()
+                          : packaged   ? recomp::packagedVersion(project, libretro::packageShareFolder())
+                                       : recomp::installedVersion(project, folder, system);
     const qsizetype failed = std::count_if(engine->verdicts.cbegin(), engine->verdicts.cend(),
                                            [](const recomp::Verdict &v) { return !v.ok; });
 #ifdef OSDOS_MINIZIP
@@ -4967,10 +5012,10 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
 #else
     const bool unpacks = false;
 #endif
-    QString why = recomp::unavailableReason(project, m_recompOs, m_recompArch);
+    QString why = packaged ? QString() : recomp::unavailableReason(project, m_recompOs, m_recompArch);
     if (why.isEmpty() && !QFileInfo::exists(recompCatalogPath(*engine)))
         why = QStringLiteral("This OSD/OS has no list of the sets it plays (%1)").arg(recompCatalogPath(*engine));
-    if (why.isEmpty() && !unpacks)
+    if (why.isEmpty() && !packaged && !unpacks)
         why = QStringLiteral("This build of OSD/OS can't unpack its download (no minizip and zlib)");
     return { { QStringLiteral("name"), project.name },
              { QStringLiteral("about"), project.about },
@@ -4979,11 +5024,12 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("repo"), project.repo },
              { QStringLiteral("offered"), offered },
              { QStringLiteral("why"), why },
+             { QStringLiteral("packaged"), packaged },
              { QStringLiteral("installed"), installed },
              { QStringLiteral("folder"), folder },
-             { QStringLiteral("version"), installed ? recomp::installedVersion(project, folder, system) : QString() },
+             { QStringLiteral("version"), version },
              { QStringLiteral("pinned"), project.version },
-             { QStringLiteral("canDownload"), offered && unpacks },
+             { QStringLiteral("canDownload"), !packaged && recompDownloadable(*engine) && unpacks },
              { QStringLiteral("archive"), recomp::archiveName(project, system) },
              { QStringLiteral("games"), installed ? int(engine->verdicts.size() - failed) : 0 },
              { QStringLiteral("failed"), installed ? int(failed) : 0 },
@@ -4999,7 +5045,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
     // Not over the programs of a game playing, nor while they are taken
     // away.
     if (!engine || engine->installer->running() || engine->removing
-        || (m_launcher->isBusy() && m_playingEngine == id))
+        || (m_launcher->isBusy() && m_playingEngine == id) || programs().recompPackaged.contains(id))
         return;
     engine->message.clear();
     ProgramInstaller::Source source = ProgramInstaller::recomp(engine->project, m_dataRoot, recompSystem());
@@ -5014,7 +5060,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
 void ArcadeBackend::removeRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
     if (!engine || engine->installer->running() || engine->removing
-        || (m_launcher->isBusy() && m_playingEngine == id))
+        || (m_launcher->isBusy() && m_playingEngine == id) || programs().recompPackaged.contains(id))
         return;
     engine->removing = true;
     engine->message.clear();

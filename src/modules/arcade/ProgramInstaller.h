@@ -96,8 +96,9 @@ public:
     static Source mame(const QString &dataRoot);
     // A recomp engine's release for a system (recomp::systemOf():
     // "linux-arm64", "linux-x86_64", "windows-x64", "macos"; "" for one it
-    // has none for, which isn't available), into <data>/arcade/<its id>
-    // (CPS-2 Recomp's: <data>/arcade/cps2recomp).
+    // has none for, which isn't available, nor is one engines.env pins no
+    // SHA-256 for), into <data>/arcade/<its id> (CPS-2 Recomp's:
+    // <data>/arcade/cps2recomp).
     static Source recomp(const recomp::Project &project, const QString &dataRoot, const QString &system);
     // The name of the 64-bit Windows build in mamedev's release of a
     // version: mame0276b_64bit.exe up to 0.280, mame0281b_x64.exe from 0.281.

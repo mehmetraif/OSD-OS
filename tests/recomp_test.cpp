@@ -475,6 +475,23 @@ private slots:
         QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("arm64")), QString());
         QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("freebsd"), QStringLiteral("x86_64")).contains(QStringLiteral("BSD")));
         QCOMPARE(recomp::unavailableReason(cps2(), QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+        // A release without one system's archive, engines.env pinning no
+        // SHA-256 for it: not offered there, and never downloaded unchecked.
+        recomp::Project withoutArm = cps2();
+        withoutArm.sha256[QStringLiteral("linux-arm64")].clear();
+        QCOMPARE(recomp::unavailableReason(withoutArm, QStringLiteral("linux"), QStringLiteral("arm64")),
+                 QStringLiteral("CPS-2 Recomp %1 has no release for this system").arg(cps2().version));
+        QCOMPARE(recomp::unavailableReason(withoutArm, QStringLiteral("linux"), QStringLiteral("x86_64")), QString());
+        QVERIFY(!ProgramInstaller::recomp(withoutArm, QStringLiteral("/data"), QStringLiteral("linux-arm64")).available);
+        QVERIFY(ProgramInstaller::recomp(withoutArm, QStringLiteral("/data"), QStringLiteral("linux-x86_64")).available);
+        // The BSD packages' own build of its programs: a program per game
+        // in <prefix>/lib/osdos/<its id>, their licences and SOURCE.txt in
+        // <prefix>/share/osdos/<its id>.
+        QCOMPARE(recomp::packagedFolder(cps2(), QStringLiteral("/usr/local/lib/osdos")),
+                 QStringLiteral("/usr/local/lib/osdos/cps2recomp"));
+        QCOMPARE(recomp::packagedNotices(cps2(), QStringLiteral("/usr/local/share/osdos")),
+                 QStringLiteral("/usr/local/share/osdos/cps2recomp"));
+        QCOMPARE(recomp::packagedVersion(cps2(), QStringLiteral("/nonexistent")), QString());
 
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-arm64")), QStringLiteral("CPS2Recomp-linux-arm64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")), QStringLiteral("CPS2Recomp-linux-x86_64.tar.gz"));
@@ -1310,9 +1327,105 @@ private slots:
         QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong() >= 1);
     }
 
-    // Where its project has no release (the BSDs), or the app no list of
-    // the sets it plays: Settings' row dimmed (no capability), and nothing
-    // to download.
+    // FreeBSD's and OpenBSD's packages: CPS-2 Recomp's programs the
+    // package's own build (with no game code), in <prefix>/lib/osdos/
+    // cps2recomp: none while the folder holds no game's program; then
+    // offered and installed with nothing downloaded, its sets checked and
+    // played in it on Auto, a game's program started from there with the
+    // set and full screen, its version its SOURCE.txt's tag, and nothing to
+    // download or remove.
+    void packaged() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(false);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        const QString prefix = setup.data.path() + QStringLiteral("/prefix");
+        const QString programs = prefix + QStringLiteral("/lib/osdos/cps2recomp");
+        QVERIFY(QDir().mkpath(programs));
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        libretro::setPackagePrefix(prefix);
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            libretro::setPackagePrefix(QString());
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        const auto capabilities = [&] {
+            options.clear();
+            arcade.machineCapabilities();
+            return options.value(0).value(1).toStringList();
+        };
+        const auto read = [&] {
+            arcade.refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompChecking(kCps2), 10000);
+        };
+        arcade.setRecompSystem(QStringLiteral("freebsd"), QStringLiteral("x86_64"));
+        read();
+        // The folder without a game's program: none.
+        writeFile(programs + QStringLiteral("/README"), "not a game's program\n");
+        QVERIFY(!arcade.recompInstalled(kCps2));
+        QVERIFY(!capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+
+        // The package's programs, and the SOURCE.txt its build writes.
+        const QString program = programs + QStringLiteral("/fighter");
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        writeFile(prefix + QStringLiteral("/share/osdos/cps2recomp/SOURCE.txt"),
+                  "CPS-2 Recomp 2.1.0's game programs, built by OSD/OS (scripts/build-cps2recomp.sh)\n"
+                  "from https://github.com/tmcleroy/cps2recomp at tag v2.1.0, commit "
+                  "8643d1ff425ff1781e96747e9029f68024069529,\n");
+        read();
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompVerdict(kCps2, QStringLiteral("tfightu")), 10000);
+        QVERIFY(arcade.recompInstalled(kCps2));
+        QVERIFY(capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        const QVariantMap info = arcade.recompInfo(kCps2);
+        QVERIFY(info.value(QStringLiteral("offered")).toBool());
+        QVERIFY(info.value(QStringLiteral("packaged")).toBool());
+        QVERIFY(info.value(QStringLiteral("installed")).toBool());
+        QVERIFY(!info.value(QStringLiteral("canDownload")).toBool());
+        QCOMPARE(info.value(QStringLiteral("why")).toString(), QString());
+        QCOMPARE(info.value(QStringLiteral("folder")).toString(), programs);
+        QCOMPARE(info.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+        QCOMPARE(info.value(QStringLiteral("games")).toInt(), 1);
+
+        // Played from the package's folder, as a download's would be.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.play(QStringLiteral("tfightu")));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(programs));
+
+        // Nothing to download or remove: the package's programs stay.
+        arcade.downloadRecomp(kCps2);
+        QVERIFY(!downloading(arcade));
+        arcade.removeRecomp(kCps2);
+        QVERIFY(!removing(arcade));
+        QVERIFY(QFileInfo::exists(program));
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(cps2(), setup.data.path())));
+        QVERIFY(arcade.recompInstalled(kCps2));
+        // Gone from the package: refused before anything starts.
+        QFile::remove(program);
+        writeFile(programs + QStringLiteral("/brawler"), kFakeProgram);
+        read();
+        QVERIFY(!arcade.play(QStringLiteral("tfightu")));
+        QVERIFY2(arcade.lastError().contains(QStringLiteral("OSD/OS's package has no program of CPS-2 Recomp for fighter")),
+                 qPrintable(arcade.lastError()));
+    }
+
+    // Where its project has no release (the BSDs, without the package's
+    // programs), or the app no list of the sets it plays: Settings' row
+    // dimmed (no capability), and nothing to download.
     void notOffered() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
