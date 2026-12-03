@@ -1,11 +1,14 @@
 .pragma library
 
-// What the RetroArch Lobby page (Lobby.qml) and the Arcade screen's filters
-// of rooms (RetroArch Lobby, Online Games and LAN Games) say of a room: a
-// room as ArcadeBackend::lobby() has it (an Online Games row carries the
-// same, as its info; a LAN Games row's info is what its host answered with,
-// as lanRooms() has it, with its address and the game's file), with lobby
-// its read (yourCore, yourRetroArch and their states).
+// What the RetroArch Lobby page (Lobby.qml), a recomp engine's room's page
+// (RecompRoom.qml) and the Arcade screen's filters of rooms (RetroArch Lobby,
+// Online Games and LAN Games) say of a room: a room as ArcadeBackend::lobby()
+// has it (an Online Games row carries the same, as its info; a LAN Games
+// row's info is what its host answered with, as lanRooms() has it, with its
+// address and the game's file), with lobby its read (yourCore,
+// yourRetroArch and their states); or a recomp engine's room, a match of its
+// lobby's or a game another OSD/OS announces on the local network (kind
+// "recomp": rooms()' and lanRooms()' info).
 
 // How long ago a room was hosted: "5M Ago", "1H 20M Ago".
 function ago(minutes) {
@@ -28,7 +31,10 @@ function notKnown(state, program) {
 
 // What the help line says of a room: its core and version, its ROM, who
 // hosts it, its RetroArch, how it is reached, and whether it can be joined.
+// A recomp engine's: recompAbout().
 function about(r, lobby) {
+    if (r.kind === "recomp")
+        return recompAbout(r)
     var parts = [r.core + (r.coreVersion ? " " + r.coreVersion : "") + yours(r.coreMatch, lobby.yourCore)]
     parts.push("ROM " + r.rom + (r.crc ? ", CRC " + r.crc : ""))
     parts.push("Hosted by " + r.host + (r.country ? " in " + r.country.toUpperCase() : ""))
@@ -110,6 +116,79 @@ function linesOf(r, lobby) {
 // ▶ any other to join, nothing the rest.
 function mark(r) { return locked(r) ? "lock" : r.joinable ? "play" : "" }
 
+// A room's name in Online Games or LAN Games without its engine's mark
+// ("[CPS2R] Test Fighter (ann)": "Test Fighter (ann)"), as the game's screen
+// and Recently Played name it.
+function untagged(name) { return String(name || "").replace(/^\[[A-Z0-9]+\] /, "") }
+
+// --- A recomp engine's room ---
+
+// A version as the projects tag their releases, without its "v": "2.1.0".
+function bareVersion(v) { return String(v || "").replace(/^v/, "") }
+// Whether its host's engine is the version installed here, which alone
+// plays with it.
+function sameVersion(r) { return bareVersion(r.version) === bareVersion(r.yourVersion) }
+// Whether it is watched rather than joined: under way, its host letting
+// viewers in.
+function watched(r) { return r.action === "watch" }
+
+// What the help line says of a recomp engine's room: its engine and version
+// against yours, who hosts it and where (its lobby and its code, or its
+// address on the local network), and whether it can be joined or watched.
+function recompAbout(r) {
+    var parts = [r.core + " " + r.version + (sameVersion(r) ? " (yours too)" : " (yours " + r.yourVersion + ")")]
+    parts.push(r.lan ? "Hosted by " + r.host + " at " + r.address + " on this network"
+                     : "Hosted by " + r.host + " in " + r.core + "'s lobby • Code " + r.code)
+    parts.push(!r.joinable ? r.why : watched(r) ? "Under way: select to watch it" : "Select to join it")
+    return parts.join("\n")
+}
+
+// A recomp engine's room's lines, each with what the help line says of it:
+// Join, or Watch for one under way, first where it can be; its game and the
+// file it is played from here, its engine (its name, as the list's mark is
+// its tag), its code in its lobby or its host's address and port on the
+// local network, who hosts it, its version against yours, its players,
+// whether it is under way, how long ago it was hosted, how it is reached,
+// and whether it can be joined.
+function recompLines(r) {
+    var made = []
+    var watch = watched(r)
+    var where = r.lan ? " on this network" : " online"
+    if (r.joinable)
+        made.push({ type: "join", label: watch ? "Watch" : "Join",
+                    description: (watch ? "Watch " + r.title + " as " + r.host + " plays it"
+                                        : "Play " + r.title + " with " + r.host) + where + ", in " + r.core })
+    made.push({ label: "Game", value: r.title,
+                description: r.hostTitle && r.hostTitle !== r.title ? "As its host's program names it: " + r.hostTitle
+                                                                    : r.title })
+    made.push({ label: "File", value: r.file || "?", description: "The game's file in your folder, which you play it from" })
+    made.push({ label: "Engine", value: r.core, icons: ["ok"],
+                description: "The recomp engine it is played in, a native port of the game: yours too" })
+    if (!r.lan)
+        made.push({ label: "Code", value: r.code,
+                    description: "Its code in " + r.core + "'s lobby, which its program joins it by" })
+    made.push({ label: "Host", value: r.host, description: "Who hosts it" })
+    if (r.lan) {
+        made.push({ label: "Address", value: r.address || "?", description: "Its host's address on this network" })
+        made.push({ label: "Port", value: String(r.port), description: "The UDP port its host's program plays at" })
+    }
+    made.push({ label: "Version", value: r.version || "?", icons: sameVersion(r) ? ["ok"] : ["no"],
+                description: sameVersion(r) ? "The same as yours: " + r.core + " " + r.yourVersion
+                                            : "Yours is " + r.yourVersion + ": the two can't play together" })
+    made.push({ label: "Players", value: String(r.players), description: "The players a match of it is for" })
+    made.push({ label: "Match", value: watch ? "Under Way" : "Waiting",
+                description: watch ? "Its players are in it: you can watch it" : "Its host waits for a player" })
+    if (r.minutes >= 0)
+        made.push({ label: "Hosted", value: ago(r.minutes), description: "How long ago it was hosted" })
+    made.push({ label: "Connection", value: r.lan ? "LAN" : "Online",
+                description: r.lan ? "Straight to its host on this network, without " + r.core + "'s service"
+                                   : "Through " + r.core + "'s own service, which joins the two" })
+    made.push({ label: "Can Join", value: yesNo(r.joinable),
+                description: !r.joinable ? r.why : watch ? "From here, to watch: the match is under way"
+                                                         : "From here, in " + r.core })
+    return made
+}
+
 // What the lobby says while it has no room to list: being read, not
 // reached, or no one hosting.
 function emptyLine(lobby) {
@@ -130,9 +209,12 @@ function emptyLine(lobby) {
 // version and RetroArch against yours, its system, its passwords, that it
 // is reached over the local network, and the ROM's CRC and the core's
 // subsystem where the host says; its core marked as missing here where it
-// is (coreHere false: OSD/OS's own for CV1000 games). The screen shows as
-// many as the box has room for; the help line has the rest.
+// is (coreHere false: OSD/OS's own for CV1000 games). A recomp engine's
+// ("recomp") has its page's lines (recompLines(), but Join and Watch). The
+// screen shows as many as the box has room for; the help line has the rest.
 function roomLines(r, lobby, kind) {
+    if (kind === "recomp")
+        return recompLines(r).filter(function(line) { return line.type !== "join" })
     if (kind !== "lan") {
         return linesOf(r, lobby).filter(function(line) { return line.type !== "join" }).map(function(line) {
             return line.label === "Core Version" ? Object.assign({}, line, { label: "Version" }) : line

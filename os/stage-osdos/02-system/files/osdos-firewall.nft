@@ -4,9 +4,13 @@
 # Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when
 # it is on, a LAN game's host (RetroArch's netplay, TCP and UDP 55435,
 # libretro::kLanPort, with no password), the seats it gives the machines
-# joining it (UDP 55436, libretro::kLanClaimPort), avahi (UDP 5353). With a
-# global IPv6 address behind a router that doesn't filter, a forwarded port,
-# a DMZ or a public IPv4 address, all of them would answer the internet too.
+# joining it (UDP 55436, libretro::kLanClaimPort), a recomp engine's LAN
+# game's host (CPS-2 Recomp's, SF3comp's or Spelunkomp's own program, UDP
+# 7845, each project's lan port in modules/arcade/recomp-projects.json,
+# with no password) and OSD/OS's answer to the machines asking which recomp
+# game it hosts (UDP 55436 too), avahi (UDP 5353). With a global IPv6
+# address behind a router that doesn't filter, a forwarded port, a DMZ or a
+# public IPv4 address, all of them would answer the internet too.
 #
 # So what comes in is taken only when it is:
 # - an answer to what this machine sent (connection tracking): DNS, NTP,
@@ -24,10 +28,16 @@
 # By source rather than by port, on purpose: a LAN game's room query, the
 # room's answer and mDNS's answers are unicast replies to a broadcast or a
 # multicast, which connection tracking does not match, and every one of
-# them comes from a home address. A home network on other addresses (public
-# ones, or a carrier's 100.64/10), or a computer reaching the Pi over its
-# global IPv6 address or a VPN, is refused: Settings → System → Firewall Off
-# takes the table away (osdos-firewall.service).
+# them comes from a home address. So a recomp engine's LAN game, UDP 7845,
+# is taken from the home network alone, with no rule of its own: no rule
+# names a port but DHCP's, and its host's program, told --net-service off
+# on the local network, asks the home router to forward no port. Online,
+# the other side's packets are taken as answers once the program has sent
+# to that side (connection tracking), which its service has both sides do.
+# A home network on other addresses (public ones, or a carrier's
+# 100.64/10), or a computer reaching the Pi over its global IPv6 address or
+# a VPN, is refused: Settings → System → Firewall Off takes the table away
+# (osdos-firewall.service).
 #
 # Nothing is forwarded by the Pi (it shares no connection and makes no
 # hotspot), so there is no forward chain.

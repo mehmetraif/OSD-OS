@@ -1,5 +1,6 @@
 import QtQuick
 import Components
+import "Rooms.js" as Rooms
 
 // The Arcade module's games as a horizontal tree (see TreeBrowser): Recently
 // Played, Favorites and Search, then All Games and the games by players,
@@ -16,7 +17,10 @@ import Components
 // line, RetroArch Lobby, opens the whole
 // lobby (Lobby.qml). With LAN Play on, LAN Games lists those hosted on the
 // local network (ArcadeBackend::lanRooms()), asked for as they come to be
-// shown and again every 5 s while they are. A game's screen, Game Details
+// shown and again every 5 s while they are. Both list the recomp engines'
+// rooms beside RetroArch's, each marked with its engine ("[CPS2R]",
+// "[RA]"): select joins one, or watches it under way, and right opens its
+// page (RecompRoom.qml). A game's screen, Game Details, a room's page
 // and the lobby open over the tree (Root.qml's playLayer, pageLayer), which
 // coming back finds as it was left. Opened with the startup favourite
 // (navParams.startupPlay), it plays that at once, the tree open on it in
@@ -44,13 +48,16 @@ FocusScope {
 
     // Plays a game, or joins a room of the lobby or the local network
     // (item.room, item.lan; one with a password, locked, asks for it first:
-    // Root.qml), or with online ({ hosting: true, lan }) hosts it.
+    // Root.qml; a recomp engine's with its engine, watched under way), or
+    // with online ({ hosting: true, lan }) hosts it.
     function play(item, online) {
-        var params = { game: item.game, title: item.name }
+        var params = { game: item.game, title: item.room !== undefined ? Rooms.untagged(item.name) : item.name }
         if (item.room !== undefined)
             params.online = { room: item.room, host: item.host, lan: !!item.lan, locked: !!item.password }
         else if (online)
             params.online = online
+        if (item.room !== undefined && item.engine)
+            params.online = Object.assign(params.online, { engine: item.engine, watch: !!item.watch })
         gamesRoot.navigateTo("Play.qml", params, {})
     }
 
@@ -127,6 +134,8 @@ FocusScope {
         onOptionsRequested: function(item) {
             if (item.game && item.room === undefined)
                 options.offer({ name: item.name, path: item.path, isFolder: false })
+            else if (item.room !== undefined && item.engine)
+                gamesRoot.navigateTo("RecompRoom.qml", { room: item.room, lan: !!item.lan }, {})
         }
         onLeaveRequested: gamesRoot.goBack()
     }
@@ -201,14 +210,18 @@ FocusScope {
         readonly property var entry: tree.currentEntry
         readonly property bool onRoom: !!entry && entry.room !== undefined
         readonly property bool onGame: !!entry && !!entry.game && !onRoom
+        // A recomp engine's room: its page to the right, watched under way.
+        readonly property bool onRecomp: onRoom && !!entry.engine
         // BACK at the top goes nowhere under Cabinet Lock (Main.qml's
         // leavingBarred), and isn't offered there.
         text: (tree.active > 0 || !root.leavingBarred ? root.hints.back + ":BACK " : "")
               + (onGame ? String(root.hints.navigate).replace("]", "◄]") + ":NAVIGATE "
                           + root.hints.browse + ":OPTIONS "
+                        : onRecomp ? String(root.hints.navigate).replace("]", "◄]") + ":NAVIGATE "
+                                     + root.hints.browse + ":DETAILS "
                         : root.hints.arrows + ":NAVIGATE ")
               + (entry && (entry.kind === "unknown" || entry.kind === "message") ? ""
-                 : root.hints.select + (onRoom ? ":JOIN" : onGame ? ":PLAY"
+                 : root.hints.select + (onRoom ? (entry.watch ? ":WATCH" : ":JOIN") : onGame ? ":PLAY"
                                         : entry && entry.kind === "search" ? ":SEARCH" : ":OPEN"))
     }
 

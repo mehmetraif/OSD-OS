@@ -122,6 +122,7 @@ add_executable(osdos
     src/modules/arcade/PadHold.cpp
     src/modules/arcade/ProgramInstaller.cpp
     src/modules/arcade/Recomp.cpp
+    src/modules/arcade/RecompNet.cpp
     src/modules/arcade/RetroAchievements.cpp
     src/modules/arcade/RetroAchievementsAccount.cpp
     src/modules/arcade/ArcadeDb.cpp

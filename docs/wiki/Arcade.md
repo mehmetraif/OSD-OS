@@ -84,7 +84,7 @@ Right on a game opens its options; on the Arcade screen, hold select.
 | **Difficulty** | For a game MAME plays whose board has a difficulty DIP switch ([Difficulty](#difficulty)) |
 | **Add to Favorites** / **Remove from Favorites** | Puts it on Favorites, or takes it off; 100 at most |
 | **Engine** | For a game both MAME and FinalBurn Neo have: **Auto**, **MAME** or **FinalBurn Neo** ([FinalBurn Neo](#finalburn-neo)) |
-| **Host Online Game**, **Host LAN Game** | With **Online Play** or **LAN Play** on, for a game FinalBurn Neo has ([Playing together](#playing-together)) |
+| **Host Online Game**, **Host LAN Game** | With **Online Play** or **LAN Play** on, for a game FinalBurn Neo or a recomp engine plays ([Playing together](#playing-together)) |
 | **Play at Startup** / **Don't Play at Startup** | Starts the game every time OSD/OS starts, ahead of Settings → Startup → Start On. There is one for the whole app: choosing another replaces it |
 
 ## The Arcade screen
@@ -169,10 +169,10 @@ On a CRT, move each side to where the tube's edge cuts the picture off.
 |---|---|
 | **All Games** | Every game, by name. Always there |
 | **Favorites**, **Recently Played** | The favorites, by name; the games played last, up to 30 |
-| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby, that you have. Select joins one. With none, it says why |
+| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby and the recomp engines' lobbies, that you have, each marked with its engine (`[RA]`, `[CPS2R]`...). Select joins one. With none, it says why |
 | **RetroArch Lobby** | With **Online Play** on: every game hosted in RetroArch's lobby |
 | **RetroAchievements** | With **Online High Scores** on and a Web API key: the games RetroAchievements has achievements or a leaderboard for that play in FinalBurn Neo |
-| **Playable Online** | With **Online Play** on: the games FinalBurn Neo has that your machine has the memory to host |
+| **Playable Online** | With **Online Play** on: the games FinalBurn Neo has that your machine has the memory to host, and the recomp engines' games |
 | **Vertical Games** | The games whose screen stood upright in their cabinets |
 | A genre (**Beat 'em Up**, **Fighting**, **Shmup**…) | The games of that genre ([Genres](#genres)) |
 | **1 Player**…, **1980s**… | The games by players at once and by decade, **Year Unknown** last |
@@ -564,7 +564,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
 - On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
 - Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
-- **Online Play** and **LAN Play** play a game in FinalBurn Neo whatever its **Engine** says ([Playing together](#playing-together)).
+- **Online Play** and **LAN Play** play its games in its own program: its matches are listed in **Online Games** and **LAN Games** with its mark, and **Host Online Game** and **Host LAN Game** host one ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
 
 ### On FreeBSD and OpenBSD
 
@@ -593,13 +593,13 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Playing together
 
-**Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).
+**Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others, and the recomp engines' games in their own programs: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).
 
 - **LAN Play**: up to six players across the machines of your network, with no internet.
-- **Online Play**: through RetroArch's lobby and a relay.
-- **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host. **Host LAN Game** and **Host Online Game** host one.
+- **Online Play**: through RetroArch's lobby and a relay, or a recomp engine's own lobby and service.
+- **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
-- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, a recomp engine's game too ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)).
+- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
 
 ## The picture and the sound
 
@@ -683,11 +683,11 @@ Settings → Arcade. Enabled comes first, then the rows in groups under headings
 | Game Pictures | (page) | | Source, Download Pictures, and how many games have a picture | |
 | Source (on Game Pictures' page) | Both, RetroAchievements, progetto-SNAPS, Off | Both | Where pictures are downloaded from. **Both** is saved as `"RetroAchievements, then progetto-SNAPS"` | `modules.com.osdos.arcade.pictures_source` |
 | **ONLINE AND LAN** | | | | |
-| Online Play | Off, On | Off | Play over the internet, in FinalBurn Neo | `modules.com.osdos.arcade.online_play` |
+| Online Play | Off, On | Off | Play over the internet, in FinalBurn Neo, or a recomp engine's game in its own program | `modules.com.osdos.arcade.online_play` |
 | Relay Server | New York, Madrid, São Paulo, Singapore, Chuncheon | The nearest to the time zone | Where a game you host is relayed from. Unset, the one nearest the time zone of **Settings → System → Time Zone**: Madrid for Europe and Africa, São Paulo for South America, New York for the rest of the Americas, Chuncheon for Korea and Japan, Singapore for the rest of Asia and Oceania; New York for UTC. The row shows that one while nothing is saved, without saving it. Shown while Online Play is On | `modules.com.osdos.arcade.relay_server` |
-| LAN Play | Off, On | Off | Play on the same network, in FinalBurn Neo | `modules.com.osdos.arcade.lan_play` |
+| LAN Play | Off, On | Off | Play on the same network, in FinalBurn Neo, or a recomp engine's game in its own program | `modules.com.osdos.arcade.lan_play` |
 | LAN Sync | Smooth, Responsive | Smooth | How a game you host keeps its machines together. **Smooth**: the joiners follow the host, so host on the fastest machine, on a cable. **Responsive**: every machine plays ahead, with a frame of input latency ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)). Shown while LAN Play is On | `modules.com.osdos.arcade.lan_sync` |
-| Online Name | (on-screen keyboard) | Online, the RetroAchievements account's, else OSD-OS; on the local network, the device's name | The name the others see, shown on the row: the one typed, else the default (with LAN Play on, the device's name). Shown while Online Play or LAN Play is On | `modules.com.osdos.arcade.online_name` |
+| Online Name | (on-screen keyboard) | Online, the RetroAchievements account's, else OSD-OS, and none in a recomp engine's game; on the local network, the device's name | The name the others see, shown on the row: the one typed, else the default (with LAN Play on, the device's name). Shown while Online Play or LAN Play is On | `modules.com.osdos.arcade.online_name` |
 | Show Ping | ON, OFF | OFF | Over the network, each player's ping on RetroArch's screen during the game ([How a game went](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#how-a-game-went)). Shown while Online Play or LAN Play is On | `modules.com.osdos.arcade.show_ping` |
 | **EMULATORS** | | | | |
 | Sound Buffer | Auto, RetroArch's | Auto | FinalBurn Neo's sound buffer. **Auto**: 48 ms, so the sound trails the picture less, and on a Raspberry Pi 4 RetroArch's 64 ms with a lighter resampler. **RetroArch's**: RetroArch's own 64 ms and resampler, if the sound crackles | `modules.com.osdos.arcade.sound_buffer` |

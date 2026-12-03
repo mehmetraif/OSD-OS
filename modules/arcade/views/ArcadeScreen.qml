@@ -45,9 +45,14 @@ import "Rooms.js" as Rooms
 // every core (ArcadeBackend::lobby()), read again every 20 s while it is
 // shown: ▶ marks one to join and a lock one with a password. Select joins
 // one, or opens the room's page (Lobby.qml) where there is nothing to join,
-// as select held does for any. LAN Games and Online Games are there while
-// no one hosts a game too, and Favorites and Recently Played with no game
-// on them, the list saying why (ArcadeBackend::filterStatus()). On a room,
+// as select held does for any. Online Games and LAN Games list RetroArch's
+// rooms and the recomp engines' (CPS-2 Recomp's, SF3comp's, Spelunkomp's)
+// side by side, each marked with its engine ("[RA]", "[CPS2R]"): select
+// joins one, or watches a recomp engine's under way, and select held opens a
+// recomp engine's room's page (RecompRoom.qml). LAN Games and Online Games
+// are there while no one hosts a game too, and Favorites and Recently
+// Played with no game on them, the list saying why
+// (ArcadeBackend::filterStatus()). On a room,
 // Online Games', LAN Games' or
 // RetroArch Lobby's, the picture's frame gives way to the box, which takes
 // the whole column and says what the lobby, or the host on the local
@@ -366,11 +371,14 @@ FocusScope {
     // lanRooms()); and which kind it is, for its lines. And the lobby as
     // read while a filter of rooms is shown: its state, why it couldn't be
     // read, and our own versions its rooms, and the local network's, are
-    // matched against.
+    // matched against. A recomp engine's room, a match of its lobby's or a
+    // game another OSD/OS announces (recompRoom: its info), is its own
+    // kind, "recomp", online or on the local network.
     readonly property var lobbyRoom: current && current.lobby ? current.lobby : null
     readonly property bool onRoom: !!current && current.room !== undefined
     readonly property var roomInfo: !current ? null : current.lobby ? current.lobby : current.info ? current.info : null
-    readonly property string roomKind: lobbyRoom ? "lobby" : current && current.lan ? "lan" : "online"
+    readonly property var recompRoom: onRoom && roomInfo && roomInfo.kind === "recomp" ? roomInfo : null
+    readonly property string roomKind: lobbyRoom ? "lobby" : recompRoom ? "recomp" : current && current.lan ? "lan" : "online"
     readonly property bool roomFilter: filterId === "online" || filterId === "lan" || filterId === "lobby"
     readonly property var lobbyInfo: (revision, roomFilter && arcadeBackend ? arcadeBackend.lobby() : ({}))
     // What a filter says while it lists nothing (ArcadeBackend::filterStatus()):
@@ -638,28 +646,35 @@ FocusScope {
         }
         if (onSearch)
             enterKeys("")
-        else if (lobbyRoom && !lobbyRoom.joinable)
+        else if ((lobbyRoom && !lobbyRoom.joinable) || (recompRoom && !recompRoom.joinable))
             openRoom()
+        else if (recompRoom)
+            play(currentSet, Rooms.untagged(current.name), { room: current.room, host: current.host, lan: !!current.lan,
+                                                             engine: recompRoom.engine, watch: Rooms.watched(recompRoom) })
         else if (current && current.room !== undefined)
-            play(currentSet, current.name, { room: current.room, host: current.host, lan: !!current.lan,
-                                             locked: lobbyRoom ? Rooms.locked(lobbyRoom) : !!current.password })
+            play(currentSet, Rooms.untagged(current.name), { room: current.room, host: current.host, lan: !!current.lan,
+                                                             locked: lobbyRoom ? Rooms.locked(lobbyRoom) : !!current.password })
         else if (isGame)
             play(currentSet, details.name || current.name)
     }
 
-    // Select held: a game's options; on a room of the lobby, its page; on
-    // Search's own row, its keys.
+    // Select held: a game's options; on a room of the lobby, or a recomp
+    // engine's, its page; on Search's own row, its keys.
     function holdCurrent() {
-        if (lobbyRoom)
+        if (lobbyRoom || recompRoom)
             openRoom()
         else if (onSearch)
             enterKeys("")
         else if (isGame && current.room === undefined)
             options.offer({ name: details.name || current.name, path: "game:" + currentSet, isFolder: false })
     }
-    // A room of the lobby's page, everything the lobby says of it.
+    // A room of the lobby's page, everything the lobby says of it; a recomp
+    // engine's, everything said of it (RecompRoom.qml).
     function openRoom() {
-        navigateTo("Lobby.qml", { room: current.room }, {})
+        if (recompRoom)
+            navigateTo("RecompRoom.qml", { room: current.room, lan: !!current.lan }, {})
+        else
+            navigateTo("Lobby.qml", { room: current.room }, {})
     }
 
     // Search's keys, in the picture's frame while Search is shown: as each
@@ -1130,7 +1145,10 @@ FocusScope {
     // room of the lobby's, RetroArch Lobby's or Online Games', what the
     // lobby says of it (Rooms.about()); Search's, what to do there; the
     // lobby's why it couldn't be read, and LAN Games' why it has no game.
-    readonly property string about: roomInfo && roomKind !== "lan" ? Rooms.about(roomInfo, lobbyInfo)
+    readonly property string about: recompRoom && current.lan
+        ? [arcadeBackend ? arcadeBackend.lanLinkWarning(current.room) : "", Rooms.about(recompRoom, lobbyInfo)]
+            .filter(Boolean).join("\n")
+        : roomInfo && roomKind !== "lan" ? Rooms.about(roomInfo, lobbyInfo)
         : onSearch ? (typing ? "The games found follow each letter typed: OK goes down to them, back to the list, and ◄ ► past the keys' ends go round the filters"
                              : "► or select to type what to look for: the games found follow each letter")
         : filterId === "lobby" && count === 0 ? lobbyInfo.problem || ""
@@ -1256,6 +1274,11 @@ FocusScope {
         if (lobbyRoom)
             return leave.concat(lobbyRoom.joinable ? [select("JOIN"), { key: "HOLD", word: "DETAILS" }]
                                                    : [select("DETAILS")])
+        // A recomp engine's: joined, or watched under way, its page held.
+        if (recompRoom)
+            return leave.concat(recompRoom.joinable
+                                ? [select(Rooms.watched(recompRoom) ? "WATCH" : "JOIN"), { key: "HOLD", word: "DETAILS" }]
+                                : [select("DETAILS")])
         if (current.room !== undefined)
             return leave.concat([select("JOIN")])
         if (current.unknown)

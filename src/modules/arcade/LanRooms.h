@@ -1,5 +1,6 @@
 #pragma once
 #include "Libretro.h"
+#include "RecompNet.h"
 #include <QHash>
 #include <QHostAddress>
 #include <QList>
@@ -18,8 +19,11 @@ class QUdpSocket;
 // LAN Play's sockets: the games RetroArch hosts on the local network, found
 // by a query broadcast there that each host answers (libretro::lanQuery(),
 // libretro::readLanAnswer()), and the ports OSD/OS's hosts give the machines
-// joining them (libretro::PortClaims, at libretro::kLanClaimPort). Nothing of
-// the games folder: the backend makes the rooms it lists of rooms().
+// joining them (libretro::PortClaims, at libretro::kLanClaimPort); the recomp
+// engines' games OSD/OS hosts there, found by a query of OSD/OS's own at
+// that port (recompnet::lanQuery()), sent with RetroArch's, and answered
+// there while such a game is hosted here (startAnnouncing()). Nothing of the
+// games folder: the backend makes the rooms it lists of rooms().
 class LanRooms : public QObject {
     Q_OBJECT
 public:
@@ -38,10 +42,13 @@ public:
     // answers taken as they come for the time they are listened for, then
     // roomsRead() (at once, once this call is done with, for a query that
     // couldn't be sent). The query goes from a socket of its own, closed
-    // once its answers have been listened for (or by forget()).
+    // once its answers have been listened for (or by forget()): RetroArch's
+    // to its port, and OSD/OS's for the recomp engines' games to the claim
+    // port, from the same socket, whose answers come back to it.
     void query();
     // The rooms the last query found, FinalBurn Neo's, with a password or
-    // without, in the order they were first heard (and of them, a
+    // without, and the recomp engines' games (libretro::Room::engine), in
+    // the order they were first heard (and of them, a
     // room of the query before not heard in this one: a broadcast is sent
     // but once, and it, or the answer, can be lost on the way), an id kept
     // while the host answers with the same game; why the network couldn't
@@ -86,6 +93,24 @@ public:
     // machine joining then takes RetroArch's first free port.
     bool startClaims(int own, int most, int each, libretro::Launch::Layout layout);
     void stopClaims();
+    // A recomp engine's game hosted here on the local network, which its
+    // program never says: game answered with (recompnet::announcement()) to
+    // every machine of the local network that asks (recompnet::lanQuery(),
+    // from a sender libretro::isLanSender() takes), at the claim port,
+    // OSD/OS's own, from a socket of its own bound until stopAnnouncing()
+    // (the game ends: from then on the game is answered for by no one).
+    // Never at RetroArch's port, never in RetroArch's answer's form: see
+    // recompnet::lanQuery(). False without the socket: the game is hosted
+    // all the same, found by no one. A game hosted with RetroArch never is
+    // at the same time (one game at a time), so the port is never both's.
+    bool startAnnouncing(const recompnet::Announcement &game);
+    // Its match begun, or waiting for players again (its program's output,
+    // recompnet::matchUnderWay()): said from the next answer on.
+    void setAnnouncedPlaying(bool playing);
+    void stopAnnouncing();
+    bool announcing() const { return m_announceSocket != nullptr; }
+    // For tests: the port it answers at, 0 while it doesn't.
+    quint16 announcePort() const;
     // While hosting, a claim is dropped (libretro::PortClaims::expire()) once
     // RetroArch's netplay port (libretro::kLanPort) no longer has a
     // connection from its address after having had one, or has had none
@@ -131,6 +156,7 @@ private:
     void readPortsAnswer();
     void answerPorts(const std::optional<libretro::PortRange> &ports);
     void answerClaims();
+    void answerAnnouncement();
     void checkClaims();
     void closeSocket(QUdpSocket *&socket);
     void closeReleaseSocket();
@@ -182,6 +208,10 @@ private:
     // its address.
     QHash<QString, QTimer *> m_releasesAgain;
     QUdpSocket *m_releaseSocket = nullptr;
+    // A recomp game hosted here: the socket it is announced from, and what
+    // it is announced as.
+    QUdpSocket *m_announceSocket = nullptr;
+    recompnet::Announcement m_announced;
     // Hosting: how old each claim is, how often the connections are looked
     // at, and the netstat under way elsewhere.
     QElapsedTimer m_claimClock;

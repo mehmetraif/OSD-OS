@@ -6,14 +6,18 @@
 # is read; the unit loading it before the network, reading it where the
 # stage puts it, and the stage enabling it; avahi made to answer by IPv4
 # alone; LAN Play's sockets on IPv4, which the home addresses cover; and,
-# where nft is here and may ask the kernel (root), the rules themselves are
-# ones it takes, and loading them twice in a network namespace of the
-# test's own leaves one table, which the unit's stop takes away.
-#   firewall_test.sh <os/stage-osdos/02-system> <src/modules/arcade/LanRooms.cpp>
+# the recomp engines' LAN games (recomp-projects.json's lan), UDP 7845,
+# taken from the home network alone, with no rule of a port of their own,
+# their hosts asking the home router to forward none; and, where nft is here
+# and may ask the kernel (root), the rules themselves are ones it takes, and
+# loading them twice in a network namespace of the test's own leaves one
+# table, which the unit's stop takes away.
+#   firewall_test.sh <os/stage-osdos/02-system> <src/modules/arcade/LanRooms.cpp> <modules/arcade/recomp-projects.json>
 set -u
 
 STAGE="$1"
 LANROOMS="$2"
+PROJECTS="$3"
 RULES="$STAGE/files/osdos-firewall.nft"
 UNIT="$STAGE/files/osdos-firewall.service"
 T="$(mktemp -d)"
@@ -100,6 +104,28 @@ grep -qx 'avahi-daemon' "$STAGE/00-packages-nr" || fail "the stage doesn't name 
 grep -q 'QHostAddress::AnyIPv4' "$LANROOMS" || fail "LanRooms.cpp binds no IPv4 socket"
 grep -q 'QHostAddress::AnyIPv6\|QHostAddress::Any)' "$LANROOMS" \
     && fail "LanRooms.cpp binds a socket on IPv6: see what osdos-firewall.nft lets in"
+
+# The recomp engines' LAN games: each project's lan port (UDP), its host's
+# program's, taken from the home network's addresses alone, as every LAN
+# game's is, by the source rules above. The rules' own words name each port,
+# so that one added to the table is looked at here; no rule names it, nor
+# any port but DHCP's, which would take it from anywhere; and every host's
+# arguments turn the project's service off, without which its program asks
+# the home router to forward the port to the internet (UPnP or NAT-PMP).
+lan() { awk '/"lan": *\{/ { on = 1 } on { print } on && /\}/ { on = 0 }' "$PROJECTS"; }
+ports=$(lan | grep '"port"' | sed 's/[^0-9]//g' | sort -u)
+[ -n "$ports" ] || fail "recomp-projects.json names no LAN port"
+for port in $ports; do
+    grep -q "UDP[[:space:]#]*$port\b" "$RULES" || fail "osdos-firewall.nft doesn't say what it does with UDP $port"
+    rules | grep -qw -- "$port" && fail "a rule of UDP $port's own: it is the home network's, by the source rules"
+done
+[ "$(rules | grep -c 'dport')" = 2 ] || fail "a rule names a port other than DHCP's"
+blocks=$(lan | grep -c '"lan": *{')
+hosts=$(lan | grep '"host"')
+[ "$(grep -c . <<< "$hosts")" = "$blocks" ] || fail "a project's lan has no host arguments"
+while IFS= read -r line; do
+    grep -qF '"--net-service", "off"' <<< "$line" || fail "a LAN host keeps its service on: $line"
+done <<< "$hosts"
 
 # The rules themselves, where nft can be asked: a check that changes nothing,
 # then, in a network namespace of the test's own, read twice and taken away.

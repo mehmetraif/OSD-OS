@@ -15,7 +15,19 @@
       "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
       "dataFolders": ["saves"],
       "sets": "recomp-sets.json",
+      "tag": "CPS2R",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
+      "netplay": {
+        "protocol": 22,
+        "host": ["--host"],
+        "listed": ["--net-list"],
+        "name": ["--net-name", "{name}"],
+        "spectators": ["--net-spectators"],
+        "unlisted": true,
+        "join": ["--join", "{code}"],
+        "watch": ["--watch", "{code}"],
+        "people": ["--net-people", "{people}"]
+      },
       "lan": {
         "port": 7845,
         "host": ["--host", "{port}", "--net-service", "off"],
@@ -40,7 +52,16 @@
       "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
       "dataFolders": ["saves"],
       "sets": "sf3comp-sets.json",
+      "tag": "SF3C",
       "online": "https://sf3comp-online.tmcleroy.workers.dev",
+      "netplay": {
+        "protocol": 3007,
+        "host": ["--host"],
+        "listed": ["--net-list"],
+        "name": ["--net-name", "{name}"],
+        "unlisted": true,
+        "join": ["--join", "{code}"]
+      },
       "lan": {
         "port": 7845,
         "host": ["--host", "{port}", "--net-service", "off"],
@@ -63,7 +84,16 @@
       "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
       "dataFolders": ["saves"],
       "sets": "spelunkomp-sets.json",
+      "tag": "SPLK",
       "online": "https://spelunkomp-online.tmcleroy.workers.dev",
+      "netplay": {
+        "protocol": 4002,
+        "host": ["--host"],
+        "listed": ["--net-list"],
+        "name": ["--net-name", "{name}"],
+        "unlisted": true,
+        "join": ["--join", "{code}"]
+      },
       "lan": {
         "port": 7845,
         "host": ["--host", "{port}", "--net-service", "off"],

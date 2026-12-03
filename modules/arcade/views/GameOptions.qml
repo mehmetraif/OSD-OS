@@ -118,6 +118,8 @@ Item {
                 engines.offer(gameOptions.set, gameOptions.title)
             else if (action === "password")
                 hostKeys.ask(password)
+            else if (action === "noPassword")
+                gameOptions.reopen("noPassword")
             else {
                 if (action === "host" || action === "hostLan")
                     moduleRoot.netplayPassword = password
@@ -129,7 +131,10 @@ Item {
         onClosed: gameOptions.optionsClosed()
     }
     // Hosting the game, online and on the local network, where it can be,
-    // and then Host Password, with whether one is typed.
+    // and then Host Password, with whether one is typed. A game hosted in a
+    // recomp engine takes one as its project does (hostPassword()): online,
+    // a match out of its lobby, which the line says; where it can't take
+    // one, the line says so, and select on it only brings the options back.
     function hostLines(typed) {
         if (!arcadeBackend)
             return []
@@ -138,8 +143,13 @@ Item {
             lines.push({ label: "Host Online Game", action: "host", starts: true })
         if (arcadeBackend.canHostLan(gameOptions.set))
             lines.push({ label: "Host LAN Game", action: "hostLan", starts: true, description: hostingNote() })
-        if (lines.length > 0)
-            lines.push({ label: "Host Password: " + (typed ? "Set" : "None"), action: "password" })
+        if (lines.length > 0) {
+            var password = arcadeBackend.hostPassword(gameOptions.set)
+            lines.push(password.taken ? { label: "Host Password: " + (typed ? "Set" : "None"), action: "password",
+                                          description: password.note || "" }
+                                      : { label: "Host Password: Can't Take One", action: "noPassword",
+                                          description: password.note || "" })
+        }
         return lines
     }
     // Host Password's keys, over the options, which come back as the

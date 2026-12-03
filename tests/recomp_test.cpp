@@ -1,10 +1,12 @@
 #include "AppCore.h"
+#include "input/ControllerProfile.h"
 #include "modetest/GameMode.h"
 #include "modules/arcade/ArcadeBackend.h"
 #include "modules/arcade/Libretro.h"
 #include "modules/arcade/PadHold.h"
 #include "modules/arcade/ProgramInstaller.h"
 #include "modules/arcade/Recomp.h"
+#include "modules/arcade/RecompNet.h"
 #include "util/DisplayHandoff.h"
 #include "util/TarGz.h"
 #include "util/ZipFiles.h"
@@ -17,10 +19,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkDatagram>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUdpSocket>
 #include <QtTest>
 
 #include <cstring>
@@ -49,7 +53,13 @@
 // crashed, never started) and the play time; and Coin and Start held on a
 // stand-in pad ending it, a tap not. And two projects installed side by
 // side: Auto's order, a game's choice between them, each its own list, and
-// one taken away leaving the other as it was.
+// one taken away leaving the other as it was. And their games played
+// together: each project's lobby read from a stand-in for its service beside
+// a stand-in for RetroArch's, its matches listed with RetroArch's rooms,
+// joined, watched and hosted in the stand-in program with the arguments its
+// project takes; on the local network, a game hosted by one backend
+// announced to another, which lists it, joins it and watches it, until the
+// game ends.
 class RecompTest : public QObject {
     Q_OBJECT
 
@@ -425,8 +435,11 @@ exit 0
 
     // A stand-in for a game's program: what it was started with, in
     // RECOMP_LOG; how it goes by RECOMP_MODE: played a second, a set it
-    // refuses (exit 1, saying why as the programs do), a crash, or waiting
-    // until it is asked to close (SIGTERM, which it takes as SDL's quit).
+    // refuses (exit 1, saying why as the programs do), a crash, waiting
+    // until it is asked to close (SIGTERM, which it takes as SDL's quit), or
+    // a host's match (net): waiting for a player, as recomp-common's lines
+    // say it on stderr, until RECOMP_LOG.on is there, then the match on, and
+    // waiting to be asked to close.
     static constexpr const char *kFakeProgram = R"SH(#!/bin/sh
 {
 	echo "args $*"
@@ -444,6 +457,12 @@ crash)
 	kill -SEGV $$ ;;
 wait)
 	trap 'echo "quit" >> "$RECOMP_LOG"; exit 0' TERM
+	while :; do sleep 0.1; done ;;
+net)
+	trap 'echo "quit" >> "$RECOMP_LOG"; exit 0' TERM
+	echo "online: Waiting for a player on UDP 7845" >&2
+	while [ ! -e "$RECOMP_LOG.on" ]; do sleep 0.1; done
+	echo "online: the match is on" >&2
 	while :; do sleep 0.1; done ;;
 esac
 sleep 1
@@ -465,8 +484,10 @@ exit 0
         QVERIFY(::write(fd, &sync, sizeof sync) == ssize_t(sizeof sync));
     }
 
-    // The release's archives as the stand-in serves them, by their path.
+    // The release's archives as the stand-in serves them, by their path, and
+    // every request it was sent, whole, in order.
     QHash<QByteArray, QByteArray> m_served;
+    QList<QByteArray> m_requests;
     QTcpServer m_server;
     QString base() const { return QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()); }
     static QString sha256(const QByteArray &data) {
@@ -514,6 +535,7 @@ private slots:
             QTcpSocket *socket = m_server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 const QByteArray request = socket->readAll();
+                m_requests << request;
                 const QByteArray path = request.split(' ').value(1).split('?').first();
                 if (m_served.contains(path))
                     socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(m_served.value(path).size())
@@ -2095,6 +2117,647 @@ private slots:
         QCOMPARE(held.size(), 1);
         QVERIFY(!arcade.padHold()->watching());
         QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong() >= 1);
+    }
+
+    // The projects' play together as their rows have it, and what their
+    // programs are given for each way of it; a lobby's answer read as
+    // anyone could have written it; a host's match under way or not from
+    // its program's output; the local network's query and announcement,
+    // there and back, and neither taken for RetroArch's or the claims'.
+    void netplayWords() {
+        const recomp::Project cps2 = projectOf(kCps2);
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(cps2.tag, QStringLiteral("CPS2R"));
+        QCOMPARE(sf3.tag, QStringLiteral("SF3C"));
+        QCOMPARE(cave.tag, QStringLiteral("SPLK"));
+        // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
+        // 2.1.0's 22, SF3comp's and Spelunkomp's as their services count them.
+        QCOMPARE(cps2.onlineProtocol, 22);
+        QCOMPARE(sf3.onlineProtocol, 3007);
+        QCOMPARE(cave.onlineProtocol, 4002);
+        for (const recomp::Project &p : { cps2, sf3, cave }) {
+            QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
+            QVERIFY2(recompnet::playsOnLan(p), qPrintable(p.id));
+            QVERIFY2(p.onlineUnlisted, qPrintable(p.id));
+            QCOMPARE(p.lanPort, 7845);
+        }
+        // Viewers: CPS-2 Recomp's alone, online and on the local network.
+        QVERIFY(recompnet::canWatch(cps2, false) && recompnet::canWatch(cps2, true));
+        QVERIFY(!recompnet::canWatch(sf3, false) && !recompnet::canWatch(sf3, true));
+        QVERIFY(!recompnet::canWatch(cave, false) && !recompnet::canWatch(cave, true));
+        QCOMPARE(recompnet::lobbyUrl(cps2.online, cps2.onlineProtocol).toString(),
+                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=22"));
+        QCOMPARE(recompnet::lobbyUrl(QStringLiteral("http://127.0.0.1:8/stand-in/"), 3007).toString(),
+                 QStringLiteral("http://127.0.0.1:8/stand-in/v1/lobby?protocol=3007"));
+        for (const auto &[service, protocol] :
+             { std::pair{ "", 22 }, std::pair{ "ftp://example.invalid", 22 }, std::pair{ "https://example.invalid", 0 },
+               std::pair{ "not a service", 22 } })
+            QVERIFY2(recompnet::lobbyUrl(QLatin1String(service), protocol).isEmpty(), service);
+
+        // What each way gives a program, after its set and its own options.
+        using recompnet::Way;
+        const auto args = [](const recomp::Project &p, Way way, const QString &name = QString(), int gamePlayers = 2,
+                             int controllers = 1) {
+            recompnet::Play play;
+            play.way = way;
+            play.code = QStringLiteral("K7QM2X");
+            play.address = QStringLiteral("192.168.1.20");
+            play.name = name;
+            play.gamePlayers = gamePlayers;
+            play.controllers = controllers;
+            return recompnet::arguments(p, play).join(QLatin1Char(' '));
+        };
+        const QString ann = QStringLiteral("Ann");
+        QCOMPARE(args(cps2, Way::Host, ann), QStringLiteral("--host --net-list --net-name Ann --net-spectators"));
+        QCOMPARE(args(cps2, Way::Host), QStringLiteral("--host --net-list --net-spectators"));
+        QCOMPARE(args(cps2, Way::Unlisted, ann), QStringLiteral("--host --net-name Ann --net-spectators"));
+        QCOMPARE(args(cps2, Way::Join, ann), QStringLiteral("--join K7QM2X --net-name Ann"));
+        QCOMPARE(args(cps2, Way::Watch), QStringLiteral("--watch K7QM2X"));
+        QCOMPARE(args(cps2, Way::LanHost, ann),
+                 QStringLiteral("--host 7845 --net-service off --net-name Ann --net-spectators"));
+        QCOMPARE(args(cps2, Way::LanJoin), QStringLiteral("--join 192.168.1.20:7845 --net-service off"));
+        QCOMPARE(args(cps2, Way::LanWatch, ann),
+                 QStringLiteral("--watch 192.168.1.20:7845 --net-service off --net-name Ann"));
+        // A game of four: the people at this machine, its controllers, one
+        // or two; none said watching, nor in a game of two.
+        QCOMPARE(args(cps2, Way::Join, QString(), 4, 2), QStringLiteral("--join K7QM2X --net-people 2"));
+        QCOMPARE(args(cps2, Way::LanHost, QString(), 4, 3),
+                 QStringLiteral("--host 7845 --net-service off --net-spectators --net-people 2"));
+        QCOMPARE(args(cps2, Way::LanJoin, QString(), 4, 1),
+                 QStringLiteral("--join 192.168.1.20:7845 --net-service off --net-people 1"));
+        QCOMPARE(args(cps2, Way::Watch, QString(), 4, 2), QStringLiteral("--watch K7QM2X"));
+        QCOMPARE(args(cps2, Way::Join, QString(), 2, 2), QStringLiteral("--join K7QM2X"));
+        QCOMPARE(recompnet::peopleFor(2, 2), 0);
+        QCOMPARE(recompnet::peopleFor(4, 0), 1);
+        QCOMPARE(recompnet::peopleFor(4, 6), 2);
+        // SF3comp's and Spelunkomp's: no viewers, nothing to watch with.
+        QCOMPARE(args(sf3, Way::Host, ann), QStringLiteral("--host --net-list --net-name Ann"));
+        QCOMPARE(args(sf3, Way::Watch), QString());
+        QCOMPARE(args(sf3, Way::LanWatch), QString());
+        QCOMPARE(args(cave, Way::Unlisted), QStringLiteral("--host"));
+        QCOMPARE(args(cave, Way::LanHost), QStringLiteral("--host 7845 --net-service off"));
+        QCOMPARE(args(cave, Way::LanJoin, QStringLiteral("Bo")),
+                 QStringLiteral("--join 192.168.1.20:7845 --net-service off --net-name Bo"));
+        // A project with no host out of its lobby: none.
+        recomp::Project listedOnly = cps2;
+        listedOnly.onlineUnlisted = false;
+        QCOMPARE(args(listedOnly, Way::Unlisted), QString());
+        QCOMPARE(args(listedOnly, Way::Host), QStringLiteral("--host --net-list --net-spectators"));
+
+        // A lobby's answer: the matches with a game's id and a code that is
+        // one, a code once, as the programs take it, its texts printable.
+        QString error;
+        QVERIFY(recompnet::readLobby("<html>", &error).isEmpty());
+        QCOMPARE(error, QStringLiteral("its answer isn't a lobby's"));
+        QVERIFY(recompnet::readLobby(QJsonDocument(QJsonObject{ { "rooms", QJsonArray{} } }).toJson(), &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+        const QJsonArray said{
+            QJsonObject{ { "game", "sfa2" }, { "title", "Street Fighter Alpha 2" }, { "version", "2.1.0" },
+                         { "code", "k7q-m2x" }, { "name", QStringLiteral("Ann\a \n  Lee") }, { "waiting", 75 },
+                         { "watching", false } },
+            QJsonObject{ { "game", "ssf2t" }, { "version", "2.1.0" }, { "code", "H4JR9T" }, { "name", "Bo" },
+                         { "watching", true }, { "waiting", -5 } },
+            QJsonObject{ { "game", "../x" }, { "code", "MNPQRS" } },
+            QJsonObject{ { "game", "sfa2" }, { "code", "K7QM20" } },
+            QJsonObject{ { "game", "sfa2" }, { "code", "K7QM2X" }, { "name", "again" } },
+            QJsonObject{ { "game", "xmvsf" }, { "code", "ABCDEF" }, { "title", QString(100, QLatin1Char('x')) } } };
+        const QByteArray lobby = QJsonDocument(QJsonObject{ { "matches", said } }).toJson();
+        const QList<recompnet::Match> matches = recompnet::readLobby(lobby, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(matches.size(), 3);
+        QCOMPARE(matches.at(0).game, QStringLiteral("sfa2"));
+        QCOMPARE(matches.at(0).code, QStringLiteral("K7QM2X"));
+        QCOMPARE(matches.at(0).title, QStringLiteral("Street Fighter Alpha 2"));
+        QCOMPARE(matches.at(0).version, QStringLiteral("2.1.0"));
+        QCOMPARE(matches.at(0).name, QStringLiteral("Ann Lee"));
+        QCOMPARE(matches.at(0).waiting, 75);
+        QVERIFY(!matches.at(0).watching);
+        QCOMPARE(matches.at(1).title, QStringLiteral("ssf2t"));
+        QCOMPARE(matches.at(1).waiting, 0);
+        QVERIFY(matches.at(1).watching);
+        QCOMPARE(matches.at(2).game, QStringLiteral("xmvsf"));
+        QCOMPARE(matches.at(2).title.size(), recompnet::kMostText);
+        QVERIFY(recompnet::isCode(QStringLiteral("K7QM2X")));
+        QVERIFY(!recompnet::isCode(QStringLiteral("K7QM2I")));
+        QVERIFY(!recompnet::isCode(QStringLiteral("K7QM2")));
+        QCOMPARE(recompnet::spacedCode(QStringLiteral("K7QM2X")), QStringLiteral("K7Q-M2X"));
+
+        // A host's match, from its program's last word of it.
+        QCOMPARE(recompnet::matchUnderWay(QStringLiteral("ALSA lib pcm.c: Unknown PCM\n")), std::nullopt);
+        QCOMPARE(recompnet::matchUnderWay(QStringLiteral("online: Waiting for a player on UDP 7845\n")),
+                 std::optional<bool>(false));
+        QCOMPARE(recompnet::matchUnderWay(QStringLiteral("online: Waiting for a player\nonline: the match is on\n")),
+                 std::optional<bool>(true));
+        QCOMPARE(recompnet::matchUnderWay(QStringLiteral("online: the match is on\nonline: Waiting for a player\n")),
+                 std::optional<bool>(false));
+
+        // The local network's query, OSD/OS's own, and the answer, there and
+        // back, a name's line breaks no keys of their own.
+        QVERIFY(recompnet::isLanQuery(recompnet::lanQuery()));
+        QVERIFY(recompnet::lanQuery() != libretro::lanQuery());
+        QVERIFY(!recompnet::isLanQuery(libretro::lanQuery()));
+        QVERIFY(!recompnet::isLanQuery(libretro::claimQuery(2)));
+        QVERIFY(!libretro::readClaimQuery(recompnet::lanQuery()));
+        QVERIFY(!libretro::isClaimRelease(recompnet::lanQuery()));
+        recompnet::Announcement game;
+        game.engine = kCps2;
+        game.game = QStringLiteral("sfa2");
+        game.set = QStringLiteral("sfa2u");
+        game.version = QStringLiteral("2.1.0");
+        game.name = QStringLiteral("Ann's\nCabinet\nport=1");
+        game.port = 7845;
+        game.players = 4;
+        game.spectators = true;
+        const QByteArray packet = recompnet::announcement(game);
+        QVERIFY(packet.startsWith("OSDOS RECOMP 1\n"));
+        QVERIFY(packet.size() <= recompnet::kMostAnnouncement);
+        QVERIFY(!libretro::readLanAnswer(packet, QStringLiteral("192.168.1.20")));
+        const std::optional<recompnet::Announcement> back = recompnet::readAnnouncement(packet);
+        QVERIFY(back);
+        QCOMPARE(back->engine, kCps2);
+        QCOMPARE(back->game, QStringLiteral("sfa2"));
+        QCOMPARE(back->set, QStringLiteral("sfa2u"));
+        QCOMPARE(back->version, QStringLiteral("2.1.0"));
+        QCOMPARE(back->name, QStringLiteral("Ann's Cabinet port=1"));
+        QCOMPARE(back->port, 7845);
+        QCOMPARE(back->players, 4);
+        QVERIFY(back->spectators);
+        QVERIFY(!back->playing);
+        game.playing = true;
+        QVERIFY(recompnet::readAnnouncement(recompnet::announcement(game))->playing);
+        // Not one: RetroArch's query, OSD/OS's, one without its game, at a
+        // port that isn't one, with an engine's id that isn't one, too big.
+        const QByteArray head = "OSDOS RECOMP 1\n";
+        for (const QByteArray &bad :
+             { libretro::lanQuery(), recompnet::lanQuery(),
+               head + "engine=cps2recomp\nset=sfa2u\nversion=2.1.0\nport=7845\n",
+               head + "engine=cps2recomp\ngame=sfa2\nset=sfa2u\nversion=2.1.0\nport=70000\n",
+               head + "engine=../x\ngame=sfa2\nset=sfa2u\nversion=2.1.0\nport=7845\n",
+               head + "engine=cps2recomp\ngame=sfa2\nset=sfa2u\nversion=2.1.0\nport=7845\nname="
+                   + QByteArray(recompnet::kMostAnnouncement, 'x') })
+            QVERIFY2(!recompnet::readAnnouncement(bad), bad.left(60).constData());
+    }
+
+    // Online Play with CPS-2 Recomp installed, against stand-ins for its
+    // service and for RetroArch's lobby: nothing asked of either while it is
+    // off; on, both read in the same refresh, CPS-2 Recomp's lobby for its
+    // release's protocol alone, with nothing of the player, no cookie and no
+    // account sent, and nothing asked for the engines not installed; its
+    // matches of the folder's games that pass its check, at the version
+    // installed, listed after RetroArch's rooms in Online Games, each marked
+    // with its engine, one under way to be watched; RetroArch Lobby
+    // RetroArch's alone. A match joined and one watched, and a game hosted,
+    // in its program, by its code, with Online Name, listed and with viewers
+    // let in as the project's launcher does, for a game of four with the
+    // people at this machine; Host Password hosting it out of the lobby, the
+    // password itself given to nothing; a lobby that can't be read said so;
+    // turned off, the matches forgotten. A project with no host out of its
+    // lobby: a password refused, saying so.
+    void onlineGames() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        const QString data = setup.data.path();
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tbrawl.zip"), brawlerFiles());
+        for (const char *game : { "fighter", "brawler" }) {
+            const QString program = recomp::programPath(cps2(), setup.folder, QStringLiteral("linux-x86_64"), QLatin1String(game));
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        // FinalBurn Neo in RetroArch (tests/data/arcade's stand-in), for
+        // RetroArch's rooms beside them.
+        writeFile(setup.games + QStringLiteral("/sf2.zip"));
+        writeFile(data + QStringLiteral("/bin/retroarch"), contents(QStringLiteral(TESTS_DIR "/data/arcade/retroarch")));
+        QFile::setPermissions(data + QStringLiteral("/bin/retroarch"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        writeFile(libretro::downloadedCore(data));
+        writeFile(libretro::downloadedDat(data), contents(QStringLiteral(TESTS_DIR "/data/arcade/fbneo-arcade.dat")));
+        const QString coreInfo = data + QStringLiteral("/bin/coreinfo");
+        writeFile(coreInfo, "#!/bin/sh\n"
+                            "case \"$2\" in *fbneo_libretro*) printf 'name=FinalBurn Neo\\nversion=v1.0.0.03 6e7c2a1\\n' ;;"
+                            " *) exit 1 ;; esac\n");
+        QFile::setPermissions(coreInfo, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        // RetroArch's lobby, and CPS-2 Recomp's, newest first: Bo's match
+        // of the brawler under way, Ann's of the fighter waiting; one of
+        // another version, one of a game the folder hasn't, one whose code
+        // isn't one, none of them listed.
+        m_served.insert("/list", contents(QStringLiteral(TESTS_DIR "/data/arcade/lobby.json")));
+        const QByteArray matches = R"({"matches":[
+            {"game":"brawler","title":"Test Brawler","version":"v2.1.0","code":"h4j-r9t","name":"Bo","waiting":30,
+             "watching":true},
+            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"K7QM2X","name":"Ann","waiting":125},
+            {"game":"fighter","title":"Test Fighter","version":"2.0.0","code":"MNPQRS","name":"Old"},
+            {"game":"vampire","title":"Test Vampire","version":"2.1.0","code":"ABCDEF","name":"Cy"},
+            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"OOOOOO","name":"Bad"}]})";
+        m_served.insert("/cps2/v1/lobby", matches);
+        m_requests.clear();
+        const auto unserve = qScopeGuard([this] {
+            m_served.remove("/list");
+            m_served.remove("/cps2/v1/lobby");
+            controllers::setPlayerEnvironment({});
+        });
+        const QString log = data + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString fighterArgs = QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin "
+                                                   "--settings %2/settings.ini --fullscreen")
+                                        .arg(setup.games, setup.folder + QStringLiteral("/user/Test Fighter"));
+        const QString brawlerArgs = QStringLiteral("args --rom %1/tbrawl.zip --eeprom %2/saves/eeprom.bin "
+                                                   "--settings %2/settings.ini --fullscreen")
+                                        .arg(setup.games, setup.folder + QStringLiteral("/user/Test Brawler"));
+        {
+            AppCore core(data, data);
+            ArcadeBackend arcade(data, data, &core, nullptr);
+            arcade.setLobbyUrl(QUrl(base() + QStringLiteral("/list")));
+            arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+            arcade.setRecompService(QStringLiteral("sf3comp"), QUrl(base() + QStringLiteral("/sf3")));
+            arcade.setRecompService(QStringLiteral("spelunkomp"), QUrl(base() + QStringLiteral("/cave")));
+            arcade.setCoreInfoCommand({ coreInfo, QStringLiteral("--core-info") });
+            readAll(arcade);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+            QCOMPARE(arcade.netEngine(QStringLiteral("tfightu"), false), kCps2);
+            QCOMPARE(arcade.netEngine(QStringLiteral("sf2"), false), QStringLiteral("fbneo"));
+
+            // Off: nothing asked, nothing listed, nothing to host.
+            arcade.refreshRooms();
+            QTest::qWait(300);
+            QCOMPARE(m_requests.size(), 0);
+            QVERIFY(arcade.rooms().isEmpty());
+            QVERIFY(!arcade.canHost(QStringLiteral("tfightu")));
+
+            // On: both lobbies in the same refresh, CPS-2 Recomp's for its
+            // protocol, with nothing else.
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+            QVERIFY(arcade.canHost(QStringLiteral("tfightu")));
+            QSignalSpy ready(&arcade, &ArcadeBackend::entriesReady);
+            arcade.refreshRooms();
+            QTRY_COMPARE_WITH_TIMEOUT(arcade.rooms().size(), 3, 10000);
+            QStringList asked;
+            for (const QByteArray &request : std::as_const(m_requests)) {
+                asked << QString::fromLatin1(request.left(request.indexOf("\r\n")));
+                if (request.startsWith("GET /cps2")) {
+                    const QByteArray lower = request.toLower();
+                    QVERIFY2(!lower.contains("cookie:") && !lower.contains("authorization:") && !request.contains("Zed"),
+                             request.constData());
+                }
+            }
+            asked.sort();
+            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=22 HTTP/1.1", "GET /list HTTP/1.1" }));
+            QTRY_VERIFY(ready.contains(QVariantList{ QStringLiteral("online") }));
+
+            // RetroArch's room first, then CPS-2 Recomp's matches as its lobby
+            // has them, each marked with its engine.
+            const QVariantList rows = arcade.rooms();
+            QCOMPARE(ids(rows, "tag"), QStringList({ "RA", "CPS2R", "CPS2R" }));
+            QCOMPARE(ids(rows, "engine"), QStringList({ "fbneo", kCps2, kCps2 }));
+            QCOMPARE(ids(rows, "set"), QStringList({ "sf2", "tbrawl", "tfightu" }));
+            QCOMPARE(ids(rows, "host"), QStringList({ "ann", "Bo", "Ann" }));
+            QCOMPARE(ids(rows, "watch"), QStringList({ "", "true", "false" }));
+            const int bo = rows.at(1).toMap().value(QStringLiteral("id")).toInt();
+            const int annId = rows.at(2).toMap().value(QStringLiteral("id")).toInt();
+            QVERIFY(bo >= ArcadeBackend::kRecompRoomBase && annId >= ArcadeBackend::kRecompRoomBase && bo != annId);
+            QVERIFY(rows.at(0).toMap().value(QStringLiteral("id")).toInt() < ArcadeBackend::kRecompRoomBase);
+            const auto names = [](const QVariantList &list) { return ids(list, "name"); };
+            const QString sf2 = rows.at(0).toMap().value(QStringLiteral("title")).toString();
+            QCOMPARE(names(arcade.filterGames(QStringLiteral("online"), 0, 10)),
+                     QStringList({ QStringLiteral("[RA] %1 (ann)").arg(sf2), "[CPS2R] Test Brawler (Bo)",
+                                   "[CPS2R] Test Fighter (Ann)" }));
+            const QVariantList entries = arcade.requestEntries(QStringLiteral("online")).toList();
+            QCOMPARE(names(entries), QStringList({ QStringLiteral("[RA] %1 (ann)").arg(sf2), "[CPS2R] Test Brawler (Bo)",
+                                                   "[CPS2R] Test Fighter (Ann)", "RetroArch Lobby" }));
+            QCOMPARE(entries.at(1).toMap().value(QStringLiteral("detail")).toString(),
+                     QStringLiteral("Under way, hosted by Bo in CPS-2 Recomp's lobby • tbrawl.zip"));
+            QCOMPARE(entries.at(2).toMap().value(QStringLiteral("detail")).toString(),
+                     QStringLiteral("Hosted by Ann in CPS-2 Recomp's lobby • tfightu.zip"));
+            QCOMPARE(entries.at(1).toMap().value(QStringLiteral("engine")).toString(), kCps2);
+            QVERIFY(entries.at(1).toMap().value(QStringLiteral("watch")).toBool());
+            QVERIFY(!entries.at(0).toMap().contains(QStringLiteral("watch")));
+            // Its page: what its lobby says of it, against what is here.
+            const QVariantMap page = arcade.recompRoom(annId, false);
+            QCOMPARE(page.value(QStringLiteral("kind")).toString(), QStringLiteral("recomp"));
+            QCOMPARE(page.value(QStringLiteral("core")).toString(), QStringLiteral("CPS-2 Recomp"));
+            QCOMPARE(page.value(QStringLiteral("tag")).toString(), QStringLiteral("CPS2R"));
+            QCOMPARE(page.value(QStringLiteral("title")).toString(), QStringLiteral("Test Fighter"));
+            QCOMPARE(page.value(QStringLiteral("file")).toString(), QStringLiteral("tfightu.zip"));
+            QCOMPARE(page.value(QStringLiteral("code")).toString(), QStringLiteral("K7Q-M2X"));
+            QCOMPARE(page.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+            QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), QStringLiteral("2.1.0"));
+            QCOMPARE(page.value(QStringLiteral("minutes")).toInt(), 2);
+            QCOMPARE(page.value(QStringLiteral("action")).toString(), QStringLiteral("join"));
+            QCOMPARE(page.value(QStringLiteral("players")).toInt(), 2);
+            QVERIFY(page.value(QStringLiteral("joinable")).toBool());
+            QCOMPARE(arcade.recompRoom(bo, false).value(QStringLiteral("action")).toString(), QStringLiteral("watch"));
+            QCOMPARE(arcade.recompRoom(bo, false).value(QStringLiteral("players")).toInt(), 3);
+            QVERIFY(arcade.recompRoom(rows.at(0).toMap().value(QStringLiteral("id")).toInt(), false).isEmpty());
+            // RetroArch Lobby: RetroArch's rooms alone.
+            for (const QVariant &v : arcade.lobby().value(QStringLiteral("rooms")).toList())
+                QVERIFY(v.toMap().value(QStringLiteral("id")).toInt() < ArcadeBackend::kRecompRoomBase);
+
+            // Joined by its code, watched under way, with Online Name.
+            QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+            const auto ended = [&](const std::function<bool()> &start) {
+                QFile::remove(log);
+                finished.clear();
+                if (!start())
+                    return QStringLiteral("not started: ") + arcade.lastError();
+                [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+                return finished.first().at(1).toString();
+            };
+            QCOMPARE(ended([&] { return arcade.joinRoom(annId); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --join K7QM2X --net-name Zed"));
+            QCOMPARE(ended([&] { return arcade.joinRoom(bo); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), brawlerArgs + QStringLiteral(" --watch H4JR9T --net-name Zed"));
+            QVERIFY(!arcade.joinRoom(ArcadeBackend::kRecompRoomBase + 999));
+            QCOMPARE(arcade.lastError(), QStringLiteral("The game is no longer in its lobby"));
+
+            // Hosted, in its lobby, with viewers let in; a game of more than
+            // two with the two players at this machine.
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-list --net-name Zed --net-spectators"));
+            controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600aaaa") },
+                                                { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600bbbb") } });
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tbrawl")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0),
+                     brawlerArgs + QStringLiteral(" --host --net-list --net-name Zed --net-spectators --net-people 2"));
+            controllers::setPlayerEnvironment({});
+            // With no Online Name: none, the program's own.
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QString());
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-list --net-spectators"));
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
+            // Host Password: out of the lobby, joined by the code the game
+            // shows; the password given to nothing.
+            QVariantMap password = arcade.hostPassword(QStringLiteral("tfightu"));
+            QVERIFY(password.value(QStringLiteral("taken")).toBool());
+            QCOMPARE(password.value(QStringLiteral("note")).toString(),
+                     QStringLiteral("CPS-2 Recomp takes no password: with one set, Host Online Game hosts it out of "
+                                    "the lobby, joined only with the code the game shows"));
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu"), QStringLiteral("s3cret")); }),
+                     QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-name Zed --net-spectators"));
+            QVERIFY(!contents(log).contains("s3cret"));
+            // RetroArch's game: a password as it has always taken one.
+            QVERIFY(arcade.hostPassword(QStringLiteral("sf2")).value(QStringLiteral("taken")).toBool());
+            QCOMPARE(arcade.hostPassword(QStringLiteral("sf2")).value(QStringLiteral("note")).toString(), QString());
+            // LAN Play too: none there.
+            arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+            QVERIFY(arcade.hostPassword(QStringLiteral("tfightu"))
+                        .value(QStringLiteral("note"))
+                        .toString()
+                        .endsWith(QStringLiteral("; Host LAN Game takes none")));
+            QVERIFY(!arcade.hostLanGame(QStringLiteral("tfightu"), QStringLiteral("s3cret")));
+            QCOMPARE(arcade.lastError(), QStringLiteral("CPS-2 Recomp takes no password on the local network: set Host "
+                                                        "Password to None to host it here"));
+            arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("Off"));
+
+            // Read again: the ids kept while a match is listed.
+            const qsizetype reads = m_requests.size();
+            arcade.refreshRooms();
+            QTRY_VERIFY_WITH_TIMEOUT(m_requests.size() >= reads + 2, 10000);
+            QTRY_COMPARE_WITH_TIMEOUT(ids(arcade.rooms()), ids(rows), 10000);
+            // Its lobby not read: said so, its matches gone, RetroArch's kept.
+            m_served.remove("/cps2/v1/lobby");
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("^\\[Arcade\\] CPS-2 Recomp's lobby can't be read: .+")));
+            arcade.refreshRooms();
+            QTRY_COMPARE_WITH_TIMEOUT(arcade.rooms().size(), 1, 10000);
+            QCOMPARE(ids(arcade.rooms(), "tag"), QStringList({ "RA" }));
+            m_served.insert("/cps2/v1/lobby", matches);
+            arcade.refreshRooms();
+            QTRY_COMPARE_WITH_TIMEOUT(arcade.rooms().size(), 3, 10000);
+
+            // Off: forgotten, nothing asked.
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("Off"));
+            QVERIFY(arcade.rooms().isEmpty());
+            QVERIFY(arcade.recompRoom(annId, false).isEmpty());
+            const qsizetype before = m_requests.size();
+            arcade.refreshRooms();
+            QTest::qWait(300);
+            QCOMPARE(m_requests.size(), before);
+            QVERIFY(!arcade.canHost(QStringLiteral("tfightu")));
+        }
+
+        // A project whose programs host none out of their lobby: a password
+        // refused, saying so, nothing started.
+        writeProjects(data, projectsJson().replace("\"unlisted\": true", "\"unlisted\": false"));
+        AppCore core(data, data);
+        ArcadeBackend arcade(data, data, &core, nullptr);
+        arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+        readAll(arcade);
+        arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+        const QVariantMap password = arcade.hostPassword(QStringLiteral("tfightu"));
+        QVERIFY(!password.value(QStringLiteral("taken")).toBool());
+        QCOMPARE(password.value(QStringLiteral("note")).toString(),
+                 QStringLiteral("CPS-2 Recomp can't take a password: its games are hosted for anyone to join"));
+        QFile::remove(log);
+        QVERIFY(!arcade.hostGame(QStringLiteral("tfightu"), QStringLiteral("s3cret")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("CPS-2 Recomp can't take a password: set Host Password to None to host it"));
+        QVERIFY(!arcade.running());
+        QVERIFY(!QFileInfo::exists(log));
+    }
+
+    // LAN Play between two backends, a host's and another's, each with
+    // CPS-2 Recomp installed and its games, on this machine's own network
+    // (OSD/OS's port a free one of the test's, RetroArch's a socket that
+    // answers nothing): Host LAN Game starting its program at the project's
+    // port without the service, and the game announced at OSD/OS's port
+    // while it runs, to a query and nothing else; the other's LAN Games
+    // listing it with its engine's mark, with no FinalBurn Neo there; joined
+    // at its host's address and port; under way once the host's program says
+    // its match is on, then watched; Coin and Start held ending the host's
+    // game, no longer announced from then on, and gone from the other's list
+    // after the query it is kept through. A game of more than two hosted with
+    // the people at the machine.
+    void lanGames() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup host(true);
+        Setup guest(true);
+        for (const Setup *s : { &host, &guest }) {
+            writeSetZip(s->games + QStringLiteral("/tfightu.zip"), fighterFiles());
+            writeSetZip(s->games + QStringLiteral("/tbrawl.zip"), brawlerFiles());
+            for (const char *game : { "fighter", "brawler" }) {
+                const QString program = recomp::programPath(cps2(), s->folder, QStringLiteral("linux-x86_64"), QLatin1String(game));
+                writeFile(program, kFakeProgram);
+                QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            }
+        }
+        const QString log = host.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "net");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            controllers::setPlayerEnvironment({});
+        });
+        const auto argsOf = [](const Setup &s, const char *set, const char *title) {
+            return QStringLiteral("args --rom %1/%2.zip --eeprom %3/saves/eeprom.bin --settings %3/settings.ini --fullscreen")
+                .arg(s.games, QLatin1String(set), s.folder + QStringLiteral("/user/") + QLatin1String(title));
+        };
+        const auto argsWith = [&log](const QString &word) {
+            QString found;
+            for (const QString &line : linesOf(log)) {
+                if (line.startsWith(QStringLiteral("args ")) && line.contains(word))
+                    found = line;
+            }
+            return found;
+        };
+        quint16 claimPort = 0;
+        {
+            QUdpSocket probe;
+            QVERIFY(probe.bind(QHostAddress::LocalHost, 0));
+            claimPort = probe.localPort();
+        }
+        QUdpSocket retroarch;
+        QVERIFY(retroarch.bind(QHostAddress::LocalHost, 0));
+        const QString module = QStringLiteral("com.osdos.arcade");
+        ArcadeBackend hosting(host.data.path(), host.data.path(), nullptr, nullptr);
+        ArcadeBackend joining(guest.data.path(), guest.data.path(), nullptr, nullptr);
+        for (ArcadeBackend *arcade : { &hosting, &joining }) {
+            arcade->setLanDiscovery(QStringLiteral("127.0.0.1"), retroarch.localPort());
+            arcade->setLanListenTime(300);
+            arcade->setLanClaimPort(claimPort);
+            readAll(*arcade);
+            arcade->onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+        }
+        hosting.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Ann"));
+        joining.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Bo"));
+        QSignalSpy read(&joining, &ArcadeBackend::lanRoomsChanged);
+        const auto ask = [&read, &joining] {
+            read.clear();
+            joining.refreshLanRooms();
+            return read.wait(5000) || !read.isEmpty();
+        };
+        // LAN Games there with no FinalBurn Neo, a recomp engine playing on
+        // the local network; no one hosting yet.
+        QStringList top;
+        for (const QVariant &v : joining.requestEntries(QStringLiteral("top")).toList())
+            top << v.toMap().value(QStringLiteral("name")).toString();
+        QVERIFY2(top.contains(QStringLiteral("LAN Games")), qPrintable(top.join(QLatin1Char(','))));
+        QVERIFY(ask());
+        QVERIFY(joining.lanRooms().isEmpty());
+        QCOMPARE(joining.filterStatus(QStringLiteral("lan")).value(QStringLiteral("name")).toString(),
+                 QStringLiteral("No LAN Games"));
+        QVERIFY(hosting.canHostLan(QStringLiteral("tfightu")));
+        QCOMPARE(hosting.netEngine(QStringLiteral("tfightu"), true), kCps2);
+
+        // Hosted at the project's port without the service, and announced.
+        QSignalSpy hostEnded(&hosting, &ArcadeBackend::finished);
+        hosting.padHold()->setHoldMs(400);
+        QVERIFY(hosting.hostLanGame(QStringLiteral("tfightu")));
+        QVERIFY(hosting.announcingLan());
+        QTRY_VERIFY(linesOf(log).size() >= 5);
+        QCOMPARE(linesOf(log).value(0),
+                 argsOf(host, "tfightu", "Test Fighter") + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators"));
+        // To a query, at OSD/OS's port, its answer; to anything else none.
+        QUdpSocket asker;
+        QVERIFY(asker.bind(QHostAddress::LocalHost, 0));
+        asker.writeDatagram("hello", QHostAddress::LocalHost, claimPort);
+        asker.writeDatagram(libretro::lanQuery(), QHostAddress::LocalHost, claimPort);
+        asker.writeDatagram(recompnet::lanQuery(), QHostAddress::LocalHost, claimPort);
+        QTRY_VERIFY(asker.hasPendingDatagrams());
+        const std::optional<recompnet::Announcement> said = recompnet::readAnnouncement(asker.receiveDatagram().data());
+        QVERIFY(said);
+        QCOMPARE(said->engine, kCps2);
+        QCOMPARE(said->game, QStringLiteral("fighter"));
+        QCOMPARE(said->set, QStringLiteral("tfightu"));
+        QCOMPARE(said->version, QStringLiteral("2.1.0"));
+        QCOMPARE(said->name, QStringLiteral("Ann"));
+        QCOMPARE(said->port, 7845);
+        QCOMPARE(said->players, 2);
+        QVERIFY(said->spectators);
+        QVERIFY(!said->playing);
+        QTest::qWait(200);
+        QVERIFY(!asker.hasPendingDatagrams());
+
+        // Found by the other's LAN Games, marked with its engine.
+        QVERIFY(ask());
+        QVariantList rows = joining.lanRooms();
+        QCOMPARE(rows.size(), 1);
+        QVariantMap row = rows.first().toMap();
+        const int id = row.value(QStringLiteral("id")).toInt();
+        QCOMPARE(row.value(QStringLiteral("tag")).toString(), QStringLiteral("CPS2R"));
+        QCOMPARE(row.value(QStringLiteral("engine")).toString(), kCps2);
+        QCOMPARE(row.value(QStringLiteral("set")).toString(), QStringLiteral("tfightu"));
+        QCOMPARE(row.value(QStringLiteral("host")).toString(), QStringLiteral("Ann"));
+        QVERIFY(!row.value(QStringLiteral("watch")).toBool());
+        QCOMPARE(row.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightu.zip • CPS-2 Recomp 2.1.0, the same as yours"));
+        QCOMPARE(ids(joining.filterGames(QStringLiteral("lan"), 0, 10), "name"), QStringList({ "[CPS2R] Test Fighter (Ann)" }));
+        QVariantMap page = joining.recompRoom(id, true);
+        QCOMPARE(page.value(QStringLiteral("address")).toString(), QStringLiteral("127.0.0.1"));
+        QCOMPARE(page.value(QStringLiteral("port")).toInt(), 7845);
+        QCOMPARE(page.value(QStringLiteral("action")).toString(), QStringLiteral("join"));
+        QVERIFY(page.value(QStringLiteral("lan")).toBool());
+        QVERIFY(page.value(QStringLiteral("joinable")).toBool());
+
+        // Joined at its host's address and port, without the service.
+        qputenv("RECOMP_MODE", "");
+        QSignalSpy guestEnded(&joining, &ArcadeBackend::finished);
+        QVERIFY(joining.joinLanRoom(id));
+        QTRY_VERIFY_WITH_TIMEOUT(!guestEnded.isEmpty(), 10000);
+        QCOMPARE(guestEnded.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(argsWith(QStringLiteral("--join")),
+                 argsOf(guest, "tfightu", "Test Fighter") + QStringLiteral(" --join 127.0.0.1:7845 --net-service off --net-name Bo"));
+
+        // Its match on, as its program says: under way, to be watched.
+        writeFile(log + QStringLiteral(".on"));
+        QTRY_VERIFY_WITH_TIMEOUT(ask() && joining.lanRooms().value(0).toMap().value(QStringLiteral("watch")).toBool(), 10000);
+        row = joining.lanRooms().value(0).toMap();
+        QCOMPARE(row.value(QStringLiteral("id")).toInt(), id);
+        QCOMPARE(joining.recompRoom(id, true).value(QStringLiteral("action")).toString(), QStringLiteral("watch"));
+        guestEnded.clear();
+        QVERIFY(joining.joinLanRoom(id));
+        QTRY_VERIFY_WITH_TIMEOUT(!guestEnded.isEmpty(), 10000);
+        QCOMPARE(argsWith(QStringLiteral("--watch")),
+                 argsOf(guest, "tfightu", "Test Fighter") + QStringLiteral(" --watch 127.0.0.1:7845 --net-service off --net-name Bo"));
+
+        // Coin and Start held: the host's game played out, no longer
+        // announced, and gone from the list after the query it is kept
+        // through.
+        QVERIFY(hosting.running());
+        int pipe[2];
+        QVERIFY(::pipe(pipe) == 0);
+        const auto closePipe = qScopeGuard([&pipe] {
+            ::close(pipe[0]);
+            ::close(pipe[1]);
+        });
+        hosting.padHold()->adoptForTest(pipe[0], BTN_SELECT, BTN_START);
+        key(pipe[1], BTN_SELECT, 1);
+        key(pipe[1], BTN_START, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!hostEnded.isEmpty(), 10000);
+        QCOMPARE(hostEnded.first().at(1).toString(), QStringLiteral("ok"));
+        QVERIFY(linesOf(log).contains(QStringLiteral("quit")));
+        QVERIFY(!hosting.announcingLan());
+        asker.writeDatagram(recompnet::lanQuery(), QHostAddress::LocalHost, claimPort);
+        QTest::qWait(300);
+        QVERIFY(!asker.hasPendingDatagrams());
+        QVERIFY(ask());
+        QVERIFY(ask());
+        QVERIFY(joining.lanRooms().isEmpty());
+
+        // A game of more than two, hosted with the two players at this
+        // machine; announced while it runs, and not after.
+        controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600aaaa") },
+                                            { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600bbbb") } });
+        hostEnded.clear();
+        QVERIFY(hosting.hostLanGame(QStringLiteral("tbrawl")));
+        QVERIFY(hosting.announcingLan());
+        QTRY_VERIFY_WITH_TIMEOUT(!hostEnded.isEmpty(), 10000);
+        QCOMPARE(argsWith(QStringLiteral("tbrawl")),
+                 argsOf(host, "tbrawl", "Test Brawler")
+                     + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators --net-people 2"));
+        QVERIFY(!hosting.announcingLan());
     }
 
     // FreeBSD's and OpenBSD's packages: CPS-2 Recomp's programs the

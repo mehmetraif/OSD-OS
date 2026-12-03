@@ -309,6 +309,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/arcade/PadHold.cpp
         ../src/modules/arcade/ProgramInstaller.cpp
         ../src/modules/arcade/Recomp.cpp
+        ../src/modules/arcade/RecompNet.cpp
         ../src/modules/arcade/RetroAchievements.cpp
         ../src/modules/arcade/RetroAchievementsAccount.cpp
         ../src/modules/arcade/ArcadeDb.cpp
@@ -525,12 +526,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     # The image's inbound filter (osdos-firewall): what the input chain
     # takes, the unit before the network and its place in the stage, avahi by
-    # IPv4 alone, LAN Play's sockets on IPv4, and the rules given to nft (and
+    # IPv4 alone, LAN Play's sockets on IPv4, the recomp engines' LAN port
+    # taken from the home network alone, and the rules given to nft (and
     # loaded twice in a network namespace of the test's own) where it is here
     # and root.
     add_test(NAME firewall COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/firewall_test.sh
                                    ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system
-                                   ${CMAKE_CURRENT_SOURCE_DIR}/../src/modules/arcade/LanRooms.cpp)
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/../src/modules/arcade/LanRooms.cpp
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/../modules/arcade/recomp-projects.json)
 
     # OSD/OS Setup's file applied as the card starts (osdos-setup, the
     # image's), on a stand-in card with the image's osdos-stop: a whole file,

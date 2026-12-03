@@ -158,6 +158,8 @@ Once signed in, each opens on the server's Continue Watching and its libraries. 
 
 Settings → Arcade → **LAN Play** and **Online Play**: up to six players across Raspberry Pis, PCs and Macs, each machine bringing as many as it has controllers ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)). A game hosted can have a password, typed on the on-screen keyboard from its options (**Host Password**) and asked of everyone who joins it; none is ever kept.
 
+The recomp engines' games (CPS-2 Recomp, SF3comp, Spelunkomp) play together in their own programs, from the same lists: **Online Games** has their lobbies' matches beside RetroArch's rooms and **LAN Games** the ones other OSD/OS machines host on your network, each row marked with its engine (`[RA]`, `[CPS2R]`, `[SF3C]`, `[SPLK]`). Select joins one, or watches a CPS-2 Recomp match under way; held on the Arcade screen, it opens the room's page. **Host Online Game** and **Host LAN Game** host one as they do RetroArch's.
+
 <table>
 <tr><th width="50%">LAN Games</th><th width="50%">RetroArch Lobby</th></tr>
 <tr><td><img src="screenshots/arcade-screen-lan.png" width="100%" alt="The Arcade screen's LAN Games filter: Final Fight and Cadillacs and Dinosaurs hosted on the network, Final Fight's room in the box on the right" /></td><td><img src="screenshots/arcade-screen-lobby.png" width="100%" alt="The Arcade screen's RetroArch Lobby filter: every room hosted in RetroArch's lobby, Garou's room in the box on the right" /></td></tr>

@@ -625,6 +625,15 @@ struct Room {
     // in a RetroArch the menu lists rooms of (1.9.1 on), for a set, at an
     // address.
     bool    joinable = false;
+    // A recomp engine's game an OSD/OS announces on the local network
+    // (recompnet::Announcement), the room made of it as of RetroArch's: the
+    // engine's id ("" for a room of RetroArch's), game the set its host
+    // plays from, rom its program's id, coreVersion the project's version,
+    // players those a match of it is for; whether its host lets viewers
+    // in, and whether its match is under way.
+    QString engine;
+    bool    watchable = false;
+    bool    playing = false;
 };
 // Every room the lobby lists, newest first: the newest thousand of an answer
 // with more. Empty for an answer that isn't the lobby's.

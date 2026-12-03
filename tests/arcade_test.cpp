@@ -7348,7 +7348,12 @@ private slots:
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("room"));
         QCOMPARE(entry.value(QStringLiteral("room")).toInt(), 11);
         QCOMPARE(entry.value(QStringLiteral("game")).toString(), QStringLiteral("sf2"));
-        QVERIFY(entry.value(QStringLiteral("name")).toString().endsWith(QStringLiteral(" (ann)")));
+        // Marked RetroArch's, as Online Games lists the recomp engines'
+        // matches beside them.
+        QCOMPARE(entry.value(QStringLiteral("name")).toString(),
+                 QStringLiteral("[RA] Street Fighter II: The World Warrior (ann)"));
+        QCOMPARE(room.value(QStringLiteral("tag")).toString(), QStringLiteral("RA"));
+        QCOMPARE(room.value(QStringLiteral("engine")).toString(), QStringLiteral("fbneo"));
         QCOMPARE(entry.value(QStringLiteral("detail")).toString(), QStringLiteral("Hosted by ann in ES • sf2.zip"));
         QVERIFY(!entry.value(QStringLiteral("password")).toBool());
         const QVariantMap lockedEntry = entries.first().toMap();
@@ -8008,10 +8013,13 @@ private slots:
         QCOMPARE(changed.size(), 1);
         QVERIFY(ready.contains(QVariantList{ QStringLiteral("lan") }));
 
-        // In the tree: the rooms, by the game's title and who hosts it.
+        // In the tree: the rooms, by the game's title and who hosts it, each
+        // marked RetroArch's, as LAN Games lists the recomp engines' beside
+        // them.
         const QVariantList entries = arcade.requestEntries(QStringLiteral("lan")).toList();
-        QCOMPARE(names(entries), QStringList({ QStringLiteral("Street Fighter II: The World Warrior (ann)"),
-                                               QStringLiteral("Galaga (eve)") }));
+        QCOMPARE(names(entries), QStringList({ QStringLiteral("[RA] Street Fighter II: The World Warrior (ann)"),
+                                               QStringLiteral("[RA] Galaga (eve)") }));
+        QCOMPARE(entries.first().toMap().value(QStringLiteral("engine")), QVariant());
         const QVariantMap entry = entries.first().toMap();
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("room"));
         QCOMPARE(entry.value(QStringLiteral("path")).toString(), QStringLiteral("lan:1"));

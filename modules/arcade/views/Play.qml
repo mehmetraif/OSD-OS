@@ -45,7 +45,8 @@ FocusScope {
     readonly property string title: navParams.title || game
     // Online: { room, host }, a room of the lobby joined, or { hosting:
     // true }, the game hosted; on the local network with lan: true too; null
-    // for a game played here alone.
+    // for a game played here alone. A recomp engine's room with its engine
+    // and whether it is watched ({ room, host, engine, watch }).
     readonly property var online: navParams.online || null
     // Online, whether it goes with a password (Root.qml's netplayPassword,
     // which the game takes as it starts): read as the page opens, never the
@@ -70,11 +71,20 @@ FocusScope {
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
-    // "hold" or "menu". Over the network, FinalBurn Neo's.
+    // "hold" or "menu". Over the network, the room's engine, or for a game
+    // hosted the one it is hosted in (netEngine()): a recomp engine's, or
+    // FinalBurn Neo's.
     readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
-    readonly property string engine: !!online ? "fbneo" : details.engine || ""
-    readonly property bool recompGame: !online && !!details.recompEngine
-    readonly property string engineName: details.engineName || ""
+    readonly property string netEngine: !online ? ""
+                                        : online.engine ? online.engine
+                                        : online.hosting && arcadeBackend ? arcadeBackend.netEngine(game, !!online.lan)
+                                        : "fbneo"
+    readonly property string engine: !!online ? netEngine : details.engine || ""
+    readonly property bool recompGame: !!online ? netEngine !== "fbneo" : !!details.recompEngine
+    readonly property string engineName: !!online ? (recompGame && arcadeBackend ? arcadeBackend.engineName(netEngine) : "")
+                                                  : details.engineName || ""
+    // Over the network, a recomp engine's room watched rather than joined.
+    readonly property bool watching: !!online && !!online.watch
     readonly property string wayBack: arcadeBackend && engine !== "" ? arcadeBackend.wayBack(engine) : "together"
     // Played from the Arcade screen rather than the original tree.
     readonly property bool arcade: moduleRoot.arcadeScreen
@@ -315,23 +325,33 @@ FocusScope {
             }
         }
 
-        // Online: whose game it joins, or that it is hosted, and whether
-        // with a password; hosting on the local network, under it the
+        // Online: whose game it joins, or watches, or that it is hosted, and
+        // whether with a password; hosting on the local network, under it the
         // warning of this machine's link to the network, then the advice on
         // which machine should host, each where there is one
-        // (hostingNote()).
+        // (hostingNote()). A recomp engine's game says its engine; hosted
+        // with a password, it is out of its lobby, joined with the code the
+        // game shows.
         Text {
             readonly property string withPassword: playRoot.withPassword ? " with a password" : ""
+            readonly property string inEngine: playRoot.recompGame ? " in " + playRoot.engineName : ""
             visible: !!playRoot.online && playRoot.before
             width: parent.width
             text: !playRoot.online ? ""
-                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + withPassword
+                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + inEngine
+                                                                      + (playRoot.recompGame ? "" : withPassword)
                                                                       + ": others join from LAN Games"]
                                                                      .concat(playRoot.hostingNote).join("\n")
-                                                                   : "Hosting online" + withPassword
-                                                                     + ": others join from RetroArch's lobby")
-                  : "Joining " + Words.possessive(playRoot.online.host || "a player") + " game "
-                    + (playRoot.online.lan ? "on this network" : "online") + withPassword
+                                               : playRoot.recompGame && playRoot.withPassword
+                                                 ? "Hosting online" + inEngine
+                                                   + ", out of its lobby: others join with the code the game shows"
+                                               : playRoot.recompGame ? "Hosting online" + inEngine
+                                                                       + ": others join from Online Games"
+                                                                     : "Hosting online" + withPassword
+                                                                       + ": others join from RetroArch's lobby")
+                  : (playRoot.watching ? "Watching " : "Joining ") + Words.possessive(playRoot.online.host || "a player")
+                    + " game " + (playRoot.online.lan ? "on this network" : "online") + inEngine
+                    + (playRoot.recompGame ? "" : withPassword)
             textFormat: Text.PlainText
             color: root.primaryColor
             font.family: root.globalFont
@@ -344,7 +364,8 @@ FocusScope {
         Text {
             visible: playRoot.arcade && playRoot.before
             width: parent.width
-            text: playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game, or Free play in its menu"
+            text: playRoot.watching ? "Watching: the players' coins are their own"
+                  : playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game, or Free play in its menu"
                   : !playRoot.takesCredits ? "Over the network: insert a coin in the game"
                   : moduleRoot.freePlay ? "Free Play: " + moduleRoot.maxCredits + " credits go in as the game starts"
                   : moduleRoot.credits === 0 ? "No credit: insert a coin in the game"
