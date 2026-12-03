@@ -253,7 +253,7 @@
       "type": "list_single",
       "options": ["Off", "On"],
       "default": "Off",
-      "description": "Playing a game with someone over the internet, in FinalBurn Neo\n[ON] Online Games lists the rooms RetroArch's lobby has of your games, RetroArch Lobby every room of it, Playable Online the games that can be played online, and a game's options can host one. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
+      "description": "Playing a game with someone over the internet, in FinalBurn Neo, or a recomp engine's game in its own program\n[ON] Online Games lists the rooms RetroArch's lobby has of your games beside the matches the recomp engines' lobbies have, each marked with its engine, RetroArch Lobby every room of RetroArch's, Playable Online the games that can be played online, and a game's options can host one. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
     },
     {
       "key": "relay_server",
@@ -290,7 +290,7 @@
       "options_source": "dynamic",
       "options_slot": "onlineNameOptions",
       "shown_with": [{ "key": "online_play", "value": "On" }, { "key": "lan_play", "value": "On" }],
-      "description": "The name the others see, online and on the network\n[DEFAULT] Online, the RetroAchievements account's, else OSD-OS; on the network, this device's name (Settings → System → System Information)"
+      "description": "The name the others see, online and on the network, in RetroArch and in a recomp engine's game alike\n[DEFAULT] Online, the RetroAchievements account's, else OSD-OS, and none in a recomp engine's game; on the network, this device's name (Settings → System → System Information)"
     },
     {
       "key": "show_ping",

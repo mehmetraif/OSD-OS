@@ -50,11 +50,26 @@ struct Project {
     QString launcher;    // "cps2recomp-launcher": its launcher, which says the release is there
     QString romOption;   // "--rom" ("--roms" for Spelunkomp's): what its programs take a set by
     QString sets;        // "recomp-sets.json": the list of the sets it plays, beside the projects' file
-    QString online;      // its online service, for its rooms
-    // Its play on a home network without the service, for LAN Games (to
-    // come): the UDP port its programs host on, and the arguments that
-    // host, join and watch such a game, "{port}" and "{address}" in them
-    // the host's ("--host {port} --net-service off").
+    QString tag;         // "CPS2R": its short mark on a room of its in Online Games and LAN Games
+    QString online;      // its online service, whose lobby lists its matches (recompnet::lobbyUrl())
+    // Its online play through the service (the row's "netplay"): the
+    // protocol the version pinned speaks, which its lobby lists matches by
+    // (CPS-2 Recomp 2.1.0's 22; SF3comp's 3000 and Spelunkomp's 4000 more
+    // than their own, as their lobbies count them); the arguments that host
+    // a match (onlineHost), put it in the lobby (onlineListed), name the
+    // player ("{name}"), let viewers in as its launcher does by default
+    // (onlineSpectators), join a match by its code and watch one ("{code}"),
+    // and, in a game of more than two, say how many play at this machine
+    // ("{people}"); and whether a match hosted without onlineListed is one
+    // only those given its code join (onlineUnlisted), what Host Password
+    // hosts with (recompnet::Way::Unlisted).
+    int onlineProtocol = 0;
+    QStringList onlineHost, onlineListed, onlineName, onlineSpectators, onlineJoin, onlineWatch, people;
+    bool onlineUnlisted = false;
+    // Its play on a home network without the service, for LAN Games: the
+    // UDP port its programs host on, and the arguments that host, join and
+    // watch such a game, "{port}" and "{address}" in them the host's
+    // ("--host {port} --net-service off").
     int lanPort = 0;
     QStringList lanHost, lanJoin, lanWatch;
     bool prereleases = false;   // whether the scheduled raise takes its pre-releases

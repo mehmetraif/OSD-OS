@@ -7348,7 +7348,12 @@ private slots:
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("room"));
         QCOMPARE(entry.value(QStringLiteral("room")).toInt(), 11);
         QCOMPARE(entry.value(QStringLiteral("game")).toString(), QStringLiteral("sf2"));
-        QVERIFY(entry.value(QStringLiteral("name")).toString().endsWith(QStringLiteral(" (ann)")));
+        // Marked RetroArch's, as Online Games lists the recomp engines'
+        // matches beside them.
+        QCOMPARE(entry.value(QStringLiteral("name")).toString(),
+                 QStringLiteral("[RA] Street Fighter II: The World Warrior (ann)"));
+        QCOMPARE(room.value(QStringLiteral("tag")).toString(), QStringLiteral("RA"));
+        QCOMPARE(room.value(QStringLiteral("engine")).toString(), QStringLiteral("fbneo"));
         QCOMPARE(entry.value(QStringLiteral("detail")).toString(), QStringLiteral("Hosted by ann in ES • sf2.zip"));
         QVERIFY(!entry.value(QStringLiteral("password")).toBool());
         const QVariantMap lockedEntry = entries.first().toMap();

@@ -133,7 +133,8 @@ ModuleRouter {
     // it on Recently Played (the newest 30); with online, joins a room of
     // the lobby ({ room }) or hosts the game ({ hosting: true }) instead, of
     // the local network with lan too, with netplayPassword, which is then
-    // forgotten. False, with arcadeBackend.lastError(), when it couldn't be
+    // forgotten. A recomp engine's room ({ room, engine, watch }) is joined
+    // or watched the same way: the backend knows it by its id. False, with arcadeBackend.lastError(), when it couldn't be
     // started: a game that never started, or was canceled before, isn't put
     // there (a LAN game joined is, as its host is asked for the ports: it
     // starts on the answer, or is said to have ended).
@@ -197,7 +198,7 @@ ModuleRouter {
     // its 3D scene. The list rests under a page as it does under a game's
     // screen: it is not drawn, and the keys are the page's.
     function overList(path) {
-        return path === "Details.qml" || path === "Lobby.qml"
+        return path === "Details.qml" || path === "Lobby.qml" || path === "RecompRoom.qml"
     }
     function openPage(path, params) {
         root.changeWindow(pageLayer, Qt.resolvedUrl(path), { "navParams": params || {} })

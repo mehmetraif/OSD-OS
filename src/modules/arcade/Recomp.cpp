@@ -101,18 +101,26 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.launcher = o.value(QLatin1String("launcher")).toString();
         p.romOption = o.value(QLatin1String("romOption")).toString(QStringLiteral("--rom"));
         p.sets = o.value(QLatin1String("sets")).toString();
+        p.tag = o.value(QLatin1String("tag")).toString();
         p.online = o.value(QLatin1String("online")).toString();
+        const QJsonObject netplay = o.value(QLatin1String("netplay")).toObject();
+        p.onlineProtocol = netplay.value(QLatin1String("protocol")).toInt();
+        p.onlineHost = stringsOf(netplay.value(QLatin1String("host")));
+        p.onlineListed = stringsOf(netplay.value(QLatin1String("listed")));
+        p.onlineName = stringsOf(netplay.value(QLatin1String("name")));
+        p.onlineSpectators = stringsOf(netplay.value(QLatin1String("spectators")));
+        p.onlineJoin = stringsOf(netplay.value(QLatin1String("join")));
+        p.onlineWatch = stringsOf(netplay.value(QLatin1String("watch")));
+        p.people = stringsOf(netplay.value(QLatin1String("people")));
+        p.onlineUnlisted = netplay.value(QLatin1String("unlisted")).toBool();
         const QJsonObject lan = o.value(QLatin1String("lan")).toObject();
         p.lanPort = lan.value(QLatin1String("port")).toInt();
-        const auto words = [&lan](const char *key) {
-            QStringList list;
-            for (const QJsonValue &word : lan.value(QLatin1String(key)).toArray())
-                list << word.toString();
-            return list;
-        };
-        p.lanHost = words("host");
-        p.lanJoin = words("join");
-        p.lanWatch = words("watch");
+        p.lanHost = stringsOf(lan.value(QLatin1String("host")));
+        p.lanJoin = stringsOf(lan.value(QLatin1String("join")));
+        p.lanWatch = stringsOf(lan.value(QLatin1String("watch")));
+        // Its tag, short and plain, else its name's start.
+        if (p.tag.isEmpty() || p.tag.size() > 6 || p.tag.contains(QLatin1Char('[')) || p.tag.contains(QLatin1Char(']')))
+            p.tag = p.name.left(5).toUpper();
         p.prereleases = o.value(QLatin1String("prereleases")).toBool();
         // Every kind of set, where the row doesn't say.
         const QJsonValue formats = o.value(QLatin1String("romFormats"));

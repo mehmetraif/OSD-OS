@@ -381,6 +381,12 @@ StandInRoot {
         function hostAdvice() { return advice }
         // The layout a game hosted plays with: RetroArch's own.
         function onlineLayout(set, hosting) { return "classic" }
+        // A recomp engine's rooms' info by id (recompRoom()), kept where a
+        // page sees it change only on roomsChanged() and lanRoomsChanged(),
+        // as with the backend's.
+        property var recompStore: ({ data: {} })
+        function recompRoom(id, lan) { return recompStore.data[id] || {} }
+        signal lanRoomsChanged()
         // What LAN Games says while it has no game, and what any other filter
         // says with nothing on it (filterStatus(): LAN Games as lanStatus()).
         property var lanState: ({})
@@ -668,6 +674,7 @@ StandInRoot {
             arcadeBackend.advice = ""
             arcadeBackend.lanJoined = []
             arcadeBackend.lanHosted = []
+            arcadeBackend.recompStore = { data: {} }
             arcadeBackend.passwords = []
             moduleRoot.netplayPassword = ""
             arcadeBackend.lanReads = 0
@@ -2817,6 +2824,229 @@ StandInRoot {
             tryVerify(function() { return arcadeBackend.joined.length === 2 })
             compare(arcadeBackend.started, [])
             compare(appCore.added, [["com.osdos.arcade", "recent", "game:sf2"]])
+        }
+
+        // A recomp engine's room's info, as rooms() and lanRooms() give it
+        // (a match of CPS-2 Recomp's lobby, by default), and its row in
+        // Online Games or LAN Games, marked with its engine.
+        function recompInfo(id, title, host, more) {
+            return Object.assign({ kind: "recomp", id: id, engine: "cps2recomp", core: "CPS-2 Recomp", tag: "CPS2R",
+                                   title: title, hostTitle: title, set: "ssf2t", file: "ssf2t.zip", game: "ssf2t",
+                                   host: host, code: "K7Q-M2X", version: "2.1.0", yourVersion: "2.1.0", minutes: 2,
+                                   watching: false, action: "join", players: 2, joinable: true, why: "", lan: false },
+                                 more || {})
+        }
+        function recompRow(r) {
+            return { set: r.set, name: "[" + r.tag + "] " + r.title + " (" + r.host + ")", favorite: false, room: r.id,
+                     host: r.host, lan: r.lan, detail: "", password: false, info: r, engine: r.engine,
+                     watch: r.action === "watch" }
+        }
+
+        // Online Games on the Arcade screen: RetroArch's room and a recomp
+        // engine's matches side by side, each marked with its engine. On a
+        // match the box says what is said of it, its engine by name and its
+        // code, the help line its version and lobby; JOIN, and HOLD for its
+        // page; select joins it with its engine, its game's screen named
+        // without the mark; one under way WATCH, watched; held, its page.
+        function test_recompOnlineScreen() {
+            var ann = lobbyRoom(11, "FinalBurn Neo", "Street Fighter II", "ann",
+                                { rom: "sf2", set: "sf2", country: "es", joinable: true, coreMatch: "same",
+                                  retroarchMatch: "same" })
+            var fighter = recompInfo(1073741825, "Super Street Fighter II Turbo", "Ann")
+            var under = recompInfo(1073741826, "Super Street Fighter II Turbo", "Bo",
+                                   { code: "H4J-R9T", action: "watch", watching: true })
+            arcadeBackend.setLobby({ state: "ready", problem: "", yourCore: "v1.0.0.03", yourCoreState: "read",
+                                     yourRetroArch: "1.22.2", yourRetroArchState: "read", rooms: [ann] })
+            arcadeBackend.filterList = [{ id: "online", name: "Online Games", sets: ["sf2", "ssf2t", "ssf2t"],
+                                          rows: [Object.assign(onlineRow(ann), { name: "[RA] Street Fighter II (ann)" }),
+                                                 recompRow(fighter), recompRow(under)] }].concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = "online"
+            var screen = openScreen()
+            verify(findText(screen, "[RA] Street Fighter II (ann)") !== null)
+            verify(findText(screen, "[CPS2R] Super Street Fighter II Turbo (Ann)") !== null)
+            verify(findText(screen, "[CPS2R] Super Street Fighter II Turbo (Bo)") !== null)
+            compare(screen.roomKind, "online")
+            keyClick(Qt.Key_Down)
+            compare(screen.current.room, 1073741825)
+            compare(screen.roomKind, "recomp")
+            verify(!screen.showsCredits)
+            compare(screen.roomLines.map(function(line) { return line.label }),
+                    ["Game", "File", "Engine", "Code", "Host", "Version", "Players", "Match", "Hosted", "Connection",
+                     "Can Join"])
+            compare(screen.roomLines[2].value, "CPS-2 Recomp")
+            compare(screen.roomLines[3].value, "K7Q-M2X")
+            compare(screen.roomLines[5].icons, ["ok"])
+            verify(findText(screen, "CPS-2 Recomp 2.1.0 (yours too)") !== null)
+            verify(findText(screen, "Hosted by Ann in CPS-2 Recomp's lobby • Code K7Q-M2X") !== null)
+            verify(findText(screen, ":JOIN HOLD:DETAILS") !== null)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "Play.qml")
+            compare(root.navigations[0].params.game, "ssf2t")
+            compare(root.navigations[0].params.title, "Super Street Fighter II Turbo (Ann)")
+            compare(root.navigations[0].params.online.room, 1073741825)
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            verify(!root.navigations[0].params.online.watch)
+            verify(!root.navigations[0].params.online.locked)
+            // Under way: watched.
+            keyClick(Qt.Key_Down)
+            compare(screen.current.room, 1073741826)
+            verify(findText(screen, ":WATCH HOLD:DETAILS") !== null)
+            verify(findText(screen, "Under way: select to watch it") !== null)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            verify(root.navigations[1].params.online.watch)
+            // Held: its page.
+            keyPress(Qt.Key_Return)
+            wait(1000)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 3)
+            compare(root.navigations[2].path, "RecompRoom.qml")
+            compare(root.navigations[2].params.room, 1073741826)
+            verify(!root.navigations[2].params.lan)
+            // RetroArch's room as before: joined, held nothing.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            compare(screen.current.room, 11)
+            verify(findText(screen, ":JOIN") !== null)
+            compare(findText(screen, "HOLD:"), null)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations[3].params.title, "Street Fighter II (ann)")
+            compare(root.navigations[3].params.online.engine, undefined)
+        }
+
+        // A recomp engine's room's page: Join first, its engine by name and
+        // its code, read from its lobby as it opens; select joins it with its
+        // engine. Read again as the rooms come: under way, Watch; gone from
+        // the lobby, kept as it was with nothing to join; back, back. One of
+        // the local network's: its host's address and port, read from the
+        // network.
+        function test_recompRoomPage() {
+            var info = recompInfo(1073741825, "Super Street Fighter II Turbo", "Ann")
+            arcadeBackend.recompStore = { data: { 1073741825: info } }
+            var page = open("RecompRoom.qml", { room: 1073741825 })
+            compare(arcadeBackend.roomReads, 1)
+            compare(page.lines.map(function(line) { return line.label }),
+                    ["Join", "Game", "File", "Engine", "Code", "Host", "Version", "Players", "Match", "Hosted",
+                     "Connection", "Can Join"])
+            verify(findText(page, "CPS-2 Recomp • Hosted by Ann") !== null)
+            verify(findText(page, "K7Q-M2X", true) !== null)
+            verify(findText(page, "Play Super Street Fighter II Turbo with Ann online, in CPS-2 Recomp") !== null)
+            verify(findText(page, ":JOIN") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "Play.qml")
+            compare(root.navigations[0].params.game, "ssf2t")
+            compare(root.navigations[0].params.online.room, 1073741825)
+            compare(root.navigations[0].params.online.host, "Ann")
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            verify(!root.navigations[0].params.online.lan)
+            verify(!root.navigations[0].params.online.watch)
+            // Under way now: Watch.
+            arcadeBackend.recompStore = { data: { 1073741825: Object.assign({}, info, { action: "watch", watching: true }) } }
+            arcadeBackend.roomsChanged()
+            compare(page.lines[0].label, "Watch")
+            verify(findText(page, ":WATCH") !== null)
+            verify(findText(page, "Watch Super Street Fighter II Turbo as Ann plays it online, in CPS-2 Recomp") !== null)
+            keyClick(Qt.Key_Return)
+            verify(root.navigations[1].params.online.watch)
+            // Gone: kept as it was, nothing to join.
+            arcadeBackend.recompStore = { data: {} }
+            arcadeBackend.roomsChanged()
+            compare(page.lines[0].label, "Game")
+            compare(page.lines[page.lines.length - 1].description, "It is no longer in CPS-2 Recomp's lobby")
+            compare(findText(page, ":WATCH"), null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+            loader.source = ""
+            // On the local network.
+            arcadeBackend.recompStore = { data: { 3: recompInfo(3, "Super Street Fighter II Turbo", "Ann",
+                                                                { lan: true, address: "192.168.1.20", port: 7845,
+                                                                  minutes: -1, code: "" }) } }
+            page = open("RecompRoom.qml", { room: 3, lan: true })
+            compare(arcadeBackend.lanReads, 1)
+            compare(arcadeBackend.roomReads, 1)
+            compare(page.lines.map(function(line) { return line.label }),
+                    ["Join", "Game", "File", "Engine", "Host", "Address", "Port", "Version", "Players", "Match",
+                     "Connection", "Can Join"])
+            verify(findText(page, "192.168.1.20", true) !== null)
+            verify(findText(page, "7845", true) !== null)
+            keyClick(Qt.Key_Return)
+            verify(root.navigations[2].params.online.lan)
+            compare(root.navigations[2].params.online.room, 3)
+        }
+
+        // A recomp engine's game over the network on its screen: joined, or
+        // watched, in its engine, which says how to come back (Coin and Start
+        // held), its coins its own.
+        function test_playRecompOnline() {
+            arcadeBackend.engines = { ssf2t: "cps2recomp" }
+            var play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo (Ann)",
+                                          online: { room: 1073741825, host: "Ann", engine: "cps2recomp", watch: false } })
+            verify(play.recompGame)
+            compare(play.engine, "cps2recomp")
+            compare(play.wayBack, "hold")
+            compare(play.exitKeys, "COIN + START")
+            verify(!play.takesCredits)
+            verify(findText(play, "Joining Ann's game online in CPS-2 Recomp") !== null)
+            verify(findText(play, "Hold COIN + START to come back to OSD/OS") !== null)
+            tryCompare(play, "phase", "running", 3000)
+            compare(arcadeBackend.joined, [1073741825])
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
+            // From the Arcade screen, the line of the credits: a joined
+            // game's coins go in its engine, a watched one's are the
+            // players'.
+            moduleRoot.screen = "Arcade"
+            play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo (Ann)",
+                                      online: { room: 1073741825, host: "Ann", engine: "cps2recomp", watch: false } })
+            verify(findText(play, "CPS-2 Recomp: insert a coin in the game") !== null)
+            loader.source = ""
+            play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo (Bo)",
+                                      online: { room: 1073741826, host: "Bo", engine: "cps2recomp", watch: true } })
+            verify(play.watching)
+            verify(findText(play, "Watching Bo's game online in CPS-2 Recomp") !== null)
+            verify(findText(play, "Watching: the players' coins are their own") !== null)
+            loader.source = ""
+            moduleRoot.screen = "Original"
+        }
+
+        // Online Games in the tree with a recomp engine's matches: each
+        // marked with its engine, WATCH on one under way, right opening its
+        // page, select joining it with its engine, named without the mark.
+        function test_recompTree() {
+            arcadeBackend.entries = Object.assign({}, arcadeBackend.entries, {
+                "top": [{ name: "Online Games", path: "online", isFolder: true }].concat(arcadeBackend.entries.top),
+                "online": [{ name: "[RA] Street Fighter II (ann)", path: "room:11", isFolder: false, kind: "room",
+                             game: "sf2", room: 11, host: "ann", detail: "Hosted by ann in ES • sf2.zip", password: false },
+                           { name: "[CPS2R] Super Street Fighter II Turbo (Bo)", path: "room:1073741826", isFolder: false,
+                             kind: "room", game: "ssf2t", room: 1073741826, host: "Bo", password: false,
+                             detail: "Under way, hosted by Bo in CPS-2 Recomp's lobby • ssf2t.zip",
+                             engine: "cps2recomp", watch: true }]
+            })
+            var games = open("Games.qml")
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Hosted by ann in ES") !== null }, 1000)
+            verify(findText(games, ":JOIN") !== null)
+            keyClick(Qt.Key_Down)
+            tryVerify(function() { return findText(games, "Under way, hosted by Bo in CPS-2 Recomp's lobby") !== null }, 1000)
+            verify(findText(games, ":DETAILS") !== null)
+            verify(findText(games, ":WATCH") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].params.title, "Super Street Fighter II Turbo (Bo)")
+            compare(root.navigations[0].params.online.room, 1073741826)
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            verify(root.navigations[0].params.online.watch)
+            keyClick(Qt.Key_Right)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].path, "RecompRoom.qml")
+            compare(root.navigations[1].params.room, 1073741826)
         }
 
         // LAN Games in the tree: select joins a room at its host on the
