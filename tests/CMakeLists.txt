@@ -442,6 +442,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME fbneo_cores COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fbneo_cores_test.sh
                                        ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-fbneo-cores.sh)
 
+    # OSD/OS's SDL 3 for CPS-2 Recomp's games (scripts/build-sdl3.sh) up to
+    # its build, with a stand-in for curl: SDL's archive checked against
+    # engines.env's SHA-256 before anything of it is unpacked.
+    add_test(NAME build_sdl3 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/build_sdl3_test.sh
+                                     ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-sdl3.sh)
+
     # The image's stop helper, osdos-stop (scripts/install.sh), on a stand-in
     # boot partition: the display presets it writes, and At Next Start's and
     # the Wi-Fi country's requests, good and bad.
