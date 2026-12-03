@@ -122,21 +122,32 @@ ModuleRouter {
         return count > 0 ? count + (count === 1 ? " Player" : " Players") : ""
     }
 
+    // The password of the next game over the network: typed as a room
+    // that asks for one is joined (playGame()), or for a game hosted from
+    // its options (GameOptions.qml). In memory alone, and only till that
+    // game is started (startGame()) or isn't (closePlay()): never saved, so
+    // every game asks again.
+    property string netplayPassword: ""
+
     // Starts a game with the credits bought, which are then spent, and puts
     // it on Recently Played (the newest 30); with online, joins a room of
     // the lobby ({ room }) or hosts the game ({ hosting: true }) instead, of
-    // the local network with lan too. False, with arcadeBackend.lastError(),
-    // when it couldn't be started: a game that never started, or was
-    // canceled before, isn't put there (a LAN game joined is, as its host is
-    // asked for the ports: it starts on the answer, or is said to have
-    // ended).
+    // the local network with lan too, with netplayPassword, which is then
+    // forgotten. False, with arcadeBackend.lastError(), when it couldn't be
+    // started: a game that never started, or was canceled before, isn't put
+    // there (a LAN game joined is, as its host is asked for the ports: it
+    // starts on the answer, or is said to have ended).
     function startGame(set, title, online) {
         if (!arcadeBackend)
             return false
         var lan = !!online && !!online.lan
+        var password = netplayPassword
+        netplayPassword = ""
         var started = online && online.room !== undefined
-                      ? (lan ? arcadeBackend.joinLanRoom(online.room) : arcadeBackend.joinRoom(online.room))
-                    : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set) : arcadeBackend.hostGame(set))
+                      ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
+                             : arcadeBackend.joinRoom(online.room, password))
+                    : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set, password)
+                                                      : arcadeBackend.hostGame(set, password))
                     : arcadeBackend.play(set, freePlay ? maxCredits : credits)
         if (!started)
             return false
@@ -145,15 +156,22 @@ ModuleRouter {
         return true
     }
 
-    // A game a view asks for (navigateTo Play.qml with its set and title).
+    // A game a view asks for (navigateTo Play.qml with its set and title,
+    // and online, as startGame() takes it).
     // With Start Info Screen on, Play.qml says how to come back first, then
     // starts it. With it off the game starts from the list itself, under the
     // loading screen (GameLoading.qml), which stays on the screen while MAME
     // starts; the list has every key kept from it till the game ends
     // (keyCatcher), and Play.qml only says why a game didn't play, or why
     // it stopped. Either way the list stays loaded under the game, as it
-    // was, and is on the screen again the moment the game ends.
+    // was, and is on the screen again the moment the game ends. A room with
+    // a password (online.locked) asks for it first (joinPassword), back from
+    // the keys leaving everything as it was.
     function playGame(params) {
+        if (params.online && params.online.locked) {
+            joinPassword.join(params)
+            return
+        }
         if (startInfo) {
             openPlay(params)
             return
@@ -169,6 +187,7 @@ ModuleRouter {
         root.changeWindow(playLayer, Qt.resolvedUrl("Play.qml"), { "navParams": params || {} })
     }
     function closePlay() {
+        netplayPassword = ""
         if (playLayer.item)
             root.changeWindow(playLayer, "", {})
     }
@@ -226,8 +245,9 @@ ModuleRouter {
     // A game chosen and not yet back on the list, whichever way it went:
     // started from the list (playing), or Play.qml over it, how to come back,
     // the game's own loading screen, or why it didn't play. Its end, by
-    // either, is the list's again (OrbLook.qml's start undone).
-    readonly property bool gameUp: playing !== null || !!playLayer.item
+    // either, is the list's again (OrbLook.qml's start undone); a room's
+    // password asked for first, too.
+    readonly property bool gameUp: playing !== null || !!playLayer.item || joinPassword.visible
 
     Connections {
         target: arcadeBackend
@@ -345,6 +365,32 @@ ModuleRouter {
         anchors.fill: parent
         visible: moduleRoot.playing !== null
         title: moduleRoot.playing ? moduleRoot.playing.title || moduleRoot.playing.game : ""
+    }
+
+    // A room's password, over the list or the room's page, as one that asks
+    // for one is joined (playGame()): typed, the game goes on as any other;
+    // back, the keys go back to what is in front.
+    PasswordPrompt {
+        id: joinPassword
+        objectName: "joinPassword"
+        anchors.fill: parent
+        property var game: null
+        function join(params) {
+            game = params
+            promptText = "Join " + Words.possessive(params.online.host || "a player") + " game"
+            subtitleText = params.title || params.game
+            ask("")
+        }
+        onEntered: function(text) {
+            var params = game
+            game = null
+            moduleRoot.netplayPassword = text
+            moduleRoot.playGame(Object.assign({}, params, { online: Object.assign({}, params.online, { locked: false }) }))
+        }
+        onCanceled: {
+            game = null
+            moduleRoot.focusFront()
+        }
     }
 
     Component.onCompleted: {

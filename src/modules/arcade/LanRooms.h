@@ -40,8 +40,8 @@ public:
     // couldn't be sent). The query goes from a socket of its own, closed
     // once its answers have been listened for (or by forget()).
     void query();
-    // The rooms the last query found, those without a password of
-    // FinalBurn Neo's, in the order they were first heard (and of them, a
+    // The rooms the last query found, FinalBurn Neo's, with a password or
+    // without, in the order they were first heard (and of them, a
     // room of the query before not heard in this one: a broadcast is sent
     // but once, and it, or the answer, can be lost on the way), an id kept
     // while the host answers with the same game; why the network couldn't

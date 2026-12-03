@@ -17,7 +17,9 @@
 # RetroArch would. With $RA_HOST_LEAVES set, joining, it logs what RetroArch
 # does as it is connected to the host (its ping, a CRC mismatch), an error
 # that ends nothing, and a second later the host gone, and plays on alone
-# until it is stopped.
+# until it is stopped. With $RA_ROOM_PASSWORD set, joining with another
+# netplay_password in its config, or none, it logs what RetroArch does as
+# the host turns the password away, and plays on alone until it is stopped.
 #
 # Started with OSD/OS's sign-in core, to check a sign-in, it says on its
 # output what RetroArch's log does as it signs in, its token in the config
@@ -123,7 +125,22 @@ game=$(basename "$content"); game="${game%.*}"
 		esac
 		echo "[ERROR] [Netplay] Failed to initialize netplay."
 	fi
-	if [ -n "${RA_HOST_LEAVES:-}" ]; then
+	# A host that asks for $RA_ROOM_PASSWORD: joined with another, or with
+	# none, it ends the connection, and RetroArch says so as it does.
+	wrong=""
+	if [ -n "${RA_ROOM_PASSWORD:-}" ]; then
+		case " $* " in
+		*" --connect "*)
+			given=$(sed -n 's/^netplay_password = "\(.*\)"$/\1/p' "$config")
+			if [ "$given" != "$RA_ROOM_PASSWORD" ]; then
+				wrong=1
+				echo "[INFO] [Netplay] Connecting to netplay host 127.0.0.1:55435."
+				echo "[ERROR] [Netplay] Incorrect password."
+			fi
+			;;
+		esac
+	fi
+	if [ -n "${RA_HOST_LEAVES:-}" ] && [ -z "$wrong" ]; then
 		echo "[INFO] [Netplay] Connecting to netplay host 127.0.0.1:55435."
 		echo "[INFO] [Netplay] Connected to: \"ann\""
 		echo "[INFO] [Netplay] You have joined as player 3 (ping: 12 ms)"
@@ -131,11 +148,11 @@ game=$(basename "$content"); game="${game%.*}"
 		echo "[ERROR] [Netplay] NETPLAY_CMD_INPUT received an unexpected payload size."
 	fi
 } > "$log"
-if [ -n "${RA_HOST_LEAVES:-}" ]; then
+if [ -n "${RA_HOST_LEAVES:-}" ] && [ -z "$wrong" ]; then
 	sleep 1
 	echo "[INFO] [Netplay] Netplay disconnected" >> "$log"
 fi
-if [ -n "${RA_NETPLAY_FAILS:-}${RA_HOST_LEAVES:-}" ]; then
+if [ -n "${RA_NETPLAY_FAILS:-}${RA_HOST_LEAVES:-}$wrong" ]; then
 	trap 'kill $! 2>/dev/null; exit 0' TERM
 	sleep 30 &
 	wait

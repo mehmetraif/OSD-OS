@@ -1883,6 +1883,8 @@ QVariantList ArcadeBackend::filterGames(const QString &filter, int first, int co
             } else {
                 row.insert(QStringLiteral("lan"), lan);
                 row.insert(QStringLiteral("detail"), room.value(QStringLiteral("detail")));
+                // Whether its password is asked for as it is joined.
+                row.insert(QStringLiteral("password"), room.value(QStringLiteral("password")));
                 row.insert(QStringLiteral("info"), room.value(QStringLiteral("info")));
             }
             games << row;
@@ -3598,12 +3600,17 @@ QString ArcadeBackend::recompNotice(const RecompEngine &engine, int exitCode, co
 
 bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,
                               int portsFrom, int portsGiven, libretro::Launch::Layout layout, bool lanCore,
-                              int credits) {
+                              int credits, const QString &password) {
     using Netplay = libretro::Launch::Netplay;
     // As play() checks before coming here: one game at a time, whether
     // hosted, joined or played alone.
     if (running()) {
         m_lastError = QStringLiteral("A game is still running");
+        return false;
+    }
+    const QString passwordProblem = libretro::passwordProblem(password);
+    if (!passwordProblem.isEmpty()) {
+        m_lastError = passwordProblem;
         return false;
     }
     const QString program = retroarchPath();
@@ -3756,6 +3763,9 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     m_account->lendTo(launch, m_achievements);
     launch.netplay = netplay;
     launch.joinAddress = joinAddress;
+    // Over the network alone.
+    if (netplay != Netplay::None)
+        launch.password = password;
     launch.nickname = nickname(netplay == libretro::Launch::Netplay::LanHost
                                || netplay == libretro::Launch::Netplay::LanJoin);
     launch.relay = relay();
@@ -3849,7 +3859,9 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     }
     if (!written || !writeFileAnew(launch.config, libretro::configText(launch).toUtf8(), kOwnerOnly)) {
         m_lastError = QStringLiteral("RetroArch's settings could not be written");
-        m_account->takeBack();
+        // Nor a part of them left with a password in it.
+        if (m_account->takeBack() || !launch.password.isEmpty())
+            QFile::remove(launch.config);
         m_lan->stopClaims();
         return false;
     }
@@ -3898,7 +3910,9 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     QString error;
     if (!m_launcher->start(entry, &error)) {
         m_lastError = error;
-        if (m_account->takeBack())
+        // Not left with the password RetroArch would have had, nor the
+        // game's.
+        if (m_account->takeBack() || !launch.password.isEmpty())
             QFile::remove(launch.config);
         m_lan->stopClaims();
         resumeMame();
@@ -3909,6 +3923,7 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     m_playingNetplay = netplay;
     m_playingLanSync = launch.lanSync;
     m_playingRelay = launch.relay;
+    m_playingPassword = !launch.password.isEmpty();
     m_playClock.start();
     m_gameSystem->started(netplay != libretro::Launch::Netplay::None);
     stopCoins();
@@ -3993,14 +4008,16 @@ bool ArcadeBackend::canHost(const QString &set) const {
     return m_onlinePlay && netplayRefusal(set, false, true).isEmpty();
 }
 
-bool ArcadeBackend::hostGame(const QString &set) {
-    return playFbneo(set, libretro::Launch::Netplay::Host);
+bool ArcadeBackend::hostGame(const QString &set, const QString &password) {
+    return playFbneo(set, libretro::Launch::Netplay::Host, QString(), -1, 0, libretro::Launch::Layout::Classic, false, 0,
+                     password);
 }
 
-bool ArcadeBackend::joinRoom(int id) {
+bool ArcadeBackend::joinRoom(int id, const QString &password) {
     for (const libretro::Room &room : std::as_const(m_rooms)) {
         if (room.id == id)
-            return playFbneo(room.game, libretro::Launch::Netplay::Join, room.joinAddress);
+            return playFbneo(room.game, libretro::Launch::Netplay::Join, room.joinAddress, -1, 0,
+                             libretro::Launch::Layout::Classic, false, 0, password);
     }
     m_lastError = QStringLiteral("The game is no longer in RetroArch's lobby");
     return false;
@@ -4018,16 +4035,23 @@ QString ArcadeBackend::hostAdvice() const {
     return libretro::hostAdvice(m_lanFollow, m_board, wifi);
 }
 
-bool ArcadeBackend::hostLanGame(const QString &set) {
-    return playFbneo(set, libretro::Launch::Netplay::LanHost);
+bool ArcadeBackend::hostLanGame(const QString &set, const QString &password) {
+    return playFbneo(set, libretro::Launch::Netplay::LanHost, QString(), -1, 0, libretro::Launch::Layout::Classic,
+                     false, 0, password);
 }
 
-bool ArcadeBackend::joinLanRoom(int id) {
+bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
     for (const libretro::Room &room : m_lan->rooms()) {
         if (room.id != id)
             continue;
         if (running()) {
             m_lastError = QStringLiteral("A game is still running");
+            return false;
+        }
+        // Said before the host's OSD/OS is asked for ports it would give
+        // for nothing.
+        if (const QString problem = libretro::passwordProblem(password); !problem.isEmpty()) {
+            m_lastError = problem;
             return false;
         }
         // This machine's ports asked of the host's OSD/OS first, the game
@@ -4037,12 +4061,12 @@ bool ArcadeBackend::joinLanRoom(int id) {
         // (playFbneo()).
         const bool lanCore = room.core == libretro::kLanCoreName;
         m_pendingJoin = PendingJoin{ room.game, room.joinAddress, room.joinAddress.section(QLatin1Char('|'), 0, 0),
-                                     lanCore };
+                                     lanCore, password };
         if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1))
             return true;
         const PendingJoin join = *std::exchange(m_pendingJoin, std::nullopt);
         return playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, -1, 0,
-                         libretro::Launch::Layout::Classic, join.lanCore);
+                         libretro::Launch::Layout::Classic, join.lanCore, 0, join.password);
     }
     m_lastError = QStringLiteral("The game is no longer hosted on this network");
     return false;
@@ -4057,7 +4081,7 @@ void ArcadeBackend::startPendingJoin(const std::optional<libretro::PortRange> &p
         qInfo("[Arcade] %s doesn't say which ports are taken: RetroArch is asked for them", qPrintable(join.host));
     const int first = ports ? ports->first : -1;
     if (playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, first, ports ? ports->players : 0,
-                  ports ? layout : libretro::Launch::Layout::Classic, join.lanCore)) {
+                  ports ? layout : libretro::Launch::Layout::Classic, join.lanCore, 0, join.password)) {
         m_lan->setClaimedFrom(first > 0 ? join.host : QString());
         return;
     }
@@ -4094,9 +4118,9 @@ QVariantList ArcadeBackend::lanRooms() const {
     for (const libretro::Room &room : m_lan->rooms()) {
         // As rooms(): a game in the folder FinalBurn Neo plays, whole as far
         // as Check ROMs found, with the memory to join it on the core it is
-        // hosted with (netplayRefusal(); only rooms joined without a
-        // password are kept: LanRooms). One on OSD/OS's own core while it
-        // isn't here is listed all the same, saying so.
+        // hosted with (netplayRefusal()), with a password or without. One on
+        // OSD/OS's own core while it isn't here is listed all the same,
+        // saying so.
         const bool lanCore = room.core == libretro::kLanCoreName;
         if (!netplayRefusal(room.game, lanCore, false).isEmpty())
             continue;
@@ -4112,7 +4136,8 @@ QVariantList ArcadeBackend::lanRooms() const {
         info.insert(QStringLiteral("file"), m_sets.value(room.game));
         list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
                              { QStringLiteral("title"), titleOf(room.game) }, { QStringLiteral("host"), room.host },
-                             { QStringLiteral("detail"), lanDetail(room) }, { QStringLiteral("info"), info } };
+                             { QStringLiteral("detail"), lanDetail(room) },
+                             { QStringLiteral("password"), room.asksPassword() }, { QStringLiteral("info"), info } };
     }
     return list;
 }
@@ -4123,16 +4148,17 @@ QVariantList ArcadeBackend::rooms() const {
         return list;
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const libretro::Room &room : m_rooms) {
-        // A game in the folder FinalBurn Neo plays, joined without a
-        // password (RetroArch would ask for one on its own screen), whole as
-        // far as Check ROMs found, with the memory to join it
-        // (netplayRefusal()); with what the lobby says of it, as lobby() has
-        // it (FinalBurn Neo is ready, so ours are what is known of them).
-        if (room.password || !netplayRefusal(room.game, false, false).isEmpty())
+        // A game in the folder FinalBurn Neo plays, whole as far as Check
+        // ROMs found, with the memory to join it (netplayRefusal()), with a
+        // password (typed as it is joined) or without; with what the lobby
+        // says of it, as lobby() has it (FinalBurn Neo is ready, so ours are
+        // what is known of them).
+        if (!netplayRefusal(room.game, false, false).isEmpty())
             continue;
         list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
                              { QStringLiteral("title"), titleOf(room.game) },
                              { QStringLiteral("host"), room.host }, { QStringLiteral("country"), room.country },
+                             { QStringLiteral("password"), room.asksPassword() },
                              { QStringLiteral("info"), roomInfo(room, now, true, m_coreVersion, m_retroarchVersion) } };
     }
     return list;
@@ -4149,15 +4175,14 @@ QVariantMap ArcadeBackend::roomInfo(const libretro::Room &room, const QDateTime 
     const QString title = have ? titleOf(room.game) : room.rom.isEmpty() ? QStringLiteral("?") : room.rom;
     // Why it can't be joined from here, as rooms() leaves it out: the room's
     // own reasons, then its game's, as the lists and starting it have them
-    // (netplayRefusal()).
+    // (netplayRefusal()). A password is none: it is typed as the room is
+    // joined.
     QString why;
     if (!fbneo)
         why = QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is %1's")
                   .arg(room.core.isEmpty() ? QStringLiteral("another core") : room.core);
     else if (!room.connectable)
         why = QStringLiteral("Its host's connection takes no players");
-    else if (room.password)
-        why = QStringLiteral("It asks for a password");
     else if (!room.joinable)
         why = room.game.isEmpty() ? QStringLiteral("Its game isn't named as a set")
               : room.insideAddress ? QStringLiteral("The lobby gives an address inside a network, not on the internet")
@@ -4252,7 +4277,7 @@ void ArcadeBackend::refreshRooms() {
         const auto shown = [](const QList<libretro::Room> &rooms) {
             QStringList keys;
             for (const libretro::Room &room : rooms)
-                keys << QString::number(room.id) + room.game + room.host + room.country + (room.password ? "p" : "");
+                keys << QString::number(room.id) + room.game + room.host + room.country + (room.asksPassword() ? "p" : "");
             return keys;
         };
         const QStringList before = shown(m_rooms);
@@ -4484,7 +4509,8 @@ static QVariantMap roomEntry(const QVariantMap &room, bool lan, const QString &d
                        { QStringLiteral("game"), room.value(QStringLiteral("set")) },
                        { QStringLiteral("room"), room.value(QStringLiteral("id")) },
                        { QStringLiteral("host"), host },
-                       { QStringLiteral("detail"), detail } };
+                       { QStringLiteral("detail"), detail },
+                       { QStringLiteral("password"), room.value(QStringLiteral("password")).toBool() } };
     if (lan)
         entry.insert(QStringLiteral("lan"), true);
     return entry;
@@ -4687,6 +4713,9 @@ QString ArcadeBackend::networkGameLine(const libretro::NetplaySummary &summary) 
     case Netplay::LanJoin: how = QStringLiteral("joined on the LAN"); break;
     case Netplay::None: break;
     }
+    // Whether it had a password, never which.
+    if (m_playingPassword)
+        how += QStringLiteral(", with a password");
     const qint64 seconds = (m_playClock.elapsed() + 500) / 1000;
     return QStringLiteral("%1, %2, %3 min %4 s; %5")
         .arg(m_playing, how)
@@ -4752,6 +4781,12 @@ QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const li
                                   run.netplayFailure);
         if (run.netplayFailure.startsWith(QLatin1String("Failed to connect to host")))
             notice += QStringLiteral("\nThe host didn't answer: its game may have ended, or a firewall there keeps the port closed");
+        // RetroArch's words for a connection the host ended before it said
+        // what it plays, as it does when it doesn't take the password: with
+        // one typed, said plainly, and that it is asked for again (nothing
+        // keeps it).
+        else if (m_playingPassword && run.netplayFailure.startsWith(QLatin1String("Incorrect password")))
+            notice += QStringLiteral("\nThe host didn't take the password: choose the game again to type it again");
         return notice;
     }
     // Joined: the host gone, after which RetroArch played on alone, stopped

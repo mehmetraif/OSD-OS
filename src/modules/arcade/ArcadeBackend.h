@@ -426,9 +426,9 @@ public:
 
     // Online Play (Settings → Arcade → Online Play): the netplay lobby's
     // rooms (lobby.libretro.com) of the folder's games FinalBurn Neo plays,
-    // without a password, newest first: [{ id, set, title, host, country,
-    // info (the room as lobby() has it, matched against ours, for the
-    // Arcade screen's box) }].
+    // newest first: [{ id, set, title, host, country, password (it asks for
+    // one, typed as it is joined), info (the room as lobby() has it,
+    // matched against ours, for the Arcade screen's box) }].
     // refreshRooms() reads the lobby again, once at a time: roomsChanged(),
     // and the Online Games folder and filter listed again, once it has. It
     // reads our own RetroArch's and core's versions too, once for each
@@ -455,9 +455,13 @@ public:
     Q_INVOKABLE QVariantMap lobby() const;
     // A room joined, or a game hosted through the relay Settings chose, in
     // RetroArch with FinalBurn Neo, as play() starts a game: finished() when
-    // it ends; false, with lastError(), when it couldn't be started.
-    Q_INVOKABLE bool joinRoom(int id);
-    Q_INVOKABLE bool hostGame(const QString &set);
+    // it ends; false, with lastError(), when it couldn't be started. With a
+    // password (libretro::Launch::password, "" for none): the room's, as
+    // typed, or the one the game is hosted with. It goes to RetroArch in the
+    // game's config alone, kept nowhere else, and is never logged; one it
+    // can't take (libretro::passwordProblem()) starts nothing.
+    Q_INVOKABLE bool joinRoom(int id, const QString &password = QString());
+    Q_INVOKABLE bool hostGame(const QString &set, const QString &password = QString());
     // Whether a game can be hosted: Online Play on, FinalBurn Neo there, the
     // set its, a zip or a 7z, not found incomplete by Check ROMs, and this
     // machine's memory enough for RetroArch's states of it (setMemory(),
@@ -495,7 +499,7 @@ public:
     // LAN Play (Settings → Arcade → LAN Play): the games RetroArch hosts on
     // the local network, found by a query broadcast there that each host
     // answers (libretro::readLanAnswer()), of the folder's games FinalBurn
-    // Neo plays, without a password: [{ id, set, title, host, detail, info
+    // Neo plays: [{ id, set, title, host, detail, password, info
     // (what the host answered with, as lobby() has a room, matched against
     // ours, with address, the host's on this network, and file, the game's
     // in the folder: the Arcade screen's box) }], an
@@ -522,9 +526,9 @@ public:
     Q_INVOKABLE QVariantMap filterStatus(const QString &filter) const;
     // A room joined straight at its host, or a game hosted on the local
     // network alone (libretro::Launch::Netplay::LanHost), as play() starts a
-    // game.
-    Q_INVOKABLE bool joinLanRoom(int id);
-    Q_INVOKABLE bool hostLanGame(const QString &set);
+    // game, with a password as joinRoom() and hostGame() take one.
+    Q_INVOKABLE bool joinLanRoom(int id, const QString &password = QString());
+    Q_INVOKABLE bool hostLanGame(const QString &set, const QString &password = QString());
     // canHost() for LAN Play.
     Q_INVOKABLE bool canHostLan(const QString &set) const;
     // The one line of advice Host LAN Game gives on this machine, or "" for
@@ -1124,11 +1128,12 @@ private:
     // they press COIN or START; on FinalBurn Neo's own core one port a
     // machine, its player 1's. A machine joining plays on the layout its host
     // said (libretro::Launch::layout; a host chooses its own by its players,
-    // libretro::hostLayout()).
+    // libretro::hostLayout()). Over the network, password is the game's
+    // (libretro::Launch::password).
     bool playFbneo(const QString &name, libretro::Launch::Netplay netplay = libretro::Launch::Netplay::None,
                    const QString &joinAddress = QString(), int portsFrom = -1, int portsGiven = 0,
                    libretro::Launch::Layout layout = libretro::Launch::Layout::Classic, bool lanCore = false,
-                   int credits = 0);
+                   int credits = 0, const QString &password = QString());
     // Whether set is hosted on the local network on OSD/OS's LAN core
     // (libretro::lanCorePath()): every game where there is one, and a CV1000
     // game always (none there, it can't be hosted).
@@ -1181,6 +1186,9 @@ private:
         QString host;
         // Hosted with OSD/OS's LAN core (libretro::kLanCoreName).
         bool lanCore = false;
+        // The room's password as typed, "" for none: in memory alone, while
+        // the host's OSD/OS is asked.
+        QString password;
     };
     // layout: the host's, as it said before the ports (Classic for none).
     void startPendingJoin(const std::optional<libretro::PortRange> &ports, libretro::Launch::Layout layout);
@@ -1573,6 +1581,7 @@ private:
     libretro::Launch::Netplay m_playingNetplay = libretro::Launch::Netplay::None;   // FinalBurn Neo's, hosted or joined
     libretro::Launch::LanSync m_playingLanSync = libretro::Launch::LanSync::Follow;  // and how, and through which relay
     QString m_playingRelay;
+    bool    m_playingPassword = false;   // with a password (never the password itself)
     // Over the network, RetroArch's log read as it grows (watchNetplay()):
     // how far, the line cut off at its end, and what its lines so far say.
     QTimer     *m_netplayWatch = nullptr;

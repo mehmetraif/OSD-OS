@@ -272,6 +272,11 @@ struct Launch {
     QString nickname;
     QString relay;            // "nyc", "madrid", "saopaulo", "singapore", "chuncheon"
     QString joinAddress;      // RetroArch's --connect: "address|port" or "address|port|session"
+    // The game's password (netplay_password), "" for none: the one a host
+    // asks of the machines joining, or the one typed for a room joined. In
+    // the config alone, which goes after the game, never on the command
+    // line nor in a log (passwordProblem()).
+    QString password;
     // The game's ports this machine's players take, portsFrom and as many as
     // ports (netplay_request_device_pN), its player 1 the first of them; none
     // (ports 0) leaves RetroArch to its own: one port, the first free.
@@ -381,6 +386,11 @@ std::optional<GameMode> gameMode(const QSize &screen, double refresh, bool tube,
 // The retroarch.cfg for a game: everything RetroArch would otherwise take
 // from a desktop's defaults, for a console with the menus' controllers.
 QString configText(const Launch &launch);
+// Why a game's password (Launch::password) can't go to RetroArch as it was
+// typed: a quote or a line's end, which a value of its config can't hold
+// (quoted() would leave them out, and the host would never take what was
+// typed); "" where it can.
+QString passwordProblem(const QString &password);
 // The config laid over it for a game on a video mode of its own
 // (Launch::ownModeConfig), which OSD/OS has set and RetroArch keeps
 // (osdos_keepmode): the screen's refresh rate as that mode's (rate: the
@@ -602,6 +612,10 @@ struct Room {
     int     spectators = -1;
     bool    password = false;
     bool    spectatePassword = false;
+    // Whether its host asks for a password as it is joined: with one to
+    // play (password), and with one to watch alone (spectatePassword) too,
+    // as RetroArch asks every machine joining such a host for one.
+    bool    asksPassword() const { return password || spectatePassword; }
     bool    connectable = true;   // as RetroArch's menu reads it: unless the lobby says not
     // Reached straight at an address that isn't one on the internet
     // (isPublicAddress()): one inside a network, which a public list has no

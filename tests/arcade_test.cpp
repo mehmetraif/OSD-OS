@@ -2999,6 +2999,40 @@ private slots:
         QCOMPARE(libretro::arguments(launch).mid(6),
                  QStringList({ QStringLiteral("--host"), QStringLiteral("/games/sf2.zip") }));
 
+        // A game's password: none written without one, so that a game is
+        // hosted open and a room joined as RetroArch would; with one, in the
+        // config hosting or joining, online or on the local network, as it
+        // was typed (a space, a # and a \ of its own), never on the command
+        // line; nor ever the password to watch. A game alone has none,
+        // whatever it was given.
+        for (const libretro::Launch::Netplay netplay :
+             { libretro::Launch::Netplay::Host, libretro::Launch::Netplay::LanHost, libretro::Launch::Netplay::Join,
+               libretro::Launch::Netplay::LanJoin }) {
+            launch.netplay = netplay;
+            launch.password.clear();
+            config = libretro::configText(launch);
+            QVERIFY(!config.contains(QStringLiteral("netplay_password")));
+            launch.password = QStringLiteral("made up #1\\");
+            config = libretro::configText(launch);
+            QVERIFY2(has(QStringLiteral("netplay_password = \"made up #1\\\"")), qPrintable(config));
+            QVERIFY(!config.contains(QStringLiteral("netplay_spectate_password")));
+            QVERIFY(!libretro::arguments(launch).join(QLatin1Char(' ')).contains(QStringLiteral("made up")));
+        }
+        launch.netplay = libretro::Launch::Netplay::None;
+        QVERIFY(!libretro::configText(launch).contains(QStringLiteral("netplay_password")));
+        launch.password.clear();
+        launch.netplay = libretro::Launch::Netplay::LanHost;
+        config = libretro::configText(launch);
+        // What a value of RetroArch's config can't hold is said, rather than
+        // left out of the password the host would then never take: a quote,
+        // a line's end.
+        QVERIFY(libretro::passwordProblem(QString()).isEmpty());
+        QVERIFY(libretro::passwordProblem(QStringLiteral("made up #1\\ '!")).isEmpty());
+        QCOMPARE(libretro::passwordProblem(QStringLiteral("made\"up")),
+                 QStringLiteral("A password can't have a \" in it: RetroArch can't take one"));
+        QCOMPARE(libretro::passwordProblem(QStringLiteral("made\nup")), QStringLiteral("A password is one line"));
+        QCOMPARE(libretro::passwordProblem(QStringLiteral("made\rup")), QStringLiteral("A password is one line"));
+
         // The game's ports this machine's players take, asked for by number:
         // up to the last player with a controller, one at least; none asked
         // for leaves RetroArch to its own, each port said so.
@@ -7152,11 +7186,12 @@ private slots:
     }
 
     // Online Play against a stand-in for RetroArch's lobby: the rooms of the
-    // folder's games FinalBurn Neo plays (not a room with a password, nor
-    // one of a game not there), in the tree's Online Games and the Arcade
-    // screen's filter; a room joined and a game hosted through the relay
-    // chosen, with the online name; a lobby that can't be reached said so;
-    // nothing of it with Online Play off.
+    // folder's games FinalBurn Neo plays (one with a password too, not one of
+    // a game not there), in the tree's Online Games and the Arcade screen's
+    // filter; a room joined and a game hosted through the relay chosen, with
+    // the online name, and with a password; a password the host turns away
+    // said so; a lobby that can't be reached said so; nothing of it with
+    // Online Play off.
     void onlinePlay() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -7279,11 +7314,22 @@ private slots:
         QCOMPARE(asked, 1);
         QVERIFY(ready.contains(QVariantList{ QStringLiteral("online") }));
         const QVariantList rooms = arcade.rooms();
-        QCOMPARE(rooms.size(), 1);
-        const QVariantMap room = rooms.first().toMap();
+        QCOMPARE(rooms.size(), 2);
+        const QVariantMap room = rooms.last().toMap();
         QCOMPARE(room.value(QStringLiteral("id")).toInt(), 11);
         QCOMPARE(room.value(QStringLiteral("set")).toString(), QStringLiteral("sf2"));
         QCOMPARE(room.value(QStringLiteral("host")).toString(), QStringLiteral("ann"));
+        QVERIFY(!room.value(QStringLiteral("password")).toBool());
+        // Bob's, the newer, asks for a password: listed all the same, saying
+        // so, to be joined with the one typed.
+        const QVariantMap locked = rooms.first().toMap();
+        QCOMPARE(locked.value(QStringLiteral("id")).toInt(), 14);
+        QCOMPARE(locked.value(QStringLiteral("set")).toString(), QStringLiteral("mslug"));
+        QCOMPARE(locked.value(QStringLiteral("host")).toString(), QStringLiteral("bob"));
+        QVERIFY(locked.value(QStringLiteral("password")).toBool());
+        QVERIFY(locked.value(QStringLiteral("info")).toMap().value(QStringLiteral("password")).toBool());
+        QVERIFY(locked.value(QStringLiteral("info")).toMap().value(QStringLiteral("joinable")).toBool());
+        QCOMPARE(locked.value(QStringLiteral("info")).toMap().value(QStringLiteral("why")).toString(), QString());
         // With what the lobby says of it, as lobby() has it, for the Arcade
         // screen's box.
         const QVariantMap said = room.value(QStringLiteral("info")).toMap();
@@ -7297,20 +7343,25 @@ private slots:
         QCOMPARE(said.value(QStringLiteral("relay")).toString(), QString());
         QVERIFY(said.value(QStringLiteral("joinable")).toBool());
         const QVariantList entries = arcade.requestEntries(QStringLiteral("online")).toList();
-        QCOMPARE(entries.size(), 2);
-        const QVariantMap entry = entries.first().toMap();
+        QCOMPARE(entries.size(), 3);
+        const QVariantMap entry = entries.at(1).toMap();
         QCOMPARE(entry.value(QStringLiteral("kind")).toString(), QStringLiteral("room"));
         QCOMPARE(entry.value(QStringLiteral("room")).toInt(), 11);
         QCOMPARE(entry.value(QStringLiteral("game")).toString(), QStringLiteral("sf2"));
         QVERIFY(entry.value(QStringLiteral("name")).toString().endsWith(QStringLiteral(" (ann)")));
         QCOMPARE(entry.value(QStringLiteral("detail")).toString(), QStringLiteral("Hosted by ann in ES • sf2.zip"));
+        QVERIFY(!entry.value(QStringLiteral("password")).toBool());
+        const QVariantMap lockedEntry = entries.first().toMap();
+        QCOMPARE(lockedEntry.value(QStringLiteral("room")).toInt(), 14);
+        QCOMPARE(lockedEntry.value(QStringLiteral("game")).toString(), QStringLiteral("mslug"));
+        QVERIFY(lockedEntry.value(QStringLiteral("password")).toBool());
         // Then the whole lobby, every core's rooms (Lobby.qml).
         QCOMPARE(entries.last().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("lobby"));
         QCOMPARE(entries.last().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("RetroArch Lobby"));
         // The whole lobby: FinalBurn Neo's rooms first, by title (a game of
         // the folder by its name there), then the others' by core; each
-        // that can't be joined saying why; the one that can, the room
-        // Online Games has.
+        // that can't be joined saying why; those that can, the rooms
+        // Online Games has, one with a password among them, which is no reason.
         const QVariantMap whole = arcade.lobby();
         QCOMPARE(whole.value(QStringLiteral("state")).toString(), QStringLiteral("ready"));
         const QVariantList lobbyRooms = whole.value(QStringLiteral("rooms")).toList();
@@ -7328,7 +7379,9 @@ private slots:
         QCOMPARE(byId.value(11).value(QStringLiteral("title")).toString(), QStringLiteral("Street Fighter II: The World Warrior"));
         QCOMPARE(byId.value(11).value(QStringLiteral("set")).toString(), QStringLiteral("sf2"));
         QCOMPARE(byId.value(11).value(QStringLiteral("country")).toString(), QStringLiteral("es"));
-        QCOMPARE(why(14), QStringLiteral("It asks for a password"));
+        QVERIFY(byId.value(14).value(QStringLiteral("joinable")).toBool());
+        QCOMPARE(why(14), QString());
+        QVERIFY(byId.value(14).value(QStringLiteral("password")).toBool());
         QCOMPARE(why(15), QStringLiteral("Its host's connection takes no players"));
         QCOMPARE(why(16), QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's"));
         QCOMPARE(why(10), QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is Beetle PSX HW's"));
@@ -7343,7 +7396,7 @@ private slots:
         int joinable = 0;
         for (const QVariantMap &r : std::as_const(byId))
             joinable += r.value(QStringLiteral("joinable")).toBool() ? 1 : 0;
-        QCOMPARE(joinable, 1);
+        QCOMPARE(joinable, 2);
         const QVariantMap kart = byId.value(22);
         QCOMPARE(kart.value(QStringLiteral("title")).toString(), QStringLiteral("Super Mario Kart (USA)"));
         QCOMPARE(kart.value(QStringLiteral("crc")).toString(), QStringLiteral("82993FA8"));
@@ -7397,9 +7450,9 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
         QVERIFY(!arcade.requestEntries(QStringLiteral("online")).isValid());
         QVERIFY(roomsRead.wait(5000));
-        QCOMPARE(arcade.rooms().size(), 1);
+        QCOMPARE(arcade.rooms().size(), 2);
         // The Arcade screen's filters: All Games, Favorites and Recently
-        // Played with no game on them, then Online Games with its room, then
+        // Played with no game on them, then Online Games with its rooms, then
         // RetroArch Lobby, every room of the lobby.
         const QVariantList filters = arcade.filters();
         QStringList filterOrder;
@@ -7410,7 +7463,7 @@ private slots:
                                                       QStringLiteral("lobby") }));
         QCOMPARE(filters.value(1).toMap().value(QStringLiteral("count")).toInt(), 0);
         QCOMPARE(filters.value(3).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Online Games"));
-        QCOMPARE(filters.value(3).toMap().value(QStringLiteral("count")).toInt(), 1);
+        QCOMPARE(filters.value(3).toMap().value(QStringLiteral("count")).toInt(), 2);
         QCOMPARE(filters.value(4).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("RetroArch Lobby"));
         QCOMPARE(filters.value(4).toMap().value(QStringLiteral("count")).toInt(), 12);
         QCOMPARE(arcade.filterStatus(QStringLiteral("favorites")).value(QStringLiteral("name")).toString(),
@@ -7419,10 +7472,15 @@ private slots:
                  QStringLiteral("No Games Played Yet"));
         QVERIFY(arcade.filterStatus(QStringLiteral("all")).isEmpty());
         QVERIFY(arcade.filterStatus(QStringLiteral("lobby")).isEmpty());
-        const QVariantMap row = arcade.filterGames(QStringLiteral("online"), 0, 7).value(0).toMap();
+        const QVariantMap row = arcade.filterGames(QStringLiteral("online"), 0, 7).value(1).toMap();
         QCOMPARE(row.value(QStringLiteral("set")).toString(), QStringLiteral("sf2"));
         QCOMPARE(row.value(QStringLiteral("room")).toInt(), 11);
         QCOMPARE(row.value(QStringLiteral("host")).toString(), QStringLiteral("ann"));
+        QVERIFY(!row.value(QStringLiteral("password")).toBool());
+        // Bob's row, saying it asks for a password, for its lock.
+        const QVariantMap lockedRow = arcade.filterGames(QStringLiteral("online"), 0, 1).value(0).toMap();
+        QCOMPARE(lockedRow.value(QStringLiteral("room")).toInt(), 14);
+        QVERIFY(lockedRow.value(QStringLiteral("password")).toBool());
         // With the room as the whole lobby has it, matched against ours, for
         // the screen's box.
         const QVariantMap rowInfo = row.value(QStringLiteral("info")).toMap();
@@ -7430,8 +7488,8 @@ private slots:
         QCOMPARE(rowInfo.value(QStringLiteral("retroarchMatch")).toString(), QStringLiteral("other"));
         QCOMPARE(rowInfo, matched.value(11));
         // A room's row, by its id; one gone, the game's first.
-        QCOMPARE(arcade.filterIndex(QStringLiteral("online"), QStringLiteral("sf2"), 11), 0);
-        QCOMPARE(arcade.filterIndex(QStringLiteral("online"), QStringLiteral("sf2"), 99), 0);
+        QCOMPARE(arcade.filterIndex(QStringLiteral("online"), QStringLiteral("sf2"), 11), 1);
+        QCOMPARE(arcade.filterIndex(QStringLiteral("online"), QStringLiteral("sf2"), 99), 1);
         QCOMPARE(arcade.filterIndex(QStringLiteral("online"), QStringLiteral("pacman"), 99), -1);
         // RetroArch Lobby's rows: the rooms as lobby() has them, each by the
         // name the lobby has for its game and its host, the folder's game by
@@ -7487,7 +7545,7 @@ private slots:
         QVERIFY(offersLobby());
         arcade.refreshRooms();
         QVERIFY(roomsRead.wait(5000));
-        QCOMPARE(arcade.rooms().size(), 1);
+        QCOMPARE(arcade.rooms().size(), 2);
 
         // Joined: RetroArch connects to the room, under the default name, not
         // the device's, which stays off the internet. A room's host plays
@@ -7577,6 +7635,57 @@ private slots:
         // The core's states taken for deterministic: joined, not "Core does
         // not support netplay".
         QVERIFY(logLines().contains(QStringLiteral("coreinfo deterministic")));
+        // Joined without a password: none in the config.
+        QVERIFY(!config.contains(QStringLiteral("netplay_password")));
+        QVERIFY(!QFileInfo::exists(home + QStringLiteral("/retroarch.cfg")));
+        // Bob's room, with the password typed for it: in the config RetroArch
+        // is started with alone, never on its command line nor in the app's
+        // log, which says that it had one; and the config gone with the
+        // game. (The stand-in's mslug lacks files, which is how it ends.)
+        static QStringList appLog;
+        appLog.clear();
+        QtMessageHandler before = qInstallMessageHandler(
+            [](QtMsgType, const QMessageLogContext &, const QString &message) { appLog << message; });
+        QFile::remove(m_log);
+        const QVariantList withPassword =
+            ended([&arcade] { return arcade.joinRoom(14, QStringLiteral("made up #1")); });
+        qInstallMessageHandler(before);
+        QCOMPARE(withPassword.value(1).toString(), QStringLiteral("failed"));
+        QVERIFY2(withPassword.value(2).toString().startsWith(QStringLiteral("Missing ")),
+                 qPrintable(withPassword.value(2).toString()));
+        config = QString::fromUtf8(contents(configCopy));
+        QVERIFY2(config.contains(QStringLiteral("\nnetplay_password = \"made up #1\"\n")), qPrintable(config));
+        QVERIFY(!config.contains(QStringLiteral("netplay_spectate_password")));
+        const QString joinedLine = logLines(QStringLiteral("retroarch ")).value(0);
+        QVERIFY2(joinedLine.contains(QStringLiteral(" --connect 198.51.100.7|55435|c2Vzc2lvbg== ")), qPrintable(joinedLine));
+        QVERIFY(!joinedLine.contains(QStringLiteral("made up")));
+        QVERIFY(!QFileInfo::exists(home + QStringLiteral("/retroarch.cfg")));
+        QVERIFY2(!appLog.join(QLatin1Char('\n')).contains(QStringLiteral("made up")), qPrintable(appLog.join(QLatin1Char('\n'))));
+        QCOMPARE(appLog.filter(QStringLiteral("arcade: network game: mslug, joined online, with a password, ")).size(), 1);
+        // The password turned away by the host: RetroArch says so and plays
+        // the game alone, stopped as its log says so; the end says it
+        // plainly, and that choosing the game again asks for it again,
+        // nothing having kept it.
+        qputenv("RA_ROOM_PASSWORD", "letmein");
+        QFile::remove(m_log);
+        const QVariantList refusedPassword =
+            ended([&arcade] { return arcade.joinRoom(14, QStringLiteral("let me in")); });
+        QCOMPARE(refusedPassword.value(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(refusedPassword.value(2).toString(),
+                 QStringLiteral("Could not join the game: Incorrect password\n"
+                                "The host didn't take the password: choose the game again to type it again"));
+        QVERIFY(!arcade.running());
+        QVERIFY(!QFileInfo::exists(home + QStringLiteral("/retroarch.cfg")));
+        // A room joined without one that asks for one after all: RetroArch's
+        // words alone.
+        QFile::remove(m_log);
+        QCOMPARE(ended([&arcade] { return arcade.joinRoom(14); }).value(2).toString(),
+                 QStringLiteral("Could not join the game: Incorrect password"));
+        qunsetenv("RA_ROOM_PASSWORD");
+        // One RetroArch's config can't hold starts nothing, and says why.
+        QVERIFY(!arcade.joinRoom(14, QStringLiteral("made\"up")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("A password can't have a \" in it: RetroArch can't take one"));
+        QVERIFY(!arcade.running());
         // Hosted: announced in the lobby through the relay chosen, under the
         // online name; the cabinet's layout on every port, the file left by
         // the game off line replaced by it.
@@ -7643,6 +7752,20 @@ private slots:
         QVERIFY2(onPanel(config), qPrintable(config));
         QCOMPARE(QString::fromUtf8(contents(remap)).split(QLatin1Char('\n')).filter(QStringLiteral("input_libretro_device_p")).size(), 6);
         QVERIFY(logLines().contains(QStringLiteral("coreinfo deterministic")));
+        // Hosted open, without a password; then with one, which RetroArch
+        // asks of the machines joining and says it does in the lobby: in its
+        // config alone, gone with the game.
+        QVERIFY(!config.contains(QStringLiteral("netplay_password")));
+        QFile::remove(m_log);
+        QCOMPARE(ended([&arcade] { return arcade.hostGame(QStringLiteral("sf2"), QStringLiteral("made up #1")); })
+                     .value(1)
+                     .toString(),
+                 QStringLiteral("ok"));
+        config = QString::fromUtf8(contents(configCopy));
+        QVERIFY2(config.contains(QStringLiteral("\nnetplay_password = \"made up #1\"\n")), qPrintable(config));
+        QVERIFY(config.contains(QStringLiteral("netplay_public_announce = \"true\"")));
+        QVERIFY(!logLines(QStringLiteral("retroarch ")).value(0).contains(QStringLiteral("made up")));
+        QVERIFY(!QFileInfo::exists(home + QStringLiteral("/retroarch.cfg")));
         // Files missing in a game hosted, which plays online in FinalBurn Neo
         // alone: nothing said of MAME.
         const QVariantList missing = ended([&arcade] { return arcade.hostGame(QStringLiteral("mslug")); });
@@ -7740,12 +7863,12 @@ private slots:
 
     // LAN Play against a stand-in for the hosts on the local network, which
     // answer RetroArch's query as RetroArch does: the rooms of the folder's
-    // games FinalBurn Neo plays (not one with a password, one not there,
-    // another core's, nor what isn't an answer), in the tree's LAN Games and
-    // the Arcade screen's filter, each with what its host plays in against
-    // ours, its id kept while it is hosted; a room joined straight at its
-    // host, and a game hosted on the network alone; a network that can't be
-    // asked said so; nothing of it with LAN Play off.
+    // games FinalBurn Neo plays (not one not there, another core's, nor what
+    // isn't an answer), in the tree's LAN Games and the Arcade screen's
+    // filter, each with what its host plays in against ours, its id kept
+    // while it is hosted; a room joined straight at its host, with a password
+    // too, and a game hosted on the network alone, with one too; a network
+    // that can't be asked said so; nothing of it with LAN Play off.
     void lanPlay() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -7798,9 +7921,8 @@ private slots:
         });
         const QByteArray ann = lanAnswer("ann", "sf2", 55435);
         const QByteArray eve = lanAnswer("eve", "galaga", 55436, 0, "1.21.0");
-        answers = { ann, lanAnswer("bob", "mslug", 55437, 1), lanAnswer("cy", "kof98", 55438),
-                    lanAnswer("di", "smw", 55439, 0, "1.22.2", 0, "Snes9x"), QByteArray("RANS, not an answer"),
-                    ann, eve };
+        answers = { ann, lanAnswer("cy", "kof98", 55438), lanAnswer("di", "smw", 55439, 0, "1.22.2", 0, "Snes9x"),
+                    QByteArray("RANS, not an answer"), ann, eve };
 
         writeFiveButtonSets(data.path(), "sf2\n");
         ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
@@ -7951,11 +8073,11 @@ private slots:
         QCOMPARE(rooms(), QStringList({ QStringLiteral("1 sf2 ann"), QStringLiteral("3 galaga eve") }));
         QCOMPARE(changed.size(), 0);
         // Eve's answer lost on the way, among more answers of rooms that
-        // aren't listed (with a password) than rooms are kept: her room kept
+        // aren't listed (another core's) than rooms are kept: her room kept
         // through that query, and Ann's heard.
         answers.clear();
         for (quint32 port = 56000; port < 56000 + 70; ++port)
-            answers << lanAnswer("pat", "sf2", port, 1);
+            answers << lanAnswer("pat", "sf2", port, 0, "1.22.2", 0, "Snes9x");
         answers << ann;
         arcade.refreshLanRooms();
         QVERIFY(read.wait(5000));
@@ -8164,6 +8286,54 @@ private slots:
         QTRY_VERIFY(!claimed.isEmpty() && claimed.last() == libretro::claimRelease());
         QVERIFY(!arcade.running());
         QVERIFY(arcade.gameDetails(QStringLiteral("sf2")).value(QStringLiteral("playTime")).toLongLong() > playedBefore);
+        // Ann's game with a password now (RetroArch says so in its answer):
+        // her room listed all the same, by its id, saying so, in the tree
+        // and on the Arcade screen.
+        answers = { lanAnswer("ann", "sf2", 55435, 1) };
+        arcade.refreshLanRooms();
+        QVERIFY(read.wait(5000));
+        QCOMPARE(rooms(), QStringList({ QStringLiteral("1 sf2 ann") }));
+        const QVariantMap lockedRoom = arcade.lanRooms().value(0).toMap();
+        QVERIFY(lockedRoom.value(QStringLiteral("password")).toBool());
+        QVERIFY(lockedRoom.value(QStringLiteral("info")).toMap().value(QStringLiteral("password")).toBool());
+        QVERIFY(lockedRoom.value(QStringLiteral("info")).toMap().value(QStringLiteral("joinable")).toBool());
+        QVERIFY(arcade.requestEntries(QStringLiteral("lan")).toList().value(0).toMap().value(QStringLiteral("password")).toBool());
+        QVERIFY(arcade.filterGames(QStringLiteral("lan"), 0, 1).value(0).toMap().value(QStringLiteral("password")).toBool());
+        // Joined with the password typed: its ports asked for as before, the
+        // password in RetroArch's config alone, the ports given back.
+        qputenv("RA_ROOM_PASSWORD", "let me in");
+        QFile::remove(m_log);
+        QCOMPARE(ended([&arcade] { return arcade.joinLanRoom(1, QStringLiteral("let me in")); }).value(1).toString(),
+                 QStringLiteral("ok"));
+        config = QString::fromUtf8(contents(configCopy));
+        QVERIFY2(config.contains(QStringLiteral("\nnetplay_password = \"let me in\"\n")), qPrintable(config));
+        QVERIFY(!logLines(QStringLiteral("retroarch ")).value(0).contains(QStringLiteral("let me")));
+        QTRY_VERIFY(!claimed.isEmpty() && claimed.last() == libretro::claimRelease());
+        // Another: turned away, said so, the ports given back.
+        QFile::remove(m_log);
+        const QVariantList turnedAway = ended([&arcade] { return arcade.joinLanRoom(1, QStringLiteral("let me out")); });
+        QCOMPARE(turnedAway.value(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(turnedAway.value(2).toString(),
+                 QStringLiteral("Could not join the game: Incorrect password\n"
+                                "The host didn't take the password: choose the game again to type it again"));
+        QTRY_VERIFY(!claimed.isEmpty() && claimed.last() == libretro::claimRelease());
+        QVERIFY(!arcade.running());
+        qunsetenv("RA_ROOM_PASSWORD");
+        // One RetroArch's config can't hold: nothing asked of the host.
+        claimed.clear();
+        QVERIFY(!arcade.joinLanRoom(1, QStringLiteral("let\"me")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("A password can't have a \" in it: RetroArch can't take one"));
+        QVERIFY(!arcade.running());
+        QTest::qWait(300);
+        QVERIFY2(std::none_of(claimed.cbegin(), claimed.cend(),
+                              [](const QByteArray &packet) { return libretro::readClaimQuery(packet).has_value(); }),
+                 claimed.join(" / ").constData());
+        // Ann's game open again, and Eve's heard: the rooms as they were.
+        answers = { ann, eve };
+        arcade.refreshLanRooms();
+        QVERIFY(read.wait(5000));
+        QCOMPARE(rooms(), QStringList({ QStringLiteral("1 sf2 ann"), QStringLiteral("3 galaga eve") }));
+        QVERIFY(!arcade.lanRooms().value(0).toMap().value(QStringLiteral("password")).toBool());
         // A host that doesn't say, RetroArch alone or an older OSD/OS: asked
         // twice, then joined on RetroArch's own terms (the first free port),
         // on the Classic layout, the stick's buttons by number.
@@ -8303,6 +8473,22 @@ private slots:
         QVERIFY(config.contains(QStringLiteral("netplay_input_latency_frames_min = \"1\"")));
         QVERIFY(config.contains(QStringLiteral("netplay_input_latency_frames_range = \"3\"")));
         arcade.onSettingChanged(module, QStringLiteral("lan_sync"), QStringLiteral("Smooth"));
+        QVERIFY(!config.contains(QStringLiteral("netplay_password")));
+        // Hosted with a password, which RetroArch asks of the machines
+        // joining (and says it does in its answer to a query): in its config
+        // alone, gone with the game. OSD/OS's own word on the ports is as
+        // before, the password nowhere in it.
+        QFile::remove(m_log);
+        hostEnded.clear();
+        QVERIFY(arcade.hostLanGame(QStringLiteral("sf2"), QStringLiteral("made up #1")));
+        QCOMPARE(asking(libretro::claimQuery(1), 2000),
+                 libretro::claimLayout(libretro::Launch::Layout::Panel) + " / " + libretro::claimAnswer({ 2, 1 }));
+        QVERIFY(hostEnded.wait(10000) || !hostEnded.isEmpty());
+        QCOMPARE(hostEnded.first().value(1).toString(), QStringLiteral("ok"));
+        config = QString::fromUtf8(contents(configCopy));
+        QVERIFY2(config.contains(QStringLiteral("\nnetplay_password = \"made up #1\"\n")), qPrintable(config));
+        QVERIFY(!logLines(QStringLiteral("retroarch ")).value(0).contains(QStringLiteral("made up")));
+        QVERIFY(!QFileInfo::exists(data.path() + QStringLiteral("/arcade/retroarch/retroarch.cfg")));
         // Hosting with the port taken: RetroArch says so and plays alone;
         // stopped as its log says so, no ports given meanwhile, and the end
         // says why.

@@ -47,6 +47,10 @@ FocusScope {
     // true }, the game hosted; on the local network with lan: true too; null
     // for a game played here alone.
     readonly property var online: navParams.online || null
+    // Online, whether it goes with a password (Root.qml's netplayPassword,
+    // which the game takes as it starts): read as the page opens, never the
+    // password itself.
+    property bool withPassword: false
 
     signal navigateTo(string path, var params, var listState)
     signal goBack()
@@ -147,6 +151,7 @@ FocusScope {
         } else if (navParams.failed) {
             ended(navParams.reason, navParams.message, navParams.output)
         }
+        withPassword = !!online && !!moduleRoot.netplayPassword
         var players = inputManager ? inputManager.players : []
         var key = players.length > 0 ? players[0].playing : ""
         // Online, a pad's Arcade Buttons play only on the panel layout, a
@@ -310,19 +315,23 @@ FocusScope {
             }
         }
 
-        // Online: whose game it joins, or that it is hosted; hosting on the
-        // local network, under it the warning of this machine's link to the
-        // network, then the advice on which machine should host, each where
-        // there is one (hostingNote()).
+        // Online: whose game it joins, or that it is hosted, and whether
+        // with a password; hosting on the local network, under it the
+        // warning of this machine's link to the network, then the advice on
+        // which machine should host, each where there is one
+        // (hostingNote()).
         Text {
+            readonly property string withPassword: playRoot.withPassword ? " with a password" : ""
             visible: !!playRoot.online && playRoot.before
             width: parent.width
             text: !playRoot.online ? ""
-                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network: others join from LAN Games"]
+                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + withPassword
+                                                                      + ": others join from LAN Games"]
                                                                      .concat(playRoot.hostingNote).join("\n")
-                                                                   : "Hosting online: others join from RetroArch's lobby")
+                                                                   : "Hosting online" + withPassword
+                                                                     + ": others join from RetroArch's lobby")
                   : "Joining " + Words.possessive(playRoot.online.host || "a player") + " game "
-                    + (playRoot.online.lan ? "on this network" : "online")
+                    + (playRoot.online.lan ? "on this network" : "online") + withPassword
             textFormat: Text.PlainText
             color: root.primaryColor
             font.family: root.globalFont

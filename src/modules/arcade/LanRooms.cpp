@@ -149,10 +149,10 @@ void LanRooms::readLanAnswers() {
         const QHostAddress from(datagram.senderAddress().toIPv4Address());
         std::optional<libretro::Room> room = libretro::readLanAnswer(datagram.data(), from.toString());
         // Only those that can be listed, so many at most: FinalBurn Neo's,
-        // without a password (RetroArch would ask for it on its own screen).
-        // A host once: the query reaches it by more than one broadcast
-        // address, and it answers each.
-        if (!room || !room->joinable || room->password || m_lanHeard.size() >= kMostLanRooms
+        // with a password (typed as the room is joined) or without. A host
+        // once: the query reaches it by more than one broadcast address, and
+        // it answers each.
+        if (!room || !room->joinable || m_lanHeard.size() >= kMostLanRooms
             || hostedAt(m_lanHeard, room->joinAddress))
             continue;
         // Its id, the one it had while it was heard with the same game.

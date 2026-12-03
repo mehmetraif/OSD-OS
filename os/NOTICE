@@ -157,8 +157,9 @@ the image.
   built from libretro's source at the commit scripts/engines.env names in
   OSD/OS's source, by scripts/build-retroarch.sh there, with TLS. It is
   modified by OSD/OS: scripts/retroarch-fixes.patch there changes it before
-  the build, with fixes from RetroArch's and BearSSL's later commits and
-  the network gamepad bound to 127.0.0.1, and scripts/retroarch-stats.patch
+  the build, with fixes from RetroArch's and BearSSL's later commits, the
+  network gamepad bound to 127.0.0.1 and a game's password taken from its
+  configuration as it is joined, and scripts/retroarch-stats.patch
   after it adds the machine's state after the frame rate on the screen;
   each patch's header lists its changes.
   Its licence and those of the libraries built into it from its source

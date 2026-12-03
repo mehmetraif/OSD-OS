@@ -742,7 +742,9 @@ Item {
                                     // a favourite's heart (but in Favorites,
                                     // where every game is one), Search's glass
                                     // on its own row, a room of the lobby's ▶
-                                    // or lock;
+                                    // or lock, and the lock of a room of
+                                    // Online Games' or LAN Games' with a
+                                    // password;
                                     // ▲ ▼ where there is a page before or after.
                                     Sheet {
                                         z: 22
@@ -770,6 +772,7 @@ Item {
                                                 id: mark
                                                 readonly property string kind: row.game.search ? "search"
                                                                                : row.game.lobby ? Rooms.mark(row.game.lobby)
+                                                                               : row.game.password ? "lock"
                                                                                : row.game.favorite && arcadeScreen.filterId !== "favorites"
                                                                                  ? "heart" : ""
                                                 visible: kind !== ""

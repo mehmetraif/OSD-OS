@@ -794,6 +794,15 @@ QString configText(const Launch &launch) {
         set("game_specific_options", on(false));
         set("netplay_nickname", launch.nickname);
         set("netplay_start_as_spectator", on(false));
+        // The game's password, where it has one: the one a host asks of the
+        // machines joining (RetroArch says so in the lobby and to a LAN
+        // query), or the one typed for a room, which OSD/OS's own RetroArch
+        // sends as the host asks for it (scripts/retroarch-fixes.patch);
+        // a stock RetroArch asks on its own screen. None written without
+        // one, so that a game is hosted open. The config goes after the
+        // game (RetroAchievementsAccount::takeRun()).
+        if (!launch.password.isEmpty())
+            set("netplay_password", launch.password);
         // The game's ports this machine's players take, asked for by number
         // (its player 1 the first of them); none asked for leaves RetroArch
         // to its own, one port, the first free.
@@ -906,6 +915,14 @@ QString configText(const Launch &launch) {
         }
     }
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
+}
+
+QString passwordProblem(const QString &password) {
+    if (password.contains(QLatin1Char('"')))
+        return QStringLiteral("A password can't have a \" in it: RetroArch can't take one");
+    if (password.contains(QLatin1Char('\n')) || password.contains(QLatin1Char('\r')))
+        return QStringLiteral("A password is one line");
+    return QString();
 }
 
 Stats statsOf(const QString &value) {

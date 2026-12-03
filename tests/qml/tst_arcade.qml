@@ -74,11 +74,16 @@ StandInRoot {
             return minutes >= 60 ? Math.floor(minutes / 60) + "H " + (minutes % 60) + "M" : minutes + "M"
         }
         function players(count) { return count > 0 ? count + (count === 1 ? " Player" : " Players") : "" }
+        property string netplayPassword: ""
         function startGame(set, title, online) {
             var lan = !!online && !!online.lan
+            var password = netplayPassword
+            netplayPassword = ""
             var started = online && online.room !== undefined
-                          ? (lan ? arcadeBackend.joinLanRoom(online.room) : arcadeBackend.joinRoom(online.room))
-                        : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set) : arcadeBackend.hostGame(set))
+                          ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
+                                 : arcadeBackend.joinRoom(online.room, password))
+                        : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set, password)
+                                                          : arcadeBackend.hostGame(set, password))
                         : arcadeBackend.play(set, freePlay ? maxCredits : credits)
             if (!started)
                 return false
@@ -340,8 +345,16 @@ StandInRoot {
         signal roomsChanged()
         function canHost(set) { return hostable.indexOf(set) >= 0 }
         function refreshRooms() { roomReads++ }
-        function joinRoom(id) { joined = joined.concat([id]); running = playResult; return playResult }
-        function hostGame(set) { hosted = hosted.concat([set]); running = playResult; return playResult }
+        function joinRoom(id, password) { joined = joined.concat([id]); return given(password) }
+        function hostGame(set, password) { hosted = hosted.concat([set]); return given(password) }
+        // The password each room was joined, and each game hosted, with, in
+        // turn, online and on the local network: "" for none.
+        property var passwords: []
+        function given(password) {
+            passwords = passwords.concat([password || ""])
+            running = playResult
+            return playResult
+        }
         // The whole lobby, as lobby() gives it, kept where a page sees it
         // change only on roomsChanged(), as with the backend's; and whether
         // Online Play is on.
@@ -371,8 +384,8 @@ StandInRoot {
         property var filterStates: ({})
         function lanStatus() { return lanState }
         function filterStatus(id) { return id === "lan" ? lanState : (filterStates[id] || {}) }
-        function joinLanRoom(id) { lanJoined = lanJoined.concat([id]); running = playResult; return playResult }
-        function hostLanGame(set) { lanHosted = lanHosted.concat([set]); running = playResult; return playResult }
+        function joinLanRoom(id, password) { lanJoined = lanJoined.concat([id]); return given(password) }
+        function hostLanGame(set, password) { lanHosted = lanHosted.concat([set]); return given(password) }
         // Each game's RetroAchievements leaderboard, by set, as leaderboard()
         // gives it ("off" for any other); changed in place, so the screen
         // reads it again only on leaderboardReady().
@@ -651,6 +664,8 @@ StandInRoot {
             arcadeBackend.advice = ""
             arcadeBackend.lanJoined = []
             arcadeBackend.lanHosted = []
+            arcadeBackend.passwords = []
+            moduleRoot.netplayPassword = ""
             arcadeBackend.lanReads = 0
             arcadeBackend.lanState = { name: "No LAN Games",
                                        detail: "No one on this network hosts a game you have: host one from a game's options" }
@@ -2319,13 +2334,19 @@ StandInRoot {
         }
 
         // Online Games in the tree: select joins a room, which has no
-        // options, the line under the tree saying whose it is; a game's
-        // options host it where it can be.
+        // options, the line under the tree saying whose it is; one with a
+        // password says it is typed as it is joined, and is joined as one
+        // whose password is asked for (Root.qml); a game's options host it
+        // where it can be.
         function test_onlineTree() {
             arcadeBackend.entries = Object.assign({}, arcadeBackend.entries, {
                 "top": [{ name: "Online Games", path: "online", isFolder: true }].concat(arcadeBackend.entries.top),
                 "online": [{ name: "Street Fighter II (ann)", path: "room:11", isFolder: false, kind: "room",
-                             game: "sf2", room: 11, host: "ann", detail: "Hosted by ann in ES • sf2.zip" }]
+                             game: "sf2", room: 11, host: "ann", detail: "Hosted by ann in ES • sf2.zip",
+                             password: false },
+                           { name: "Metal Slug (bob)", path: "room:14", isFolder: false, kind: "room",
+                             game: "mslug", room: 14, host: "bob", detail: "Hosted by bob in US • mslug.zip",
+                             password: true }]
             })
             arcadeBackend.hostable = ["pacman"]
             var games = open("Games.qml")
@@ -2341,6 +2362,15 @@ StandInRoot {
             compare(root.navigations[0].params.game, "sf2")
             compare(root.navigations[0].params.online.room, 11)
             compare(root.navigations[0].params.online.host, "ann")
+            verify(!root.navigations[0].params.online.locked)
+            compare(findText(games, "It has a password"), null)
+            keyClick(Qt.Key_Down)
+            tryVerify(function() { return findText(games, "Hosted by bob in US") !== null }, 1000)
+            verify(findText(games, "It has a password: select to type it and join") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.online.room, 14)
+            verify(root.navigations[1].params.online.locked)
             // Pac-Man, in Favorites: hosted from its options, the first of
             // them, as it starts the game.
             keyClick(Qt.Key_Left)
@@ -2350,9 +2380,9 @@ StandInRoot {
             keyClick(Qt.Key_Right)
             tryVerify(function() { return findText(games, "Host Online Game") !== null }, 1000)
             keyClick(Qt.Key_Return)
-            compare(root.navigations.length, 2)
-            compare(root.navigations[1].params.game, "pacman")
-            verify(root.navigations[1].params.online.hosting)
+            compare(root.navigations.length, 3)
+            compare(root.navigations[2].params.game, "pacman")
+            verify(root.navigations[2].params.online.hosting)
         }
 
         // The Arcade screen's Online Games: the lobby read as it comes up,
@@ -2511,7 +2541,7 @@ StandInRoot {
                           { rom: "sf2", set: "sf2", country: "es", coreVersion: "v1.0.0.03", crc: "B62D0BC7",
                             joinable: true, coreMatch: "same", retroarchMatch: "other" }),
                 lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                          { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" }),
+                          { rom: "mslug", set: "mslug", password: true, joinable: true }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart PBD Edit", "dee",
                           { crc: "82993FA8", coreVersion: "1.63", country: "gb", relay: "us-east1", players: 2,
                             spectators: 0, minutes: 75, retroarchMatch: "other",
@@ -2519,7 +2549,7 @@ StandInRoot {
             // Seen once the backend says the lobby was read.
             compare(findText(page, "3 Rooms"), null)
             arcadeBackend.roomsChanged()
-            tryVerify(function() { return findText(page, "3 Rooms • 2 FinalBurn Neo • 1 To Join") !== null }, 1000)
+            tryVerify(function() { return findText(page, "3 Rooms • 2 FinalBurn Neo • 2 To Join") !== null }, 1000)
             verify(findText(page, "FinalBurn Neo", true) !== null)
             verify(findText(page, "Snes9x", true) !== null)
             // On the first room, which can be joined.
@@ -2529,9 +2559,11 @@ StandInRoot {
             verify(findText(page, "FinalBurn Neo v1.0.0.03 (yours too)") !== null)
             verify(findText(page, "RetroArch 1.22.2 (yours 1.19.1)") !== null)
             verify(findText(page, ":OPEN") !== null)
-            // Down over the heading, to the Snes9x room.
+            // Down to the room with a password, which can be joined, the
+            // lock marking it; over the heading, to the Snes9x room.
             keyClick(Qt.Key_Down)
-            verify(findText(page, "It asks for a password") !== null)
+            verify(findText(page, "It has a password: select to type it and join") !== null)
+            compare(marks(page), ["play", "lock"])
             keyClick(Qt.Key_Down)
             verify(findText(page, "ROM Super Mario Kart PBD Edit, CRC 82993FA8") !== null)
             verify(findText(page, "Through the relay us-east1") !== null)
@@ -2595,8 +2627,22 @@ StandInRoot {
             compare(root.navigations[0].params.online.host, "ann")
             // The page under the game, still on the room.
             compare(page.room.id, 11)
+            verify(!root.navigations[0].params.online.locked)
             keyClick(Qt.Key_Escape)
             compare(page.roomId, 11)
+            // The room with a password: Join says it is typed first, and
+            // joins it as one whose password is asked for (Root.qml).
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(page.lines[0].type, "join")
+            verify(findText(page, "It has a password: you type it first") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.game, "mslug")
+            compare(root.navigations[1].params.online.room, 14)
+            verify(root.navigations[1].params.online.locked)
+            keyClick(Qt.Key_Escape)
+            compare(page.roomId, 14)
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             // Not reached: why.
@@ -2662,7 +2708,8 @@ StandInRoot {
                                  { rom: "sf2", set: "sf2", players: 1, spectators: 0, minutes: minutes, joinable: true })
             }
             var mslug = lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                                  { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" })
+                                  { rom: "mslug", set: "mslug", password: true, connectable: false,
+                                    why: "Its host's connection takes no players" })
             var kart = lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
                                  { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })
             var page = open("Lobby.qml")
@@ -2675,7 +2722,7 @@ StandInRoot {
             // The second room opened, and down to how long ago it was hosted:
             // Join, Game, ROM, CRC, Core, RetroArch, System, Host, Country,
             // Connection, Password, Players, Spectators, Hosted.
-            tryVerify(function() { return findText(page, "It asks for a password") !== null }, 1000)
+            tryVerify(function() { return findText(page, "Its host's connection takes no players") !== null }, 1000)
             keyClick(Qt.Key_Down)
             verify(findText(page, "Select to join it") !== null)
             keyClick(Qt.Key_Return)
@@ -2984,6 +3031,239 @@ StandInRoot {
             compare(arcadeBackend.lanHosted, ["sf2", "sf2"])
             compare(arcadeBackend.hosted, [])
             compare(arcadeBackend.started, [])
+            compare(arcadeBackend.passwords, ["", "", "", ""])
+        }
+
+        // Whether anything on the screen shows this: a line drawn, not what
+        // a password's keyboard holds (its text).
+        function drawsText(item, text) {
+            if (item.objectName !== "passwordKeys" && item.text !== undefined && item.visible
+                    && String(item.text).indexOf(text) >= 0)
+                return true
+            for (var i = 0; i < item.children.length; i++) {
+                if (drawsText(item.children[i], text))
+                    return true
+            }
+            return false
+        }
+
+        // Hosting from a game's options: no password unless one is typed
+        // (Host Password: None), so hosting stays one select. Typed on the
+        // keyboard, a star for each letter, the options are back with Host
+        // Password: Set and the cursor on Host Online Game, and the game
+        // hosted takes it (Root.qml's netplayPassword), its page saying it
+        // goes with one. Back from the keys leaves it as it was; the options
+        // closed any other way forget it, and every game hosted asks again.
+        function test_hostPassword() {
+            arcadeBackend.hostable = ["pacman"]
+            arcadeBackend.lanHostable = ["pacman"]
+            var games = open("Games.qml")
+            // Pac-Man's options, in Favorites: Host Online Game first.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            verify(root.navigations[0].params.online.hosting)
+            compare(moduleRoot.netplayPassword, "")
+            // Host Password, the last of the options: the keyboard, empty.
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            var keys = findChild(games, "passwordKeys")
+            verify(keys !== null && keys.visible)
+            verify(keys.activeFocus)
+            compare(keys.text, "")
+            verify(keys.masked && keys.caseSensitive && keys.allowEmpty)
+            verify(findText(games, "Host Password", true) !== null)
+            verify(findText(games, "None lets anyone join", true) !== null)
+            keyClick("S")
+            keyClick("3")
+            keyClick("#")
+            verify(findText(games, "***", true) !== null)
+            verify(!drawsText(games, "S3#"))
+            keyClick(Qt.Key_Return)
+            verify(!keys.visible)
+            compare(keys.text, "")
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            // Back from the keys, opened on it: as it was, the cursor on
+            // Host Password; ▼ round to Host Online Game, which hosts with it.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            verify(keys.visible)
+            compare(keys.text, "S3#")
+            verify(findText(games, "***", true) !== null)
+            keyClick(Qt.Key_Escape)
+            verify(!keys.visible)
+            compare(keys.text, "")
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            verify(root.navigations[1].params.online.hosting)
+            verify(!root.navigations[1].params.online.lan)
+            compare(moduleRoot.netplayPassword, "S3#")
+            moduleRoot.netplayPassword = ""
+            // Typed, then the options closed by back: forgotten.
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            keyClick("x")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(findText(games, "Host Password: Set", true), null)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            // On the local network: typed, the cursor back on Host Online
+            // Game, then ▼ to Host LAN Game.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            keyClick("y")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 3)
+            verify(root.navigations[2].params.online.lan)
+            compare(moduleRoot.netplayPassword, "y")
+            // The game started with it, which the router then forgets, its
+            // page saying it goes with one.
+            var play = open("Play.qml", root.navigations[2].params)
+            verify(findText(play, "Hosting on this network with a password: others join from LAN Games") !== null)
+            tryCompare(play, "phase", "running", 3000)
+            compare(arcadeBackend.lanHosted, ["pacman"])
+            compare(arcadeBackend.passwords, ["y"])
+            compare(moduleRoot.netplayPassword, "")
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
+        }
+
+        // A room of Online Games' or LAN Games' with a password, on the
+        // Arcade screen: the lock at its row's end, the box saying it has
+        // one, the help line that it is typed as it is joined, and select
+        // joining it as one whose password is asked for (Root.qml); one
+        // without, no mark, and joined straight.
+        function test_screenLockedRooms_data() {
+            return [{ tag: "online", id: "online", lan: false }, { tag: "on the local network", id: "lan", lan: true }]
+        }
+        function test_screenLockedRooms(data) {
+            var room = function(id, title, host, more) {
+                return data.lan ? lanRoom(id, title, host, more)
+                                : lobbyRoom(id, "FinalBurn Neo", title, host, Object.assign({ joinable: true }, more))
+            }
+            var ann = room(11, "Street Fighter II", "ann", { rom: "sf2", set: "sf2" })
+            var bob = room(14, "Metal Slug", "bob", { rom: "mslug", set: "mslug", password: true })
+            var row = function(r) {
+                return { set: r.set, name: r.title + " (" + r.host + ")", favorite: false, room: r.id, host: r.host,
+                         lan: data.lan, detail: "Hosted by " + r.host, password: r.password, info: r }
+            }
+            arcadeBackend.filterList = [{ id: data.id, name: data.lan ? "LAN Games" : "Online Games",
+                                          sets: ["sf2", "mslug"], rows: [row(ann), row(bob)] }]
+                                       .concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = data.id
+            var screen = openScreen()
+            compare(screen.current.room, 11)
+            compare(marks(screen), ["lock"])
+            compare(findText(screen, "It has a password"), null)
+            keyClick(Qt.Key_Down)
+            compare(screen.current.room, 14)
+            verify(findText(screen, "It has a password: select to type it and join") !== null)
+            var password = screen.roomLines.filter(function(line) { return line.label === "Password" })
+            compare(password.length, 1)
+            compare(password[0].value, "Yes")
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].params.game, "mslug")
+            compare(root.navigations[0].params.online.room, 14)
+            compare(root.navigations[0].params.online.lan, data.lan)
+            verify(root.navigations[0].params.online.locked)
+            keyClick(Qt.Key_Up)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.online.room, 11)
+            verify(!root.navigations[1].params.online.locked)
+        }
+
+        // A room with a password joined (online.locked): its password asked
+        // for first, over the list, on the keyboard, a star for each letter
+        // and none of them shown; OK joins with it, which the router then
+        // forgets. A game whose host turned it away says so as it ends, and
+        // chosen again asks again, the keys empty; back from them joins
+        // nothing and leaves the list as it was, with its keys. Online with
+        // Start Info Screen on, and on the local network straight from the
+        // list.
+        function test_rootJoinPassword_data() {
+            return [{ tag: "online", lan: false, startInfo: true },
+                    { tag: "on the local network, from the list", lan: true, startInfo: false }]
+        }
+        function test_rootJoinPassword(data) {
+            var router = openRoot({ screen: "Arcade", start_info: data.startInfo })
+            var screen = shown(router)
+            var prompt = findChild(router, "joinPassword")
+            var game = { game: "mslug", title: "Metal Slug (bob)",
+                         online: { room: 14, host: "bob", lan: data.lan, locked: true } }
+            router.playGame(game)
+            verify(prompt.visible)
+            verify(router.gameUp)
+            var keys = findChild(prompt, "passwordKeys")
+            verify(keys.activeFocus)
+            verify(keys.masked && keys.caseSensitive && !keys.allowEmpty)
+            verify(findText(prompt, "Join bob's game") !== null)
+            verify(findText(prompt, "Password", true) !== null)
+            compare(arcadeBackend.joined.concat(arcadeBackend.lanJoined), [])
+            var typed = "Ab 1!"
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            compare(keys.text, typed)
+            verify(findText(prompt, "*****", true) !== null)
+            verify(!drawsText(router, typed))
+            keyClick(Qt.Key_Return)
+            verify(!prompt.visible)
+            compare(keys.text, "")
+            if (data.startInfo) {
+                var play = shown(router)
+                compare(play.game, "mslug")
+                verify(findText(play, "Joining bob's game online with a password") !== null)
+                keyClick(Qt.Key_Space)
+                tryCompare(play, "phase", "running", 1000)
+            } else {
+                tryVerify(function() { return arcadeBackend.lanJoined.length === 1 })
+            }
+            compare(data.lan ? arcadeBackend.lanJoined : arcadeBackend.joined, [14])
+            compare(arcadeBackend.passwords, [typed])
+            compare(router.netplayPassword, "")
+            // Turned away by its host: why, as the game ends.
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "failed", "Could not join the game: Incorrect password\n"
+                                                + "The host didn't take the password: choose the game again to type it again")
+            tryVerify(function() {
+                return router.playing === null && !!shown(router)
+                       && findText(shown(router), "The host didn't take the password") !== null
+            }, 1000)
+            verify(findText(shown(router), "Could not join the game: Incorrect password") !== null)
+            keyClick(Qt.Key_Escape)
+            compare(shown(router), screen)
+            // Chosen again: asked again, nothing kept.
+            router.playGame(game)
+            verify(prompt.visible)
+            compare(keys.text, "")
+            keyClick("x")
+            // Back: nothing joined, the list as it was, with its keys.
+            keyClick(Qt.Key_Escape)
+            verify(!prompt.visible)
+            verify(!router.gameUp)
+            compare(keys.text, "")
+            compare(arcadeBackend.passwords, [typed])
+            compare(router.netplayPassword, "")
+            verify(screen.activeFocus)
+            compare(shown(router), screen)
+            compare(root.backs, 0)
         }
 
         // Where a player decides on a game over the local network, the
@@ -4449,7 +4729,8 @@ StandInRoot {
                           { rom: "sf2", set: "sf2", country: "es", coreVersion: "v1.0.0.03", joinable: true,
                             coreMatch: "same", retroarchMatch: "other", players: 1, minutes: 5 }),
                 lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                          { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" }),
+                          { rom: "mslug", set: "mslug", password: true, connectable: false,
+                            why: "Its host's connection takes no players" }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
                           { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })]
             arcadeBackend.setLobby({ state: "ready", problem: "", yourCore: "v1.0.0.03", yourCoreState: "read",
@@ -4501,10 +4782,11 @@ StandInRoot {
             compare(root.navigations[0].params.online.host, "ann")
             compare(screen.filterId, "lobby")
             compare(screen.lobbyRoom.id, 11)
-            // One with a password: its page, nothing to join.
+            // One with a password that can't be joined: its page, nothing
+            // to join.
             keyClick(Qt.Key_Down)
             compare(screen.lobbyRoom.id, 14)
-            verify(findText(screen, "It asks for a password") !== null)
+            verify(findText(screen, "Its host's connection takes no players") !== null)
             verify(findText(screen, ":DETAILS") !== null)
             compare(findText(screen, ":JOIN"), null)
             keyPress(Qt.Key_Return)

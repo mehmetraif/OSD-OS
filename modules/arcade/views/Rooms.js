@@ -36,9 +36,14 @@ function about(r, lobby) {
         parts.push("RetroArch " + r.retroarch + yours(r.retroarchMatch, lobby.yourRetroArch)
                    + (r.frontend ? " on " + r.frontend : ""))
     parts.push(r.relay !== "" ? "Through the relay " + r.relay : "Straight to the host")
-    parts.push(r.joinable ? "Select to join it" : r.why)
+    parts.push(!r.joinable ? r.why : locked(r) ? "It has a password: select to type it and join" : "Select to join it")
     return parts.join("\n")
 }
+
+// Whether its host asks for a password as it is joined: one to play, or
+// one to watch alone, as RetroArch asks every machine joining such a host.
+// Typed as it is joined (Root.qml), never a reason it can't be.
+function locked(r) { return !!(r.password || r.spectatePassword) }
 
 // A room's lines: what the lobby says of it, each with what the help line
 // says of it; Join first for one that can be joined.
@@ -49,6 +54,7 @@ function linesOf(r, lobby) {
     if (r.joinable)
         made.push({ type: "join", label: "Join",
                     description: "Play " + r.title + " with " + r.host + ", in FinalBurn Neo"
+                                 + (locked(r) ? "\nIt has a password: you type it first" : "")
                                  + (r.coreMatch === "other" ? "\nYour core's version isn't theirs: the game may fall out of step" : "") })
     made.push({ label: "Game", value: r.title, description: r.title })
     if (r.rom !== "" && r.rom !== r.title)
@@ -84,9 +90,11 @@ function linesOf(r, lobby) {
                 description: r.relay !== "" ? "Through the relay " + r.relay + ", for a host whose router turns players away"
                                             : "Straight to the host" })
     made.push({ label: "Password", value: yesNo(r.password),
-                description: r.password ? "It asks for a password to play" : "Anyone can play" })
+                description: r.password ? "It has a password to play: you type it as you join"
+                             : r.spectatePassword ? "None to play, but its host asks everyone joining for its password to watch"
+                             : "Anyone can play" })
     if (r.spectatePassword)
-        made.push({ label: "Watch Password", value: "Yes", description: "It asks for a password to watch" })
+        made.push({ label: "Watch Password", value: "Yes", description: "It has a password to watch" })
     if (r.players >= 0)
         made.push({ label: "Players", value: String(r.players), description: "Playing in it now" })
     if (r.spectators >= 0)
@@ -98,9 +106,9 @@ function linesOf(r, lobby) {
     return made
 }
 
-// What marks a room in a list: ▶ one to join, a lock one with a password,
-// nothing any other.
-function mark(r) { return r.joinable ? "play" : r.password ? "lock" : "" }
+// What marks a room in a list: a lock one with a password, joined or not,
+// ▶ any other to join, nothing the rest.
+function mark(r) { return locked(r) ? "lock" : r.joinable ? "play" : "" }
 
 // What the lobby says while it has no room to list: being read, not
 // reached, or no one hosting.
