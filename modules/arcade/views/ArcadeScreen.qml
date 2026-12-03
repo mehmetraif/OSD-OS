@@ -614,9 +614,10 @@ FocusScope {
     }
 
     // A game played, or with online, a room of the lobby joined ({ room,
-    // host }) or one hosted ({ hosting: true }), of the local network with
-    // lan: true too. In the Orb look once the camera has gone into the orb,
-    // but at once at startup.
+    // host }, locked: true for one whose password Root.qml asks for first)
+    // or one hosted ({ hosting: true }), of the local network with lan: true
+    // too. In the Orb look once the camera has gone into the orb, but at
+    // once at startup.
     function play(set, name, online, atOnce) {
         var params = { game: set, title: name }
         if (online)
@@ -640,7 +641,8 @@ FocusScope {
         else if (lobbyRoom && !lobbyRoom.joinable)
             openRoom()
         else if (current && current.room !== undefined)
-            play(currentSet, current.name, { room: current.room, host: current.host, lan: !!current.lan })
+            play(currentSet, current.name, { room: current.room, host: current.host, lan: !!current.lan,
+                                             locked: lobbyRoom ? Rooms.locked(lobbyRoom) : !!current.password })
         else if (isGame)
             play(currentSet, details.name || current.name)
     }
@@ -1123,7 +1125,8 @@ FocusScope {
     // room, whose box says what is said of the room instead; a room of the
     // local network's who hosts it and its versions against ours first,
     // after the warning of this machine's link to the host where there is
-    // one (2.4 GHz Wi-Fi with Bluetooth pads, lanLinkWarning()). A
+    // one (2.4 GHz Wi-Fi with Bluetooth pads, lanLinkWarning()), and that
+    // its password is typed as it is joined, where it has one. A
     // room of the lobby's, RetroArch Lobby's or Online Games', what the
     // lobby says of it (Rooms.about()); Search's, what to do there; the
     // lobby's why it couldn't be read, and LAN Games' why it has no game.
@@ -1133,7 +1136,9 @@ FocusScope {
         : filterId === "lobby" && count === 0 ? lobbyInfo.problem || ""
         : count === 0 && emptyInfo.detail ? emptyInfo.detail
         : (current && current.lan ? [arcadeBackend ? arcadeBackend.lanLinkWarning(current.room) : "",
-                                     current.detail || ""].filter(Boolean) : [])
+                                     current.detail || "",
+                                     current.password ? "It has a password: select to type it and join" : ""]
+                                    .filter(Boolean) : [])
           .concat([details.name || ""]).concat(boxLeaves().map(function(detail) {
               return detail.told
           })).join("\n")

@@ -1,0 +1,75 @@
+{
+  "projects": [
+    {
+      "id": "cps2recomp",
+      "name": "CPS-2 Recomp",
+      "about": "Native ports of Capcom's CPS-2 and CPS-1 games, a program per game, with training mode, widescreen and its own menu",
+      "license": "GPL-3.0",
+      "size": "some 250 MB",
+      "repo": "tmcleroy/cps2recomp",
+      "pins": "CPS2RECOMP",
+      "archive": "CPS2Recomp",
+      "app": "CPS-2 Recomp",
+      "launcher": "cps2recomp-launcher",
+      "romOption": "--rom",
+      "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
+      "dataFolders": ["saves"],
+      "sets": "recomp-sets.json",
+      "online": "https://cps2recomp-online.tmcleroy.workers.dev",
+      "lan": {
+        "port": 7845,
+        "host": ["--host", "{port}", "--net-service", "off"],
+        "join": ["--join", "{address}:{port}", "--net-service", "off"],
+        "watch": ["--watch", "{address}:{port}", "--net-service", "off"]
+      },
+      "prereleases": false
+    },
+    {
+      "id": "sf3comp",
+      "name": "SF3comp",
+      "about": "Native ports of Capcom's three Street Fighter III arcade games (CPS-3), a program per game, with training mode, widescreen and its own menu",
+      "license": "GPL-3.0",
+      "size": "some 200 MB",
+      "repo": "tmcleroy/sf3comp",
+      "pins": "SF3COMP",
+      "archive": "SF3comp",
+      "app": "SF3comp",
+      "launcher": "sf3comp-launcher",
+      "romOption": "--rom",
+      "romFormats": ["zip", "folder"],
+      "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
+      "dataFolders": ["saves"],
+      "sets": "sf3comp-sets.json",
+      "online": "https://sf3comp-online.tmcleroy.workers.dev",
+      "lan": {
+        "port": 7845,
+        "host": ["--host", "{port}", "--net-service", "off"],
+        "join": ["--join", "{address}:{port}", "--net-service", "off"]
+      },
+      "prereleases": true
+    },
+    {
+      "id": "spelunkomp",
+      "name": "Spelunkomp",
+      "about": "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM, a program per game, with the boards' slowdown, training tools and its own menu",
+      "license": "GPL-3.0",
+      "size": "some 260 MB",
+      "repo": "tmcleroy/spelunkomp",
+      "pins": "SPELUNKOMP",
+      "archive": "Spelunkomp",
+      "app": "Spelunkomp",
+      "launcher": "spelunkomp-launcher",
+      "romOption": "--roms",
+      "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
+      "dataFolders": ["saves"],
+      "sets": "spelunkomp-sets.json",
+      "online": "https://spelunkomp-online.tmcleroy.workers.dev",
+      "lan": {
+        "port": 7845,
+        "host": ["--host", "{port}", "--net-service", "off"],
+        "join": ["--join", "{address}:{port}", "--net-service", "off"]
+      },
+      "prereleases": true
+    }
+  ]
+}

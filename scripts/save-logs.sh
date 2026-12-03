@@ -61,6 +61,10 @@ mkdir -p "$dir" || exit 1
 # key that is, or ends in, password, passwd, pwd or token, or is pass, pw,
 # username, user, login or t, in any case, up to the next &; an empty value and
 # a key that only holds one of the words (bypass, userid) are left.
+# And a game's netplay password as RetroArch's config writes it
+# (netplay_password = "...", netplay_spectate_password), or as JSON or an
+# option has it: in quotes up to the closing one, without them to the line's
+# end; an empty value left.
 # Byte by byte (LC_ALL=C): under a UTF-8 locale sed matches no byte that isn't
 # UTF-8, and a secret with one in it would stay.
 hide() {
@@ -71,7 +75,9 @@ hide() {
         -e 's/Token="[^"]+"/Token="HIDDEN"/g' \
         -e 's|://[^/?#[:space:]:@["]*:[0-9]*[^0-9/?#[:space:]][^[:space:]]*@|://HIDDEN@|g' \
         -e 's|://[^/?#[:space:]]*@|://HIDDEN@|g' \
-        -e 's/([?&;]([[:alnum:]_.-]*(password|passwd|pwd|token)|pass|pw|username|user|login|t)=)[^&[:space:]]+/\1HIDDEN/gI'
+        -e 's/([?&;]([[:alnum:]_.-]*(password|passwd|pwd|token)|pass|pw|username|user|login|t)=)[^&[:space:]]+/\1HIDDEN/gI' \
+        -e 's/(netplay_(spectate_)?password"?[[:blank:]]*[=:][[:blank:]]*")[^"]+/\1HIDDEN/g' \
+        -e 's/(netplay_(spectate_)?password"?[[:blank:]]*[=:][[:blank:]]*)[^"[:space:]][^"]*/\1HIDDEN/g'
 }
 
 # A flood folded: a line saying what one of the last four lines said (its

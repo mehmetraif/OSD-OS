@@ -92,11 +92,18 @@ Item {
         return list.join(", ")
     }
 
+    // As wide as its place (the test's PromptScreen gives it the pane's
+    // width, or the content box's with no frame), a row's pad in from each
+    // side, as a row's text is: never past the layout's frame, whatever the
+    // layout and the screen. Its twelve columns share what the players'
+    // names leave, each name fitted to its cell.
+    readonly property real pad: root.sw * 0.009375 //6
     readonly property real labelWidth: root.sw * 0.0625 //40
     readonly property real cellWidth: (width - labelWidth) / controls.length
     readonly property real cellHeight: root.sh * 0.0791667 //38
+    readonly property real cellMargin: root.sh * 0.0041667 //2
 
-    width: root.sw * 0.875 //560
+    width: Math.max(0, (parent ? parent.width : root.paneWidth) - 2 * pad) //480
     height: shown ? column.height : 0
     visible: shown
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
@@ -121,6 +128,7 @@ Item {
                     font.pixelSize: root.sh * 0.0291667 //14
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: root.sh * 0.0166667 //8
+                    elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
@@ -157,29 +165,39 @@ Item {
                         // Held: filled; seen: framed.
                         Rectangle {
                             anchors.fill: parent
-                            anchors.margins: root.sh * 0.0041667 //2
+                            anchors.margins: grid.cellMargin
                             color: cellItem.cell.held ? root.primaryColor : "transparent"
                             border.color: root.primaryColor
-                            border.width: cellItem.cell.seen ? Math.max(1, root.sh * 0.0041667) : 0
+                            border.width: cellItem.cell.seen ? Math.max(1, grid.cellMargin) : 0
                             antialiasing: false
                         }
+                        // The edge's pin, and under it the expander's, each
+                        // made smaller where it would cross the cell's frame.
                         Column {
                             anchors.centerIn: parent
+                            width: grid.cellWidth - 4 * grid.cellMargin
                             Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
                                 textFormat: Text.PlainText
                                 text: playerRow.player === 1 ? modelData.p1 : modelData.p2
                                 color: cellItem.cell.held ? root.surfaceColor : root.primaryColor
                                 font.family: root.globalFont
                                 font.pixelSize: root.sh * 0.0375 //18
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: root.sh * 0.0166667 //8
                             }
                             Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
                                 textFormat: Text.PlainText
                                 text: cellItem.cell.pins.join(" ")
                                 color: cellItem.cell.held ? root.surfaceColor : root.primaryColor
                                 font.family: root.globalFont
                                 font.pixelSize: root.sh * 0.025 //12
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: root.sh * 0.0166667 //8
+                                elide: Text.ElideRight
                             }
                         }
                     }

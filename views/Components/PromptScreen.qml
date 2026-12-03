@@ -140,7 +140,25 @@ Item {
         x: prompt.paned ? root.paneX : root.contentBox.x
         anchors.verticalCenter: middle.verticalCenter
         width: prompt.paned ? root.paneWidth : root.contentBox.width
-        spacing: root.sh * 0.05 //24
+        // What is in it stays in the middle, clear of the bars or of a
+        // monitor layout's title and key guide, wherever the room between
+        // its parts is all it lacks: on a short pane (Broadcast's, between
+        // its title and its guide) or under a tall part (a JAMMA stick's
+        // test, the grid of its pins between the text and the presses), that
+        // room gives way, down to an art pixel. The parts it lays out are
+        // those shown with a size (a Column's own rule).
+        spacing: {
+            var full = root.sh * 0.05 //24
+            var parts = 0, shown = 0
+            for (var i = 0; i < children.length; i++) {
+                var part = children[i]
+                if (part.visible && part.width > 0 && part.height > 0) {
+                    parts += part.height
+                    shown++
+                }
+            }
+            return shown > 1 ? Math.max(root.px, Math.min(full, (middle.height - parts) / (shown - 1))) : full
+        }
 
         Text {
             visible: prompt.message !== ""

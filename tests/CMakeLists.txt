@@ -59,6 +59,10 @@ osdos_cpp_test(install_hint)
 # The small files the app reads whole, and its JSON told apart from a file
 # that isn't there and one that is broken (util/FileText.h).
 osdos_cpp_test(file_text)
+# What a CPS-2 Recomp game is started with to draw through OSD/OS's own
+# SDL 3 on a console, and nothing on a desktop or another system
+# (util/RecompSdl.h).
+osdos_cpp_test(recomp_sdl SOURCES ../src/util/RecompSdl.cpp)
 # The signals that end the app (SIGTERM, SIGINT, SIGHUP), handled from the
 # event loop with nothing polling for them (util/TermSignals).
 if(NOT WIN32)
@@ -291,9 +295,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The Arcade module against a stand-in for MAME (a shell script): what
     # MAME says of the games folder's sets and the tree made of it, a game
     # started with the players' controllers and a way out, and how one that
-    # didn't play ended.
-    add_executable(arcade_test
-        arcade_test.cpp
+    # didn't play ended. The module's sources, which the CPS-2 Recomp test
+    # below is built with too.
+    set(osdos_arcade_sources
         ../src/modules/arcade/ArcadeBackend.cpp
         ../src/modules/arcade/ArcadePictures.cpp
         ../src/modules/arcade/LanRooms.cpp
@@ -302,23 +306,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/arcade/Libretro.cpp
         ../src/modules/arcade/FbneoInstaller.cpp
         ../src/modules/arcade/GameSystem.cpp
+        ../src/modules/arcade/PadHold.cpp
         ../src/modules/arcade/ProgramInstaller.cpp
+        ../src/modules/arcade/Recomp.cpp
         ../src/modules/arcade/RetroAchievements.cpp
         ../src/modules/arcade/RetroAchievementsAccount.cpp
         ../src/modules/arcade/ArcadeDb.cpp
         ../src/modules/arcade/RomCheck.cpp
-        ../src/util/SevenZip.cpp)
-    target_include_directories(arcade_test PRIVATE ../src ${Libdrm_INCLUDE_DIRS})
-    target_compile_definitions(arcade_test PRIVATE TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    osdos_engine_definitions(arcade_test)
-    target_link_libraries(arcade_test PRIVATE osdos_test_launch osdos_test_system
-        Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Qml Qt6::Test ${Libdrm_LIBRARIES} osdos_lzma)
-    # FinalBurn Neo's download unpacks its core with minizip, where there is one.
-    if(OPENHI2TXT_FOUND)
-        target_compile_definitions(arcade_test PRIVATE OSDOS_MINIZIP=1)
-        target_include_directories(arcade_test PRIVATE ${MINIZIP_INCLUDE_DIR})
-        target_link_libraries(arcade_test PRIVATE ${MINIZIP_LIBRARY})
-    endif()
+        ../src/util/RecompSdl.cpp
+        ../src/util/SevenZip.cpp
+        ../src/util/TarGz.cpp
+        ../src/util/ZipFiles.cpp)
+    function(osdos_arcade_target target)
+        target_include_directories(${target} PRIVATE ../src ${Libdrm_INCLUDE_DIRS})
+        target_compile_definitions(${target} PRIVATE TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        osdos_engine_definitions(${target})
+        target_link_libraries(${target} PRIVATE osdos_test_launch osdos_test_system
+            Qt6::Core Qt6::Concurrent Qt6::Network Qt6::Qml Qt6::Test ${Libdrm_LIBRARIES} osdos_lzma)
+        # FinalBurn Neo's download unpacks its core with minizip, where
+        # there is one, and CPS-2 Recomp's its zips with it and its .tar.gz
+        # with zlib.
+        if(OPENHI2TXT_FOUND)
+            target_compile_definitions(${target} PRIVATE OSDOS_MINIZIP=1)
+            target_include_directories(${target} PRIVATE ${MINIZIP_INCLUDE_DIR})
+            target_link_libraries(${target} PRIVATE ${MINIZIP_LIBRARY} ZLIB::ZLIB)
+        endif()
+    endfunction()
+    add_executable(arcade_test arcade_test.cpp ${osdos_arcade_sources})
+    osdos_arcade_target(arcade_test)
     add_test(NAME arcade COMMAND arcade_test)
     # Its stand-ins for MAME and RetroArch run as processes and its timers
     # for real, test after test: close to a minute in all, the minute CI
@@ -335,6 +350,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_dependencies(arcade_test osdos_keepmode)
     target_compile_definitions(arcade_test PRIVATE KEEPMODE_LIBRARY="$<TARGET_FILE:osdos_keepmode>")
     target_compile_definitions(arcade_test PRIVATE TEST_CORE="$<TARGET_FILE:arcade_test_core>")
+
+    # The recomp engines (CPS-2 Recomp, SF3comp, Spelunkomp): each project's
+    # row, CPS-2 Recomp's release for each system
+    # from a stand-in for its project's releases (archives made by the test),
+    # unpacked into place and taken away again; its sets' check, the engine
+    # a game plays in, and a game started in a stand-in program the test
+    # writes, on its own mode as MAME is, ended by Coin and Start held on a
+    # stand-in pad.
+    add_executable(recomp_test recomp_test.cpp ${osdos_arcade_sources})
+    osdos_arcade_target(recomp_test)
+    add_dependencies(recomp_test osdos_keepmode)
+    target_compile_definitions(recomp_test PRIVATE KEEPMODE_LIBRARY="$<TARGET_FILE:osdos_keepmode>")
+    add_test(NAME recomp COMMAND recomp_test)
+    set_tests_properties(recomp PROPERTIES TIMEOUT 120)
 
     # A playlist's m3u: owner-only and whole, the one before removed once it
     # is written, and one a full card can't take reported, the one before
@@ -419,6 +448,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME release_notes COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_notes_test.sh
                                         ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/release-notes.sh)
 
+    # The sets the recomp engines play (scripts/make-recomp-sets.py), made
+    # from made-up games' game.cfg in CPS-2 Recomp's, SF3comp's and
+    # Spelunkomp's layouts: each game's sets and files, a game that reads two
+    # sets left out, what is refused, and each shipped list's version.
+    add_test(NAME recomp_sets COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_sets_test.sh
+                                      ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-recomp-sets.py
+                                      ${CMAKE_CURRENT_SOURCE_DIR}/data/recomp)
+
     # The Downloads table at the end of the notes (.github/workflows/release.yml):
     # a row per file published, in the order the release page lists the files.
     add_test(NAME release_downloads COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_downloads_test.sh
@@ -441,6 +478,35 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # on all of them, with stand-ins for uname and make.
     add_test(NAME fbneo_cores COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fbneo_cores_test.sh
                                        ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-fbneo-cores.sh)
+
+    # OSD/OS's SDL 3 for CPS-2 Recomp's games (scripts/build-sdl3.sh) up to
+    # its build, with a stand-in for curl: SDL's archive checked against
+    # engines.env's SHA-256 before anything of it is unpacked.
+    add_test(NAME build_sdl3 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/build_sdl3_test.sh
+                                     ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-sdl3.sh)
+    # That SDL taken through SDL's dynamic API by a program with a static SDL
+    # 3 in it, as CPS-2 Recomp's games have, and an older SDL 3 refused. It
+    # needs the three built (the SDL workflow, sdl3.yml, builds them and runs
+    # the script itself), given here as OSDOS_TEST_RECOMP_SDL (the library),
+    # OSDOS_TEST_SDL3_STATIC (a static SDL 3's prefix) and
+    # OSDOS_TEST_SDL3_OLDER (an older libSDL3.so.0, optional); without the
+    # first two it is skipped.
+    set(OSDOS_TEST_RECOMP_SDL "" CACHE FILEPATH "OSD/OS's libSDL3.so.0 (scripts/build-sdl3.sh), for recomp_sdl_override")
+    set(OSDOS_TEST_SDL3_STATIC "" CACHE PATH "A static SDL 3's install prefix, for recomp_sdl_override")
+    set(OSDOS_TEST_SDL3_OLDER "" CACHE FILEPATH "An older libSDL3.so.0, for recomp_sdl_override")
+    add_test(NAME recomp_sdl_override COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_sdl_override_test.sh
+                                              "${OSDOS_TEST_RECOMP_SDL}" "${OSDOS_TEST_SDL3_STATIC}"
+                                              "${OSDOS_TEST_SDL3_OLDER}")
+    set_tests_properties(recomp_sdl_override PROPERTIES SKIP_RETURN_CODE 77)
+
+    # CPS-2 Recomp's game programs with no game code for the BSD packages
+    # (scripts/build-cps2recomp.sh), on a stand-in of its source with
+    # stand-ins for git, curl, CMake and strip: the tag and FAAC's archive
+    # held to what they are pinned to, a patch of the test's own put in
+    # first, each game built with no translated code, the licences and
+    # SOURCE.txt, and translated code and a patch that does not apply refused.
+    add_test(NAME cps2recomp_build COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cps2recomp_build_test.sh
+                                            ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-cps2recomp.sh)
 
     # The image's stop helper, osdos-stop (scripts/install.sh), on a stand-in
     # boot partition: the display presets it writes, and At Next Start's and
@@ -493,10 +559,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                     ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/install.sh)
 
     # The image's packages (os/stage-osdos/00-packages) are the installer's,
-    # less qt6-wayland and plus alsa-utils.
+    # less qt6-wayland and plus alsa-utils; the Arcade's part (08-arcade)
+    # names its engines and the Vulkan driver.
     add_test(NAME image_packages COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/image_packages_test.sh
                                          ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/install.sh
-                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/00-packages/00-packages-nr)
+                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/00-packages/00-packages-nr
+                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/08-arcade/00-packages-nr)
 
     # yt-dlp's zip rebuilt with its bytecode inside (os/stage-osdos/06-youtube:
     # yt-dlp-compile), on a stand-in zipapp: it runs the same from its .pyc
@@ -531,7 +599,9 @@ endfunction()
 osdos_qml_test(tree_browser tst_tree_browser.qml)
 # Settings → Controls' pages (views/Controllers.qml, ControllerSettings.qml,
 # MenuButtons.qml, ControllerTest.qml, ArcadeButtons.qml) against a stand-in
-# for InputManager, with the same QML test runner.
+# for InputManager, with the same QML test runner; and the JAMMA board's pages
+# inside every layout's frame on each JAMMA preset's screen, upright and
+# turned.
 osdos_qml_test(controls_views tst_controllers.qml)
 # The Arcade module's views (modules/arcade/views/Games.qml, ArcadeScreen.qml,
 # Play.qml) against a stand-in for ArcadeBackend.

@@ -16,13 +16,28 @@ name: Engines
 #   for every package. The pull request's own checks build it on every
 #   system (fbneo.yml, windows.yml, freebsd.yml, openbsd.yml), and the CV1000
 #   LAN core's patch has to apply to it.
+# - The recomp engines (modules/arcade/recomp-projects.json: CPS-2 Recomp's,
+#   SF3comp's and Spelunkomp's rows, the last two taking pre-releases):
+#   each project's newest release, which Settings → Arcade downloads when
+#   the user asks, never shipped. Its archives' SHA-256 come
+#   from the release's SHA256SUMS.txt, its list of sets is made again from
+#   the tag (scripts/make-recomp-sets.py), the tag's commit is pinned where
+#   the BSD packages build its programs themselves (their patch has to be
+#   made again, and the pull request says so), and OSD/OS's SDL 3 for their
+#   games (RECOMP_SDL_VERSION, RECOMP_SDL_SHA256) rises with them to the SDL
+#   their games are built with, as they take only that version or newer.
+#   A row's romFormats (SF3comp's: zip and folder) isn't raised: where a
+#   release's notes say its programs read another kind (a .7z set), the
+#   reviewer adds it to the row in the pull request, and OSD/OS stops
+#   unpacking such sets for it (ARCHITECTURE.md, A set played from a copy).
 #
 # GitHub starts no workflow for a push or a pull request made with this
 # workflow's own token, so the branch's checks (those four, retroarch.yml and
-# the regression tests, regression-tests.yml) are started here by hand, on
-# the branch, once it is pushed: their results are the pull request's, as its
-# head commit's. The pull request's description gives the reviewer FinalBurn
-# Neo's range of commits and what changed in the parts OSD/OS leans on.
+# the regression tests, regression-tests.yml; sdl3.yml when the SDL rises)
+# are started here by hand, on the branch, once it is pushed: their results
+# are the pull request's, as its head commit's. The pull request's
+# description gives the reviewer FinalBurn Neo's range of commits and what
+# changed in the parts OSD/OS leans on, and each recomp release taken.
 #
 # A rise is a pull request on the branch engines/raise, made again on each
 # run while it is open. Merged, the next release brings the new engines to
@@ -182,6 +197,246 @@ jobs:
           echo "RetroArch ${RETROARCH_VERSION} -> ${retroarch}, MAME ${MAME_VERSION} -> ${mame}," \
                "FinalBurn Neo ${FBNEO_COMMIT:0:7} -> ${commit:0:7} (${date})"
 
+      # The recomp engines (modules/arcade/recomp-projects.json): each
+      # project's newest release on GitHub (its pre-releases only where its
+      # row says "prereleases": true), never lower than the one pinned. A
+      # newer one is taken whole or not at all: its archives' SHA-256 from
+      # the release's SHA256SUMS.txt (one for each system the version before
+      # had; a system it never had stays empty, so not offered), the tag's
+      # commit where engines.env pins one (<prefix>_COMMIT, which the BSD
+      # packages' own build of its programs is made from), and its list of
+      # sets made again from the tag's games/*/game.cfg
+      # (scripts/make-recomp-sets.py, on a checkout of those files alone).
+      # A release that can't be taken leaves its project as it was, the rest
+      # are raised, and the run fails at its end (recomp_failed). Then the
+      # SDL 3 OSD/OS brings for their games on a console: their programs take
+      # an SDL of their own version or newer only, so RECOMP_SDL_VERSION and
+      # RECOMP_SDL_SHA256 rise to the newest that a raised release's
+      # tools/release/lib.sh builds its games with (SDL_VERSION and
+      # SDL_SHA256, the same archive scripts/build-sdl3.sh fetches), never
+      # lower. The credits' links to the pinned tag follow.
+      - name: The recomp engines' newest releases
+        id: recomp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          projects=modules/arcade/recomp-projects.json
+          notes=$RUNNER_TEMP/recomp-changes.md
+          : > "$notes"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          raised=()
+          failed=false
+          # engines.env's value of a key, and whether it has the key.
+          pinned() { sed -n "s/^$1=//p" scripts/engines.env; }
+          has() { grep -q "^$1=" scripts/engines.env; }
+          # Whether version $1 is later than $2, a pre-release ("2.2.0-beta.1")
+          # before its release.
+          later() {
+            local a b
+            a=$(printf '%s' "$1" | sed 's/-/~/')
+            b=$(printf '%s' "$2" | sed 's/-/~/')
+            [ "$a" != "$b" ] && [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n1)" = "$a" ]
+          }
+          # A string as a sed pattern matches it.
+          pattern() { printf '%s' "$1" | sed 's/[][\.*^$/|]/\\&/g'; }
+          version_re='^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$'
+          sdl_version=""
+          sdl_sha256=""
+          sdl_from=""
+          count=$(jq '.projects | length' "$projects")
+          for ((i = 0; i < count; i++)); do
+            row=$(jq -c ".projects[$i]" "$projects")
+            id=$(jq -r '.id // ""' <<< "$row")
+            name=$(jq -r '.name // ""' <<< "$row")
+            repo=$(jq -r '.repo // ""' <<< "$row")
+            pins=$(jq -r '.pins // ""' <<< "$row")
+            archive=$(jq -r '.archive // ""' <<< "$row")
+            sets=$(jq -r '.sets // ""' <<< "$row")
+            prereleases=$(jq -r '.prereleases == true' <<< "$row")
+            if ! [[ "$id" =~ ^[a-z0-9]+$ && "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$pins" =~ ^[A-Z0-9]+$ &&
+                    "$archive" =~ ^[A-Za-z0-9_.-]+$ && "$sets" =~ ^[A-Za-z0-9_-]+\.json$ && -n "$name" ]]; then
+              echo "::error::${projects}'s project $i is not one this workflow can raise" >&2
+              failed=true
+              continue
+            fi
+            old=$(pinned "${pins}_VERSION")
+            if ! [[ "$old" =~ $version_re ]]; then
+              echo "::error::engines.env pins no version of ${name} (${pins}_VERSION)" >&2
+              failed=true
+              continue
+            fi
+            # Its releases, newest first, but drafts: the newest version
+            # among them.
+            if ! list=$(gh api "repos/${repo}/releases?per_page=30" \
+                          --jq '.[] | select(.draft | not) | [.tag_name, (.prerelease | tostring)] | @tsv'); then
+              echo "::error::${name}'s releases could not be read" >&2
+              failed=true
+              continue
+            fi
+            version=""
+            while IFS=$'\t' read -r tag pre; do
+              [[ "$tag" =~ ^v(.+)$ ]] || continue
+              v=${BASH_REMATCH[1]}
+              [[ "$v" =~ $version_re ]] || continue
+              if [ "$prereleases" != true ] && { [ "$pre" = true ] || [[ "$v" == *-* ]]; }; then
+                continue
+              fi
+              if [ -z "$version" ] || later "$v" "$version"; then
+                version=$v
+              fi
+            done <<< "$list"
+            if [ -z "$version" ] || [ "$version" = "$old" ]; then
+              echo "${name} stays at ${old}"
+              continue
+            fi
+            if ! later "$version" "$old"; then
+              echo "::notice::${name}'s newest release is ${version}, older than the ${old} pinned, which stays"
+              continue
+            fi
+            tag="v${version}"
+            # Each system's archive's SHA-256, from the release's sums.
+            if ! sums=$(curl -fsSL --retry 3 "https://github.com/${repo}/releases/download/${tag}/SHA256SUMS.txt"); then
+              echo "::error::${name} ${version}'s release has no SHA256SUMS.txt to check its archives by; it stays at ${old}" >&2
+              failed=true
+              continue
+            fi
+            sums=$(printf '%s\n' "$sums" | tr -d '\r')
+            edits=(-e "s/^${pins}_VERSION=.*/${pins}_VERSION=${version}/")
+            absent=()
+            ok=true
+            for system in LINUX_ARM64:linux-arm64.tar.gz LINUX_X86_64:linux-x86_64.tar.gz \
+                          WINDOWS_X64:windows-x64.zip MACOS:macOS.zip; do
+              key="${pins}_${system%%:*}_SHA256"
+              file="${archive}-${system#*:}"
+              sha=$(printf '%s\n' "$sums" | awk -v f="$file" '$2 == f || $2 == "*" f { print tolower($1) }')
+              if [ -z "$sha" ]; then
+                if [ -n "$(pinned "$key")" ]; then
+                  echo "::error::${name} ${version}'s SHA256SUMS.txt has no ${file}, which ${old} had; it stays at ${old}" >&2
+                  ok=false
+                fi
+                absent+=("$file")
+                continue
+              fi
+              if ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "::error::${name} ${version}'s SHA256SUMS.txt has no single SHA-256 for ${file}; it stays at ${old}" >&2
+                ok=false
+                continue
+              fi
+              if ! has "$key"; then
+                echo "::error::engines.env has no ${key} line; ${name} stays at ${old}" >&2
+                ok=false
+                continue
+              fi
+              edits+=(-e "s/^${key}=.*/${key}=${sha}/")
+            done
+            # The tag's commit, where the BSD packages build it.
+            commit=""
+            if has "${pins}_COMMIT"; then
+              commit=$(git ls-remote "https://github.com/${repo}.git" "refs/tags/${tag}" "refs/tags/${tag}^{}" \
+                | tail -n1 | cut -f1)
+              if [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+                edits+=(-e "s/^${pins}_COMMIT=.*/${pins}_COMMIT=${commit}/")
+              else
+                echo "::error::${name}'s tag ${tag} has no commit to read; it stays at ${old}" >&2
+                ok=false
+              fi
+            fi
+            # Its list of sets, from the tag's game.cfg files alone.
+            src=$RUNNER_TEMP/recomp-$id
+            made=$RUNNER_TEMP/recomp-$id-sets.json
+            rm -rf "$src" "$made"
+            if $ok && ! { git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse --branch "$tag" \
+                            "https://github.com/${repo}.git" "$src" &&
+                          git -C "$src" sparse-checkout set --no-cone '/games/*/game.cfg' &&
+                          python3 -I scripts/make-recomp-sets.py "$src/games" "$version" "$made"; }; then
+              echo "::error::${name} ${version}'s list of sets could not be made; it stays at ${old}" >&2
+              ok=false
+            fi
+            if ! $ok; then
+              failed=true
+              continue
+            fi
+            # The SDL its games are built with: the two lines, a comment
+            # after the value allowed (Spelunkomp's "SDL_VERSION=3.4.16  # ...").
+            lib=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/${repo}/${tag}/tools/release/lib.sh" || true)
+            lib_version=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_VERSION=\([0-9][0-9.]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n1)
+            lib_sha256=$(printf '%s\n' "$lib" | tr -d "\r\"'" | sed -n 's/^SDL_SHA256=\([0-9a-fA-F]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n1 | tr 'A-F' 'a-f')
+            sdl_line=""
+            if [[ "$lib_version" =~ ^[0-9]+(\.[0-9]+)+$ && "$lib_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+              sdl_line=" Its games are built with SDL ${lib_version} (its tools/release/lib.sh)."
+              if [ -z "$sdl_version" ] || later "$lib_version" "$sdl_version"; then
+                sdl_version=$lib_version
+                sdl_sha256=$lib_sha256
+                sdl_from="${name} ${version}"
+              elif [ "$lib_version" = "$sdl_version" ] && [ "$lib_sha256" != "$sdl_sha256" ]; then
+                echo "::error::${name} ${version} and ${sdl_from} give SDL ${lib_version} two SHA-256s; the SDL stays as it is" >&2
+                sdl_version=""
+                failed=true
+              fi
+            else
+              echo "::warning::${name} ${version}'s tools/release/lib.sh gives no SDL_VERSION and SDL_SHA256: check by hand that RECOMP_SDL_VERSION is its games' SDL or newer"
+              sdl_line=" Its tools/release/lib.sh gives no SDL version: check by hand that RECOMP_SDL_VERSION in scripts/engines.env is its games' SDL or newer."
+            fi
+            # Taken: engines.env, the list of sets, and the credits' links
+            # to the tag.
+            sed -i "${edits[@]}" scripts/engines.env
+            games_before=$(jq '.games | length' "modules/arcade/${sets}" 2>/dev/null || echo 0)
+            mv "$made" "modules/arcade/${sets}"
+            games=$(jq '.games | length' "modules/arcade/${sets}")
+            if [ -f docs/wiki/Credits.md ]; then
+              r=$(pattern "github.com/${repo}/")
+              o=$(pattern "$old")
+              sed -i -e "s|\[v${o}\](https://${r}|[v${version}](https://github.com/${repo}/|g" \
+                     -e "s|${r}tree/v${o})|github.com/${repo}/tree/v${version})|g" \
+                     -e "s|${r}blob/v${o}/|github.com/${repo}/blob/v${version}/|g" docs/wiki/Credits.md
+            fi
+            raised+=("${name} ${version}")
+            none=""
+            if [ ${#absent[@]} -gt 0 ]; then
+              none=" (none for ${absent[*]}: not offered on that system)"
+            fi
+            {
+              echo "- ${name}: ${old} to ${version} (https://github.com/${repo}/releases/tag/${tag}), the version Settings → Arcade → ${name} downloads, with its archives' SHA-256 from the release's SHA256SUMS.txt${none}, and its list of sets made again from the tag's games/*/game.cfg (modules/arcade/${sets}: ${games_before} games before, ${games} now).${sdl_line}"
+              if [ -n "$commit" ]; then
+                echo "  The FreeBSD and OpenBSD packages build its programs from the tag's commit, ${commit} (${pins}_COMMIT). scripts/${id}-bsd.patch is made against the commit before and must be made again for this one before this is merged (BUILDING.md, CPS-2 Recomp without game code); until then freebsd.yml and openbsd.yml stop where it does not apply."
+              fi
+            } >> "$notes"
+            rm -rf "$src"
+          done
+          # OSD/OS's SDL 3 for their games, never lower than it is.
+          sdl_changed=false
+          if [ -n "$sdl_version" ] && has RECOMP_SDL_VERSION && has RECOMP_SDL_SHA256; then
+            sdl_old=$(pinned RECOMP_SDL_VERSION)
+            if later "$sdl_version" "$sdl_old"; then
+              sed -i -e "s/^RECOMP_SDL_VERSION=.*/RECOMP_SDL_VERSION=${sdl_version}/" \
+                     -e "s/^RECOMP_SDL_SHA256=.*/RECOMP_SDL_SHA256=${sdl_sha256}/" scripts/engines.env
+              if [ -f docs/wiki/Credits.md ]; then
+                sed -i "s/($(pattern "$sdl_old") today)/(${sdl_version} today)/" docs/wiki/Credits.md
+              fi
+              sdl_changed=true
+              raised+=("SDL ${sdl_version}")
+              echo "- OSD/OS's SDL 3 for the recomp engines' games on a console: ${sdl_old} to ${sdl_version}, the SDL ${sdl_from}'s games are built with, which they take as theirs only when it is the same or newer (scripts/build-sdl3.sh, checked against RECOMP_SDL_SHA256; sdl3.yml builds it on this branch)." >> "$notes"
+            fi
+          fi
+          joined=""
+          if [ ${#raised[@]} -gt 0 ]; then
+            printf -v joined '%s, ' "${raised[@]}"
+            joined=${joined%, }
+          fi
+          {
+            echo "raised=$joined"
+            echo "sdl_changed=$sdl_changed"
+            echo "recomp_failed=$failed"
+          } >> "$GITHUB_OUTPUT"
+          if [ -s "$notes" ]; then
+            cat "$notes"
+          elif [ "$failed" = true ]; then
+            echo "No recomp engine was raised"
+          else
+            echo "The recomp engines are the newest they can be"
+          fi
+
       - name: Raise engines.env
         id: raise
         env:
@@ -200,10 +455,12 @@ jobs:
                  -e "s/^MAME_WIN_SHA256=.*/MAME_WIN_SHA256=${MAME_SHA256}/" \
                  -e "s/^FBNEO_COMMIT=.*/FBNEO_COMMIT=${COMMIT}/" \
                  -e "s/^FBNEO_DATE=.*/FBNEO_DATE=${DATE}/" scripts/engines.env
-          if git diff --quiet scripts/engines.env; then
+          # engines.env, and a recomp engine's list of sets and credits.
+          if git diff --quiet; then
             echo "The engines are the newest they can be"
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
+            git diff --stat
             git diff scripts/engines.env
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -267,23 +524,51 @@ jobs:
           DATE: ${{ steps.newest.outputs.date }}
           DEBIAN_FAILED: ${{ steps.newest.outputs.debian_failed }}
           NOTES: ${{ steps.changes.outputs.notes }}
+          RECOMP_RAISED: ${{ steps.recomp.outputs.raised }}
+          RECOMP_NOTES: ${{ steps.recomp.outputs.notes }}
+          SDL_CHANGED: ${{ steps.recomp.outputs.sdl_changed }}
         run: |
           set -euo pipefail
           # The version it rises from: engines.env as checked out, before
           # the step above raised it.
           RETROARCH_BEFORE=$(git show HEAD:scripts/engines.env | sed -n 's/^RETROARCH_VERSION=//p')
-          title="chore: arcade engines raised to FinalBurn Neo ${COMMIT:0:7}, RetroArch ${RETROARCH} and MAME ${MAME}"
+          # What it rises to: the three, then each recomp release taken and
+          # the SDL ("CPS-2 Recomp 2.2.0, SDL 3.4.18").
+          parts=("FinalBurn Neo ${COMMIT:0:7}" "RetroArch ${RETROARCH}" "MAME ${MAME}")
+          if [ -n "$RECOMP_RAISED" ]; then
+            IFS=, read -r -a recomp <<< "$RECOMP_RAISED"
+            for part in "${recomp[@]}"; do
+              parts+=("${part# }")
+            done
+          fi
+          last=$(( ${#parts[@]} - 1 ))
+          printf -v listed '%s, ' "${parts[@]:0:last}"
+          title="chore: arcade engines raised to ${listed%, } and ${parts[last]}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C engines/raise
-          git commit -q -am "$title" -m "Every OSD/OS machine plays with these: FinalBurn Neo ${COMMIT} (${DATE}), built for every package, and Debian trixie's RetroArch and MAME, which OSD/OS downloads for Windows."
+          message="Every OSD/OS machine plays with these: FinalBurn Neo ${COMMIT} (${DATE}), built for every package, and Debian trixie's RetroArch and MAME, which OSD/OS downloads for Windows."
+          if [ -n "$RECOMP_RAISED" ]; then
+            message+=" The recomp engines' releases, which Settings → Arcade downloads when the user asks, rise with their archives' SHA-256 and lists of sets: ${RECOMP_RAISED}."
+          fi
+          # engines.env, and a recomp engine's list of sets and credits.
+          git add -A scripts/engines.env modules/arcade docs/wiki/Credits.md
+          git commit -q -m "$title" -m "$message"
           git push -f origin engines/raise
           body="The floor the arcade engines stand on has risen, so every machine rises with it (scripts/engines.env):
 
           - FinalBurn Neo: libretro/FBNeo@${COMMIT} (${DATE}), built for every package by this pull request's checks.
           - RetroArch ${RETROARCH} and MAME ${MAME}: Debian trixie's, the OSD/OS image's, which Windows downloads too. The Linux arm64 package's own RetroArch, with TLS, is built from the same version's tag by this pull request's checks.
 
-          $(cat "$NOTES")
+          $(cat "$NOTES")"
+          if [ -s "$RECOMP_NOTES" ]; then
+            body+="
+
+          The recomp engines (modules/arcade/recomp-projects.json), whose programs Settings → Arcade downloads when the user asks and OSD/OS never ships:
+
+          $(cat "$RECOMP_NOTES")"
+          fi
+          body+="
 
           Merged, the next release brings them to every machine."
           if [ "$RETROARCH" != "$RETROARCH_BEFORE" ]; then
@@ -301,7 +586,11 @@ jobs:
           else
             gh pr edit engines/raise --title "$title" --body "$body"
           fi
-          for workflow in fbneo.yml windows.yml freebsd.yml openbsd.yml retroarch.yml regression-tests.yml; do
+          workflows=(fbneo.yml windows.yml freebsd.yml openbsd.yml retroarch.yml regression-tests.yml)
+          if [ "$SDL_CHANGED" = true ]; then
+            workflows+=(sdl3.yml)
+          fi
+          for workflow in "${workflows[@]}"; do
             gh workflow run "$workflow" --ref engines/raise
           done
 
@@ -311,4 +600,12 @@ jobs:
         if: steps.newest.outputs.debian_failed == 'true'
         run: |
           echo "::error::Debian's versions of retroarch and mame could not be read; see the step 'The newest each can be'" >&2
+          exit 1
+
+      # A recomp release that could not be taken stayed as it was, the rest
+      # raised: the run fails here, after them, so that it is seen.
+      - name: The recomp engines' releases were taken
+        if: steps.recomp.outputs.recomp_failed == 'true'
+        run: |
+          echo "::error::A recomp engine's release could not be taken; see the step 'The recomp engines' newest releases'" >&2
           exit 1

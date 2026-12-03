@@ -321,7 +321,7 @@ Seven actions, each with the buttons and stick directions that do it now (`BACK 
 <tr><td>Fighting 6. The control panel blinks the line's button.</td><td>The grid shows the one asked for, and what the others are so far.</td></tr>
 </table>
 
-A pad's **Game Buttons** say which of its buttons is each of an arcade cabinet's: **Button 1** to **Button 8**, **Coin** and **Start**. MAME and FinalBurn Neo both get them ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#players-and-buttons)). The joystick is always the D-pad and the left stick.
+A pad's **Game Buttons** say which of its buttons is each of an arcade cabinet's: **Button 1** to **Button 8**, **Coin** and **Start**. MAME and FinalBurn Neo both get them ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#players-and-buttons)). The joystick is always the D-pad and the left stick. On a 240- or 288-line arcade monitor turned on its side (Settings → Screen → Rotation), the screen has no room for the control panel beside the lines: it is left out there, and the lines take the whole width.
 
 | Row | What it does |
 |---|---|

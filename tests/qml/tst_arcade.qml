@@ -74,11 +74,16 @@ StandInRoot {
             return minutes >= 60 ? Math.floor(minutes / 60) + "H " + (minutes % 60) + "M" : minutes + "M"
         }
         function players(count) { return count > 0 ? count + (count === 1 ? " Player" : " Players") : "" }
+        property string netplayPassword: ""
         function startGame(set, title, online) {
             var lan = !!online && !!online.lan
+            var password = netplayPassword
+            netplayPassword = ""
             var started = online && online.room !== undefined
-                          ? (lan ? arcadeBackend.joinLanRoom(online.room) : arcadeBackend.joinRoom(online.room))
-                        : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set) : arcadeBackend.hostGame(set))
+                          ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
+                                 : arcadeBackend.joinRoom(online.room, password))
+                        : online && online.hosting ? (lan ? arcadeBackend.hostLanGame(set, password)
+                                                          : arcadeBackend.hostGame(set, password))
                         : arcadeBackend.play(set, freePlay ? maxCredits : credits)
             if (!started)
                 return false
@@ -103,6 +108,9 @@ StandInRoot {
         property bool folderReadable: true
         property bool playResult: true
         property string error: ""
+        // What a game waits on before it starts (a set unpacked for its
+        // engine).
+        property string preparing: ""
         property var started: []
         property var credited: []
         property var entries: ({})
@@ -176,7 +184,9 @@ StandInRoot {
         function filterPending(id) { return pendingFilters.indexOf(id) >= 0 }
         function gameDetails(set) {
             var details = gameInfo[set]
-            return details ? Object.assign({}, details, { engine: engineOf(set) }) : ({})
+            var engine = engineOf(set)
+            return details ? Object.assign({}, details, { engine: engine, engineName: engineName(engine),
+                                                          recompEngine: recompIds.indexOf(engine) >= 0 }) : ({})
         }
         function play(name, credits) {
             started = started.concat([name])
@@ -217,6 +227,65 @@ StandInRoot {
         property int mameDownloads: 0
         function mameInfo() { return mame }
         function downloadMame() { mameDownloads++; mameDownloading = true; mameProgress = 20; mameChanged() }
+        // A recomp engine's page (CPS-2 Recomp's, the one project here), its
+        // download and its removal: recomp's own change signal stands for
+        // the backend's recompChanged(), recompInfo() what the page reads.
+        property var recomp: ({ offered: true, installed: false, canDownload: true, pinned: "2.1.0",
+                                archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" })
+        readonly property var recompProject: ({ name: "CPS-2 Recomp", license: "GPL-3.0", size: "some 250 MB",
+                                                repo: "tmcleroy/cps2recomp",
+                                                about: "Native ports of Capcom's CPS-2 and CPS-1 games" })
+        property bool recompDownloading: false
+        property int recompProgress: 0
+        property string recompMessage: ""
+        property bool recompRemoving: false
+        property int recompDownloads: 0
+        property int recompRemovals: 0
+        // SF3comp's and Spelunkomp's pages beside it, as the app's projects
+        // have them, neither installed: SF3comp not offered on the Pi
+        // (recompSiblings' sf3comp changed by a test), the downloads asked
+        // for each in recompAsked.
+        readonly property var recompIds: ["cps2recomp", "sf3comp", "spelunkomp"]
+        property var recompSiblings: ({})
+        readonly property var recompSiblingsAtFirst: ({
+            sf3comp: { name: "SF3comp", license: "GPL-3.0", size: "some 200 MB", repo: "tmcleroy/sf3comp",
+                       about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)",
+                       offered: true, installed: false, canDownload: true, pinned: "0.2.0-beta.2",
+                       archive: "SF3comp-linux-x86_64.tar.gz", folder: "/data/arcade/sf3comp" },
+            spelunkomp: { name: "Spelunkomp", license: "GPL-3.0", size: "some 260 MB", repo: "tmcleroy/spelunkomp",
+                          about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM",
+                          offered: true, installed: false, canDownload: true, pinned: "0.7.0-beta.1",
+                          archive: "Spelunkomp-linux-arm64.tar.gz", folder: "/data/arcade/spelunkomp" }
+        })
+        property var recompAsked: []
+        function recompInfo(project) {
+            if (recompSiblings[project])
+                return Object.assign({}, recompSiblings[project])
+            return project !== "cps2recomp" ? ({})
+                 : Object.assign({}, recompProject, recomp, { downloading: recompDownloading, progress: recompProgress,
+                                                              message: recompMessage, removing: recompRemoving })
+        }
+        function downloadRecomp(project) {
+            recompAsked = recompAsked.concat([project])
+            if (project !== "cps2recomp")
+                return
+            recompDownloads++
+            recompDownloading = true
+            recompProgress = 30
+            recompChanged()
+        }
+        function removeRecomp(project) {
+            if (project !== "cps2recomp")
+                return
+            recompRemovals++
+            recompRemoving = true
+            recompChanged()
+        }
+        function engineName(engine) {
+            return engine === "cps2recomp" ? "CPS-2 Recomp" : engine === "sf3comp" ? "SF3comp"
+                 : engine === "spelunkomp" ? "Spelunkomp" : engine === "fbneo" ? "FinalBurn Neo"
+                 : engine === "mame" ? "MAME" : ""
+        }
         // fbneo's own change signal stands for the backend's fbneoChanged().
         property int downloads: 0
         function fbneoInfo() { return fbneo }
@@ -279,8 +348,16 @@ StandInRoot {
         signal roomsChanged()
         function canHost(set) { return hostable.indexOf(set) >= 0 }
         function refreshRooms() { roomReads++ }
-        function joinRoom(id) { joined = joined.concat([id]); running = playResult; return playResult }
-        function hostGame(set) { hosted = hosted.concat([set]); running = playResult; return playResult }
+        function joinRoom(id, password) { joined = joined.concat([id]); return given(password) }
+        function hostGame(set, password) { hosted = hosted.concat([set]); return given(password) }
+        // The password each room was joined, and each game hosted, with, in
+        // turn, online and on the local network: "" for none.
+        property var passwords: []
+        function given(password) {
+            passwords = passwords.concat([password || ""])
+            running = playResult
+            return playResult
+        }
         // The whole lobby, as lobby() gives it, kept where a page sees it
         // change only on roomsChanged(), as with the backend's; and whether
         // Online Play is on.
@@ -310,8 +387,8 @@ StandInRoot {
         property var filterStates: ({})
         function lanStatus() { return lanState }
         function filterStatus(id) { return id === "lan" ? lanState : (filterStates[id] || {}) }
-        function joinLanRoom(id) { lanJoined = lanJoined.concat([id]); running = playResult; return playResult }
-        function hostLanGame(set) { lanHosted = lanHosted.concat([set]); running = playResult; return playResult }
+        function joinLanRoom(id, password) { lanJoined = lanJoined.concat([id]); return given(password) }
+        function hostLanGame(set, password) { lanHosted = lanHosted.concat([set]); return given(password) }
         // Each game's RetroAchievements leaderboard, by set, as leaderboard()
         // gives it ("off" for any other); changed in place, so the screen
         // reads it again only on leaderboardReady().
@@ -359,6 +436,10 @@ StandInRoot {
         function engineOf(set) {
             return engines[set] || (fbneoSets.indexOf(set) >= 0 ? "fbneo" : "mame")
         }
+        // How a game in an engine is left: a recomp engine's game's way,
+        // "hold" (Linux) or "menu" (elsewhere), by recompWay.
+        property string recompWay: "hold"
+        function wayBack(engine) { return recompIds.indexOf(engine) >= 0 ? recompWay : "together" }
         function engineChoices(set) {
             if (fbneoSets.indexOf(set) < 0)
                 return [{ id: "auto", label: "Auto (MAME)", current: true }, { id: "mame", label: "MAME", current: false }]
@@ -511,6 +592,7 @@ StandInRoot {
             arcadeBackend.folderReadable = true
             arcadeBackend.playResult = true
             arcadeBackend.error = ""
+            arcadeBackend.preparing = ""
             arcadeBackend.started = []
             arcadeBackend.entries = {
                 "top": [{ name: "Recently Played", path: "recent", isFolder: true },
@@ -586,10 +668,14 @@ StandInRoot {
             arcadeBackend.advice = ""
             arcadeBackend.lanJoined = []
             arcadeBackend.lanHosted = []
+            arcadeBackend.passwords = []
+            moduleRoot.netplayPassword = ""
             arcadeBackend.lanReads = 0
             arcadeBackend.lanState = { name: "No LAN Games",
                                        detail: "No one on this network hosts a game you have: host one from a game's options" }
             arcadeBackend.filterStates = {}
+            arcadeBackend.recompSiblings = JSON.parse(JSON.stringify(arcadeBackend.recompSiblingsAtFirst))
+            arcadeBackend.recompAsked = []
             arcadeBackend.pendingFilters = []
             arcadeBackend.searchWords = ""
             arcadeBackend.searches = []
@@ -1417,6 +1503,160 @@ StandInRoot {
         // starting it and the line saying how far it is, or why it failed;
         // once it is in, Downloaded and Download MAME Again; one installed
         // elsewhere, no such line.
+        // CPS-2 Recomp's page: not installed, its download under its line,
+        // its one line saying whose programs it fetches and what they hold,
+        // select starting it and the line saying how far it is, or why it
+        // failed; installed, its version, Download Again or Update to the
+        // version pinned, and Remove, asked first.
+        function test_recompPage() {
+            var page = open("Recomp.qml", { project: "cps2recomp" })
+            compare(page.keys, ["recomp", "download"])
+            compare(page.subtitle, "CPS-2 Recomp")
+            verify(findText(page, "Not Installed") !== null)
+            verify(findText(page, "Native ports of Capcom's CPS-2 and CPS-1 games • Free software under GPL-3.0:"
+                                  + " github.com/tmcleroy/cps2recomp") !== null)
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "download")
+            verify(findText(page, "CPS-2 Recomp 2.1.0's programs, from its project's releases on GitHub, which hold the"
+                                  + " games' translated code: CPS2Recomp-linux-arm64.tar.gz, some 250 MB") !== null)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompDownloads, 1)
+            tryVerify(function() { return findText(page, "30%") !== null }, 1000)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompDownloads, 1)
+            arcadeBackend.recompDownloading = false
+            arcadeBackend.recompMessage = "The download is not the file expected"
+            arcadeBackend.recompChanged()
+            tryVerify(function() { return findText(page, "Failed") !== null }, 1000)
+            arcadeBackend.recompMessage = ""
+            arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.1.0", version: "2.1.0",
+                                     archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
+            tryVerify(function() { return JSON.stringify(page.keys) === JSON.stringify(["recomp", "download", "games", "remove"]) }, 1000)
+            verify(findText(page, "2.1.0", true) !== null)
+            page.currentIndex = 0
+            verify(findText(page, "Version 2.1.0, in /data/arcade/cps2recomp") !== null)
+            verify(findText(page, "Download Again") !== null)
+            arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.2.0", version: "2.1.0",
+                                     archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
+            tryVerify(function() { return findText(page, "Update to 2.2.0") !== null }, 1000)
+            // Each line's label and value short enough for Camcorder.
+            for (var i = 0; i < page.keys.length; ++i)
+                verify(page.labelOf(page.keys[i]).length + page.valueOf(page.keys[i]).length <= 26, page.keys[i])
+            page.currentIndex = page.keys.indexOf("remove")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompRemovals, 0)
+            tryVerify(function() { return findText(page, "Remove CPS-2 Recomp?") !== null }, 1000)
+            page.confirmed("remove")
+            compare(arcadeBackend.recompRemovals, 1)
+            compare(root.backs, 0)
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return root.backs === 1 }, 1000)
+        }
+
+        // The package's own programs (FreeBSD's and OpenBSD's): its version
+        // and folder, saying how they are built, and the games it plays,
+        // with nothing to download or remove.
+        function test_recompPackaged() {
+            var downloads = arcadeBackend.recompDownloads
+            var removals = arcadeBackend.recompRemovals
+            arcadeBackend.recomp = { offered: true, installed: true, packaged: true, canDownload: false, pinned: "2.1.0",
+                                     version: "2.1.0", folder: "/usr/local/lib/osdos/cps2recomp" }
+            var page = open("Recomp.qml", { project: "cps2recomp" })
+            compare(page.keys, ["recomp", "games"])
+            verify(findText(page, "2.1.0", true) !== null)
+            verify(findText(page, "Version 2.1.0, part of OSD/OS's package, in /usr/local/lib/osdos/cps2recomp: built"
+                                  + " by OSD/OS from its source with none of a game's code, its programs play the sets"
+                                  + " more slowly than its releases") !== null)
+            page.currentIndex = page.keys.indexOf("games")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompDownloads, downloads)
+            compare(arcadeBackend.recompRemovals, removals)
+            arcadeBackend.recomp = { offered: true, installed: false, canDownload: true, pinned: "2.1.0",
+                                     archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
+        }
+
+        // SF3comp's and Spelunkomp's pages, the same page as CPS-2 Recomp's
+        // on their own projects' facts: not installed, what each is and its
+        // repository, the release it fetches and its size, its download
+        // asked for it alone. SF3comp where its release has no archive
+        // (Linux on arm64): no download, the page saying nothing of one.
+        function test_recompSiblingPage_data() {
+            return [{ tag: "sf3comp", name: "SF3comp", version: "0.2.0-beta.2", archive: "SF3comp-linux-x86_64.tar.gz",
+                      size: "some 200 MB", about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)" },
+                    { tag: "spelunkomp", name: "Spelunkomp", version: "0.7.0-beta.1",
+                      archive: "Spelunkomp-linux-arm64.tar.gz", size: "some 260 MB",
+                      about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM" }]
+        }
+        function test_recompSiblingPage(data) {
+            var page = open("Recomp.qml", { project: data.tag })
+            compare(page.keys, ["recomp", "download"])
+            compare(page.subtitle, data.name)
+            verify(findText(page, "Not Installed") !== null)
+            verify(findText(page, data.about + " • Free software under GPL-3.0: github.com/tmcleroy/" + data.tag) !== null)
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "download")
+            verify(findText(page, data.name + " " + data.version + "'s programs, from its project's releases on GitHub,"
+                                  + " which hold the games' translated code: " + data.archive + ", " + data.size) !== null)
+            var cps2 = arcadeBackend.recompDownloads
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompAsked, [data.tag])
+            compare(arcadeBackend.recompDownloads, cps2)
+            loader.source = ""
+            if (data.tag !== "sf3comp")
+                return
+            arcadeBackend.recompSiblings = Object.assign({}, arcadeBackend.recompSiblings, {
+                sf3comp: Object.assign({}, arcadeBackend.recompSiblings.sf3comp,
+                                       { offered: false, canDownload: false, archive: "",
+                                         why: "SF3comp 0.2.0-beta.2 has no release for this system" }) })
+            page = open("Recomp.qml", { project: "sf3comp" })
+            compare(page.keys, ["recomp"])
+            compare(findText(page, "'s programs, from its project's releases"), null)
+        }
+
+        // SF3comp's and Spelunkomp's lists on the Arcade screen, beside CPS-2
+        // Recomp's, each named for its project with its game, ◄ ► going
+        // round to them as to any list.
+        function test_recompFilters() {
+            arcadeBackend.filterList = arcadeBackend.filterList.concat([
+                { id: "cps2recomp", name: "CPS-2 Recomp", sets: ["avsp"] },
+                { id: "sf3comp", name: "SF3comp", sets: ["sfiii3nr1"] },
+                { id: "spelunkomp", name: "Spelunkomp", sets: ["ddonpach"] }
+            ])
+            arcadeBackend.gameInfo = Object.assign({}, arcadeBackend.gameInfo, {
+                "sfiii3nr1": { set: "sfiii3nr1", title: "Street Fighter III 3rd Strike",
+                               name: "Street Fighter III 3rd Strike: Fight for the Future (Japan 990512, NO CD)",
+                               system: "CPS-3", maker: "Capcom", year: "1999", players: 2, playTime: 0, picture: "",
+                               vertical: false },
+                "ddonpach": { set: "ddonpach", title: "DoDonPachi", name: "DoDonPachi (World, 1997 2/ 5 Master Ver.)",
+                              system: "DoDonPachi", maker: "Cave (Atlus license)", year: "1997", players: 2,
+                              playTime: 0, picture: "", vertical: true }
+            })
+            arcadeBackend.engines = { avsp: "cps2recomp", sfiii3nr1: "sf3comp", ddonpach: "spelunkomp" }
+            var names = arcadeBackend.filters().map(function(f) { return f.name + " " + f.count })
+            compare(names.slice(-3), ["CPS-2 Recomp 1", "SF3comp 1", "Spelunkomp 1"])
+            var screen = openScreen()
+            compare(screen.filterId, "all")
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "spelunkomp")
+            compare(screen.currentSet, "ddonpach")
+            verify(findText(screen, "Spelunkomp") !== null)
+            verify(findText(screen, "DoDonPachi") !== null)
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "sf3comp")
+            compare(screen.currentSet, "sfiii3nr1")
+            verify(findText(screen, "SF3comp") !== null)
+            verify(findText(screen, "Street Fighter III 3rd Strike") !== null)
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "cps2recomp")
+            compare(screen.currentSet, "avsp")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            compare(screen.filterId, "spelunkomp")
+            compare(arcadeBackend.gameDetails("ddonpach").engineName, "Spelunkomp")
+            verify(arcadeBackend.gameDetails("sfiii3nr1").recompEngine)
+        }
+
         function test_mamePage() {
             var page = open("Mame.qml")
             verify(findText(page, "Installed", true) !== null)
@@ -2098,13 +2338,19 @@ StandInRoot {
         }
 
         // Online Games in the tree: select joins a room, which has no
-        // options, the line under the tree saying whose it is; a game's
-        // options host it where it can be.
+        // options, the line under the tree saying whose it is; one with a
+        // password says it is typed as it is joined, and is joined as one
+        // whose password is asked for (Root.qml); a game's options host it
+        // where it can be.
         function test_onlineTree() {
             arcadeBackend.entries = Object.assign({}, arcadeBackend.entries, {
                 "top": [{ name: "Online Games", path: "online", isFolder: true }].concat(arcadeBackend.entries.top),
                 "online": [{ name: "Street Fighter II (ann)", path: "room:11", isFolder: false, kind: "room",
-                             game: "sf2", room: 11, host: "ann", detail: "Hosted by ann in ES • sf2.zip" }]
+                             game: "sf2", room: 11, host: "ann", detail: "Hosted by ann in ES • sf2.zip",
+                             password: false },
+                           { name: "Metal Slug (bob)", path: "room:14", isFolder: false, kind: "room",
+                             game: "mslug", room: 14, host: "bob", detail: "Hosted by bob in US • mslug.zip",
+                             password: true }]
             })
             arcadeBackend.hostable = ["pacman"]
             var games = open("Games.qml")
@@ -2120,6 +2366,15 @@ StandInRoot {
             compare(root.navigations[0].params.game, "sf2")
             compare(root.navigations[0].params.online.room, 11)
             compare(root.navigations[0].params.online.host, "ann")
+            verify(!root.navigations[0].params.online.locked)
+            compare(findText(games, "It has a password"), null)
+            keyClick(Qt.Key_Down)
+            tryVerify(function() { return findText(games, "Hosted by bob in US") !== null }, 1000)
+            verify(findText(games, "It has a password: select to type it and join") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.online.room, 14)
+            verify(root.navigations[1].params.online.locked)
             // Pac-Man, in Favorites: hosted from its options, the first of
             // them, as it starts the game.
             keyClick(Qt.Key_Left)
@@ -2129,9 +2384,9 @@ StandInRoot {
             keyClick(Qt.Key_Right)
             tryVerify(function() { return findText(games, "Host Online Game") !== null }, 1000)
             keyClick(Qt.Key_Return)
-            compare(root.navigations.length, 2)
-            compare(root.navigations[1].params.game, "pacman")
-            verify(root.navigations[1].params.online.hosting)
+            compare(root.navigations.length, 3)
+            compare(root.navigations[2].params.game, "pacman")
+            verify(root.navigations[2].params.online.hosting)
         }
 
         // The Arcade screen's Online Games: the lobby read as it comes up,
@@ -2290,7 +2545,7 @@ StandInRoot {
                           { rom: "sf2", set: "sf2", country: "es", coreVersion: "v1.0.0.03", crc: "B62D0BC7",
                             joinable: true, coreMatch: "same", retroarchMatch: "other" }),
                 lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                          { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" }),
+                          { rom: "mslug", set: "mslug", password: true, joinable: true }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart PBD Edit", "dee",
                           { crc: "82993FA8", coreVersion: "1.63", country: "gb", relay: "us-east1", players: 2,
                             spectators: 0, minutes: 75, retroarchMatch: "other",
@@ -2298,7 +2553,7 @@ StandInRoot {
             // Seen once the backend says the lobby was read.
             compare(findText(page, "3 Rooms"), null)
             arcadeBackend.roomsChanged()
-            tryVerify(function() { return findText(page, "3 Rooms • 2 FinalBurn Neo • 1 To Join") !== null }, 1000)
+            tryVerify(function() { return findText(page, "3 Rooms • 2 FinalBurn Neo • 2 To Join") !== null }, 1000)
             verify(findText(page, "FinalBurn Neo", true) !== null)
             verify(findText(page, "Snes9x", true) !== null)
             // On the first room, which can be joined.
@@ -2308,9 +2563,11 @@ StandInRoot {
             verify(findText(page, "FinalBurn Neo v1.0.0.03 (yours too)") !== null)
             verify(findText(page, "RetroArch 1.22.2 (yours 1.19.1)") !== null)
             verify(findText(page, ":OPEN") !== null)
-            // Down over the heading, to the Snes9x room.
+            // Down to the room with a password, which can be joined, the
+            // lock marking it; over the heading, to the Snes9x room.
             keyClick(Qt.Key_Down)
-            verify(findText(page, "It asks for a password") !== null)
+            verify(findText(page, "It has a password: select to type it and join") !== null)
+            compare(marks(page), ["play", "lock"])
             keyClick(Qt.Key_Down)
             verify(findText(page, "ROM Super Mario Kart PBD Edit, CRC 82993FA8") !== null)
             verify(findText(page, "Through the relay us-east1") !== null)
@@ -2374,8 +2631,22 @@ StandInRoot {
             compare(root.navigations[0].params.online.host, "ann")
             // The page under the game, still on the room.
             compare(page.room.id, 11)
+            verify(!root.navigations[0].params.online.locked)
             keyClick(Qt.Key_Escape)
             compare(page.roomId, 11)
+            // The room with a password: Join says it is typed first, and
+            // joins it as one whose password is asked for (Root.qml).
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(page.lines[0].type, "join")
+            verify(findText(page, "It has a password: you type it first") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.game, "mslug")
+            compare(root.navigations[1].params.online.room, 14)
+            verify(root.navigations[1].params.online.locked)
+            keyClick(Qt.Key_Escape)
+            compare(page.roomId, 14)
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             // Not reached: why.
@@ -2441,7 +2712,8 @@ StandInRoot {
                                  { rom: "sf2", set: "sf2", players: 1, spectators: 0, minutes: minutes, joinable: true })
             }
             var mslug = lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                                  { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" })
+                                  { rom: "mslug", set: "mslug", password: true, connectable: false,
+                                    why: "Its host's connection takes no players" })
             var kart = lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
                                  { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })
             var page = open("Lobby.qml")
@@ -2454,7 +2726,7 @@ StandInRoot {
             // The second room opened, and down to how long ago it was hosted:
             // Join, Game, ROM, CRC, Core, RetroArch, System, Host, Country,
             // Connection, Password, Players, Spectators, Hosted.
-            tryVerify(function() { return findText(page, "It asks for a password") !== null }, 1000)
+            tryVerify(function() { return findText(page, "Its host's connection takes no players") !== null }, 1000)
             keyClick(Qt.Key_Down)
             verify(findText(page, "Select to join it") !== null)
             keyClick(Qt.Key_Return)
@@ -2763,6 +3035,239 @@ StandInRoot {
             compare(arcadeBackend.lanHosted, ["sf2", "sf2"])
             compare(arcadeBackend.hosted, [])
             compare(arcadeBackend.started, [])
+            compare(arcadeBackend.passwords, ["", "", "", ""])
+        }
+
+        // Whether anything on the screen shows this: a line drawn, not what
+        // a password's keyboard holds (its text).
+        function drawsText(item, text) {
+            if (item.objectName !== "passwordKeys" && item.text !== undefined && item.visible
+                    && String(item.text).indexOf(text) >= 0)
+                return true
+            for (var i = 0; i < item.children.length; i++) {
+                if (drawsText(item.children[i], text))
+                    return true
+            }
+            return false
+        }
+
+        // Hosting from a game's options: no password unless one is typed
+        // (Host Password: None), so hosting stays one select. Typed on the
+        // keyboard, a star for each letter, the options are back with Host
+        // Password: Set and the cursor on Host Online Game, and the game
+        // hosted takes it (Root.qml's netplayPassword), its page saying it
+        // goes with one. Back from the keys leaves it as it was; the options
+        // closed any other way forget it, and every game hosted asks again.
+        function test_hostPassword() {
+            arcadeBackend.hostable = ["pacman"]
+            arcadeBackend.lanHostable = ["pacman"]
+            var games = open("Games.qml")
+            // Pac-Man's options, in Favorites: Host Online Game first.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            verify(root.navigations[0].params.online.hosting)
+            compare(moduleRoot.netplayPassword, "")
+            // Host Password, the last of the options: the keyboard, empty.
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            var keys = findChild(games, "passwordKeys")
+            verify(keys !== null && keys.visible)
+            verify(keys.activeFocus)
+            compare(keys.text, "")
+            verify(keys.masked && keys.caseSensitive && keys.allowEmpty)
+            verify(findText(games, "Host Password", true) !== null)
+            verify(findText(games, "None lets anyone join", true) !== null)
+            keyClick("S")
+            keyClick("3")
+            keyClick("#")
+            verify(findText(games, "***", true) !== null)
+            verify(!drawsText(games, "S3#"))
+            keyClick(Qt.Key_Return)
+            verify(!keys.visible)
+            compare(keys.text, "")
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            // Back from the keys, opened on it: as it was, the cursor on
+            // Host Password; ▼ round to Host Online Game, which hosts with it.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            verify(keys.visible)
+            compare(keys.text, "S3#")
+            verify(findText(games, "***", true) !== null)
+            keyClick(Qt.Key_Escape)
+            verify(!keys.visible)
+            compare(keys.text, "")
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            verify(root.navigations[1].params.online.hosting)
+            verify(!root.navigations[1].params.online.lan)
+            compare(moduleRoot.netplayPassword, "S3#")
+            moduleRoot.netplayPassword = ""
+            // Typed, then the options closed by back: forgotten.
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            keyClick("x")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(findText(games, "Host Password: Set", true), null)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            // On the local network: typed, the cursor back on Host Online
+            // Game, then ▼ to Host LAN Game.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            keyClick("y")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Host Password: Set", true) !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 3)
+            verify(root.navigations[2].params.online.lan)
+            compare(moduleRoot.netplayPassword, "y")
+            // The game started with it, which the router then forgets, its
+            // page saying it goes with one.
+            var play = open("Play.qml", root.navigations[2].params)
+            verify(findText(play, "Hosting on this network with a password: others join from LAN Games") !== null)
+            tryCompare(play, "phase", "running", 3000)
+            compare(arcadeBackend.lanHosted, ["pacman"])
+            compare(arcadeBackend.passwords, ["y"])
+            compare(moduleRoot.netplayPassword, "")
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
+        }
+
+        // A room of Online Games' or LAN Games' with a password, on the
+        // Arcade screen: the lock at its row's end, the box saying it has
+        // one, the help line that it is typed as it is joined, and select
+        // joining it as one whose password is asked for (Root.qml); one
+        // without, no mark, and joined straight.
+        function test_screenLockedRooms_data() {
+            return [{ tag: "online", id: "online", lan: false }, { tag: "on the local network", id: "lan", lan: true }]
+        }
+        function test_screenLockedRooms(data) {
+            var room = function(id, title, host, more) {
+                return data.lan ? lanRoom(id, title, host, more)
+                                : lobbyRoom(id, "FinalBurn Neo", title, host, Object.assign({ joinable: true }, more))
+            }
+            var ann = room(11, "Street Fighter II", "ann", { rom: "sf2", set: "sf2" })
+            var bob = room(14, "Metal Slug", "bob", { rom: "mslug", set: "mslug", password: true })
+            var row = function(r) {
+                return { set: r.set, name: r.title + " (" + r.host + ")", favorite: false, room: r.id, host: r.host,
+                         lan: data.lan, detail: "Hosted by " + r.host, password: r.password, info: r }
+            }
+            arcadeBackend.filterList = [{ id: data.id, name: data.lan ? "LAN Games" : "Online Games",
+                                          sets: ["sf2", "mslug"], rows: [row(ann), row(bob)] }]
+                                       .concat(arcadeBackend.filterList)
+            moduleRoot.startFilter = data.id
+            var screen = openScreen()
+            compare(screen.current.room, 11)
+            compare(marks(screen), ["lock"])
+            compare(findText(screen, "It has a password"), null)
+            keyClick(Qt.Key_Down)
+            compare(screen.current.room, 14)
+            verify(findText(screen, "It has a password: select to type it and join") !== null)
+            var password = screen.roomLines.filter(function(line) { return line.label === "Password" })
+            compare(password.length, 1)
+            compare(password[0].value, "Yes")
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].params.game, "mslug")
+            compare(root.navigations[0].params.online.room, 14)
+            compare(root.navigations[0].params.online.lan, data.lan)
+            verify(root.navigations[0].params.online.locked)
+            keyClick(Qt.Key_Up)
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            compare(root.navigations.length, 2)
+            compare(root.navigations[1].params.online.room, 11)
+            verify(!root.navigations[1].params.online.locked)
+        }
+
+        // A room with a password joined (online.locked): its password asked
+        // for first, over the list, on the keyboard, a star for each letter
+        // and none of them shown; OK joins with it, which the router then
+        // forgets. A game whose host turned it away says so as it ends, and
+        // chosen again asks again, the keys empty; back from them joins
+        // nothing and leaves the list as it was, with its keys. Online with
+        // Start Info Screen on, and on the local network straight from the
+        // list.
+        function test_rootJoinPassword_data() {
+            return [{ tag: "online", lan: false, startInfo: true },
+                    { tag: "on the local network, from the list", lan: true, startInfo: false }]
+        }
+        function test_rootJoinPassword(data) {
+            var router = openRoot({ screen: "Arcade", start_info: data.startInfo })
+            var screen = shown(router)
+            var prompt = findChild(router, "joinPassword")
+            var game = { game: "mslug", title: "Metal Slug (bob)",
+                         online: { room: 14, host: "bob", lan: data.lan, locked: true } }
+            router.playGame(game)
+            verify(prompt.visible)
+            verify(router.gameUp)
+            var keys = findChild(prompt, "passwordKeys")
+            verify(keys.activeFocus)
+            verify(keys.masked && keys.caseSensitive && !keys.allowEmpty)
+            verify(findText(prompt, "Join bob's game") !== null)
+            verify(findText(prompt, "Password", true) !== null)
+            compare(arcadeBackend.joined.concat(arcadeBackend.lanJoined), [])
+            var typed = "Ab 1!"
+            for (var i = 0; i < typed.length; ++i)
+                keyClick(typed[i])
+            compare(keys.text, typed)
+            verify(findText(prompt, "*****", true) !== null)
+            verify(!drawsText(router, typed))
+            keyClick(Qt.Key_Return)
+            verify(!prompt.visible)
+            compare(keys.text, "")
+            if (data.startInfo) {
+                var play = shown(router)
+                compare(play.game, "mslug")
+                verify(findText(play, "Joining bob's game online with a password") !== null)
+                keyClick(Qt.Key_Space)
+                tryCompare(play, "phase", "running", 1000)
+            } else {
+                tryVerify(function() { return arcadeBackend.lanJoined.length === 1 })
+            }
+            compare(data.lan ? arcadeBackend.lanJoined : arcadeBackend.joined, [14])
+            compare(arcadeBackend.passwords, [typed])
+            compare(router.netplayPassword, "")
+            // Turned away by its host: why, as the game ends.
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "failed", "Could not join the game: Incorrect password\n"
+                                                + "The host didn't take the password: choose the game again to type it again")
+            tryVerify(function() {
+                return router.playing === null && !!shown(router)
+                       && findText(shown(router), "The host didn't take the password") !== null
+            }, 1000)
+            verify(findText(shown(router), "Could not join the game: Incorrect password") !== null)
+            keyClick(Qt.Key_Escape)
+            compare(shown(router), screen)
+            // Chosen again: asked again, nothing kept.
+            router.playGame(game)
+            verify(prompt.visible)
+            compare(keys.text, "")
+            keyClick("x")
+            // Back: nothing joined, the list as it was, with its keys.
+            keyClick(Qt.Key_Escape)
+            verify(!prompt.visible)
+            verify(!router.gameUp)
+            compare(keys.text, "")
+            compare(arcadeBackend.passwords, [typed])
+            compare(router.netplayPassword, "")
+            verify(screen.activeFocus)
+            compare(shown(router), screen)
+            compare(root.backs, 0)
         }
 
         // Where a player decides on a game over the local network, the
@@ -3626,6 +4131,67 @@ StandInRoot {
             compare(screen.currentSet, "sf2")
         }
 
+        // A recomp engine's game (CPS-2 Recomp's, SF3comp's, Spelunkomp's):
+        // its pad's Back and Start held to come back, a tap opening its menu
+        // (Linux); elsewhere pressed for its menu and Quit there; on the
+        // loading screen too. No credits go in, COIN buying none: its coins
+        // are its own.
+        function test_playRecomp_data() {
+            return [{ tag: "cps2recomp", name: "CPS-2 Recomp" }, { tag: "sf3comp", name: "SF3comp" },
+                    { tag: "spelunkomp", name: "Spelunkomp" }]
+        }
+        function test_playRecomp(data) {
+            moduleRoot.screen = "Arcade"
+            moduleRoot.credits = 2
+            arcadeBackend.engines = { sf2: data.tag }
+            var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            compare(play.wayBack, "hold")
+            verify(play.recompGame)
+            verify(findText(play, "Hold COIN + START to come back to OSD/OS") !== null)
+            verify(findText(play, "A tap opens the game's menu") !== null)
+            verify(findText(play, data.name + ": insert a coin in the game, or Free play in its menu") !== null)
+            verify(!play.takesCoin)
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 2)
+            keyClick(Qt.Key_Space)
+            var loading = findChild(play, "gameLoading")
+            verify(findText(loading, "Hold COIN + START to come back to OSD/OS\nA tap opens the game's menu\n"
+                                     + "Esc on a keyboard, and Quit there", true) !== null)
+            tryCompare(play, "phase", "running")
+            loader.source = ""
+            arcadeBackend.recompWay = "menu"
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            verify(findText(play, "Press COIN + START together") !== null)
+            verify(findText(play, "for the game's menu, and Quit there") !== null)
+            arcadeBackend.recompWay = "hold"
+            arcadeBackend.engines = {}
+            moduleRoot.credits = 0
+        }
+
+        // A game whose set its engine needs unpacked first (a .7z in
+        // SF3comp, the first time): the loading screen says so under
+        // LOADING... while it is, how to come back still under it, and no
+        // more once it is done.
+        function test_playPreparing() {
+            moduleRoot.screen = "Arcade"
+            arcadeBackend.engines = { sf2: "sf3comp" }
+            var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            var line = "Unpacking the set for SF3comp, the first time only"
+            keyClick(Qt.Key_Space)
+            tryCompare(play, "phase", "running")
+            var loading = findChild(play, "gameLoading")
+            compare(findText(loading, line, true), null)
+            arcadeBackend.preparing = line
+            verify(loading.visible)
+            verify(findText(loading, "Loading...", true) !== null)
+            verify(findText(loading, line, true) !== null)
+            verify(findText(loading, "Hold COIN + START to come back to OSD/OS", false) !== null)
+            arcadeBackend.preparing = ""
+            compare(findText(loading, line, true), null)
+            verify(loading.visible)
+            arcadeBackend.engines = {}
+        }
+
         // From the Arcade screen: the credits going in, COIN for another and
         // START to play at once; MAME given them, and they are spent.
         function test_playArcade() {
@@ -4100,6 +4666,7 @@ StandInRoot {
                     { tag: "screen adjustment", params: { adjustScreen: true }, own: true, file: "ArcadeScreen.qml" },
                     { tag: "mame", params: { mame: true }, own: false, file: "Mame.qml" },
                     { tag: "fbneo", params: { fbneo: true }, own: false, file: "Fbneo.qml" },
+                    { tag: "recomp", params: { recomp: "cps2recomp" }, own: false, file: "Recomp.qml" },
                     { tag: "account", params: { achievements: true }, own: false, file: "Account.qml" },
                     { tag: "pictures", params: { pictures: true }, own: false, file: "Pictures.qml" },
                     { tag: "check roms", params: { romCheck: true }, own: false, file: "RomCheck.qml" },
@@ -4190,7 +4757,8 @@ StandInRoot {
                           { rom: "sf2", set: "sf2", country: "es", coreVersion: "v1.0.0.03", joinable: true,
                             coreMatch: "same", retroarchMatch: "other", players: 1, minutes: 5 }),
                 lobbyRoom(14, "FinalBurn Neo", "Metal Slug", "bob",
-                          { rom: "mslug", set: "mslug", password: true, why: "It asks for a password" }),
+                          { rom: "mslug", set: "mslug", password: true, connectable: false,
+                            why: "Its host's connection takes no players" }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
                           { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })]
             arcadeBackend.setLobby({ state: "ready", problem: "", yourCore: "v1.0.0.03", yourCoreState: "read",
@@ -4242,10 +4810,11 @@ StandInRoot {
             compare(root.navigations[0].params.online.host, "ann")
             compare(screen.filterId, "lobby")
             compare(screen.lobbyRoom.id, 11)
-            // One with a password: its page, nothing to join.
+            // One with a password that can't be joined: its page, nothing
+            // to join.
             keyClick(Qt.Key_Down)
             compare(screen.lobbyRoom.id, 14)
-            verify(findText(screen, "It asks for a password") !== null)
+            verify(findText(screen, "Its host's connection takes no players") !== null)
             verify(findText(screen, ":DETAILS") !== null)
             compare(findText(screen, ":JOIN"), null)
             keyPress(Qt.Key_Return)

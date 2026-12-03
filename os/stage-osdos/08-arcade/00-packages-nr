@@ -11,3 +11,13 @@
 # os/build.sh skips it all with OSDOS_ARCADE=0; the module then says MAME is
 # not installed.
 mame mame-data retroarch
+# The Vulkan driver for CPS-2 Recomp's games, which the Arcade downloads from
+# their own release: they draw with SDL_GPU over Vulkan (else with SDL's
+# renderer over OpenGL ES), through OSD/OS's own SDL 3, which comes with the
+# app (scripts/build-sdl3.sh). Mesa's drivers, v3dv for a Pi 4's and a Pi 5's
+# GPU, with the Vulkan loader (libvulkan1), which they depend on. About 11 MB
+# to download and 71 MB installed (Debian trixie's arm64 package), and more
+# should what they depend on not be on the image yet (LLVM's library, which
+# Debian's Mesa for OpenGL ES, Qt's, depends on too). 00-run.sh checks that
+# v3dv is there.
+mesa-vulkan-drivers

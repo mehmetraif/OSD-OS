@@ -100,9 +100,10 @@ ChatGPT (OpenAI).
 The rest of the system comes from Debian's and Raspberry Pi's packages,
 installed unmodified from the Debian archive (https://deb.debian.org/debian)
 and the Raspberry Pi archive (https://archive.raspberrypi.com/debian): the
-Linux kernel, the firmware, Qt, SDL2, mpv and libmpv, FFmpeg, Chromium,
-Python and everything else. Each package keeps its own copyright and
-licence, in /usr/share/doc/<package>/copyright on the image, and the GNU
+Linux kernel, the firmware, Qt, SDL2, Mesa's graphics drivers (OpenGL ES and
+Vulkan), mpv and libmpv, FFmpeg, Chromium, Python and everything else. Each
+package keeps its own copyright and licence, in
+/usr/share/doc/<package>/copyright on the image, and the GNU
 licences many of them use are in /usr/share/common-licenses. Which
 packages, at which versions, the image says itself: `dpkg-query -W` on it.
 
@@ -142,6 +143,13 @@ the image.
   licence's full text is in /opt/osdos/share/osdos/fbneo/license.txt. No
   ROM images come with it.
 
+- CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp), the Arcade
+  module's third engine, by Tommy McLeroy and its contributors, under the
+  GNU General Public License, version 3 only, is not on the image: its
+  programs hold the games' translated code, and Settings → Arcade → CPS-2
+  Recomp downloads its project's release only when the user asks, with its
+  licence and notices beside it.
+
 - RetroArch (https://github.com/libretro/RetroArch), by libretro and its
   contributors, under the GNU General Public License, version 3: Debian's
   retroarch package, and /opt/osdos/lib/osdos/retroarch, which comes with
@@ -149,13 +157,46 @@ the image.
   built from libretro's source at the commit scripts/engines.env names in
   OSD/OS's source, by scripts/build-retroarch.sh there, with TLS. It is
   modified by OSD/OS: scripts/retroarch-fixes.patch there changes it before
-  the build, with fixes from RetroArch's and BearSSL's later commits and
-  the network gamepad bound to 127.0.0.1, and scripts/retroarch-stats.patch
+  the build, with fixes from RetroArch's and BearSSL's later commits, the
+  network gamepad bound to 127.0.0.1 and a game's password taken from its
+  configuration as it is joined, and scripts/retroarch-stats.patch
   after it adds the machine's state after the frame rate on the screen;
   each patch's header lists its changes.
   Its licence and those of the libraries built into it from its source
   (BearSSL, FLAC, rcheevos, SPIRV-Cross and others) are in
   /opt/osdos/share/osdos/retroarch/licenses.txt.
+
+- SDL 3, the Simple DirectMedia Layer (https://libsdl.org), by Sam
+  Lantinga and its contributors, under the zlib License, which follows:
+  /opt/osdos/lib/osdos/libSDL3.so.0, which comes with the app, so that
+  CPS-2 Recomp's games, which the Arcade downloads from their own release
+  and which are not on the image, draw on the console without a desktop.
+  It is built unchanged, with KMS/DRM, from SDL's release
+  (https://github.com/libsdl-org/SDL) of the version scripts/engines.env
+  names in OSD/OS's source, by scripts/build-sdl3.sh there. HIDAPI, by Alan
+  Ott (Signal 11 Software), and yuv2rgb, by Adrien Descamps, are built into
+  it from SDL's source, each under a BSD licence; the texts of all three are
+  in /opt/osdos/share/osdos/sdl3/licenses.txt and
+  /opt/osdos/share/osdos/assets/licenses/SDL3.txt.
+
+    Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+
+    This software is provided 'as-is', without any express or implied
+    warranty.  In no event will the authors be held liable for any damages
+    arising from the use of this software.
+
+    Permission is granted to anyone to use this software for any purpose,
+    including commercial applications, and to alter it and redistribute it
+    freely, subject to the following restrictions:
+
+    1. The origin of this software must not be misrepresented; you must not
+       claim that you wrote the original software. If you use this software
+       in a product, an acknowledgment in the product documentation would be
+       appreciated but is not required.
+    2. Altered source versions must be plainly marked as such, and must not
+       be misrepresented as being the original software.
+    3. This notice may not be removed or altered from any source
+       distribution.
 
 - Widevine (the libwidevinecdm0 package), Google's content decryption
   module, which the Netflix and Prime Video players need. It is installed

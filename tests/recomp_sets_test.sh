@@ -1,0 +1,200 @@
+#!/bin/bash
+# scripts/make-recomp-sets.py on made-up games (tests/data/recomp/games):
+# each game's set, parent and other regions' sets with their files' CRC-32,
+# its board, players, buttons and display; a game that reads two sets
+# together left out; and a set two games claim, a CRC that isn't one and a
+# version that isn't one refused. The same on SF3comp's and Spelunkomp's
+# layouts of game.cfg (tests/data/recomp/cps3 and cave: the CPS-3, the
+# CV1000, Cave's 68000 board, the PGM), games of two projects in one folder
+# refused; and each list the app ships of the release engines.env pins.
+#
+#   recomp_sets_test.sh <path to make-recomp-sets.py> <tests/data/recomp>
+set -euo pipefail
+
+script=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+data=$(cd "$2" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+check() {
+    local name=$1 expected=$2 actual=$3
+    if [ "$expected" == "$actual" ]; then
+        echo "PASS: $name"
+    else
+        echo "FAIL: $name"
+        diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+        failures=$((failures + 1))
+    fi
+}
+# What the file says, by a Python expression of it (d).
+say() {
+    python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$work/out.json" "$1"
+}
+
+said=$(python3 -I "$script" "$data/games" 2.1.0 "$work/out.json")
+check "the run says what it made" "$work/out.json: 2 games, 1 left out (pair)" "$said"
+check "the version" "2.1.0" "$(say 'd["version"]')"
+check "the games, by id" "['brawler', 'fighter']" "$(say '[g["id"] for g in d["games"]]')"
+check "pair left out, and why" "it reads tfightu and tpair2 together, which one set of the folder can't start" \
+      "$(say 'd["leftOut"]["pair"]')"
+fighter='[g for g in d["games"] if g["id"] == "fighter"][0]'
+brawler='[g for g in d["games"] if g["id"] == "brawler"][0]'
+check "its set, parent and name" "tfightu tfight Test Fighter (USA 990101) Test Fighter" \
+      "$(say "' '.join([$fighter[k] for k in ('set', 'parent', 'setName', 'name')])")"
+check "a CPS-2 board" "cps2" "$(say "$fighter['board']")"
+check "two players by default, its buttons and display" "2 ['Punch', 'Kick'] ['widescreen']" \
+      "$(say "' '.join(str($fighter[k]) for k in ('players', 'buttons', 'display'))")"
+check "the board's picture and rate" "{'width': 384, 'height': 224, 'refresh': 59.637405}" "$(say "$fighter['screen']")"
+check "its program's files, the CRCs in eight digits" \
+      "[['tfu.03', '0000abcd'], ['tfu.04', '12345678'], ['tf.05', '9abcdef0']]" \
+      "$(say "$fighter['files']['program']")"
+check "graphics: the base left out, joined files each by itself" \
+      "[['tf.13m', '11111111'], ['tf.15m', '22222222'], ['tf.17m', '33333333'], ['tf.19m', '44444444']]" \
+      "$(say "$fighter['files']['graphics']")"
+check "its key" "[['tfightu.key', '88888888']]" "$(say "$fighter['files']['key']")"
+check "the other regions' sets" "['tfight', 'tfightj']" "$(say "[o['set'] for o in $fighter['others']]")"
+check "an other set's program, a word's /be left out, and its key" \
+      "[['tfj.03', 'bbbb0001'], ['tfj.04', 'bbbb0002'], ['tf.05', '9abcdef0']] [['tfightj.key', 'bbbb0003']]" \
+      "$(say "str($fighter['others'][1]['program']) + ' ' + str($fighter['others'][1]['key'])")"
+check "a CPS-1 board, no key, its players" "cps1 [] 3 []" \
+      "$(say "' '.join(str(x) for x in ($brawler['board'], $brawler['files']['key'], $brawler['players'], $brawler['others']))")"
+
+# Refused: a set two games claim, a CRC that isn't one, no version; a
+# pre-release's version taken.
+mkdir -p "$work/twice"
+cp -r "$data/games/fighter" "$work/twice/"
+mkdir -p "$work/twice/again"
+sed -e 's/^id = fighter/id = again/' "$data/games/fighter/game.cfg" > "$work/twice/again/game.cfg"
+if out=$(python3 -I "$script" "$work/twice" 2.1.0 "$work/twice.json" 2>&1); then
+    check "a set two games claim" "refused" "made"
+else
+    check "a set two games claim" "the set tfightu is both again's and fighter's" "$out"
+fi
+mkdir -p "$work/badcrc/bad"
+sed -e 's/tfu.03:0000abcd/tfu.03:zz/' "$data/games/fighter/game.cfg" | sed -e 's/^id = fighter/id = bad/' \
+    > "$work/badcrc/bad/game.cfg"
+if python3 -I "$script" "$work/badcrc" 2.1.0 "$work/bad.json" > /dev/null 2>&1; then
+    check "a CRC that isn't one" "refused" "made"
+else
+    check "a CRC that isn't one" "refused" "refused"
+fi
+if python3 -I "$script" "$data/games" latest "$work/v.json" > /dev/null 2>&1; then
+    check "a version that isn't one" "refused" "made"
+else
+    check "a version that isn't one" "refused" "refused"
+fi
+if python3 -I "$script" "$data/games" 0.2.0-beta.2 "$work/beta.json" > /dev/null 2>&1; then
+    check "a pre-release's version" "0.2.0-beta.2" \
+          "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$work/beta.json")"
+else
+    check "a pre-release's version" "made" "refused"
+fi
+check "nothing written for a run refused" "no" "$([ -e "$work/twice.json" ] || [ -e "$work/bad.json" ] && echo yes || echo no)"
+check "CPS-2 Recomp's list says so" "The sets CPS-2 Recomp 2.1.0 plays" \
+      "$(python3 -I "$script" "$data/games" 2.1.0 "$work/out.json" > /dev/null && say 'd["about"].split(",")[0]')"
+
+# SF3comp's games (tests/data/recomp/cps3): a CPS-3's cartridge ROM and
+# SIMMs, the program SIMMs 1 and 2 and the graphics 3 to 6, no key, the
+# stages' other sets left out; the CPS-3's frame.
+said=$(python3 -I "$script" "$data/cps3" 0.2.0-beta.2 "$work/out.json")
+check "SF3comp: the run says what it made" "$work/out.json: 1 games, 0 left out (none)" "$said"
+check "SF3comp: its list says so" "The sets SF3comp 0.2.0-beta.2 plays" "$(say 'd["about"].split(",")[0]')"
+street='d["games"][0]'
+check "SF3comp: its set, parent and board" "street tstreet3 tstreet cps3" \
+      "$(say "' '.join($street[k] for k in ('id', 'set', 'parent', 'board'))")"
+check "SF3comp: the program, the cartridge's ROM and SIMMs 1 and 2" \
+      "[['tstreet3_nocd.29f400.u2', 'a0000001'], ['ts3-simm1.0', 'a0000011'], ['ts3-simm1.1', 'a0000012']]" \
+      "$(say "$street['files']['program']")"
+check "SF3comp: the graphics, SIMMs 3 to 6, the stages' sets left out" \
+      "[['ts3-simm3.0', 'a0000031'], ['ts3-simm3.1', 'a0000032'], ['ts3-simm4.0', 'a0000041']]" \
+      "$(say "$street['files']['graphics']")"
+check "SF3comp: no key, sound or samples of their own" "[] [] [] []" \
+      "$(say "' '.join(str(x) for x in ($street['files']['key'], $street['files']['sound_program'], $street['files']['samples'], $street['others']))")"
+check "SF3comp: the CPS-3's picture and rate, its display" \
+      "{'width': 384, 'height': 224, 'refresh': 59.599491} ['widescreen'] 2" \
+      "$(say "' '.join(str($street[k]) for k in ('screen', 'display', 'players'))")"
+
+# Spelunkomp's games (tests/data/recomp/cave): the CV1000, Cave's 68000
+# board and the PGM, files at offsets, turned screens, the EEPROM left out.
+said=$(python3 -I "$script" "$data/cave" 0.7.0-beta.1 "$work/out.json")
+check "Spelunkomp: the run says what it made" "$work/out.json: 3 games, 0 left out (none)" "$said"
+check "Spelunkomp: its list says so" "The sets Spelunkomp 0.7.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
+check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, shooter cv1000" \
+      "$(say "', '.join(g['id'] + ' ' + g['board'] for g in d['games'])")"
+shooter='[g for g in d["games"] if g["id"] == "shooter"][0]'
+bee='[g for g in d["games"] if g["id"] == "bee"][0]'
+pgm='[g for g in d["games"] if g["id"] == "pgmgame"][0]'
+check "Spelunkomp: a CV1000's program, its NAND flash, its sound ROMs" \
+      "[['tshoot_u4', 'b0000001']] [['tshoot_u2', 'b0000002']] [['u23', 'b0000003'], ['u24', 'b0000004']]" \
+      "$(say "' '.join(str($shooter['files'][k]) for k in ('program', 'graphics', 'samples'))")"
+check "Spelunkomp: a CV1000's frame, turned, its set its own parent" \
+      "{'width': 320, 'height': 240, 'refresh': 60.018379, 'rotate': 270} tshoot tshoot" \
+      "$(say "' '.join(str($shooter[k]) for k in ('screen', 'set', 'parent'))")"
+check "Spelunkomp: its buttons" "['Shot', 'Bomb', 'Full auto']" "$(say "$shooter['buttons']")"
+check "Spelunkomp: a 68000 board's programs, its layers' files, its Z80's and samples" \
+      "[['tb.u27', 'c0000001'], ['tb.u26', 'c0000002'], ['tb2.u1', 'c0000003']] [['tb.u50', 'c0000010'], ['tb.u51', 'c0000011'], ['tb.u60', 'c0000020'], ['tb.u62', 'c0000021'], ['tb.u65', 'c0000022']] [['tb.u9', 'c0000030']] [['tb.u48', 'c0000040'], ['tb.u47', 'c0000041']]" \
+      "$(say "' '.join(str($bee['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: no EEPROM file looked for" "no" \
+      "$(say "'yes' if any(f[0] == 'tbee_world.nv' for l in $bee['files'].values() for f in l) else 'no'")"
+check "Spelunkomp: a 68000 board's frame on its wider screen, its parent" \
+      "{'width': 384, 'height': 240, 'refresh': 57.444853, 'rotate': 90} tbeep" \
+      "$(say "str($bee['screen']) + ' ' + $bee['parent']")"
+check "Spelunkomp: a PGM's files, their offsets left out" \
+      "[['tpgm_bios.u37', 'd0000001'], ['tpgm.u45', 'd0000002'], ['tpgm_arm.bin', 'd0000003'], ['tpgm_defaults.nv', 'd0000004']] [['pgm_t01s.rom', 'd0000010'], ['tpgm.u19', 'd0000011'], ['tpgm.u7', 'd0000012'], ['tpgm.u1', 'd0000013']] [['pgm_m01s.rom', 'd0000020'], ['tpgm.u17', 'd0000021']]" \
+      "$(say "' '.join(str($pgm['files'][k]) for k in ('program', 'graphics', 'samples'))")"
+check "Spelunkomp: a PGM's frame, turned, the BIOS set its parent" \
+      "{'width': 448, 'height': 224, 'refresh': 59.185606, 'rotate': 270} pgm" \
+      "$(say "str($pgm['screen']) + ' ' + $pgm['parent']")"
+
+# Refused: games of two projects in one folder, and a board it doesn't know.
+mkdir -p "$work/mixed"
+cp -r "$data/games/fighter" "$data/cps3/street" "$work/mixed/"
+if out=$(python3 -I "$script" "$work/mixed" 2.1.0 "$work/mixed.json" 2>&1); then
+    check "games of two projects together" "refused" "made"
+else
+    check "games of two projects together" "$work/mixed has games of CPS-2 Recomp and SF3comp together, not one project's" "$out"
+fi
+mkdir -p "$work/board/odd"
+sed -e 's/^hardware = pgm/hardware = st0016/' -e 's/^id = pgmgame/id = odd/' "$data/cave/pgmgame/game.cfg" \
+    > "$work/board/odd/game.cfg"
+if out=$(python3 -I "$script" "$work/board" 0.7.0-beta.1 "$work/board.json" 2>&1); then
+    check "a board it doesn't know" "refused" "made"
+else
+    check "a board it doesn't know" "$work/board/odd/game.cfg: hardware 'st0016' is not a board this script knows" "$out"
+fi
+# A parent and its BIOS both named (Spelunkomp's toolkit takes a list): the
+# Arcade's check looks in one parent's archive, so the list isn't made.
+mkdir -p "$work/parents/bee"
+sed -e 's/^rom_parent = .*/rom_parent = tbeep cave/' "$data/cave/bee/game.cfg" > "$work/parents/bee/game.cfg"
+if out=$(python3 -I "$script" "$work/parents" 0.7.0-beta.1 "$work/parents.json" 2>&1); then
+    check "two parents named" "refused" "made"
+else
+    check "two parents named" "$work/parents/bee/game.cfg: rom_parent 'tbeep cave' is not one set's name" "$out"
+fi
+check "nothing written for those refused" "no" \
+      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] && echo yes || echo no)"
+
+# Each list the app ships is the one the script makes of its own project's
+# release: the version engines.env pins for it (each project of
+# modules/arcade/recomp-projects.json, by its "pins" prefix and "sets").
+here=$(dirname "$script")/..
+rows=$(python3 -I -c 'import json, sys
+for p in json.load(open(sys.argv[1]))["projects"]:
+    print(p["name"].replace(" ", "_"), p["pins"], p["sets"])' "$here/modules/arcade/recomp-projects.json")
+check "the projects with a list each" "CPS-2_Recomp CPS2RECOMP recomp-sets.json
+SF3comp SF3COMP sf3comp-sets.json
+Spelunkomp SPELUNKOMP spelunkomp-sets.json" "$rows"
+while read -r name pins sets; do
+    pinned=$(sed -n "s/^${pins}_VERSION=//p" "$here/scripts/engines.env")
+    check "${name//_/ }: the shipped list is of the pinned release" "$pinned" \
+          "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$here/modules/arcade/$sets")"
+    check "${name//_/ }: the shipped list says it is its" "The sets ${name//_/ } $pinned plays" \
+          "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["about"].split(",")[0])' "$here/modules/arcade/$sets")"
+done <<< "$rows"
+
+if [ "$failures" -gt 0 ]; then
+    echo "$failures failed"
+    exit 1
+fi
+echo "every check passed"

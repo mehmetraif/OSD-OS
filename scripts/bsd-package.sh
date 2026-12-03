@@ -4,7 +4,8 @@
 # install staged as it lies under /usr/local (DESTDIR=<root> cmake --install
 # build, with FinalBurn Neo's core beside it, scripts/build-fbneo.sh, and
 # OSD/OS's own for CV1000 games on the local network,
-# scripts/build-fbneo-lan.sh).
+# scripts/build-fbneo-lan.sh, and CPS-2 Recomp's game programs, with no game
+# code, in lib/osdos/cps2recomp/, scripts/build-cps2recomp.sh).
 #
 #   scripts/bsd-package.sh <root> <version> <folder>
 #
@@ -16,12 +17,14 @@
 # the package's own name, since pkg_add takes a package's name from its
 # file's and refuses one whose name inside differs, and an OpenBSD package's
 # version is the part of its name that starts with a digit. The packages it
-# depends on are the ones the program's own libraries come from, at the
+# depends on are the ones the program's own libraries come from, and CPS-2
+# Recomp's programs' where the package brings them (SDL 3 among them), at the
 # versions the system has where it is built (Qt keeps a program built with
-# one version working with the ones after), and two it uses without linking
+# one version working with the ones after), and those it uses without linking
 # them: mpv, which plays every video and whose libmpv Transparent Background
-# opens, and Qt's SVG module, whose plugin draws the icons. RetroArch and
-# MAME stay optional, as on every system: the app says how to install them
+# opens, Qt's SVG module, whose plugin draws the icons, and, with CPS-2
+# Recomp's programs, curl, which they ask its online service with. RetroArch
+# and MAME stay optional, as on every system: the app says how to install them
 # where they're needed.
 set -euo pipefail
 
@@ -33,6 +36,19 @@ prefix=/usr/local
 program=$root$prefix/bin/osdos
 [ -x "$program" ] || { echo "no program at $program" >&2; exit 1; }
 machine=$(uname -m)
+# CPS-2 Recomp's game programs, where the package brings them: their
+# sentence in the description, and the licences built into them besides
+# their own GPL v3 (FAAC's LGPL 2.1, and the BSD licence of MAME's cipher and
+# of ymfm).
+recomp=$root$prefix/lib/osdos/cps2recomp
+recomp_desc=""
+recomp_licenses=""
+if [ -d "$recomp" ]; then
+    recomp_desc="
+It also brings CPS-2 Recomp's game programs, built from its source with no
+game's code in them: they play a player's own sets in its interpreters."
+    recomp_licenses=', "LGPL21", "BSD3CLAUSE"'
+fi
 
 # 0.0.24 for v0.0.24, 0.0.24rc1 for v0.0.24-rc1 (both systems read the rc as
 # coming before the release), 0.0.0 for a build that isn't a release.
@@ -49,13 +65,17 @@ and arcade games through MAME or FinalBurn Neo with high scores,
 RetroAchievements and online play. This package brings FinalBurn Neo's
 libretro core, built from its source, and OSD/OS's own build of it for
 CV1000 games on the local network; RetroArch and MAME are the system's own
-packages.
+packages.$recomp_desc
 https://osdos.tv"
 
-# The libraries the program links, by their files (ldd's lines differ
-# between the two systems: the path is the field that is one).
+# The libraries the program and CPS-2 Recomp's programs link, by their
+# files (ldd's lines differ between the two systems: the path is the field
+# that is one).
 linked_libraries() {
-    ldd "$program" | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\/.*\.so/) print $i }' | sort -u
+    for file in "$program" "$recomp"/*; do
+        [ -f "$file" ] || continue
+        ldd "$file"
+    done | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\/.*\.so/) print $i }' | sort -u
 }
 
 # A JSON string's contents: backslashes and quotes escaped, lines joined
@@ -74,6 +94,7 @@ FreeBSD)
             [ -n "$name" ] && pkg query '%n %o %v' "$name"
         done
         pkg query '%n %o %v' mpv qt6-svg
+        if [ -d "$recomp" ]; then pkg query '%n %o %v' curl; fi
     )
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -83,7 +104,7 @@ FreeBSD)
         printf '  "comment": "%s",\n' "$(json "$comment")"
         printf '  "maintainer": "https://github.com/mehmetraif/OSD-OS",\n  "www": "https://osdos.tv",\n'
         printf '  "prefix": "%s",\n  "categories": ["multimedia", "games"],\n' "$prefix"
-        printf '  "licenselogic": "and",\n  "licenses": ["GPLv3", "FBNEO"],\n'
+        printf '  "licenselogic": "and",\n  "licenses": ["GPLv3", "FBNEO"%s],\n' "$recomp_licenses"
         printf '  "desc": "%s",\n' "$(json "$desc")"
         printf '  "deps": {\n'
         sort -u <<< "$packages" | awk 'NF == 3 { printf "%s    \"%s\": { \"origin\": \"%s\", \"version\": \"%s\" }", (n++ ? ",\n" : ""), $1, $2, $3 } END { printf "\n" }'
@@ -109,6 +130,7 @@ OpenBSD)
             pkg_info -qE "$library" 2>/dev/null | head -n 1 | sed -e 's/^.*: //' -e 's/ .*//' || true
         done
         pkg_info -q | grep -E '^(mpv|qt6-qtsvg)-[0-9]'
+        if [ -d "$recomp" ]; then pkg_info -q | grep -E '^curl-[0-9]'; fi
     )
     depends=()
     while read -r name; do

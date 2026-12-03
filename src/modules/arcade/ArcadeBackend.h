@@ -15,13 +15,16 @@
 #include <QUrl>
 #include <QVariant>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <tuple>
 #include <utility>
+#include <vector>
 #include "ArcadePictures.h"
 #include "Libretro.h"
 #include "Mame.h"
 #include "OwnMode.h"
+#include "Recomp.h"
 #include "RomCheck.h"
 
 class AppCore;
@@ -29,6 +32,7 @@ class ArcadeDb;
 class DisplayHandoff;
 class FbneoInstaller;
 class LanRooms;
+class PadHold;
 class ProgramInstaller;
 struct ProcessEnd;
 class RetroAchievements;
@@ -99,6 +103,10 @@ class ArcadeBackend : public QObject, private ArcadePictures::Catalog {
     // waits longer before MAME takes the screen, for how to come back to be
     // read.
     Q_PROPERTY(bool played READ played NOTIFY playedChanged)
+    // A recomp engine's game waiting on a copy of its set that its programs
+    // can read (recomp::makeCopy(), the first time a .7z set is played in
+    // SF3comp): the loading screen's line meanwhile; "" otherwise.
+    Q_PROPERTY(QString preparing READ preparing NOTIFY preparingChanged)
     // The RetroAchievements account RetroArch plays FinalBurn Neo's games under
     // (Online High Scores): RetroAchievementsAccount's user(), state() and
     // message().
@@ -313,20 +321,36 @@ public:
 
     // Starts a game in its engine (engineOf()), which has the screen until it
     // ends: finished(). credits: the coins MAME puts in as it starts (9 at
-    // most; FinalBurn Neo takes them from the coin button). False, with
+    // most; FinalBurn Neo takes them from the coin button; a recomp engine's
+    // games none, their coins going in in the game). False, with
     // lastError(), when it couldn't be started; nothing was.
     Q_INVOKABLE bool play(const QString &name, int credits = 0);
-    // The engine a game plays in: "fbneo", RetroArch with the FinalBurn Neo
-    // core, for a set FinalBurn Neo has, chosen in its options, or by itself
-    // (Auto) while Online High Scores, Online Play or LAN Play is on, which
-    // only it has, or with no MAME, and always for one MAME doesn't know
-    // (fbneoOnly()); else "mame".
+    // How a game in that engine is left, for the screens that say it
+    // ("mame", "fbneo", a recomp project's id): "together", Coin and Start
+    // pressed together at once (MAME's and RetroArch's own); "hold", held
+    // for two seconds, a tap opening the game's own menu (a recomp engine's
+    // on Linux, where OSD/OS reads the pads beside it: PadHold); "menu",
+    // from the game's menu's Quit, which the two open (a recomp engine's
+    // elsewhere).
+    Q_INVOKABLE QString wayBack(const QString &engine) const;
+    // The hold's watch, for a test's stand-in pad.
+    PadHold *padHold() const { return m_padHold; }
+    // The engine a game plays in: a recomp project's id ("cps2recomp", CPS-2
+    // Recomp) for a set it plays (recompPlays(): installed, one of its sets,
+    // its check passed), the one chosen in its options, else the first in
+    // the projects' order that plays it (Auto: recompFor()), unless MAME or
+    // FinalBurn Neo was chosen; "fbneo", RetroArch with the
+    // FinalBurn Neo core, for a set FinalBurn Neo has, chosen in its options,
+    // or by itself (Auto) while Online High Scores, Online Play or LAN Play
+    // is on, which only it has, or with no MAME, and always for one MAME
+    // doesn't know (fbneoOnly()); else "mame".
     QString engineOf(const QString &set) const;
     // A game's choices of engine, for its options: [{ id ("auto", "mame",
-    // "fbneo"), label, current }], Auto naming the one it picks. Only Auto
-    // and MAME for a set FinalBurn Neo hasn't, or without it; only Auto and
-    // FinalBurn Neo for one MAME doesn't know: with nothing to choose
-    // between, the game's options have no Engine.
+    // "fbneo", a recomp project's id), label, current }], Auto naming the one
+    // it picks. Only Auto and MAME for a set FinalBurn Neo hasn't, or without
+    // it; only Auto and FinalBurn Neo for one MAME doesn't know: with nothing
+    // to choose between, the game's options have no Engine. Each recomp
+    // engine for a set it plays, after them, in the projects' order.
     Q_INVOKABLE QVariantList engineChoices(const QString &set) const;
     Q_INVOKABLE void setEngine(const QString &set, const QString &engine);
     // A game's difficulty, for its options, where MAME plays it and its board
@@ -370,6 +394,28 @@ public:
     static QStringList setsOfFavoritesText(const QString &text);
     // RetroArch, the FinalBurn Neo core and its list of games are there.
     bool fbneoReady() const;
+    // The recomp engines (recomp::Project, modules/arcade/
+    // recomp-projects.json, read as the backend is made), in the file's
+    // order, which is Auto's among them.
+    QList<recomp::Project> recompProjects() const;
+    // The recomp project an engine's id names; nullptr for none (MAME,
+    // FinalBurn Neo, an engine no longer there).
+    const recomp::Project *recompProject(const QString &engine) const;
+    // A recomp engine plays the set: it is installed, the set is one of its
+    // games' (its own or another region's, its sets file), and the set's
+    // files passed its check (recomp::checkSet(), recompVerdict()).
+    bool recompPlays(const QString &engine, const QString &set) const;
+    // The first recomp engine, in the projects' order, that plays the set;
+    // "" for none.
+    QString recompFor(const QString &set) const;
+    // What an engine's check said of a set: nullptr for a set it doesn't
+    // know, one not checked yet, or with it not installed.
+    const recomp::Verdict *recompVerdict(const QString &engine, const QString &set) const;
+    // The list of the sets an engine plays, read once (its sets file beside
+    // recomp-projects.json, or an empty one where the app has none).
+    const recomp::Catalog &recompCatalog(const QString &engine) const;
+    // Its check of the folder's sets it knows: under way, as its page says.
+    bool recompChecking(const QString &engine) const;
     // A look at the games folder's names is under way (refresh()).
     bool looking() const { return m_looking; }
     // What was read no longer holds for a reason the folders' names wouldn't
@@ -384,9 +430,9 @@ public:
 
     // Online Play (Settings → Arcade → Online Play): the netplay lobby's
     // rooms (lobby.libretro.com) of the folder's games FinalBurn Neo plays,
-    // without a password, newest first: [{ id, set, title, host, country,
-    // info (the room as lobby() has it, matched against ours, for the
-    // Arcade screen's box) }].
+    // newest first: [{ id, set, title, host, country, password (it asks for
+    // one, typed as it is joined), info (the room as lobby() has it,
+    // matched against ours, for the Arcade screen's box) }].
     // refreshRooms() reads the lobby again, once at a time: roomsChanged(),
     // and the Online Games folder and filter listed again, once it has. It
     // reads our own RetroArch's and core's versions too, once for each
@@ -413,9 +459,13 @@ public:
     Q_INVOKABLE QVariantMap lobby() const;
     // A room joined, or a game hosted through the relay Settings chose, in
     // RetroArch with FinalBurn Neo, as play() starts a game: finished() when
-    // it ends; false, with lastError(), when it couldn't be started.
-    Q_INVOKABLE bool joinRoom(int id);
-    Q_INVOKABLE bool hostGame(const QString &set);
+    // it ends; false, with lastError(), when it couldn't be started. With a
+    // password (libretro::Launch::password, "" for none): the room's, as
+    // typed, or the one the game is hosted with. It goes to RetroArch in the
+    // game's config alone, kept nowhere else, and is never logged; one it
+    // can't take (libretro::passwordProblem()) starts nothing.
+    Q_INVOKABLE bool joinRoom(int id, const QString &password = QString());
+    Q_INVOKABLE bool hostGame(const QString &set, const QString &password = QString());
     // Whether a game can be hosted: Online Play on, FinalBurn Neo there, the
     // set its, a zip or a 7z, not found incomplete by Check ROMs, and this
     // machine's memory enough for RetroArch's states of it (setMemory(),
@@ -453,7 +503,7 @@ public:
     // LAN Play (Settings → Arcade → LAN Play): the games RetroArch hosts on
     // the local network, found by a query broadcast there that each host
     // answers (libretro::readLanAnswer()), of the folder's games FinalBurn
-    // Neo plays, without a password: [{ id, set, title, host, detail, info
+    // Neo plays: [{ id, set, title, host, detail, password, info
     // (what the host answered with, as lobby() has a room, matched against
     // ours, with address, the host's on this network, and file, the game's
     // in the folder: the Arcade screen's box) }], an
@@ -480,9 +530,9 @@ public:
     Q_INVOKABLE QVariantMap filterStatus(const QString &filter) const;
     // A room joined straight at its host, or a game hosted on the local
     // network alone (libretro::Launch::Netplay::LanHost), as play() starts a
-    // game.
-    Q_INVOKABLE bool joinLanRoom(int id);
-    Q_INVOKABLE bool hostLanGame(const QString &set);
+    // game, with a password as joinRoom() and hostGame() take one.
+    Q_INVOKABLE bool joinLanRoom(int id, const QString &password = QString());
+    Q_INVOKABLE bool hostLanGame(const QString &set, const QString &password = QString());
     // canHost() for LAN Play.
     Q_INVOKABLE bool canHostLan(const QString &set) const;
     // The one line of advice Host LAN Game gives on this machine, or "" for
@@ -586,6 +636,57 @@ public:
     // Where downloadMame() takes MAME's archive from: mamedev's release, on
     // a machine it is built for; or a stand-in's (a test's), on any.
     void setMameArchive(const QUrl &url) { m_mameArchive = url; }
+
+    // Settings → Arcade → a recomp engine's page (Recomp.qml, opened with
+    // its project's id), by its id: { name (its project's, "CPS-2 Recomp"),
+    // about, license and size (its page's words), repo (its GitHub
+    // repository), offered (its project has a release for this system and
+    // engines.env a SHA-256 for its archive, or OSD/OS's package brings its
+    // programs; and the app has its list of sets: recompOffered()), why
+    // (it isn't: the BSDs without the package's programs, another
+    // processor, a release without this system's archive), packaged (its
+    // programs are the package's own build, recomp::packagedFolder():
+    // nothing to download or remove), installed (its programs are in
+    // <data>/arcade/<its id>, or the package's), folder, version (the one
+    // installed, as its SOURCE.txt says; "" where it doesn't), pinned (the
+    // one downloadRecomp() fetches, engines.env's), canDownload (offered,
+    // not the package's, and this build unpacks its archive: minizip and
+    // zlib), archive (its file's name), games (the folder's sets it plays,
+    // their check passed), failed (those of its sets whose check didn't),
+    // checking (the check under way), downloading, progress (0-100),
+    // message (why its download or removal failed, "" for none), removing };
+    // none for an id no project has. recompChanged() and
+    // recompProgressChanged() say it has changed.
+    Q_INVOKABLE QVariantMap recompInfo(const QString &engine) const;
+    // Downloads a recomp engine's release for this system, the version
+    // engines.env pins, checked against its SHA-256, into <data>/arcade/
+    // <its id> (ProgramInstaller::recomp()), over one downloaded before,
+    // whose user folder and portable.txt stay; only when the user asks,
+    // never by itself. recompProgressChanged() as it goes, recompChanged()
+    // as it starts and ends, and the games read again once it is in: the
+    // engine is in use at once. Not beside a game of its own, nor where the
+    // package brings its programs.
+    Q_INVOKABLE void downloadRecomp(const QString &engine);
+    // Its folder taken away whole, its programs, settings and saves (off
+    // the app's thread, recompChanged() as it starts and ends), and the
+    // games read again: nothing of the engine is offered after, the other
+    // engines' as they were. Not beside a game of its own, nor its download,
+    // nor the package's programs.
+    Q_INVOKABLE void removeRecomp(const QString &engine);
+    // Its programs are there: the package's own (recomp::packagedFolder(),
+    // a program there for a game of its list), else a download's
+    // (recomp::launcherPath()), looked for with the others: programs().
+    bool recompInstalled(const QString &engine) const;
+    // The system the recomp engines' releases are chosen for: this
+    // machine's, or a test's (recomp::systemOf()'s os and arch).
+    void setRecompSystem(const QString &os, const QString &arch);
+    // Where downloadRecomp() takes an engine's archive from and the SHA-256
+    // it is checked against: its project's release; or a stand-in's (a
+    // test's).
+    void setRecompArchive(const QString &engine, const QUrl &url, const QString &sha256);
+    // What the screens call an engine: "MAME", "FinalBurn Neo", a recomp
+    // project's name ("CPS-2 Recomp"); "" for none.
+    Q_INVOKABLE QString engineName(const QString &engine) const;
     Q_INVOKABLE QString lastError() const { return m_lastError; }
     // What MAME printed in the last game's run.
     Q_INVOKABLE QString output() const;
@@ -657,6 +758,7 @@ public:
     QString problem() const { return m_problem; }
     bool    folderReadable() const { return m_folderReadable; }
     bool    played() const { return m_played; }
+    QString preparing() const { return m_preparing; }
     QString achievementsUser() const;
     QString achievementsState() const;
     QString achievementsMessage() const;
@@ -697,6 +799,7 @@ signals:
     // isn't as it was, or Menu Filters has changed.
     void gamesChanged();
     void runningChanged();
+    void preparingChanged();
     // A look at the games folder found it as it was last read (refresh()).
     void lookedAtNames();
     void scanningChanged();
@@ -721,6 +824,10 @@ signals:
     // MAME's page the same way (mameInfo(), downloadMame()).
     void mameChanged();
     void mameProgressChanged();
+    // The recomp engines' pages, any of them (recompInfo(),
+    // downloadRecomp(), removeRecomp()).
+    void recompChanged();
+    void recompProgressChanged();
     // reason: "ok", "failed", "stopped" or "failed_to_start" (ScriptLauncher's);
     // notice: what to tell the player, else "": why it isn't "ok", and after
     // any end the Pi short of power or throttled during it (GameSystem).
@@ -733,6 +840,10 @@ private:
     // looked for anew).
     struct Programs {
         QString mame, retroarch, core;
+        // The recomp engines installed, by id: the download's launcher, or
+        // the package's folder of programs; those of the package's.
+        QHash<QString, QString> recomp;
+        QSet<QString> recompPackaged;
         QString snapFolder;
         bool snapWritable = false;
         QElapsedTimer looked;
@@ -958,13 +1069,48 @@ private:
     QStringList connectorModes() const;
     bool mameVsync() const;
     // Emulator Video → Game's Own Mode: the video mode a game is started on
-    // in that engine ("MAME", "FinalBurn Neo"), made from its lines and
-    // refresh rate within the monitor's ranges (mame::ownModeFor()); none
-    // with the setting off, where it can do nothing (ownModeUnavailable()),
-    // and for a game that gets none. With the setting on, the log has one
-    // line for each game started: the mode asked for and what it was made
-    // from, or why there is none.
-    std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine) const;
+    // in that engine ("MAME", "FinalBurn Neo", a recomp project's name), made
+    // from its lines and refresh rate within the monitor's ranges
+    // (mame::ownModeFor()), figures' where given (a recomp engine's, its
+    // program's own picture and rate), else ownModeFigures()'s; none with the setting off, where it
+    // can do nothing (ownModeUnavailable()), and for a game that gets none.
+    // With the setting on, the log has one line for each game started: the
+    // mode asked for and what it was made from, or why there is none.
+    std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
+                                              const std::optional<mame::Machine> &figures = std::nullopt) const;
+    // A game started in a recomp engine (play() hands it here): its
+    // program (recompProgram(), by the game's id) with its project's
+    // ROM option (--rom) and the set's file, its options for what it keeps
+    // (recomp::dataArguments(), their folders made first) and --fullscreen,
+    // in its folder, the pads' environment and OSD/OS's SDL 3 on a console
+    // (recompsdl::consoleEnvironment()),
+    // through the module's ScriptLauncher as a takeover, as MAME is
+    // (DisplayHandoff on a Pi's console), on the game's own mode where
+    // Game's Own Mode gives one, the hold watched (PadHold) while it runs.
+    // A set its programs can't read as it is (Verdict::copy) plays from its
+    // copy (recomp::copyPath()), made first off the app's thread where it
+    // isn't current: play() answers at once, the loading screen saying why
+    // it waits (preparing), and the game starts once the copy is made, or
+    // ends as failed_to_start, as a join waiting for its ports does.
+    struct RecompEngine;
+    bool playRecomp(const QString &name, const RecompEngine &engine);
+    // The game's program, the engine there and not being replaced, the set
+    // still in the folder; "" with m_lastError saying why not.
+    QString recompReady(const QString &name, const RecompEngine &engine);
+    // The program started on rom (the set's file, or its copy).
+    bool startRecomp(const QString &name, const RecompEngine &engine, const QString &program, const QString &rom);
+    // The game waiting on its set's copy, and its engine.
+    struct PendingCopy {
+        QString game;
+        QString engine;
+    };
+    std::optional<PendingCopy> m_pendingCopy;
+    QString m_preparing;
+    // A game of the engine playing, or waiting on its copy: its programs
+    // and its copies are not to be replaced or taken away.
+    bool recompBusy(const QString &id) const;
+    // What a recomp game's end says, from its exit code and output.
+    QString recompNotice(const RecompEngine &engine, int exitCode, const QString &reason) const;
     // A set's figures for it: MAME's of the set; for a set MAME doesn't
     // know, FinalBurn Neo's list's size with its parent's refresh rate where
     // MAME knows the parent at that size (a hack or a later version of a
@@ -1009,11 +1155,12 @@ private:
     // they press COIN or START; on FinalBurn Neo's own core one port a
     // machine, its player 1's. A machine joining plays on the layout its host
     // said (libretro::Launch::layout; a host chooses its own by its players,
-    // libretro::hostLayout()).
+    // libretro::hostLayout()). Over the network, password is the game's
+    // (libretro::Launch::password).
     bool playFbneo(const QString &name, libretro::Launch::Netplay netplay = libretro::Launch::Netplay::None,
                    const QString &joinAddress = QString(), int portsFrom = -1, int portsGiven = 0,
                    libretro::Launch::Layout layout = libretro::Launch::Layout::Classic, bool lanCore = false,
-                   int credits = 0);
+                   int credits = 0, const QString &password = QString());
     // Whether set is hosted on the local network on OSD/OS's LAN core
     // (libretro::lanCorePath()): every game where there is one, and a CV1000
     // game always (none there, it can't be hosted).
@@ -1066,6 +1213,9 @@ private:
         QString host;
         // Hosted with OSD/OS's LAN core (libretro::kLanCoreName).
         bool lanCore = false;
+        // The room's password as typed, "" for none: in memory alone, while
+        // the host's OSD/OS is asked.
+        QString password;
     };
     // layout: the host's, as it said before the ports (Classic for none).
     void startPendingJoin(const std::optional<libretro::PortRange> &ports, libretro::Launch::Layout layout);
@@ -1257,6 +1407,70 @@ private:
     ProgramInstaller *m_retroarchInstaller = nullptr;
     ProgramInstaller *m_mameInstaller = nullptr;
     QUrl m_mameArchive;   // setMameArchive()
+    // A recomp engine: its project, its download, a test's archive
+    // (setRecompArchive()), its removal under way and why either failed;
+    // its list of sets (recompCatalog()), and its check of the folder's
+    // sets: what it said of each, by set (kept in recomp-<id>-check.json,
+    // as it holds while the set's archives are as they were), the check
+    // under way, and another wanted once it ends.
+    struct RecompEngine {
+        recomp::Project project;
+        ProgramInstaller *installer = nullptr;
+        QUrl archive;
+        QString sha256;
+        bool removing = false;
+        QString message;
+        mutable std::optional<recomp::Catalog> catalog;
+        QHash<QString, recomp::Verdict> verdicts;
+        bool verdictsLoaded = false;
+        bool checking = false;
+        bool checkAgain = false;
+    };
+    // The engines, in recomp-projects.json's order, and the system their
+    // releases are for (setRecompSystem()).
+    std::vector<std::unique_ptr<RecompEngine>> m_recomps;
+    QString m_recompOs;
+    QString m_recompArch;
+    // The engine of that id; nullptr for none.
+    RecompEngine *recompOf(const QString &engine) const;
+    // Coin and Start held during a recomp game (PadHold), and the game
+    // asked to end for it: its end is the player's, not a stop.
+    PadHold *m_padHold = nullptr;
+    bool m_recompLeaving = false;
+    // The folder's sets each engine knows checked, off the app's thread:
+    // those whose archives are as they were at the last check keep what it
+    // said (the file read once, as the first check starts); every other
+    // read for its files' CRC-32s. Started as the folder has been read and
+    // as an engine is installed; with one not installed, what it said is
+    // forgotten.
+    void startRecompChecks();
+    void startRecompCheck(RecompEngine &engine);
+    QString recompCheckFile(const RecompEngine &engine) const {
+        return m_home + QStringLiteral("/recomp-") + engine.project.id + QStringLiteral("-check.json");
+    }
+    // The system's release as setRecompSystem() has it ("" for none).
+    QString recompSystem() const;
+    // An engine's download's folder: <data>/arcade/<its id>.
+    QString recompFolder(const RecompEngine &engine) const;
+    // The package's own programs of it, where it brings them: their folder
+    // (recomp::packagedFolder() under libretro::packageLibraryFolder()),
+    // holding the program of one of its list's games at least; "" where it
+    // doesn't. Looked at with the programs (programs().recompPackaged).
+    QString recompPackagedFolder(const RecompEngine &engine) const;
+    // The folder its programs are started in, and a game's program, by its
+    // id: the package's, else the download's for this system.
+    QString recompProgramsFolder(const RecompEngine &engine) const;
+    QString recompProgram(const RecompEngine &engine, const QString &id) const;
+    // The list of the sets it plays: its sets file beside the app's
+    // modules/arcade/recomp-projects.json.
+    QString recompCatalogPath(const RecompEngine &engine) const;
+    // Whether its release can be downloaded here: one for this system with
+    // engines.env's SHA-256 for its archive, and the list of its sets with
+    // the app (an app without it, as a test's, has none of it).
+    bool recompDownloadable(const RecompEngine &engine) const;
+    // Whether it is offered here: downloadable, or its programs the
+    // package's (with the list of its sets).
+    bool recompOffered(const RecompEngine &engine) const;
     RetroAchievements *m_retroAchievements = nullptr;
     // madeSets(), by filter, made again once gamesChanged() or invalidate()
     // says the filters may hold other games.
@@ -1390,10 +1604,11 @@ private:
     bool    m_folderReadable = true;
     QString m_lastError;
     QString m_playing;
-    QString m_playingEngine;      // "mame" or "fbneo"
+    QString m_playingEngine;      // "mame", "fbneo" or a recomp project's id
     libretro::Launch::Netplay m_playingNetplay = libretro::Launch::Netplay::None;   // FinalBurn Neo's, hosted or joined
     libretro::Launch::LanSync m_playingLanSync = libretro::Launch::LanSync::Follow;  // and how, and through which relay
     QString m_playingRelay;
+    bool    m_playingPassword = false;   // with a password (never the password itself)
     // Over the network, RetroArch's log read as it grows (watchNetplay()):
     // how far, the line cut off at its end, and what its lines so far say.
     QTimer     *m_netplayWatch = nullptr;

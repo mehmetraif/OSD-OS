@@ -27,6 +27,7 @@ on:
       - 'os/stage-osdos/03-boot/files/**'
       - 'os/stage-osdos/05-media/**'
       - 'os/stage-osdos/06-youtube/**'
+      - 'os/stage-osdos/08-arcade/00-packages-nr'
       - 'thirdparty/**'
       - 'cmake/**'
       - 'CMakeLists.txt'

@@ -1,0 +1,43 @@
+#pragma once
+#include <QList>
+#include <QString>
+#include <QStringList>
+#include <functional>
+
+// A zip archive's files, with minizip (OSDOS_MINIZIP, as the High Scores
+// module and FinalBurn Neo's download have it): what the recomp engines' Windows
+// and macOS releases come as (ProgramInstaller), and the table of an arcade
+// set's zip read for its files' names and CRC-32s (recomp::checkSet()).
+// Regular files and folders; a symbolic link is skipped, as is an entry
+// whose name sevenzip::safeRelativePath() refuses. A file's executable bits
+// are kept where the archive was made on a Unix system (a Mac's ditto, zip
+// on Linux), whose mode it carries. Without minizip, each says the build
+// can't read one.
+namespace zipfiles {
+
+// The entries' names as the archive gives them, a folder's with "/" after
+// it; empty, with why in error where given, for a file that isn't a zip.
+QStringList list(const QString &archive, QString *error = nullptr);
+
+// A file of the archive as its table gives it: its name, size and CRC-32.
+struct Entry {
+    QString name;
+    qint64 size = 0;
+    quint32 crc = 0;
+};
+// The archive's files, not its folders, as its table gives them, nothing
+// inflated. Empty, with why in error where given, for one that can't be read.
+QList<Entry> entries(const QString &archive, QString *error = nullptr);
+
+// Every file and folder of the archive under folder (made where it isn't
+// there), a file already there written over. "" once all are written, else
+// why not, what was written left where it is. The archive is refused before
+// anything is written when its files together are more than mostTotalBytes,
+// as its table says, and a file that turns out bigger than its table said
+// stops it. progress, where given, is called as each file is written, with
+// the bytes written so far and the whole; false from it stops the
+// extraction ("Stopped").
+QString extract(const QString &archive, const QString &folder, qint64 mostTotalBytes,
+                const std::function<bool(qint64 written, qint64 total)> &progress = {});
+
+} // namespace zipfiles

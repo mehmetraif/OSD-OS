@@ -5,6 +5,9 @@
 #include <QUrl>
 
 class QNetworkAccessManager;
+namespace recomp {
+struct Project;
+}
 
 // What Settings → Arcade's downloads share (FbneoInstaller, ProgramInstaller):
 // one at a time (running()), its progress from 0 to 100, and finished() once
@@ -40,18 +43,23 @@ private:
     bool m_running = false;
 };
 
-// A program for Windows, where no package manager brings it, downloaded as
-// a 7z archive and unpacked into <data>/arcade: RetroArch (Settings → Arcade
-// → FinalBurn Neo), from libretro's build server, and MAME (Settings → Arcade
-// → MAME), from mamedev's releases on GitHub, a self-extracting archive. Each
-// is the version every OSD/OS machine plays with (scripts/engines.env): the
+// A program no package manager brings, downloaded as an archive and
+// unpacked into <data>/arcade: on Windows RetroArch (Settings → Arcade →
+// FinalBurn Neo), from libretro's build server, and MAME (Settings → Arcade
+// → MAME), from mamedev's releases on GitHub, a self-extracting archive, each
+// the version every OSD/OS machine plays with (scripts/engines.env): the
 // OSD/OS image's, Debian trixie's, so that a PC plays with a Pi on the same
-// programs: the same sets, and the same RetroArch over the network. The
-// archive is downloaded as a .part file and unpacked beside it (SevenZip),
-// and the folder the program came out in is moved into place once it is
-// whole, over one downloaded before. Nothing is in place before all of it is.
-// The archive is checked against its SHA-256 (scripts/engines.env) before
-// any of it is unpacked, where one is known.
+// programs: the same sets, and the same RetroArch over the network. And on
+// every system its releases are for, each recomp engine (Settings → Arcade →
+// CPS-2 Recomp, SF3comp, Spelunkomp), from its project's release that
+// engines.env pins, a .tar.gz
+// for Linux and a zip for Windows and macOS. The archive is downloaded as a
+// .part file and unpacked beside it (SevenZip, TarGz or ZipFiles, by its
+// name's ending), and the folder the program came out in is moved into place
+// once it is whole, over one downloaded before, what of the folder before is
+// the user's (Source::keep) carried into it. Nothing is in place before all
+// of it is. The archive is checked against its SHA-256 (scripts/engines.env)
+// before any of it is unpacked, where one is known.
 class ProgramInstaller : public Installer {
     Q_OBJECT
 public:
@@ -64,14 +72,35 @@ public:
         // anything of it is unpacked; "" when none is known (not checked,
         // and logged).
         QString sha256;
-        // What the archive must hold, at its top or one folder down.
+        // What the archive must hold, at its top or one folder down: a
+        // file's name, or a path to it ("CPS-2 Recomp.app/Contents/MacOS/
+        // cps2recomp-launcher"). The folder it is under is what goes into
+        // place (the archive's top for one at its top).
         QString program;
         // The folder it ends up as: <data>/arcade/retroarch/RetroArch-Win64.
         QString target;
+        // What of the folder before, by name at its top, is carried into
+        // the new one rather than going with it, where the new one hasn't
+        // its own: the user's things kept there (a recomp engine's user
+        // folder and portable.txt). None for RetroArch and MAME, whose folder
+        // is replaced whole.
+        QStringList keep;
+        // Empty files made at the new folder's top where there are none: a
+        // recomp engine's portable.txt, which keeps its settings and saves
+        // in that folder.
+        QStringList touch;
+        // The most the archive may be (0: 512 MB).
+        qint64 archiveMaxBytes = 0;
     };
     // libretro's RetroArch and mamedev's MAME, for a 64-bit Windows.
     static Source retroarch(const QString &dataRoot);
     static Source mame(const QString &dataRoot);
+    // A recomp engine's release for a system (recomp::systemOf():
+    // "linux-arm64", "linux-x86_64", "windows-x64", "macos"; "" for one it
+    // has none for, which isn't available, nor is one engines.env pins no
+    // SHA-256 for), into <data>/arcade/<its id> (CPS-2 Recomp's:
+    // <data>/arcade/cps2recomp).
+    static Source recomp(const recomp::Project &project, const QString &dataRoot, const QString &system);
     // The name of the 64-bit Windows build in mamedev's release of a
     // version: mame0276b_64bit.exe up to 0.280, mame0281b_x64.exe from 0.281.
     static QString mameWindowsFile(const QString &version);
@@ -89,7 +118,8 @@ private:
     // Hundreds of megabytes on the disk.
     void removeParts() override;
     // The archive as it downloads, and the folder it is unpacked in, both
-    // beside the folder it ends up as.
+    // beside the folder it ends up as: <target>.7z.part (.tar.gz.part,
+    // .zip.part for those) and <target>.part.
     QString archivePart() const;
     QString unpackFolder() const;
 

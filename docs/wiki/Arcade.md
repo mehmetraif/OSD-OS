@@ -412,6 +412,8 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back.
 
+A recomp engine's game ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)) opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which.
+
 MAME's own menu is **Tab** on a keyboard, or the controller's guide button: **MODE** on the JAMMA board.
 
 A game that couldn't start, or that MAME ended with an error, shows what went wrong and MAME's last lines ([Troubleshooting](#troubleshooting)).
@@ -535,6 +537,60 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - A RetroArch installed elsewhere (a `RetroArch` folder beside OSD/OS, `C:\RetroArch-Win64`, Program Files, Steam's) has no such row.
 - Its own messages: `buildbot.libretro.com answered 404`, `The download has no retroarch.exe`.
 
+## CPS-2 Recomp
+
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 33 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+
+**Installing it**
+
+- On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
+- The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its games' settings and saves, in `user/` in its folder, stay.
+- **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
+- On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
+
+**Its games**
+
+- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them.
+- A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
+- A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.
+- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept.
+- The Arcade screen has a **CPS-2 Recomp** filter, and the original screen a folder, of the games it plays. Menu Filters and Start Filter offer it.
+- Vampire Savior's definitive edition, whose program reads two sets at once, isn't offered.
+
+**Playing**
+
+- The game starts full screen. Insert a coin in the game with COIN, or set Free play in its menu: credits bought on the Arcade screen and **Play Mode** don't reach it.
+- **Coin and Start together** open its menu: its training mode, every option, and **Quit game**. On Linux, the OSD/OS image too, **hold** them **for two seconds** to come back to the Arcade; on Windows, macOS and the BSDs, choose **Quit game** there. **Esc** on a keyboard opens its menu too.
+- Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
+- On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
+- Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
+- **Online Play** and **LAN Play** play a game in FinalBurn Neo whatever its **Engine** says ([Playing together](#playing-together)).
+
+### On FreeBSD and OpenBSD
+
+CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, more slowly than the release programs do elsewhere, and without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
+
+## SF3comp
+
+[SF3comp](https://github.com/tmcleroy/sf3comp), by Tommy McLeroy, plays Capcom's three Street Fighter III games on the CPS-3 as native programs, with a training mode, widescreen and its own menu. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is: it is downloaded, checked, chosen, played and left the same way, with a page, a filter and a folder of its own, except for the following.
+
+- It has releases for Linux on a PC (x86_64), 64-bit Windows and macOS: **Settings → Arcade → SF3comp → Download**, some 200 MB, into `arcade/sf3comp`. There is none for Linux on arm64, so the row is dimmed on a Raspberry Pi, and on FreeBSD and OpenBSD.
+- Its five sets are the CPS-3's no-CD sets: `sfiiin` (New Generation), `sfiii2n` (2nd Impact), `sfiii3nr1` and `sfiii3n` (3rd Strike, 990512 and 990608) and `sfiii4n` (3rd Strike's 4rd Arrange Edition). Each needs its parent's zip beside it (`sfiii`, `sfiii2`, `sfiii3`).
+- The version OSD/OS pins reads a set's zip or folder, but no `.7z`. A `.7z` set plays all the same: the first time it is played, OSD/OS unpacks its files into a folder of `arcade/sf3comp/sets` and gives SF3comp that folder. The loading screen says so meanwhile, which takes a moment. The copy is used from then on and made again only when the set changes. It goes once its set has left the games folder, and **Remove** takes them all away.
+- 3rd Strike uses New Generation's and 2nd Impact's sets, where it finds them beside its own, for its definitive version's stages. Played from a copy, it finds only their copies there. Keep 3rd Strike as a zip beside their zips to have those stages.
+- [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.60 Hz.
+- The version OSD/OS pins is one of its pre-releases (`0.2.0-beta.2`), and newer pre-releases are taken as releases would be.
+
+## Spelunkomp
+
+[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays Cave's shooting games as native programs, with the boards' own slowdown, training tools and its own menu: 26 games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...) and IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+
+- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, some 260 MB, into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
+- Each version of a game is a set and a program of its own (DoDonPachi Dai-Fukkatsu 1.0 and 1.5, Mushihimesama Futari 1.0 and 1.5...), 33 in all. A clone's set needs its parent's zip beside it, and DoDonPachi II's the PGM BIOS, `pgm.zip`. DoDonPachi Dai-Ou-Jou Blue Label (`ddpdojblue`), a set MAME doesn't know, isn't listed.
+- Most of its games are vertical, so [a game's own video mode](#a-games-own-video-mode) is for its horizontal ones (Akai Katana, Deathsmiles, Deathsmiles MegaBlack Label): the CV1000's 240 lines at 60.02 Hz.
+- Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next.
+- The version OSD/OS pins is one of its pre-releases (`0.7.0-beta.1`), and newer pre-releases are taken as releases would be.
+
 ## Playing together
 
 **Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).
@@ -543,7 +599,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - **Online Play**: through RetroArch's lobby and a relay.
 - **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host. **Host LAN Game** and **Host Online Game** host one.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
-- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says.
+- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, a recomp engine's game too ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)).
 
 ## The picture and the sound
 
@@ -698,6 +754,9 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/badges/` | The achievements' badges, when the games folder's `snap` can't be written |
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
+| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences, and `user/` with each game's settings and saves. Remove takes it all away |
+| `arcade/sf3comp/`, `arcade/spelunkomp/` | [SF3comp](#sf3comp) and [Spelunkomp](#spelunkomp), once downloaded, as CPS-2 Recomp's; SF3comp's `sets/` holds the files of the `.7z` sets it has played. Remove takes each away |
+| `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |
 | `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets |

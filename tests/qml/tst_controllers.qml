@@ -18,9 +18,16 @@ import "../../views/Components/ArcadePanelArt.js" as Art
 // a line from a list or a press, Set One by One with the joystick a step
 // back and no button, its summary saved, done again or dropped, the control
 // panel drawn beside them), and CabinetLock.qml's wait for the unlock
-// buttons.
+// buttons; and the pages for a JAMMA board's buttons on each JAMMA preset's
+// screen, upright and turned, in each Menu Layout, inside its frame.
 StandInRoot {
     id: root
+    // The app's own font, for what is measured in it (a JAMMA screen's
+    // pages against the frame).
+    FontLoader {
+        id: vcrFont
+        source: "../../assets/fonts/VCR_OSD_MONO_1.001.ttf"
+    }
     // White on black in every layout, and the frame's colours in force
     // whenever it is up.
     primaryColor: schemeInk
@@ -342,6 +349,15 @@ StandInRoot {
 
         function cleanup() {
             loader.source = ""
+            // The 640×480 screen the other tests are on, in the stand-in's
+            // font (a JAMMA screen's test changes them).
+            root.width = 640
+            root.height = 480
+            root.px = 2
+            root.framed = false
+            root.setFrame([], 0, false, false)
+            root.globalFont = "monospace"
+            inputManager.unlockButtons = ""
         }
 
         function open(view, params) {
@@ -1399,7 +1415,8 @@ StandInRoot {
         // Layout): its lines where the frame has its rows, the frame's title
         // the way to the page, a pad's page under its name, and Game
         // Buttons' lines and control panel side by side in the pane, the
-        // panel against its right side.
+        // panel's right side where a row's text ends, a row's pad in from
+        // the pane's.
         function test_controlsInAMonitorLayout_data() {
             return [{ tag: "Studio Monitor", layout: "Studio Monitor" }, { tag: "Broadcast", layout: "Broadcast" },
                     { tag: "Flat Panel", layout: "Flat Panel" }]
@@ -1433,8 +1450,229 @@ StandInRoot {
                     panel = page.children[i]
             }
             verify(panel !== null)
-            compare(panel.x + panel.width, root.chrome.listX + root.chrome.listWidth)
+            compare(panel.x + panel.width, root.chrome.listX + root.chrome.listWidth - root.sw * 0.009375)
             verify(lines.x + lines.width < panel.x, "the lines end before the panel")
+        }
+
+        // A JAMMA preset's screen (Settings → Screen → Display Output) as
+        // Main.qml makes its stage: sh its lines, sw 4:3 of them, px the
+        // whole pixels a 240-line picture's are in them; the monitor turned
+        // on its side (Settings → Screen → Rotation), the menus a band across
+        // it, sw its lines and sh 3:4 of them, at one pixel. Game Buttons'
+        // drawing fits beside the lines (panel) on each of them, but for a
+        // 240-line mode turned and, in every layout but Flat Panel, a
+        // 288-line one turned (unset there): at one pixel it is wider than
+        // half the pane or taller than the list.
+        readonly property var jammaScreens: [
+            { tag: "JAMMA 720x240, 320x240, 1920x240", w: 320, h: 240, px: 1, panel: true },
+            { tag: "JAMMA 720x288, 1920x288", w: 384, h: 288, px: 1, panel: true },
+            { tag: "JAMMA 25 kHz", w: 512, h: 384, px: 1, panel: true },
+            { tag: "JAMMA 720x480i, 640x480i, 31 kHz", w: 640, h: 480, px: 2, panel: true },
+            { tag: "JAMMA 720x576i", w: 768, h: 576, px: 2, panel: true },
+            { tag: "JAMMA 240 lines turned", w: 240, h: 180, px: 1, panel: false },
+            { tag: "JAMMA 288 lines turned", w: 288, h: 216, px: 1 },
+            { tag: "JAMMA 25 kHz turned", w: 384, h: 288, px: 1, panel: true },
+            { tag: "JAMMA 480 lines turned", w: 480, h: 360, px: 1, panel: true },
+            { tag: "JAMMA 576 lines turned", w: 576, h: 432, px: 1, panel: true }
+        ]
+
+        // The frame a page's content stays within: the content box in
+        // Standard, Camcorder's pane beside its icons down it, Studio
+        // Monitor's cover, Broadcast's and Flat Panel's pane down theirs.
+        function frameOf() {
+            if (root.studioLayout)
+                return root.chrome.cover
+            if (root.broadcastLayout || root.flatLayout)
+                return Qt.rect(root.paneX, root.chrome.cover.y, root.paneWidth, root.chrome.cover.height)
+            if (root.camcorderLayout)
+                return Qt.rect(root.paneX, root.contentBox.y, root.paneWidth, root.contentBox.height)
+            return root.contentBox
+        }
+
+        // Every polish an item and those in it are waiting for done: their
+        // places laid out (a Column's, a list's), as a frame shows them.
+        function settle(item) {
+            for (var round = 0; round < 10; round++) {
+                var pending = null
+                var find = function(i) {
+                    if (pending === null && isPolishScheduled(i))
+                        pending = i
+                    for (var c = 0; pending === null && c < i.children.length; c++)
+                        find(i.children[c])
+                }
+                find(item)
+                if (pending === null)
+                    return
+                verify(waitForItemPolished(pending))
+            }
+        }
+
+        // What a page draws outside the frame, each as "<what> <side> by
+        // <pixels>": its text where its alignment puts its lines, its
+        // rectangles, drawings and pictures, as far as a clip round them
+        // lets them show. A bar (the title, the hint bar, the help line) is
+        // the content box's in every layout; the ground behind the OSD's
+        // text and Camcorder's icons are the frame's own.
+        function outsideFrame(page) {
+            settle(root)
+            var frame = frameOf(), out = []
+            var walk = function(item, inBar) {
+                if (!item.visible || item.opacity <= 0 || item.frameRole === "layer"
+                        || String(item).indexOf("IconColumn") === 0)
+                    return
+                inBar = inBar || ["title", "hints", "help"].indexOf(item.frameRole) >= 0
+                var text = item.contentWidth !== undefined && item.font !== undefined
+                var drawn = text ? String(item.text) !== ""
+                          : item.border !== undefined && item.radius !== undefined
+                            ? item.color.a > 0 || item.border.width > 0
+                          : item.requestPaint !== undefined
+                            || (item.sourceSize !== undefined && item.status === Image.Ready)
+                if (drawn && item.width > 0 && item.height > 0) {
+                    var w = text ? item.contentWidth : item.width
+                    var h = text ? item.contentHeight : item.height
+                    var x = !text ? 0 : item.horizontalAlignment === Text.AlignHCenter ? (item.width - w) / 2
+                          : item.horizontalAlignment === Text.AlignRight ? item.width - w : 0
+                    var y = !text ? 0 : item.verticalAlignment === Text.AlignVCenter ? (item.height - h) / 2
+                          : item.verticalAlignment === Text.AlignBottom ? item.height - h : 0
+                    var at = item.mapToItem(root, x, y)
+                    var l = at.x, t = at.y, r = at.x + w, b = at.y + h
+                    for (var a = item.parent; a && a !== root; a = a.parent) {
+                        if (!a.clip)
+                            continue
+                        var c = a.mapToItem(root, 0, 0)
+                        l = Math.max(l, c.x)
+                        t = Math.max(t, c.y)
+                        r = Math.min(r, c.x + a.width)
+                        b = Math.min(b, c.y + a.height)
+                    }
+                    var f = inBar ? root.contentBox : frame
+                    var by = { left: f.x - l, top: f.y - t, right: r - f.x - f.width, bottom: b - f.y - f.height }
+                    var name = (item.objectName || String(item).replace(/(_QML.*|\(.*)$/, ""))
+                               + (text ? " \"" + String(item.text).substring(0, 24) + "\"" : "")
+                    for (var side in by) {
+                        if (r > l && b > t && by[side] > 0.5)
+                            out.push(name + " " + side + " by " + by[side].toFixed(1))
+                    }
+                }
+                for (var i = 0; i < item.children.length; i++)
+                    walk(item.children[i], inBar)
+            }
+            walk(page, false)
+            return out
+        }
+
+        // The pages for a JAMMA board's buttons, the board itself the
+        // controller (its two sticks, its buttons named as InputManager's
+        // Numbers names them), on each JAMMA preset's screen, upright and
+        // turned, in each Menu Layout: nothing of them crosses the frame.
+        // Test Buttons above all: the pins' grid, the presses under it and
+        // the pins no control is. Game Buttons' control panel is drawn at
+        // whole pixels where it fits beside the lines, in the pane a row's
+        // pad in from its side, and where it does not it is left out and
+        // the lines take the pane.
+        function test_controlsOnAJammaScreen_data() {
+            var data = []
+            for (var s = 0; s < jammaScreens.length; s++) {
+                for (var l = 0; l < root.menuLayouts.length; l++)
+                    data.push(Object.assign({}, jammaScreens[s], { tag: jammaScreens[s].tag + ", " + root.menuLayouts[l],
+                                                                   layout: root.menuLayouts[l] }))
+            }
+            return data
+        }
+        function test_controlsOnAJammaScreen(data) {
+            tryVerify(function() { return vcrFont.status === FontLoader.Ready })
+            root.globalFont = vcrFont.name
+            root.width = data.w
+            root.height = data.h
+            root.px = data.px
+            root.menuLayout = data.layout
+            root.framed = data.layout === "Camcorder"
+            root.setFrame([{ icon: "tv" }, { icon: "joystick" }, { icon: "gamepad" }, { icon: "gear" }], 3, false, false)
+            root.chrome.basePath = ["Settings", "Controls"]
+            inputManager.controllers = inputManager.controllers.concat([
+                { key: root.jamma2Key, name: "OSD/OS JAMMA P2", kind: "arcade", count: 1, present: true, jamma: 2, players: [] }])
+            inputManager.roles = { "pad-0600bbbb dpup": { action: "Up", game: "Joystick" },
+                                   "pad-0600bbbb y": { action: "", game: "Button 4" },
+                                   "pad-0300aaaa a": { action: "Select / OK", game: "Button 4" } }
+            var look = function(what, page) { compare(outsideFrame(page).join("; "), "", what) }
+
+            // Test Buttons: the board's pins, the last presses, the pins no
+            // control is.
+            var page = open("ControllerTest.qml", { key: root.jammaKey, pinLayout: 1 })
+            inputManager.jammaPinChanged(1, "0x20", "B1", true, "y")
+            inputManager.controllerInputDown(root.jammaKey, "y", "4")
+            inputManager.jammaPinChanged(1, "0x20", "B6", true, "z")
+            inputManager.jammaPinChanged(0, "0x22", "A0", true, "none")
+            inputManager.controllerInputDown(root.jamma2Key, "back", "COIN")
+            inputManager.controllerInputDown(root.jammaKey, "dpup", "JOYSTICK ▲")
+            verify(findChild(page, "pinGrid").visible)
+            verify(findText(page, "P1 ? → JOYSTICK ▲ → Joystick") !== null)
+            verify(findText(page, "Other pins: ") !== null)
+            look("Test Buttons", page)
+            // A pad's: its buttons' grid.
+            page = open("ControllerTest.qml", { key: root.padKey })
+            inputManager.controllerInputDown(root.padKey, "a", "A")
+            verify(findChild(page, "testGrid").visible)
+            look("a pad's Test Buttons", page)
+
+            // The stick's page, and its Game Buttons: the lines and the
+            // control panel, a line's press, Set One by One with what it
+            // says of a press, its summary.
+            page = open("ControllerSettings.qml", { key: root.jammaKey })
+            look("the stick's page", page)
+            var arcade = root.arcadePage("default", ["a", "b", "x", "y", "leftshoulder", "rightshoulder", "", "", "back", "start"],
+                                         ["1", "2", "3", "4", "5", "6", "None", "None", "COIN", "START"])
+            arcade.key = root.jammaKey
+            arcade.name = "OSD/OS JAMMA P1"
+            arcade.jamma = 1
+            arcade.choices = [["a", "1"], ["b", "2"], ["x", "3"], ["y", "4"], ["leftshoulder", "5"], ["rightshoulder", "6"],
+                              ["back", "COIN"], ["start", "START"]].map(function(c) { return { token: c[0], label: c[1] } })
+            inputManager.arcadePages = { "pad-0600bbbb": arcade }
+            page = open("ArcadeButtons.qml", { key: root.jammaKey })
+            var lines = list(page)
+            var panel = findChild(page, "controlPanel")
+            settle(root)
+            if (data.panel !== undefined)
+                compare(panel.fits, data.panel)
+            compare(panel.visible, panel.fits)
+            if (panel.fits) {
+                compare(panel.cell, root.px)
+                verify(panel.height <= lines.height, "the panel no higher than the lines")
+                compare(panel.x + panel.width, root.paneX + root.paneWidth - root.sw * 0.009375)
+                verify(lines.x + lines.width < panel.x, "the lines end before the panel")
+            } else {
+                compare(lines.x, root.paneX)
+                compare(lines.width, root.paneWidth)
+            }
+            look("Game Buttons", page)
+            page.startCapture("1")
+            verify(page.capturing)
+            look("Game Buttons' press", page)
+            page.endCapture("")
+            var tap = function(token, label) { inputManager.controllerInputCaptured(root.jammaKey, token, label) }
+            page.startSetAll()
+            tap("dpup", "JOYSTICK ▲")
+            verify(findText(page, "JOYSTICK ▲ is the joystick: press a button") !== null)
+            look("Set One by One", page)
+            var taps = [["a", "1"], ["b", "2"], ["x", "3"], ["y", "4"], ["leftshoulder", "5"], ["rightshoulder", "6"],
+                        ["back", "COIN"], ["start", "START"], ["dpright", "JOYSTICK ►"], ["dpright", "JOYSTICK ►"]]
+            for (var i = 0; i < taps.length; i++)
+                tap(taps[i][0], taps[i][1])
+            verify(page.summing)
+            look("Set One by One's summary", page)
+            keyClick(Qt.Key_Escape)
+
+            // Cabinet Lock, and its wait for the unlock buttons.
+            appCore.settings = { startup_module: "com.osdos.arcade", cabinet_lock: "On" }
+            inputManager.unlockButtons = "P1 START + P2 START + P1 COIN + P2 COIN"
+            page = open("CabinetLock.qml")
+            look("Cabinet Lock", page)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            verify(page.capturing)
+            inputManager.unlockButtonsHeld("P1 START + P2 START + P1 COIN + P2 COIN", false)
+            look("Cabinet Lock's wait", page)
+            keyClick(Qt.Key_Escape)
         }
     }
 }

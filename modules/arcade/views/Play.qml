@@ -29,9 +29,14 @@ import Components
 //
 // The way back is MAME's own, Coin and Start together on any player's
 // controller or Esc on a keyboard (the controller file ArcadeBackend writes),
-// so that MAME saves the game's high scores and settings as it closes. While
-// it runs every key reaches this view too (both read the controllers) and is
-// taken here, so none acts on the menus underneath.
+// so that MAME saves the game's high scores and settings as it closes, and
+// RetroArch's the same. A recomp engine's game (CPS-2 Recomp's, SF3comp's,
+// Spelunkomp's) opens its
+// own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
+// seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
+// Quit is the way.
+// While it runs every key reaches this view too (both read the controllers)
+// and is taken here, so none acts on the menus underneath.
 FocusScope {
     id: playRoot
 
@@ -42,6 +47,10 @@ FocusScope {
     // true }, the game hosted; on the local network with lan: true too; null
     // for a game played here alone.
     readonly property var online: navParams.online || null
+    // Online, whether it goes with a password (Root.qml's netplayPassword,
+    // which the game takes as it starts): read as the page opens, never the
+    // password itself.
+    property bool withPassword: false
 
     signal navigateTo(string path, var params, var listState)
     signal goBack()
@@ -56,20 +65,40 @@ FocusScope {
     property string output: ""
     // Player 1's Coin and Start, their Arcade Buttons' off line, as their
     // controller's labels name them ("COIN + START" on a JAMMA stick, "BACK +
-    // START" on an Xbox pad); "" with no controller.
+    // START" on a pad with A below); "" with no controller. A recomp engine's
+    // game's are the pad's own Back and Start, which its program reads.
     property string exitKeys: ""
+    // The engine it plays in, whether that is a recomp engine and its name
+    // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
+    // "hold" or "menu". Over the network, FinalBurn Neo's.
+    readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
+    readonly property string engine: !!online ? "fbneo" : details.engine || ""
+    readonly property bool recompGame: !online && !!details.recompEngine
+    readonly property string engineName: details.engineName || ""
+    readonly property string wayBack: arcadeBackend && engine !== "" ? arcadeBackend.wayBack(engine) : "together"
     // Played from the Arcade screen rather than the original tree.
     readonly property bool arcade: moduleRoot.arcadeScreen
     // The credits bought beforehand go in a game played here, in MAME or
     // FinalBurn Neo; one over the network takes none, its coins going in the
-    // game. On Free Play every game starts with the most (Root.qml).
-    readonly property bool takesCredits: !online
+    // game, nor one in a recomp engine (CPS-2 Recomp and the rest), whose program has
+    // its own coins (and its menu its own Free play). On Free Play every
+    // game starts with the most (Root.qml).
+    readonly property bool takesCredits: !online && !recompGame
     // The loading screen up: from just before the game is started until it
     // ends.
     readonly property bool loadingShown: phase === "loading" || phase === "running"
     readonly property bool before: phase === "opening" || loadingShown
     // How to come back, line by line.
-    readonly property var howTo: exitKeys !== "" ? ["Press " + exitKeys + " together", "to come back to OSD/OS",
+    readonly property var howTo: wayBack === "hold"
+                                 ? (exitKeys !== "" ? ["Hold " + exitKeys + " to come back to OSD/OS",
+                                                       "A tap opens the game's menu",
+                                                       "Esc on a keyboard, and Quit there"]
+                                                    : ["Press Esc on a keyboard for the game's menu",
+                                                       "and Quit there to come back to OSD/OS"])
+                               : wayBack === "menu"
+                                 ? ["Press " + (exitKeys !== "" ? exitKeys + " together" : "Esc on a keyboard"),
+                                    "for the game's menu, and Quit there", "to come back to OSD/OS"]
+                               : exitKeys !== "" ? ["Press " + exitKeys + " together", "to come back to OSD/OS",
                                                     "or Esc on a keyboard"]
                                                  : ["Press Esc on a keyboard", "to come back to OSD/OS"]
     // A pad's Coin (its Back unless its Arcade Buttons say) is COIN before a
@@ -122,6 +151,7 @@ FocusScope {
         } else if (navParams.failed) {
             ended(navParams.reason, navParams.message, navParams.output)
         }
+        withPassword = !!online && !!moduleRoot.netplayPassword
         var players = inputManager ? inputManager.players : []
         var key = players.length > 0 ? players[0].playing : ""
         // Online, a pad's Arcade Buttons play only on the panel layout, a
@@ -130,7 +160,7 @@ FocusScope {
         // as it starts, so its pad's own binds are assumed here.
         var padsOwn = !!online && !(online.hosting && arcadeBackend
                                     && arcadeBackend.onlineLayout(playRoot.game, true) === "panel")
-        if (key && padsOwn)
+        if (key && (padsOwn || recompGame))
             exitKeys = inputManager.buttonLabel(key, "back") + " + " + inputManager.buttonLabel(key, "start")
         else if (key)
             exitKeys = inputManager.arcadeLabel(key, "coin") + " + " + inputManager.arcadeLabel(key, "start")
@@ -285,19 +315,23 @@ FocusScope {
             }
         }
 
-        // Online: whose game it joins, or that it is hosted; hosting on the
-        // local network, under it the warning of this machine's link to the
-        // network, then the advice on which machine should host, each where
-        // there is one (hostingNote()).
+        // Online: whose game it joins, or that it is hosted, and whether
+        // with a password; hosting on the local network, under it the
+        // warning of this machine's link to the network, then the advice on
+        // which machine should host, each where there is one
+        // (hostingNote()).
         Text {
+            readonly property string withPassword: playRoot.withPassword ? " with a password" : ""
             visible: !!playRoot.online && playRoot.before
             width: parent.width
             text: !playRoot.online ? ""
-                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network: others join from LAN Games"]
+                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + withPassword
+                                                                      + ": others join from LAN Games"]
                                                                      .concat(playRoot.hostingNote).join("\n")
-                                                                   : "Hosting online: others join from RetroArch's lobby")
+                                                                   : "Hosting online" + withPassword
+                                                                     + ": others join from RetroArch's lobby")
                   : "Joining " + Words.possessive(playRoot.online.host || "a player") + " game "
-                    + (playRoot.online.lan ? "on this network" : "online")
+                    + (playRoot.online.lan ? "on this network" : "online") + withPassword
             textFormat: Text.PlainText
             color: root.primaryColor
             font.family: root.globalFont
@@ -310,7 +344,8 @@ FocusScope {
         Text {
             visible: playRoot.arcade && playRoot.before
             width: parent.width
-            text: !playRoot.takesCredits ? "Over the network: insert a coin in the game"
+            text: playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game, or Free play in its menu"
+                  : !playRoot.takesCredits ? "Over the network: insert a coin in the game"
                   : moduleRoot.freePlay ? "Free Play: " + moduleRoot.maxCredits + " credits go in as the game starts"
                   : moduleRoot.credits === 0 ? "No credit: insert a coin in the game"
                   : moduleRoot.credits + (moduleRoot.credits === 1 ? " credit goes" : " credits go")

@@ -1,0 +1,290 @@
+#pragma once
+#include <QHash>
+#include <QList>
+#include <QPair>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+
+// The Arcade's recomp engines: projects of one author's toolkit
+// (recomp-common), each a program per game, each game's code translated
+// ahead of time to C++ and built into a program of its own for one exact ROM
+// set, with a launcher OSD/OS never starts and its own online service: CPS-2
+// Recomp (github.com/tmcleroy/cps2recomp: Capcom's CPS-2 and CPS-1 games),
+// SF3comp (github.com/tmcleroy/sf3comp: the CPS-3's Street Fighter III
+// games) and Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on
+// the CV1000, Cave's 68000 board and IGS's PGM), each GPL-3.0-only. Each is
+// a row of modules/arcade/recomp-projects.json
+// (Project), its version and archives' SHA-256 in scripts/engines.env under
+// its own prefix, and the list of the sets it plays (its sets file, made by
+// scripts/make-recomp-sets.py): data, not code. Their programs hold the
+// games' translated code, so OSD/OS never ships them: Settings → Arcade →
+// <its name> downloads the project's release that engines.env pins, when the
+// user asks, checked against its SHA-256 (ProgramInstaller::recomp()), into
+// <data>/arcade/<its id>, with an empty portable.txt for its launcher. A game
+// is started with its project's options for what it keeps (dataArgs) set to
+// the folder its launcher keeps for it there, user/<the game's name>, so its
+// settings and saves last from one game to the next. Where a project has
+// no release (FreeBSD, OpenBSD), OSD/OS's package may bring its own build of
+// the programs instead, made from the project's source with none of a game's
+// code (packagedFolder()). What is here: the projects, where each goes and
+// its programs are on each system, the sets each plays and their check, with
+// nothing of a process or the network, so tests/recomp_test.cpp drives it.
+namespace recomp {
+
+// The engines' kind.
+inline constexpr const char *kKind = "recomp";
+
+// A project, as recomp-projects.json has it, its pins from engines.env.
+struct Project {
+    QString id;          // "cps2recomp": its engine's id (games' options, Settings' engines, its filter)
+    QString name;        // "CPS-2 Recomp": what OSD/OS calls it
+    QString about;       // what it is, a line for its page
+    QString license;     // "GPL-3.0"
+    QString size;        // its download's size, about: "some 250 MB"
+    QString repo;        // "tmcleroy/cps2recomp": its GitHub repository, whose releases it comes from
+    QString pins;        // "CPS2RECOMP": engines.env's prefix (<pins>_VERSION, <pins>_LINUX_ARM64_SHA256 ...)
+    QString archive;     // "CPS2Recomp": its archives' names' start, and the folder in Linux's and Windows'
+    QString app;         // "CPS-2 Recomp": its macOS app, "<app>.app"
+    QString launcher;    // "cps2recomp-launcher": its launcher, which says the release is there
+    QString romOption;   // "--rom" ("--roms" for Spelunkomp's): what its programs take a set by
+    QString sets;        // "recomp-sets.json": the list of the sets it plays, beside the projects' file
+    QString online;      // its online service, for its rooms
+    // Its play on a home network without the service, for LAN Games (to
+    // come): the UDP port its programs host on, and the arguments that
+    // host, join and watch such a game, "{port}" and "{address}" in them
+    // the host's ("--host {port} --net-service off").
+    int lanPort = 0;
+    QStringList lanHost, lanJoin, lanWatch;
+    bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // What its programs (of the version pinned) read a set as: "zip", "7z",
+    // "folder" (the row's "romFormats"; all three where it says none). A set
+    // of another kind that OSD/OS reads plays from a folder of its files that
+    // OSD/OS makes (makeCopy()), where its programs read a folder.
+    QStringList romFormats;
+    // Its programs' own options for what they keep, as its launcher gives
+    // them: "{data}" in them the game's folder (dataFolder()), and the
+    // folders made in that folder before a game starts ("saves"). None, and
+    // its programs keep nothing between games.
+    QStringList dataArgs;
+    QStringList dataFolders;
+    // Whether its programs read a set of every kind (romFormats).
+    bool readsEveryFormat() const;
+    // From engines.env: the version OSD/OS downloads, and each system's
+    // archive's SHA-256.
+    QString version;
+    QHash<QString, QString> sha256;
+};
+// The projects (modules/arcade/recomp-projects.json), their pins read from
+// engines.env as the build took it (OSDOS_ENGINE_PINS); none, with why, for a
+// file that can't be read. A project without a version pinned is left out.
+QList<Project> readProjects(const QString &path, QString *error = nullptr);
+// A key of engines.env as the build took it ("CPS2RECOMP_VERSION"); "" for
+// none.
+QString pin(const QString &key);
+
+// The system a release is for, by the name its archives carry:
+// "linux-arm64", "linux-x86_64", "windows-x64" or "macos"; "" for one it
+// has none for (FreeBSD, OpenBSD, another processor). os is the
+// system's ("linux", "windows", "macos", "freebsd", "openbsd"), arch
+// QSysInfo::currentCpuArchitecture()'s; thisSystem() this machine's.
+QString systemOf(const QString &os, const QString &arch);
+QString thisOs();
+QString thisSystem();
+// Why there is nothing to download for that system, for Settings' row:
+// none of the project's releases is for it, or the release engines.env
+// pins has no archive for it (no SHA-256 pinned for it); "" where there is
+// one.
+QString unavailableReason(const Project &project, const QString &os, const QString &arch);
+
+// The release's archive for a system ("CPS2Recomp-linux-arm64.tar.gz",
+// "CPS2Recomp-windows-x64.zip", "CPS2Recomp-macOS.zip"), the SHA-256
+// engines.env pins for it, and where it is downloaded from: the project's
+// GitHub release of the version. "" (an empty URL) for none.
+QString archiveName(const Project &project, const QString &system);
+QString sha256Of(const Project &project, const QString &system);
+QUrl archiveUrl(const Project &project, const QString &system);
+
+// Where it is installed: <data>/arcade/<its id>, the release's folder
+// (Linux, Windows), or the folder its app is in (macOS), portable.txt and
+// the user folder at its top either way.
+QString installFolder(const Project &project, const QString &dataRoot);
+// The folder the programs are in: the installed folder, or on macOS the
+// app's Contents/MacOS.
+QString programsFolder(const Project &project, const QString &installFolder, const QString &system);
+// A game's program by its id ("sfa2"; "sfa2.exe" on Windows), and the
+// project's launcher, which says the release is there (OSD/OS never starts
+// it).
+QString programPath(const Project &project, const QString &installFolder, const QString &system, const QString &id);
+QString launcherPath(const Project &project, const QString &installFolder, const QString &system);
+// The launcher's path from the archive's top, at the top or a folder down:
+// what ProgramInstaller looks for in it.
+QString archiveProgram(const Project &project, const QString &system);
+// The version installed, as its SOURCE.txt names its source's tag
+// (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
+QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
+
+// The programs OSD/OS's own package brings where the project has no release
+// for the system: FreeBSD's and OpenBSD's packages carry CPS-2 Recomp's,
+// built by OSD/OS from its source at the version engines.env pins with none
+// of a game's code in them (scripts/build-cps2recomp.sh), which play the
+// sets in its interpreters, more slowly than its releases. A program per
+// game, by the game's id, in <prefix>/lib/osdos/<its id> (libraryFolder is
+// <prefix>/lib/osdos), without the launcher; their licences and the
+// SOURCE.txt naming their tag in <prefix>/share/osdos/<its id> (shareFolder
+// is <prefix>/share/osdos).
+QString packagedFolder(const Project &project, const QString &libraryFolder);
+QString packagedNotices(const Project &project, const QString &shareFolder);
+// The version those programs are built from, as their SOURCE.txt names
+// its tag ("at tag v2.1.0"); "" where it doesn't say.
+QString packagedVersion(const Project &project, const QString &shareFolder);
+
+struct Game;
+// A player's folder's name for a game named so, as the project's launcher
+// names it (recomp-common's FolderName()): the name as it is, but on Windows
+// (windows), which refuses them, with ':' as " -", < > " / \ | ? * and the
+// control characters left out, and no dot or space at its end ("_" for
+// nothing left).
+QString folderName(const QString &name, bool windows);
+// A game's folder for what its program keeps (its settings.ini, its saves):
+// <data>/arcade/<its id>/user/<folderName() of the game's name>, the folder
+// its launcher keeps for it in portable mode, so the two share it. Never in
+// the folder of the programs a package brings (packagedFolder()), which
+// isn't the user's.
+QString dataFolder(const Project &project, const QString &dataRoot, const Game &game, bool windows);
+// The row's dataArgs with "{data}" that folder, its "/" kept on every system
+// (CPS-2 Recomp's programs take the folder of --eeprom by its last "/").
+QStringList dataArguments(const Project &project, const QString &folder);
+// The folders to make before the game starts: the game's folder and the
+// row's dataFolders in it.
+QStringList dataFolders(const Project &project, const QString &folder);
+
+// Why a program said it stopped, from its output: its last line of
+// "<game's name>: why" (how it says it couldn't start: a set's file
+// missing, the ROM not found), else its last line but ALSA's own; "" for
+// none.
+QString lastError(const QString &output, const QString &gameName);
+
+// --- The sets it plays (modules/arcade/recomp-sets.json, made by
+// scripts/make-recomp-sets.py from the release's game.cfg files) ---
+
+// A file a program reads, as game.cfg names it, with its CRC-32.
+struct File {
+    QString name;
+    quint32 crc = 0;
+};
+// A set a game's program plays: its own (the set it is translated from),
+// or another region's that also plays (game.cfg's other_set), whose
+// program and key it reads in place of the set's own.
+struct Variant {
+    QString set;
+    QString name;
+    QList<File> program;
+    QList<File> key;   // none on a CPS-1
+};
+struct Game {
+    QString id;        // its program's name: "sfa2"
+    QString name;      // "Street Fighter Alpha 2"
+    QString parent;    // the set looked for beside it: "sfa2"
+    Variant own;       // "sfa2u"
+    QList<Variant> others;
+    QList<File> graphics, soundProgram, samples;
+    bool cps1 = false;
+    int players = 2;
+    QStringList buttons;
+    QStringList display;   // its display features: "widescreen"
+    // The picture and rate its program runs at: the board's (a CPS-2's
+    // 384 x 224 at 59.637405 Hz), and its screen's turn where the list says
+    // one (a Cave game's 270); 0 where it doesn't, MAME's figures then
+    // saying it.
+    int width = 384;
+    int height = 224;
+    double refresh = 0;
+    int rotate = 0;
+};
+struct Catalog {
+    QString version;
+    QList<Game> games;
+    // A set it plays (a game's own or another region's), by name, to its
+    // game's place in games.
+    QHash<QString, int> bySet;
+    // The game a set is played as; nullptr for a set it doesn't play.
+    const Game *gameOf(const QString &set) const {
+        const auto it = bySet.constFind(set);
+        return it == bySet.constEnd() ? nullptr : &games.at(*it);
+    }
+};
+// The list read; an empty one, with why, for a file that can't be read or
+// isn't one.
+Catalog readCatalog(const QString &path, QString *error = nullptr);
+
+// --- A set checked against what its program reads, as the program itself
+// looks for its files (CPS-2 Recomp's machine/romset.cpp, LoadRomSet()) ---
+
+// Where a set's files are looked for: the set's own zip, 7z or folder
+// (setPath), then the zips and 7zs named after the game's set, its parent
+// and every other region's set beside it (inside the folder, for a folder,
+// as the program looks), those of them that are there.
+QStringList placesOf(const Game &game, const QString &setPath);
+// What a check holds against: each of those places as it is now (a file's
+// size and time, a folder's files' too, "none" for one not there), by its
+// path. A check holds while they are the same.
+QHash<QString, QString> stampsOf(const Game &game, const QString &setPath);
+// The CRC-32 of a file's bytes, as zip and the programs make it.
+quint32 crc32Of(const QByteArray &data);
+
+struct Verdict {
+    bool ok = false;
+    // Why not, as the program's launcher says it: the file missing or not
+    // the one expected, with its CRC-32.
+    QString problem;
+    // It plays from a copy of its files in a folder (makeCopy()): every file
+    // is there, but some only in an archive of a kind its programs don't
+    // read (a .7z, for a version that reads zips and folders).
+    bool copy = false;
+    // The places as they were (stampsOf()).
+    QHash<QString, QString> stamps;
+};
+// Whether the program plays set (one of the game's) from setPath: every
+// file it reads there with the CRC-32 it is made from, nothing inflated (a
+// zip's and a 7z's table, a folder's files read for their CRC-32). In an
+// archive a file is found by its CRC-32 whatever its name, in a folder by
+// its name. The program and its key are the set's own, else another
+// region's whose files are all there (the set named first), as the program
+// takes them; the graphics, sound program and samples every region's. With
+// formats (a project's romFormats; none for every kind) that leave out a
+// kind the set's places have, the set is checked again as the programs
+// would see it: where it passes only with every kind, it plays from a copy
+// (copy) where they read a folder, else not ("needs a .zip").
+Verdict checkSet(const Game &game, const QString &set, const QString &setPath, const QStringList &formats = {});
+// The kind a set's own file is: "folder", "7z" or "zip".
+QString formatOf(const QString &setPath);
+
+// --- A set played from a copy of its files (Verdict::copy) ---
+
+// The folder of an engine's copies, <data>/arcade/<its id>/sets, taken away
+// with the engine; a set's copy in it, sets/<set>, a folder of the files its
+// program reads under the names its list gives them, and beside it
+// <set>.source, the places it was made from as they were (stampsOf()),
+// written last: a copy without it, or whose places have changed since, is
+// made again.
+QString copiesFolder(const Project &project, const QString &dataRoot);
+QString copyPath(const Project &project, const QString &dataRoot, const QString &set);
+// Whether the set's copy is there, made from its places as they are now.
+bool copyIsCurrent(const Game &game, const QString &setPath, const QString &copy);
+// The copy of set (one of the game's) made at copy from its places
+// (setPath's, as placesOf() has them): each archive with a file it needs
+// unpacked aside (a 7z's solid blocks decoded in memory, as ProgramInstaller
+// allows them), the files taken by their CRC-32, a folder's by name, all of
+// it in a folder beside the copy (".<set>.part") checked as a folder
+// (checkSet()) and renamed into place once whole, its .source after. "" once
+// made, else why not, nothing left of it. Slow for a big set: never on the
+// UI thread.
+QString makeCopy(const Game &game, const QString &set, const QString &setPath, const QString &copy);
+// The copies in folder other than keep's (a set gone from the folder, or
+// that now plays from its own file), and what a copy cut short left,
+// taken away.
+void dropCopies(const QString &folder, const QSet<QString> &keep);
+
+} // namespace recomp

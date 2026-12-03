@@ -5,7 +5,7 @@ Every OSD/OS machine plays FinalBurn Neo's arcade games with the others: over th
 <table>
 <tr><th width="50%">LAN Games</th><th width="50%">RetroArch Lobby</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-lan.png" width="100%" alt="The Arcade screen's LAN Games filter: Final Fight and Cadillacs and Dinosaurs hosted on the network; in the box on the right, Final Fight's room: its file, hosted by Cabinet at 192.168.50.20, OSD/OS's LAN core, its version and RetroArch marked as yours, Linux 64-bit, no password, over the LAN" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-lobby.png" width="100%" alt="The Arcade screen's RetroArch Lobby filter: DoDonPachi with a lock, Garou, Metal Slug and The King of Fighters with ▶, Sonic the Hedgehog and Super Mario World; in the box on the right, Garou's room: its ROM and CRC, FinalBurn Neo and its version marked as yours, hosted by nightowl in Spain, straight to the host, one player, 4 minutes ago, can be joined" /></td></tr>
-<tr><td>The games hosted on your network that you have. Select joins one.</td><td>Every game hosted in RetroArch's lobby: ▶ on those you can join, a lock on those with a password.</td></tr>
+<tr><td>The games hosted on your network that you have. Select joins one, after its password for one with a lock.</td><td>Every game hosted in RetroArch's lobby: a lock on those with a password, ▶ on the others you can join.</td></tr>
 </table>
 
 ## In short
@@ -37,6 +37,7 @@ Every system plays network games with the same FinalBurn Neo, so machines stay i
 - **FinalBurn Neo comes with OSD/OS** on every system, built from one commit of it. Machines whose cores differ drift apart in a game, and RetroArch drops one of them.
 - **RetroArch and MAME** are the OSD/OS image's versions, Debian's: RetroArch 1.20.0 and MAME 0.276. On Windows, OSD/OS downloads exactly these. Elsewhere they are the system's packages.
 - **MAME on a Mac and on the BSDs** is the system's own: Homebrew's, FreeBSD's or OpenBSD's package, which follows MAME's releases and is newer than the image's today. MAME's sets change from one version to the next (sets are renamed, split or redumped), so a ROM set that plays in MAME on the image may not in a newer MAME, and the other way round. Network play is FinalBurn Neo's alone, so this changes nothing for playing together; it matters when you copy a games folder between machines. The image and the Raspberry Pi tarball also bring that RetroArch built by OSD/OS with TLS, for [RetroAchievements](https://github.com/mehmetraif/OSD-OS/wiki/Arcade), and play in it. That build carries a few fixes from RetroArch's and BearSSL's later code (`scripts/retroarch-fixes.patch` in OSD/OS's source) and Show Stats' machine state (`scripts/retroarch-stats.patch`), none of which changes its version or its netplay protocol, so it plays with any other RetroArch 1.20.0.
+- **The recomp engines**, [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#cps-2-recomp), [SF3comp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#sf3comp) and [Spelunkomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#spelunkomp), each download the one version OSD/OS pins on every system, but OSD/OS doesn't play them over the network yet: a game hosted or joined from LAN Games, Online Games or the lobby plays in FinalBurn Neo, whatever its **Engine** says.
 - **The newest core**: **Settings → Arcade → FinalBurn Neo → Upgrade to Latest** puts libretro's newest core in place of OSD/OS's. Play with others on OSD/OS's version: **Back to OSD/OS's Version** goes back to it.
 
 ## LAN play
@@ -48,7 +49,7 @@ Every system plays network games with the same FinalBurn Neo, so machines stay i
 **LAN Games** lists the games hosted on your network that you have, each with who hosts it and at which address. Select joins one. It is a folder of the tree and a filter of the Arcade screen.
 
 - The network is asked as Arcade opens, and every 5 seconds while LAN Games is shown.
-- A game with a password isn't listed. While it lists no game, LAN Games says why.
+- A game with a password has a lock, and select asks for its password first ([Passwords](#passwords)). While it lists no game, LAN Games says why.
 - On the Arcade screen, the box on the right says what the host's machine answered. ✓ marks a version that is the same as yours, ✗ one that isn't.
 - A game that can't be joined ends at once, and the screen says why in RetroArch's words: `Could not join the game: Failed to connect to host 192.168.1.20 on port 55435`. The host wasn't reached (its game ended, or a firewall there keeps the port closed), or it turned you away (another core, an old RetroArch, a full host).
 
@@ -56,7 +57,7 @@ Every system plays network games with the same FinalBurn Neo, so machines stay i
 
 **Host LAN Game**, in a game's options, starts the game for others on your network to join. It isn't put in the lobby and goes through no relay. A game that can't be hosted ends the same way: `Could not host the game: Failed to bind port 55435`, the port taken.
 
-**Who can join.** A game hosted on the OSD/OS image has no password, and its port answers whoever reaches it. Settings → System → **Firewall**, on there from the first start, lets in only machines at the home network's addresses (`192.168.x`, `10.x`, `172.16`–`172.31`, and the link-local ones): every machine on your network, by cable or Wi-Fi, and nobody from the internet, even where a router forwards the port or gives the Pi a public address. LAN Play goes over IPv4, so a joiner on the same network always comes from one of those. A network on other addresses (a provider's `100.64.x`, public ones) or a machine joining over a VPN needs Firewall off on the host ([The OSD/OS image → Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)). On a Raspberry Pi OS set up with `install.sh` the firewall is off until the row turns it on. [Online play](#online-play) goes out to a relay, so the firewall changes nothing there.
+**Who can join.** A game hosted on the OSD/OS image has no password unless you give it one (**Host Password**, [Passwords](#passwords)), and its port answers whoever reaches it. Settings → System → **Firewall**, on there from the first start, lets in only machines at the home network's addresses (`192.168.x`, `10.x`, `172.16`–`172.31`, and the link-local ones): every machine on your network, by cable or Wi-Fi, and nobody from the internet, even where a router forwards the port or gives the Pi a public address. LAN Play goes over IPv4, so a joiner on the same network always comes from one of those. A network on other addresses (a provider's `100.64.x`, public ones) or a machine joining over a VPN needs Firewall off on the host ([The OSD/OS image → Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)). On a Raspberry Pi OS set up with `install.sh` the firewall is off until the row turns it on. [Online play](#online-play) goes out to a relay, so the firewall changes nothing there.
 
 ### Players
 
@@ -198,13 +199,13 @@ Games on the local network play on a core OSD/OS builds for them: `osdos_lan_lib
 
 **Settings → Arcade → Online Play**, **On**, plays the games FinalBurn Neo has with others over the internet, through RetroArch's netplay and its lobby (lobby.libretro.com). The Arcade screen's **Playable Online** filter lists those games of yours.
 
-- **Joining**: **Online Games** lists the games hosted in the lobby that you have, each with who hosts it and where. Select joins one. A game with a password isn't listed.
+- **Joining**: **Online Games** lists the games hosted in the lobby that you have, each with who hosts it and where. Select joins one. A game with a password has a lock, and select asks for its password first ([Passwords](#passwords)).
 - **Hosting**: **Host Online Game**, in a game's options, puts the game in the lobby under your name. It goes through the **Relay Server** chosen, so that no router has to let anyone in, and OSD/OS has RetroArch ask the router to open no port. The players join through the relay, but the lobby is public, and it lists the room with your connection's public address, the one RetroArch announced it from.
-- **The whole lobby**: **RetroArch Lobby** lists every game hosted there, of every core. ▶ marks one you can join, a lock one with a password. It is a filter of the Arcade screen, and the last line of Online Games in the tree.
+- **The whole lobby**: **RetroArch Lobby** lists every game hosted there, of every core. A lock marks one with a password, ▶ any other you can join. It is a filter of the Arcade screen, and the last line of Online Games in the tree.
 - **A room's page** has what the lobby says of it, with ✓ on the core and versions that are yours. Select opens it in the tree; on the Arcade screen, select held does, or select on a room you can't join. **Join** comes first on it.
 - **Read again**: the lobby is read as Arcade opens, and every 20 seconds while it is shown.
 
-A room's page says why it can't be joined: another core's, a host whose connection takes no players, a password, a RetroArch that can't be joined, an address inside a network rather than on the internet (a room that isn't relayed is joined straight at the address the lobby gives, and OSD/OS doesn't follow a public list into your own network), or a game not in your folder. A room whose core version isn't yours can still be joined, though the game may fall out of step.
+A room's page says why it can't be joined: another core's, a host whose connection takes no players, a RetroArch that can't be joined, an address inside a network rather than on the internet (a room that isn't relayed is joined straight at the address the lobby gives, and OSD/OS doesn't follow a public list into your own network), or a game not in your folder. A password is no such reason: the page says the room has one, and **Join** asks for it. A room whose core version isn't yours can still be joined, though the game may fall out of step.
 
 | Setting | What it is |
 |---|---|
@@ -223,6 +224,16 @@ RetroArch keeps a snapshot of the running game for every frame it may go back to
 | Every other game | Under 8 MB | Under 1 GB, even hosting |
 
 Such a game is left out of Playable Online and Host Online Game, and its rooms out of Online Games. RetroArch Lobby says why: `Joining it over the network needs 10.0 GB of memory, and this machine has 7.9 GB`.
+
+## Passwords
+
+A game hosted from OSD/OS, online or on the local network, can have a password, and OSD/OS joins a game that has one.
+
+- **Hosting with one**: a game's options have **Host Password**, **None** until you type one. Select it, type the password on the keyboard (a star for each letter, **SHOW** shows them) and press **OK**: the options come back with **Host Password: Set** and the cursor on **Host Online Game**, so one more select hosts the game with it. **OK** on nothing typed takes it away. Hosting without a password stays a single select. The password is for that game alone: OSD/OS doesn't keep it, and the next game you host asks again.
+- **Joining one**: Online Games, LAN Games and RetroArch Lobby mark a game with a password with a lock. Select asks for its password on the keyboard: **OK** joins with it, back joins nothing. A password the host doesn't take ends the game at once, with RetroArch's words and what to do: `Could not join the game: Incorrect password`, then that choosing the game again asks for the password again. Nothing keeps a password you typed, so every try asks for it.
+- **Where it goes**: to RetroArch alone, in the configuration file it starts with (`netplay_password`), which only your user can read and which is deleted as the game ends. It is never on RetroArch's command line, in a game's own settings, the settings export or OSD/OS Setup, and never in a log: OSD/OS's log and **Save Logs** blank `netplay_password` and `netplay_spectate_password` wherever a line has them. On the local network, OSD/OS's own messages between machines (the players' seats) carry no password; RetroArch's answer to the network's question says whether a game has one.
+- **A password to watch**: a host can set one of these too (RetroArch's `netplay_spectate_password`). RetroArch asks every machine joining such a game for a password, so OSD/OS marks it with the lock as well; the password to watch lets a machine watch but not play. OSD/OS hosts with a password to play alone.
+- **The RetroArch it goes to**: on the OSD/OS image and a Raspberry Pi, RetroArch is OSD/OS's own build, changed to send the password typed in OSD/OS as it joins (`scripts/retroarch-fixes.patch`, [Building from Source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source)). A stock RetroArch, the system's or libretro's on the other systems, hosts with the password as it is, but as it joins it ignores the one OSD/OS gives and asks for it again in its own menu.
 
 ## The same settings on every machine
 

@@ -78,8 +78,10 @@ FocusScope {
         list.currentIndex = rows.length > 1 ? 1 : 0
     }
 
-    // What the game is: its maker, year, players, system and play time, and
-    // the files Check ROMs found it lacks.
+    // What the game is: its maker, year, players, system and play time, the
+    // files Check ROMs found it lacks, and the engine it plays in where that
+    // is a recomp engine ("In CPS-2 Recomp", "In Spelunkomp"), or why one
+    // doesn't play a set of its games ("SF3comp: <the file>").
     readonly property string facts: {
         var d = details
         var parts = []
@@ -96,6 +98,10 @@ FocusScope {
         // What Check ROMs found missing of its files.
         if (d.roms)
             parts.push(d.roms)
+        if (d.recompEngine)
+            parts.push("In " + d.engineName)
+        else if (d.recomp)
+            parts.push(d.recomp)
         return parts.join(" • ")
     }
 

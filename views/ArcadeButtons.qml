@@ -29,7 +29,9 @@ import "ControlsText.js" as ControlsText
 // Every wait is PressPrompt's: a tap answers, holding any button stops it
 // with nothing changed. Beside the lines a two-player cabinet's control panel
 // (ArcadePanel) blinks the line's input, on the side of the player the pad
-// plays as; the waits show the cabinet's buttons as a grid (ButtonGrid), the
+// plays as, where the screen has room for it at whole pixels (not on a 240-
+// or 288-line mode turned on its side: the lines take the pane there); the
+// waits show the cabinet's buttons as a grid (ButtonGrid), the
 // one asked for lit, and what the others are so far. Kept in config.json,
 // app.controllers.<key>.arcade, through inputManager, which gives each
 // player's to MAME and RetroArch as a game starts.
@@ -414,8 +416,9 @@ FocusScope {
     MenuList {
         id: list
         model: pageRoot.rows
-        // Up to the control panel's drawing.
-        width: panel.x - x - root.sw * 0.0125 //8
+        // Up to the control panel's drawing, or the pane's width where
+        // there is no room for one.
+        width: panel.fits ? panel.x - x - root.sw * 0.0125 : root.paneWidth //8
         focus: !pageRoot.capturing && !pageRoot.summing
         onMoved: pageRoot.notice = ""
 
@@ -443,13 +446,21 @@ FocusScope {
     }
 
     // The control panel, the line's input blinking, at the content's right,
-    // level with the list.
+    // level with the list: its right side where a row's text ends, a row's
+    // pad in from the pane's (where the title bar and the help line end in
+    // Standard), no higher than the list and on half of the pane at most.
+    // On a screen where its whole pixels make it bigger than that (a 240- or
+    // 288-line mode turned on its side) it is left out, and the lines take
+    // the pane.
     ArcadePanel {
         id: panel
+        objectName: "controlPanel"
         lit: pageRoot.lit
         player: pageRoot.player
-        visible: !pageRoot.capturing && !pageRoot.summing
-        x: root.paneX + root.paneWidth - width //566
+        maxWidth: root.paneWidth / 2
+        maxHeight: list.height
+        visible: fits && !pageRoot.capturing && !pageRoot.summing
+        x: root.paneX + root.paneWidth - root.sw * 0.009375 - width //560
         anchors.verticalCenter: list.verticalCenter
     }
 

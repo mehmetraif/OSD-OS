@@ -1,0 +1,2325 @@
+#include "AppCore.h"
+#include "modetest/GameMode.h"
+#include "modules/arcade/ArcadeBackend.h"
+#include "modules/arcade/Libretro.h"
+#include "modules/arcade/PadHold.h"
+#include "modules/arcade/ProgramInstaller.h"
+#include "modules/arcade/Recomp.h"
+#include "util/DisplayHandoff.h"
+#include "util/TarGz.h"
+#include "util/ZipFiles.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <cstring>
+#include <linux/input.h>
+#include <unistd.h>
+#ifdef OSDOS_MINIZIP
+#include <minizip/zip.h>
+#include <zlib.h>
+#endif
+
+// The Arcade's recomp engines (src/modules/arcade/Recomp.h), CPS-2 Recomp
+// their first project, as modules/arcade/recomp-projects.json has it, its
+// pins from engines.env: which release each system downloads and where its
+// programs end up, its
+// archives unpacked (a .tar.gz for Linux, a zip for Windows and macOS: made
+// here by the test, with names of the test's own) from a stand-in for its
+// project's releases, checked against their SHA-256, the user's folder and
+// portable.txt kept through a download again, and taken away again; with
+// none of it on a system its project has no release for. The sets it plays
+// (its list, made up here with CRCs of the test's own files) checked as its
+// programs look for their files, and the engine a game plays in, its
+// choices and its list on the Arcade screen and the tree, with it installed
+// and not, against a stand-in for MAME. A game started in a stand-in for its
+// program the test writes: its arguments, folder and environment, the
+// screen handed over, its own video mode, how it ended (played, refused,
+// crashed, never started) and the play time; and Coin and Start held on a
+// stand-in pad ending it, a tap not. And two projects installed side by
+// side: Auto's order, a game's choice between them, each its own list, and
+// one taken away leaving the other as it was.
+class RecompTest : public QObject {
+    Q_OBJECT
+
+    // A file of an archive made here: its path in the archive, its bytes,
+    // its mode; a folder's path ends with "/", a link's type is '2'.
+    struct Item {
+        QString path;
+        QByteArray data;
+        int mode = 0644;
+        char type = '0';
+    };
+
+    static void writeFile(const QString &path, const QByteArray &data = QByteArray()) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        QVERIFY2(f.open(QIODevice::WriteOnly), qPrintable(path));
+        f.write(data);
+    }
+    static QByteArray contents(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+    // A tar archive as GNU tar writes one: a ustar header a file, a name
+    // over 100 bytes in a ././@LongLink entry before it.
+    static QByteArray header(const QByteArray &name, qint64 size, int mode, char type, bool gnu = true) {
+        QByteArray h(512, '\0');
+        std::memcpy(h.data(), name.constData(), std::min<qsizetype>(name.size(), 100));
+        std::memcpy(h.data() + 100, QByteArray::number(mode, 8).rightJustified(7, '0').constData(), 7);
+        std::memcpy(h.data() + 108, "0000000", 7);
+        std::memcpy(h.data() + 116, "0000000", 7);
+        std::memcpy(h.data() + 124, QByteArray::number(size, 8).rightJustified(11, '0').constData(), 11);
+        std::memcpy(h.data() + 136, "15030341140", 11);
+        h[156] = type;
+        std::memcpy(h.data() + 257, gnu ? "ustar  " : "ustar\0" "00", 8);
+        std::memset(h.data() + 148, ' ', 8);
+        int sum = 0;
+        for (char c : std::as_const(h))
+            sum += static_cast<unsigned char>(c);
+        const QByteArray checksum = QByteArray::number(sum, 8).rightJustified(6, '0');
+        std::memcpy(h.data() + 148, checksum.constData(), 6);
+        h[154] = '\0';
+        h[155] = ' ';
+        return h;
+    }
+    static QByteArray padded(const QByteArray &data) {
+        return data + QByteArray((512 - data.size() % 512) % 512, '\0');
+    }
+    static QByteArray tar(const QList<Item> &items) {
+        QByteArray out;
+        for (const Item &item : items) {
+            const QByteArray name = item.path.toUtf8();
+            const bool folder = item.path.endsWith(QLatin1Char('/'));
+            if (name.size() > 100) {
+                out += header("././@LongLink", name.size() + 1, 0644, 'L');
+                out += padded(name + '\0');
+            }
+            const char type = folder ? '5' : item.type;
+            out += header(name.left(100), type == '0' ? item.data.size() : 0, folder ? 0755 : item.mode, type);
+            if (type == '0')
+                out += padded(item.data);
+        }
+        return out + QByteArray(1024, '\0');
+    }
+    static QByteArray gzip(const QByteArray &data) {
+#ifdef OSDOS_MINIZIP
+        z_stream z{};
+        deflateInit2(&z, 6, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY);
+        QByteArray out(int(deflateBound(&z, uLong(data.size()))) + 64, '\0');
+        z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
+        z.avail_in = uInt(data.size());
+        z.next_out = reinterpret_cast<Bytef *>(out.data());
+        z.avail_out = uInt(out.size());
+        deflate(&z, Z_FINISH);
+        out.resize(qsizetype(z.total_out));
+        deflateEnd(&z);
+        return out;
+#else
+        return data;
+#endif
+    }
+    // A zip as a Mac's ditto or Linux's zip makes one, made on Unix: each
+    // file's mode in its external attributes.
+    static QByteArray zip(const QList<Item> &items, const QString &scratch) {
+#ifdef OSDOS_MINIZIP
+        const QString path = scratch + QStringLiteral("/made.zip");
+        QFile::remove(path);
+        zipFile file = zipOpen64(QFile::encodeName(path).constData(), 0);
+        for (const Item &item : items) {
+            const bool folder = item.path.endsWith(QLatin1Char('/'));
+            zip_fileinfo info{};
+            const unsigned kind = folder ? 0040000 : item.type == '2' ? 0120000 : 0100000;
+            info.external_fa = uLong((kind | unsigned(folder ? 0755 : item.mode)) << 16);
+            zipOpenNewFileInZip4_64(file, item.path.toUtf8().constData(), &info, nullptr, 0, nullptr, 0, nullptr,
+                                    folder ? 0 : Z_DEFLATED, folder ? 0 : 6, 0, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY,
+                                    nullptr, 0, (3 << 8) | 20, 1 << 11, 0);
+            if (!folder)
+                zipWriteInFileInZip(file, item.data.constData(), unsigned(item.data.size()));
+            zipCloseFileInZip(file);
+        }
+        zipClose(file, nullptr);
+        return contents(path);
+#else
+        Q_UNUSED(items)
+        Q_UNUSED(scratch)
+        return QByteArray();
+#endif
+    }
+
+    // The made-up games' files: a file's bytes are its name's, so each has
+    // a CRC-32 of its own.
+    static QByteArray romData(const QString &name) { return "the made-up file " + name.toUtf8() + "\n"; }
+    static QJsonArray romList(const QStringList &names) {
+        QJsonArray list;
+        for (const QString &name : names)
+            list.append(QJsonArray{ name, QStringLiteral("%1").arg(recomp::crc32Of(romData(name)), 8, 16, QLatin1Char('0')) });
+        return list;
+    }
+    // A list of the sets CPS-2 Recomp plays, as scripts/make-recomp-sets.py
+    // writes one, of two made-up games: a CPS-2 one, tfightu (parent
+    // tfight, Japan's tfightj also playing), and a CPS-1 one, tbrawl.
+    // file: its name beside the projects' file; withFighter and withBrawler:
+    // which of the two it lists.
+    static void writeCheckCatalog(const QString &appRoot, const QString &file = QStringLiteral("recomp-sets.json"),
+                                  bool withFighter = true, bool withBrawler = true) {
+        const QJsonObject screen{ { "width", 384 }, { "height", 224 }, { "refresh", 59.637405 } };
+        const QJsonObject fighter{
+            { "id", "fighter" }, { "name", "Test Fighter" }, { "set", "tfightu" }, { "parent", "tfight" },
+            { "setName", "Test Fighter (USA 990101)" }, { "board", "cps2" }, { "players", 2 },
+            { "buttons", QJsonArray{ "Punch", "Kick" } }, { "display", QJsonArray{ "widescreen" } }, { "screen", screen },
+            { "files", QJsonObject{ { "program", romList({ "tfu.03", "tf.05" }) },
+                                    { "graphics", romList({ "tf.13m", "tf.15m" }) },
+                                    { "sound_program", romList({ "tf.01" }) }, { "samples", romList({ "tf.11m" }) },
+                                    { "key", romList({ "tfightu.key" }) } } },
+            { "others", QJsonArray{ QJsonObject{ { "set", "tfightj" }, { "name", "Test Fighter (Japan 990101)" },
+                                                 { "program", romList({ "tfj.03", "tf.05" }) },
+                                                 { "key", romList({ "tfightj.key" }) } } } } };
+        const QJsonObject brawler{
+            { "id", "brawler" }, { "name", "Test Brawler" }, { "set", "tbrawl" }, { "parent", "tbrawl" },
+            { "setName", "Test Brawler (World 900101)" }, { "board", "cps1" }, { "players", 3 }, { "screen", screen },
+            { "files", QJsonObject{ { "program", romList({ "tb.11f" }) }, { "graphics", romList({ "tb.7a" }) },
+                                    { "sound_program", romList({ "tb.12b" }) }, { "samples", romList({ "tb.11c" }) },
+                                    { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        QJsonArray games;
+        if (withFighter)
+            games << fighter;
+        if (withBrawler)
+            games << brawler;
+        writeFile(appRoot + QStringLiteral("/modules/arcade/") + file,
+                  QJsonDocument(QJsonObject{ { "version", "2.1.0" }, { "games", games }, { "leftOut", QJsonObject{} } })
+                      .toJson());
+    }
+    // A set's zip of those files (a file's bytes changed where named so).
+    static void writeSetZip(const QString &path, const QStringList &names, const QString &changed = QString()) {
+        QList<Item> items;
+        for (const QString &name : names)
+            items << Item{ name, name == changed ? QByteArray("another dump of it\n") : romData(name), 0644 };
+        QTemporaryDir scratch;
+        writeFile(path, zip(items, scratch.path()));
+    }
+    // A set's folder of those files.
+    static void writeSetFolder(const QString &path, const QStringList &names, const QString &changed = QString()) {
+        for (const QString &name : names)
+            writeFile(path + QLatin1Char('/') + name, name == changed ? QByteArray("another dump of it\n") : romData(name));
+    }
+    // A 7z archive of those files (their names in it, their bytes) as the
+    // LZMA SDK reads one, made here: the files stored one after another
+    // (7-Zip's Copy method) in a single folder, the table plain after them
+    // with each file's size, CRC-32 and name.
+    static QByteArray sevenZip(const QList<std::pair<QString, QByteArray>> &entries) {
+        // 7z's numbers: as many bytes after the first as its top bits say.
+        const auto number = [](quint64 v) {
+            int extra = 0;
+            while (extra < 8 && v >= (quint64(1) << (7 * (extra + 1))))
+                ++extra;
+            QByteArray out;
+            out += char(extra == 8 ? 0xFF : ((0xFF << (8 - extra)) & 0xFF) | int(v >> (8 * extra)));
+            for (int i = 0; i < extra; ++i)
+                out += char((v >> (8 * i)) & 0xFF);
+            return out;
+        };
+        const auto little = [](quint64 v, int bytes) {
+            QByteArray out;
+            for (int i = 0; i < bytes; ++i)
+                out += char((v >> (8 * i)) & 0xFF);
+            return out;
+        };
+        QList<QByteArray> files;
+        QByteArray packed;
+        for (const auto &[name, data] : entries) {
+            files << data;
+            packed += data;
+        }
+        QByteArray header;
+        header += char(0x01);                                       // Header
+        header += char(0x04);                                       // MainStreamsInfo
+        header += char(0x06) + number(0) + number(1);               // PackInfo: at 0, one stream
+        header += char(0x09) + number(quint64(packed.size())) + char(0x00);
+        header += char(0x07) + QByteArray(1, char(0x0B)) + number(1) + char(0x00);   // one folder, here
+        header += number(1) + char(0x01) + char(0x00);              // one coder: Copy
+        header += char(0x0C) + number(quint64(packed.size())) + char(0x00);
+        header += char(0x08) + QByteArray(1, char(0x0D)) + number(quint64(files.size()));   // a file each
+        header += char(0x09);
+        for (qsizetype i = 0; i + 1 < files.size(); ++i)
+            header += number(quint64(files.at(i).size()));
+        header += char(0x0A) + QByteArray(1, char(0x01));           // every CRC-32 given
+        for (const QByteArray &file : std::as_const(files))
+            header += little(recomp::crc32Of(file), 4);
+        header += char(0x00);                                       // SubStreamsInfo's end
+        header += char(0x00);                                       // MainStreamsInfo's end
+        header += char(0x05) + number(quint64(files.size()));       // FilesInfo
+        QByteArray utf16(1, char(0x00));                            // not elsewhere
+        for (const auto &[name, data] : entries) {
+            for (const QChar c : name)
+                utf16 += little(c.unicode(), 2);
+            utf16 += QByteArray(2, '\0');
+        }
+        header += char(0x11) + number(quint64(utf16.size())) + utf16;   // their names
+        header += char(0x00);                                       // FilesInfo's end
+        header += char(0x00);                                       // Header's end
+        const QByteArray next = little(quint64(packed.size()), 8) + little(quint64(header.size()), 8)
+                                + little(recomp::crc32Of(header), 4);
+        return QByteArray("7z\xBC\xAF\x27\x1C\x00\x04", 8) + little(recomp::crc32Of(next), 4) + next + packed + header;
+    }
+    // A set's 7z of those files, as writeSetZip() makes its zip.
+    static void writeSet7z(const QString &path, const QStringList &names, const QString &changed = QString()) {
+        QList<std::pair<QString, QByteArray>> entries;
+        for (const QString &name : names)
+            entries.append({ name, name == changed ? QByteArray("another dump of it\n") : romData(name) });
+        writeFile(path, sevenZip(entries));
+    }
+    static QStringList fighterFiles() {
+        return { "tfu.03", "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m", "tfightu.key" };
+    }
+    static QStringList brawlerFiles() { return { "tb.11f", "tb.7a", "tb.12b", "tb.11c" }; }
+    // SF3comp's and Spelunkomp's lists, as the script writes them, of a
+    // made-up game each: a CPS-3 one, tstreet3 (parent tstreet), and a
+    // CV1000 one, tshoot, its screen turned.
+    static void writeSiblingCatalogs(const QString &appRoot) {
+        const QJsonObject street{
+            { "id", "street" }, { "name", "Test Street III" }, { "set", "tstreet3" }, { "parent", "tstreet" },
+            { "setName", "Test Street III (Japan 990101, NO CD)" }, { "board", "cps3" }, { "players", 2 },
+            { "display", QJsonArray{ "widescreen" } },
+            { "screen", QJsonObject{ { "width", 384 }, { "height", 224 }, { "refresh", 59.599491 } } },
+            { "files", QJsonObject{ { "program", romList({ "ts3.u2", "ts3-simm1.0" }) },
+                                    { "graphics", romList({ "ts3-simm3.0" }) }, { "sound_program", QJsonArray{} },
+                                    { "samples", QJsonArray{} }, { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        const QJsonObject shooter{
+            { "id", "shooter" }, { "name", "Test Shooter" }, { "set", "tshoot" }, { "parent", "tshoot" },
+            { "setName", "Test Shooter (Japan)" }, { "board", "cv1000" }, { "players", 2 },
+            { "buttons", QJsonArray{ "Shot", "Bomb" } },
+            { "screen", QJsonObject{ { "width", 320 }, { "height", 240 }, { "refresh", 60.018379 }, { "rotate", 270 } } },
+            { "files", QJsonObject{ { "program", romList({ "tshoot_u4" }) }, { "graphics", romList({ "tshoot_u2" }) },
+                                    { "sound_program", QJsonArray{} }, { "samples", romList({ "u23", "u24" }) },
+                                    { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        writeFile(appRoot + QStringLiteral("/modules/arcade/sf3comp-sets.json"),
+                  QJsonDocument(QJsonObject{ { "version", "0.2.0-beta.2" }, { "games", QJsonArray{ street } },
+                                             { "leftOut", QJsonObject{} } })
+                      .toJson());
+        writeFile(appRoot + QStringLiteral("/modules/arcade/spelunkomp-sets.json"),
+                  QJsonDocument(QJsonObject{ { "version", "0.7.0-beta.1" }, { "games", QJsonArray{ shooter } },
+                                             { "leftOut", QJsonObject{} } })
+                      .toJson());
+    }
+    static QStringList streetFiles() { return { "ts3.u2", "ts3-simm1.0", "ts3-simm3.0" }; }
+    static QStringList shooterFiles() { return { "tshoot_u4", "tshoot_u2", "u23", "u24" }; }
+    // A row of the app's projects by its id, its pins engines.env's.
+    static recomp::Project projectOf(const QString &id) {
+        for (const recomp::Project &project :
+             recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json"))) {
+            if (project.id == id)
+                return project;
+        }
+        return recomp::Project();
+    }
+
+    // MAME as far as the module asks it: -listxml for the made-up sets, as
+    // CPS-2 and CPS-1 games of Capcom's, and for galaga.
+    static constexpr const char *kFakeMame = R"SH(#!/bin/sh
+machine() {
+	case "$1" in
+	tfightu) echo '<machine name="tfightu" sourcefile="capcom/cps2.cpp" cloneof="tfight" romof="tfight"><description>Test Fighter (USA 990101)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
+	tfight) echo '<machine name="tfight" sourcefile="capcom/cps2.cpp"><description>Test Fighter (Euro 990101)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
+	tfightj) echo '<machine name="tfightj" sourcefile="capcom/cps2.cpp" cloneof="tfight" romof="tfight"><description>Test Fighter (Japan 990101)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
+	tbrawl) echo '<machine name="tbrawl" sourcefile="capcom/cps1.cpp"><description>Test Brawler (World 900101)</description><year>1990</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="3"/><driver status="good"/></machine>' ;;
+	tvert) echo '<machine name="tvert" sourcefile="capcom/cps2.cpp"><description>Test Vertical (World 000101)</description><year>2000</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="270" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
+	tstreet3) echo '<machine name="tstreet3" sourcefile="capcom/cps3.cpp" cloneof="tstreet" romof="tstreet"><description>Test Street III (Japan 990101, NO CD)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.599491"/><input players="2"/><driver status="good"/></machine>' ;;
+	tshoot) echo '<machine name="tshoot" sourcefile="cave/cv1000.cpp"><description>Test Shooter (Japan)</description><year>2005</year><manufacturer>Cave</manufacturer><display tag="screen" type="raster" rotate="270" width="320" height="240" refresh="60.000000"/><input players="2"/><driver status="good"/></machine>' ;;
+	galaga) echo '<machine name="galaga" sourcefile="namco/galaga.cpp"><description>Galaga (Namco rev. B)</description><year>1981</year><manufacturer>Namco</manufacturer><input players="2"/><driver status="good"/></machine>' ;;
+	*) return 1 ;;
+	esac
+}
+case "$1" in
+-listxml)
+	shift
+	[ "$1" = "-nodtd" ] && shift
+	echo '<?xml version="1.0"?>'
+	echo '<mame build="0.276 (test)" debug="no" mameconfig="10">'
+	for name in "$@"; do
+		machine "$name"
+	done
+	echo '</mame>'
+	exit 0
+	;;
+esac
+exit 0
+)SH";
+
+    // The app's projects (modules/arcade/recomp-projects.json), and CPS-2
+    // Recomp's row of them, its pins engines.env's.
+    static inline const QString kCps2 = QStringLiteral("cps2recomp");
+    static QByteArray projectsJson() { return contents(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json")); }
+    static recomp::Project cps2() {
+        return recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json")).value(0);
+    }
+    static void writeProjects(const QString &appRoot, const QByteArray &json = projectsJson()) {
+        writeFile(appRoot + QStringLiteral("/modules/arcade/recomp-projects.json"), json);
+    }
+    // An engine's page as recompInfo() has it.
+    static bool downloading(const ArcadeBackend &arcade, const QString &id = kCps2) {
+        return arcade.recompInfo(id).value(QStringLiteral("downloading")).toBool();
+    }
+    static bool removing(const ArcadeBackend &arcade, const QString &id = kCps2) {
+        return arcade.recompInfo(id).value(QStringLiteral("removing")).toBool();
+    }
+    static QString message(const ArcadeBackend &arcade, const QString &id = kCps2) {
+        return arcade.recompInfo(id).value(QStringLiteral("message")).toString();
+    }
+    static int progress(const ArcadeBackend &arcade, const QString &id = kCps2) {
+        return arcade.recompInfo(id).value(QStringLiteral("progress")).toInt();
+    }
+
+    // An app's and a data folder with the stand-in MAME, the projects, the
+    // made-up list and the games folder; CPS-2 Recomp installed or not (its
+    // launcher where the release puts it, for Linux on x86_64).
+    struct Setup {
+        QTemporaryDir data;
+        QString games;
+        QString folder;
+        explicit Setup(bool installed) {
+            games = data.path() + QStringLiteral("/media/Games/Arcade");
+            writeFile(data.path() + QStringLiteral("/bin/mame"), kFakeMame);
+            QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                  QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            writeProjects(data.path());
+            writeCheckCatalog(data.path());
+            folder = recomp::installFolder(cps2(), data.path());
+            if (installed)
+                install();
+        }
+        void install() const {
+            writeFile(recomp::launcherPath(cps2(), folder, QStringLiteral("linux-x86_64")), "a stand-in launcher\n");
+        }
+    };
+    // A backend on a setup, the folder read and MAME's answers in, and
+    // each recomp engine's check of its sets done.
+    static void readAll(ArcadeBackend &arcade) {
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        arcade.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+        for (const recomp::Project &project : arcade.recompProjects())
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompChecking(project.id), 10000);
+    }
+    static QStringList ids(const QVariantList &rows, const char *key = "id") {
+        QStringList out;
+        for (const QVariant &row : rows)
+            out << row.toMap().value(QLatin1String(key)).toString();
+        return out;
+    }
+
+    // A stand-in for a game's program: what it was started with, in
+    // RECOMP_LOG; how it goes by RECOMP_MODE: played a second, a set it
+    // refuses (exit 1, saying why as the programs do), a crash, or waiting
+    // until it is asked to close (SIGTERM, which it takes as SDL's quit).
+    static constexpr const char *kFakeProgram = R"SH(#!/bin/sh
+{
+	echo "args $*"
+	echo "cwd $(pwd)"
+	echo "preload ${LD_PRELOAD:-}"
+	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
+	echo "sdl ${SDL3_DYNAMIC_API:-none} ${SDL_VIDEO_DRIVER:-none}"
+} >> "$RECOMP_LOG"
+case "$RECOMP_MODE" in
+refuse)
+	echo "ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM dmix" >&2
+	echo "Test Fighter: the set has no tfu.03 (CRC32 0000abcd)" >&2
+	exit 1 ;;
+crash)
+	kill -SEGV $$ ;;
+wait)
+	trap 'echo "quit" >> "$RECOMP_LOG"; exit 0' TERM
+	while :; do sleep 0.1; done ;;
+esac
+sleep 1
+echo "end" >> "$RECOMP_LOG"
+exit 0
+)SH";
+    static QStringList linesOf(const QString &path) {
+        return QString::fromUtf8(contents(path)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    }
+    // A key of the stand-in pad, pressed (1) or let go (0).
+    static void key(int fd, int code, int value) {
+        struct input_event ev {};
+        ev.type = EV_KEY;
+        ev.code = quint16(code);
+        ev.value = value;
+        QVERIFY(::write(fd, &ev, sizeof ev) == ssize_t(sizeof ev));
+        struct input_event sync {};
+        sync.type = EV_SYN;
+        QVERIFY(::write(fd, &sync, sizeof sync) == ssize_t(sizeof sync));
+    }
+
+    // The release's archives as the stand-in serves them, by their path.
+    QHash<QByteArray, QByteArray> m_served;
+    QTcpServer m_server;
+    QString base() const { return QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()); }
+    static QString sha256(const QByteArray &data) {
+        return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+    }
+    // What a download leaves behind: its archive, its folder, the folder
+    // set aside for it.
+    static QStringList leftovers(const QString &root) {
+        QStringList found;
+        QDirIterator parts(root, { QStringLiteral("*.part"), QStringLiteral("*.old") },
+                           QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+        while (parts.hasNext())
+            found.append(parts.next());
+        return found;
+    }
+
+    // An app's folder with the projects and the list of the sets CPS-2
+    // Recomp plays: without them nothing of the engine is offered.
+    static void writeCatalog(const QString &appRoot) {
+        writeProjects(appRoot);
+        writeFile(appRoot + QStringLiteral("/modules/arcade/recomp-sets.json"),
+                  contents(QStringLiteral(TESTS_DIR "/data/recomp/recomp-sets.json")));
+    }
+
+    // A release's files for Linux and Windows, in CPS2Recomp/ (Windows'
+    // with .exe), and the version it says it is.
+    static QList<Item> release(const QString &top, const QString &exe, const QByteArray &version = "2.1.0") {
+        return { { top + QLatin1Char('/'), {}, 0755, '5' },
+                 { top + QStringLiteral("/cps2recomp-launcher") + exe, "a stand-in launcher\n", 0755 },
+                 { top + QStringLiteral("/tfight") + exe, "a stand-in game\n", 0755 },
+                 { top + QStringLiteral("/SOURCE.txt"),
+                   "Source for this version (GPL-3.0): https://example.invalid/cps2recomp/tree/v" + version + "\n" },
+                 { top + QStringLiteral("/licenses/a-very-long-name-of-a-licence-file-that-goes-past-a-tar-header-"
+                                        "s-hundred-bytes-of-name.txt"),
+                   "a licence\n" } };
+    }
+
+private slots:
+    void initTestCase() {
+        // No catver.ini downloaded, no ArcadeDB asked: a test machine may be
+        // on line.
+        qputenv("OSDOS_GENRES_URL", "");
+        qputenv("OSDOS_ARCADEDB_URL", "");
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket *socket = m_server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                const QByteArray request = socket->readAll();
+                const QByteArray path = request.split(' ').value(1).split('?').first();
+                if (m_served.contains(path))
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(m_served.value(path).size())
+                                  + "\r\nConnection: close\r\n\r\n" + m_served.value(path));
+                else
+                    socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket->disconnectFromHost();
+            });
+        });
+        QVERIFY(m_server.listen(QHostAddress::LocalHost));
+    }
+
+    // CPS-2 Recomp's row of the projects, its pins engines.env's under its
+    // prefix; rows that aren't one left out. Each system's release, as the
+    // project names its archives, the SHA-256 engines.env pins for each, and
+    // where the programs are once it is in: beside the launcher, or in
+    // macOS's app; none on the BSDs.
+    void systems() {
+        QString error;
+        const QList<recomp::Project> projects =
+            recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json"), &error);
+        QCOMPARE(error, QString());
+        QStringList order;
+        for (const recomp::Project &project : projects)
+            order << project.id;
+        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp" }));
+        const recomp::Project p = projects.first();
+        QCOMPARE(p.id, QStringLiteral("cps2recomp"));
+        QCOMPARE(p.name, QStringLiteral("CPS-2 Recomp"));
+        QCOMPARE(p.repo, QStringLiteral("tmcleroy/cps2recomp"));
+        QCOMPARE(p.pins, QStringLiteral("CPS2RECOMP"));
+        QCOMPARE(p.romOption, QStringLiteral("--rom"));
+        QCOMPARE(p.sets, QStringLiteral("recomp-sets.json"));
+        QCOMPARE(p.online, QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev"));
+        QCOMPARE(p.lanPort, 7845);
+        QCOMPARE(p.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
+        QVERIFY(!p.prereleases);
+        // Its programs read every kind of set, and keep their settings and
+        // the game's EEPROM where they are told to (its launcher's options).
+        QCOMPARE(p.romFormats, QStringList({ "zip", "7z", "folder" }));
+        QVERIFY(p.readsEveryFormat());
+        QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
+        QCOMPARE(p.dataFolders, QStringList({ "saves" }));
+        // Rows that aren't one: an id another engine's or a list's, a sets
+        // file that is a path, a prefix engines.env pins no version under, a
+        // kind of set no program reads or none at all, a folder for what it
+        // keeps that would be out of the game's; and a file that isn't there.
+        QTemporaryDir dir;
+        const QString bad = dir.path() + QStringLiteral("/projects.json");
+        const auto row = [](const char *id, const char *pins, const char *sets, const QJsonObject &more = {}) {
+            QJsonObject o{ { "id", id }, { "name", "A Recomp" }, { "repo", "example/recomp" }, { "pins", pins },
+                           { "archive", "ARecomp" }, { "app", "A Recomp" }, { "launcher", "a-launcher" },
+                           { "sets", sets } };
+            for (auto it = more.constBegin(); it != more.constEnd(); ++it)
+                o.insert(it.key(), it.value());
+            return o;
+        };
+        writeFile(bad, QJsonDocument(QJsonObject{ { "projects", QJsonArray{
+                                                        row("mame", "CPS2RECOMP", "a.json"),
+                                                        row("favorites", "CPS2RECOMP", "a.json"),
+                                                        row("arecomp", "CPS2RECOMP", "../a.json"),
+                                                        row("brecomp", "NOSUCHPROJECT", "b.json"),
+                                                        row("drecomp", "CPS2RECOMP", "d.json",
+                                                            { { "romFormats", QJsonArray{ "zip", "rar" } } }),
+                                                        row("erecomp", "CPS2RECOMP", "e.json",
+                                                            { { "romFormats", QJsonArray{} } }),
+                                                        row("frecomp", "CPS2RECOMP", "f.json",
+                                                            { { "dataFolders", QJsonArray{ "../saves" } } }),
+                                                        row("grecomp", "CPS2RECOMP", "g.json",
+                                                            { { "dataFolders", QJsonArray{ "/saves" } } }),
+                                                        row("crecomp", "CPS2RECOMP", "c.json") } } })
+                           .toJson());
+        const QList<recomp::Project> left = recomp::readProjects(bad, &error);
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left.first().id, QStringLiteral("crecomp"));
+        QCOMPARE(left.first().romOption, QStringLiteral("--rom"));   // unsaid: --rom
+        QCOMPARE(left.first().version, p.version);                    // the prefix's pins
+        // Unsaid: every kind of set read, and nothing kept between games.
+        QVERIFY(left.first().readsEveryFormat());
+        QCOMPARE(left.first().dataArgs, QStringList());
+        QCOMPARE(left.first().dataFolders, QStringList());
+        QVERIFY(recomp::readProjects(dir.path() + QStringLiteral("/none.json"), &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+
+        QCOMPARE(recomp::systemOf(QStringLiteral("linux"), QStringLiteral("arm64")), QStringLiteral("linux-arm64"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("linux"), QStringLiteral("x86_64")), QStringLiteral("linux-x86_64"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("windows"), QStringLiteral("x86_64")), QStringLiteral("windows-x64"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("macos"), QStringLiteral("arm64")), QStringLiteral("macos"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("macos"), QStringLiteral("x86_64")), QStringLiteral("macos"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("windows"), QStringLiteral("arm64")), QString());
+        QCOMPARE(recomp::systemOf(QStringLiteral("linux"), QStringLiteral("arm")), QString());
+        QCOMPARE(recomp::systemOf(QStringLiteral("freebsd"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("arm64")), QString());
+        QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("freebsd"), QStringLiteral("x86_64")).contains(QStringLiteral("BSD")));
+        QCOMPARE(recomp::unavailableReason(cps2(), QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+        // A release without one system's archive, engines.env pinning no
+        // SHA-256 for it: not offered there, and never downloaded unchecked.
+        recomp::Project withoutArm = cps2();
+        withoutArm.sha256[QStringLiteral("linux-arm64")].clear();
+        QCOMPARE(recomp::unavailableReason(withoutArm, QStringLiteral("linux"), QStringLiteral("arm64")),
+                 QStringLiteral("CPS-2 Recomp %1 has no release for this system").arg(cps2().version));
+        QCOMPARE(recomp::unavailableReason(withoutArm, QStringLiteral("linux"), QStringLiteral("x86_64")), QString());
+        QVERIFY(!ProgramInstaller::recomp(withoutArm, QStringLiteral("/data"), QStringLiteral("linux-arm64")).available);
+        QVERIFY(ProgramInstaller::recomp(withoutArm, QStringLiteral("/data"), QStringLiteral("linux-x86_64")).available);
+        // The BSD packages' own build of its programs: a program per game
+        // in <prefix>/lib/osdos/<its id>, their licences and SOURCE.txt in
+        // <prefix>/share/osdos/<its id>.
+        QCOMPARE(recomp::packagedFolder(cps2(), QStringLiteral("/usr/local/lib/osdos")),
+                 QStringLiteral("/usr/local/lib/osdos/cps2recomp"));
+        QCOMPARE(recomp::packagedNotices(cps2(), QStringLiteral("/usr/local/share/osdos")),
+                 QStringLiteral("/usr/local/share/osdos/cps2recomp"));
+        QCOMPARE(recomp::packagedVersion(cps2(), QStringLiteral("/nonexistent")), QString());
+
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-arm64")), QStringLiteral("CPS2Recomp-linux-arm64.tar.gz"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")), QStringLiteral("CPS2Recomp-linux-x86_64.tar.gz"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("windows-x64")), QStringLiteral("CPS2Recomp-windows-x64.zip"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("macos")), QStringLiteral("CPS2Recomp-macOS.zip"));
+        QCOMPARE(recomp::archiveName(cps2(), QString()), QString());
+        QCOMPARE(recomp::archiveUrl(cps2(), QStringLiteral("linux-arm64")).toString(),
+                 QStringLiteral("https://github.com/tmcleroy/cps2recomp/releases/download/v%1/CPS2Recomp-linux-arm64.tar.gz")
+                     .arg(cps2().version));
+        QVERIFY(recomp::archiveUrl(cps2(), QString()).isEmpty());
+        // The SHA-256 pinned beside the version, a system each, under the
+        // project's prefix in engines.env.
+        QFile env(QStringLiteral(TESTS_DIR "/../scripts/engines.env"));
+        QVERIFY(env.open(QIODevice::ReadOnly));
+        QHash<QString, QString> pinned;
+        for (const QByteArray &line : env.readAll().split('\n')) {
+            const qsizetype equals = line.indexOf('=');
+            if (line.startsWith("CPS2RECOMP_") && equals > 0)
+                pinned.insert(QString::fromLatin1(line.left(equals)), QString::fromLatin1(line.mid(equals + 1)));
+        }
+        QCOMPARE(p.version, pinned.value(QStringLiteral("CPS2RECOMP_VERSION")));
+        QCOMPARE(recomp::pin(QStringLiteral("CPS2RECOMP_VERSION")), p.version);
+        QCOMPARE(recomp::sha256Of(p, QStringLiteral("linux-arm64")), pinned.value(QStringLiteral("CPS2RECOMP_LINUX_ARM64_SHA256")));
+        QCOMPARE(recomp::sha256Of(p, QStringLiteral("linux-x86_64")), pinned.value(QStringLiteral("CPS2RECOMP_LINUX_X86_64_SHA256")));
+        QCOMPARE(recomp::sha256Of(p, QStringLiteral("windows-x64")), pinned.value(QStringLiteral("CPS2RECOMP_WINDOWS_X64_SHA256")));
+        QCOMPARE(recomp::sha256Of(p, QStringLiteral("macos")), pinned.value(QStringLiteral("CPS2RECOMP_MACOS_SHA256")));
+        for (const QString &system : { QStringLiteral("linux-arm64"), QStringLiteral("linux-x86_64"),
+                                       QStringLiteral("windows-x64"), QStringLiteral("macos") })
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(cps2(), system)).hasMatch(),
+                     qPrintable(system));
+
+        const QString folder = recomp::installFolder(cps2(), QStringLiteral("/data"));
+        QCOMPARE(folder, QStringLiteral("/data/arcade/cps2recomp"));
+        QCOMPARE(recomp::programPath(cps2(), folder, QStringLiteral("linux-arm64"), QStringLiteral("sfa2")),
+                 QStringLiteral("/data/arcade/cps2recomp/sfa2"));
+        QCOMPARE(recomp::programPath(cps2(), folder, QStringLiteral("linux-x86_64"), QStringLiteral("sfa2")),
+                 QStringLiteral("/data/arcade/cps2recomp/sfa2"));
+        QCOMPARE(recomp::programPath(cps2(), folder, QStringLiteral("windows-x64"), QStringLiteral("sfa2")),
+                 QStringLiteral("/data/arcade/cps2recomp/sfa2.exe"));
+        QCOMPARE(recomp::programPath(cps2(), folder, QStringLiteral("macos"), QStringLiteral("sfa2")),
+                 QStringLiteral("/data/arcade/cps2recomp/CPS-2 Recomp.app/Contents/MacOS/sfa2"));
+        QCOMPARE(recomp::launcherPath(cps2(), folder, QStringLiteral("windows-x64")),
+                 QStringLiteral("/data/arcade/cps2recomp/cps2recomp-launcher.exe"));
+        QCOMPARE(recomp::archiveProgram(cps2(), QStringLiteral("linux-arm64")), QStringLiteral("cps2recomp-launcher"));
+        QCOMPARE(recomp::archiveProgram(cps2(), QStringLiteral("windows-x64")), QStringLiteral("cps2recomp-launcher.exe"));
+        QCOMPARE(recomp::archiveProgram(cps2(), QStringLiteral("macos")),
+                 QStringLiteral("CPS-2 Recomp.app/Contents/MacOS/cps2recomp-launcher"));
+        QCOMPARE(recomp::archiveProgram(cps2(), QString()), QString());
+
+        // The installer's source for each: the user's folder, portable.txt
+        // and the copies of sets kept, portable.txt made.
+        const ProgramInstaller::Source source = ProgramInstaller::recomp(cps2(), QStringLiteral("/data"), QStringLiteral("macos"));
+        QVERIFY(source.available);
+        QCOMPARE(source.target, folder);
+        QCOMPARE(source.keep, QStringList({ "user", "portable.txt", "sets" }));
+        QCOMPARE(source.touch, QStringList({ "portable.txt" }));
+        QCOMPARE(source.sha256, recomp::sha256Of(cps2(), QStringLiteral("macos")));
+        QVERIFY(!ProgramInstaller::recomp(cps2(), QStringLiteral("/data"), QString()).available);
+    }
+
+    // SF3comp's and Spelunkomp's rows, as the app has them: their
+    // repositories, archives, programs' places, the option each takes a set
+    // by (Spelunkomp's --roms), their online services and LAN arguments
+    // (neither has a way to watch), their pre-releases taken, and the pins
+    // engines.env has under their prefixes. SF3comp's release has no
+    // archive for Linux on arm64, its SHA-256 pinned empty: not offered on
+    // a Raspberry Pi, and never downloaded there. Each one's list of sets,
+    // as the app ships it: of the version pinned, its games, their sets,
+    // boards' pictures and rates, and Spelunkomp's turned screens.
+    void siblings() {
+        QHash<QString, QString> pinned;
+        QFile env(QStringLiteral(TESTS_DIR "/../scripts/engines.env"));
+        QVERIFY(env.open(QIODevice::ReadOnly));
+        for (const QByteArray &line : env.readAll().split('\n')) {
+            const qsizetype equals = line.indexOf('=');
+            if (equals > 0 && !line.startsWith('#'))
+                pinned.insert(QString::fromLatin1(line.left(equals)), QString::fromLatin1(line.mid(equals + 1)));
+        }
+        const QStringList systems{ "linux-arm64", "linux-x86_64", "windows-x64", "macos" };
+        const QStringList keys{ "LINUX_ARM64", "LINUX_X86_64", "WINDOWS_X64", "MACOS" };
+
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        QCOMPARE(sf3.name, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.license, QStringLiteral("GPL-3.0"));
+        QCOMPARE(sf3.repo, QStringLiteral("tmcleroy/sf3comp"));
+        QCOMPARE(sf3.pins, QStringLiteral("SF3COMP"));
+        QCOMPARE(sf3.archive, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.app, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.launcher, QStringLiteral("sf3comp-launcher"));
+        QCOMPARE(sf3.romOption, QStringLiteral("--rom"));
+        QCOMPARE(sf3.sets, QStringLiteral("sf3comp-sets.json"));
+        QCOMPARE(sf3.online, QStringLiteral("https://sf3comp-online.tmcleroy.workers.dev"));
+        QCOMPARE(sf3.lanPort, 7845);
+        QCOMPARE(sf3.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(sf3.lanWatch, QStringList());
+        QVERIFY(sf3.prereleases);
+        // 0.2.0-beta.2 reads a set's zip or folder, never a 7z; its options
+        // for what it keeps CPS-2 Recomp's.
+        QCOMPARE(sf3.romFormats, QStringList({ "zip", "folder" }));
+        QVERIFY(!sf3.readsEveryFormat());
+        QCOMPARE(sf3.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
+        QCOMPARE(sf3.dataFolders, QStringList({ "saves" }));
+
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(cave.name, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.license, QStringLiteral("GPL-3.0"));
+        QCOMPARE(cave.repo, QStringLiteral("tmcleroy/spelunkomp"));
+        QCOMPARE(cave.pins, QStringLiteral("SPELUNKOMP"));
+        QCOMPARE(cave.archive, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.app, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.launcher, QStringLiteral("spelunkomp-launcher"));
+        QCOMPARE(cave.romOption, QStringLiteral("--roms"));
+        QCOMPARE(cave.sets, QStringLiteral("spelunkomp-sets.json"));
+        QCOMPARE(cave.online, QStringLiteral("https://spelunkomp-online.tmcleroy.workers.dev"));
+        QCOMPARE(cave.lanPort, 7845);
+        QCOMPARE(cave.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(cave.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(cave.lanWatch, QStringList());
+        QVERIFY(cave.prereleases);
+        // Every kind; its settings and its saves (high scores, save states)
+        // in the folders it is given.
+        QVERIFY(cave.readsEveryFormat());
+        QCOMPARE(cave.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
+        QCOMPARE(cave.dataFolders, QStringList({ "saves" }));
+
+        for (const recomp::Project &p : { sf3, cave }) {
+            QCOMPARE(p.version, pinned.value(p.pins + QStringLiteral("_VERSION")));
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9]+(\\.[0-9]+)+(-[0-9A-Za-z.]+)?$")).match(p.version).hasMatch(),
+                     qPrintable(p.version));
+            for (qsizetype i = 0; i < systems.size(); ++i) {
+                const QString key = p.pins + QLatin1Char('_') + keys.at(i) + QStringLiteral("_SHA256");
+                QVERIFY2(pinned.contains(key), qPrintable(key));
+                QCOMPARE(recomp::sha256Of(p, systems.at(i)), pinned.value(key));
+            }
+            const QString folder = recomp::installFolder(p, QStringLiteral("/data"));
+            QCOMPARE(folder, QStringLiteral("/data/arcade/") + p.id);
+            QCOMPARE(recomp::archiveUrl(p, QStringLiteral("macos")).toString(),
+                     QStringLiteral("https://github.com/tmcleroy/%1/releases/download/v%2/%3-macOS.zip")
+                         .arg(p.id, p.version, p.archive));
+            QCOMPARE(recomp::archiveName(p, QStringLiteral("windows-x64")), p.archive + QStringLiteral("-windows-x64.zip"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("linux-x86_64"), QStringLiteral("game")),
+                     folder + QStringLiteral("/game"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("windows-x64"), QStringLiteral("game")),
+                     folder + QStringLiteral("/game.exe"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("macos"), QStringLiteral("game")),
+                     QStringLiteral("%1/%2.app/Contents/MacOS/game").arg(folder, p.app));
+            QCOMPARE(recomp::archiveProgram(p, QStringLiteral("linux-x86_64")), p.launcher);
+            QCOMPARE(recomp::archiveProgram(p, QStringLiteral("macos")),
+                     QStringLiteral("%1.app/Contents/MacOS/%2").arg(p.app, p.launcher));
+            // On the BSDs: no release, and no package of OSD/OS's brings it.
+            QVERIFY(!recomp::unavailableReason(p, QStringLiteral("freebsd"), QStringLiteral("x86_64")).isEmpty());
+        }
+        // SF3comp: no archive for Linux on arm64, pinned empty; the rest.
+        QCOMPARE(pinned.value(QStringLiteral("SF3COMP_LINUX_ARM64_SHA256")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("linux"), QStringLiteral("arm64")),
+                 QStringLiteral("SF3comp %1 has no release for this system").arg(sf3.version));
+        QVERIFY(!ProgramInstaller::recomp(sf3, QStringLiteral("/data"), QStringLiteral("linux-arm64")).available);
+        for (const QString &system : { QStringLiteral("linux-x86_64"), QStringLiteral("windows-x64"), QStringLiteral("macos") }) {
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(sf3, system)).hasMatch(),
+                     qPrintable(system));
+            QVERIFY(ProgramInstaller::recomp(sf3, QStringLiteral("/data"), system).available);
+        }
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("linux"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("windows"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("macos"), QStringLiteral("arm64")), QString());
+        // Spelunkomp: all four.
+        for (const QString &system : systems) {
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(cave, system)).hasMatch(),
+                     qPrintable(system));
+            QVERIFY(ProgramInstaller::recomp(cave, QStringLiteral("/data"), system).available);
+        }
+        QCOMPARE(recomp::unavailableReason(cave, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+
+        // Their lists of sets, as the app ships them.
+        QString error;
+        const recomp::Catalog sf3Sets =
+            recomp::readCatalog(QStringLiteral(TESTS_DIR "/../modules/arcade/") + sf3.sets, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(sf3Sets.version, sf3.version);
+        // (The games a raise of the version may add to; these stay.)
+        for (const char *set : { "sfiiin", "sfiii2n", "sfiii3nr1", "sfiii3n" })
+            QVERIFY2(sf3Sets.gameOf(QLatin1String(set)), set);
+        for (const recomp::Game &game : sf3Sets.games)
+            QVERIFY2(!game.own.program.isEmpty() && !game.graphics.isEmpty() && game.own.key.isEmpty(), qPrintable(game.id));
+        const recomp::Game *third = sf3Sets.gameOf(QStringLiteral("sfiii3nr1"));
+        QVERIFY(third);
+        QCOMPARE(third->id, QStringLiteral("sfiii3"));
+        QCOMPARE(third->parent, QStringLiteral("sfiii3"));
+        QVERIFY(third->own.key.isEmpty());
+        QVERIFY(!third->cps1);
+        QCOMPARE(third->width, 384);
+        QCOMPARE(third->height, 224);
+        QCOMPARE(third->refresh, 59.599491);
+        QCOMPARE(third->rotate, 0);
+        QCOMPARE(third->display, QStringList({ "widescreen" }));
+
+        const recomp::Catalog caveSets =
+            recomp::readCatalog(QStringLiteral(TESTS_DIR "/../modules/arcade/") + cave.sets, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(caveSets.version, cave.version);
+        QVERIFY(caveSets.games.size() >= 30);
+        QCOMPARE(caveSets.bySet.size(), caveSets.games.size());
+        for (const recomp::Game &game : caveSets.games)
+            QVERIFY2(!game.own.program.isEmpty() && !game.graphics.isEmpty() && game.refresh > 0, qPrintable(game.id));
+        const recomp::Game *ketsui = caveSets.gameOf(QStringLiteral("ket"));
+        QVERIFY(ketsui);
+        QCOMPARE(ketsui->width, 448);
+        QCOMPARE(ketsui->height, 224);
+        QCOMPARE(ketsui->refresh, 59.185606);
+        QCOMPARE(ketsui->rotate, 270);
+        const recomp::Game *katana = caveSets.gameOf(QStringLiteral("akatana"));
+        QVERIFY(katana);
+        QCOMPARE(katana->width, 320);
+        QCOMPARE(katana->height, 240);
+        QCOMPARE(katana->refresh, 60.018379);
+        QCOMPARE(katana->rotate, 0);
+        const recomp::Game *mazinger = caveSets.gameOf(QStringLiteral("mazinger"));
+        QVERIFY(mazinger);
+        QCOMPARE(mazinger->width, 384);
+        QCOMPARE(mazinger->refresh, 57.444853);
+        QCOMPARE(mazinger->rotate, 90);
+        const recomp::Game *clone = caveSets.gameOf(QStringLiteral("ddpdfk10"));
+        QVERIFY(clone);
+        QCOMPARE(clone->parent, QStringLiteral("ddpdfk"));
+        QCOMPARE(clone->own.program.size(), 1);
+        QCOMPARE(clone->own.program.first().name, QStringLiteral("ddpdfk10_u4"));
+        QCOMPARE(clone->graphics.first().name, QStringLiteral("ddpdfk10_u2"));
+    }
+
+    // Where a game keeps what it keeps between games: the folder its
+    // project's launcher keeps for it in portable mode, user/<its name> in
+    // the engine's own (a name Windows refuses made one it takes, as the
+    // launcher makes it there), and its project's options pointing into it,
+    // "/" between the parts on every system, with the folders the programs
+    // write in but never make.
+    void dataFolders() {
+        const QString title = QStringLiteral("Street Fighter III: 3rd Strike");
+        QCOMPARE(recomp::folderName(title, false), title);
+        QCOMPARE(recomp::folderName(title, true), QStringLiteral("Street Fighter III - 3rd Strike"));
+        QCOMPARE(recomp::folderName(QStringLiteral("What?<>|*\"/\\ a."), true), QStringLiteral("What a"));
+        QCOMPARE(recomp::folderName(QStringLiteral("Tab\there "), true), QStringLiteral("Tabhere"));
+        QCOMPARE(recomp::folderName(QStringLiteral("..."), true), QStringLiteral("_"));
+
+        recomp::Game game;
+        game.id = QStringLiteral("sfiii3");
+        game.name = title;
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(recomp::dataFolder(sf3, QStringLiteral("/data"), game, false),
+                 QStringLiteral("/data/arcade/sf3comp/user/Street Fighter III: 3rd Strike"));
+        const QString folder = recomp::dataFolder(sf3, QStringLiteral("C:/OSD-OS"), game, true);
+        QCOMPARE(folder, QStringLiteral("C:/OSD-OS/arcade/sf3comp/user/Street Fighter III - 3rd Strike"));
+        QCOMPARE(recomp::dataArguments(sf3, folder),
+                 QStringList({ "--eeprom", folder + "/saves/eeprom.bin", "--settings", folder + "/settings.ini" }));
+        QCOMPARE(recomp::dataArguments(cps2(), folder), recomp::dataArguments(sf3, folder));
+        QCOMPARE(recomp::dataArguments(cave, folder),
+                 QStringList({ "--settings", folder + "/settings.ini", "--saves", folder + "/saves" }));
+        QCOMPARE(recomp::dataFolders(cave, folder), QStringList({ folder, folder + "/saves" }));
+        // A name that would be a path is made a name; none, its id.
+        game.name = QStringLiteral("AC/DC");
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/AC-DC"));
+        game.name = QStringLiteral("..");
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
+        game.name.clear();
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
+        // A row that says none: nothing given, only the game's folder.
+        recomp::Project none = cave;
+        none.dataArgs.clear();
+        none.dataFolders.clear();
+        QCOMPARE(recomp::dataArguments(none, folder), QStringList());
+        QCOMPARE(recomp::dataFolders(none, folder), QStringList({ folder }));
+    }
+
+#ifdef OSDOS_MINIZIP
+    // A .tar.gz read and unpacked (TarGz): its folders and files, a long
+    // name's ././@LongLink, an executable kept so, a link and a name that
+    // would leave the folder passed over, the size refused past its limit,
+    // and a damaged one.
+    void tarGz() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString archive = dir.path() + QStringLiteral("/a.tar.gz");
+        QList<Item> items = release(QStringLiteral("CPS2Recomp"), QString());
+        items << Item{ QStringLiteral("CPS2Recomp/link"), {}, 0777, '2' }
+              << Item{ QStringLiteral("../outside.txt"), "out\n", 0644 };
+        writeFile(archive, gzip(tar(items)));
+        QString error;
+        const QStringList names = targz::list(archive, &error);
+        QCOMPARE(error, QString());
+        QVERIFY(names.contains(QStringLiteral("CPS2Recomp/")));
+        QVERIFY(names.contains(QStringLiteral("CPS2Recomp/cps2recomp-launcher")));
+        QVERIFY(names.contains(items.at(4).path));
+        const QString out = dir.path() + QStringLiteral("/out");
+        QCOMPARE(targz::extract(archive, out, 1 << 20), QString());
+        QCOMPARE(contents(out + QStringLiteral("/CPS2Recomp/tfight")), QByteArray("a stand-in game\n"));
+        QVERIFY(QFileInfo(out + QStringLiteral("/CPS2Recomp/tfight")).isExecutable());
+        QVERIFY(!QFileInfo(out + QStringLiteral("/CPS2Recomp/SOURCE.txt")).isExecutable());
+        QCOMPARE(contents(out + QLatin1Char('/') + items.at(4).path), QByteArray("a licence\n"));
+        QVERIFY(!QFileInfo::exists(out + QStringLiteral("/CPS2Recomp/link")));
+        QVERIFY(!QFileInfo::exists(dir.path() + QStringLiteral("/outside.txt")));
+        // Beyond the most it may be unpacked: refused.
+        QVERIFY(!targz::extract(archive, dir.path() + QStringLiteral("/small"), 10).isEmpty());
+        // Cut short, or not one at all.
+        const QByteArray whole = contents(archive);
+        writeFile(archive, whole.left(whole.size() / 2));
+        QVERIFY(targz::list(archive, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+        writeFile(archive, "not an archive at all");
+        QVERIFY(!targz::extract(archive, dir.path() + QStringLiteral("/none"), 1 << 20).isEmpty());
+    }
+
+    // A zip made on Unix (ZipFiles): its files with their CRC-32, an
+    // executable kept so, a link passed over.
+    void zipFiles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString archive = dir.path() + QStringLiteral("/a.zip");
+        QList<Item> items{ { QStringLiteral("CPS-2 Recomp.app/"), {}, 0755, '5' },
+                           { QStringLiteral("CPS-2 Recomp.app/Contents/MacOS/tfight"), "a stand-in game\n", 0755 },
+                           { QStringLiteral("CPS-2 Recomp.app/Contents/Info.plist"), "<plist/>\n", 0644 },
+                           { QStringLiteral("CPS-2 Recomp.app/Contents/link"), "Info.plist", 0777, '2' } };
+        writeFile(archive, zip(items, dir.path()));
+        QString error;
+        const QList<zipfiles::Entry> entries = zipfiles::entries(archive, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(entries.size(), 3);
+        QCOMPARE(entries.at(0).name, QStringLiteral("CPS-2 Recomp.app/Contents/MacOS/tfight"));
+        QCOMPARE(entries.at(0).crc, quint32(crc32(0, reinterpret_cast<const Bytef *>("a stand-in game\n"), 16)));
+        const QString out = dir.path() + QStringLiteral("/out");
+        QCOMPARE(zipfiles::extract(archive, out, 1 << 20), QString());
+        QVERIFY(QFileInfo(out + QStringLiteral("/CPS-2 Recomp.app/Contents/MacOS/tfight")).isExecutable());
+        QVERIFY(!QFileInfo(out + QStringLiteral("/CPS-2 Recomp.app/Contents/Info.plist")).isExecutable());
+        QVERIFY(!QFileInfo::exists(out + QStringLiteral("/CPS-2 Recomp.app/Contents/link")));
+        QVERIFY(!zipfiles::extract(archive, dir.path() + QStringLiteral("/small"), 4).isEmpty());
+        QVERIFY(!QFileInfo::exists(dir.path() + QStringLiteral("/small")));
+        writeFile(archive, "not a zip");
+        QVERIFY(zipfiles::entries(archive, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+    }
+
+    // Settings → Arcade → CPS-2 Recomp's download on each system, from a
+    // stand-in for the project's release: the archive checked against its
+    // SHA-256, unpacked, the folder the launcher is in put in place with an
+    // empty portable.txt; a wrong archive leaves nothing; a download again
+    // keeps the user's folder and portable.txt; Remove takes it all away.
+    void install_data() {
+        QTest::addColumn<QString>("os");
+        QTest::addColumn<QString>("arch");
+        QTest::addColumn<QString>("programs");   // where they are, from the installed folder
+        QTest::addColumn<QString>("exe");
+        QTest::newRow("linux-arm64") << "linux" << "arm64" << "" << "";
+        QTest::newRow("linux-x86_64") << "linux" << "x86_64" << "" << "";
+        QTest::newRow("windows-x64") << "windows" << "x86_64" << "" << ".exe";
+        QTest::newRow("macos") << "macos" << "arm64" << "/CPS-2 Recomp.app/Contents/MacOS" << "";
+    }
+    void install() {
+        QFETCH(QString, os);
+        QFETCH(QString, arch);
+        QFETCH(QString, programs);
+        QFETCH(QString, exe);
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        AppCore core(data.path(), data.path());
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        arcade.setRecompSystem(os, arch);
+        const QString system = recomp::systemOf(os, arch);
+        const bool mac = system == QLatin1String("macos");
+        const auto made = [&](const QByteArray &version) {
+            if (mac) {
+                QList<Item> items;
+                const QString app = QStringLiteral("CPS-2 Recomp.app");
+                items << Item{ app + QStringLiteral("/"), {}, 0755, '5' }
+                      << Item{ app + QStringLiteral("/Contents/MacOS/cps2recomp-launcher"), "a stand-in launcher\n", 0755 }
+                      << Item{ app + QStringLiteral("/Contents/MacOS/tfight"), "a stand-in game\n", 0755 }
+                      << Item{ app + QStringLiteral("/Contents/Resources/SOURCE.txt"),
+                               "Source: https://example.invalid/cps2recomp/tree/v" + version + "\n" };
+                return zip(items, data.path());
+            }
+            const QList<Item> items = release(QStringLiteral("CPS2Recomp"), exe, version);
+            return system == QLatin1String("windows-x64") ? zip(items, data.path()) : gzip(tar(items));
+        };
+        const QByteArray path = "/release/" + recomp::archiveName(cps2(), system).toLatin1();
+        m_served.insert(path, made("2.1.0"));
+        QSignalSpy changed(&arcade, &ArcadeBackend::recompChanged);
+        const QString folder = recomp::installFolder(cps2(), data.path());
+
+        QVariantMap info = arcade.recompInfo(kCps2);
+        QCOMPARE(info.value(QStringLiteral("offered")).toBool(), true);
+        QCOMPARE(info.value(QStringLiteral("installed")).toBool(), false);
+        QCOMPARE(info.value(QStringLiteral("canDownload")).toBool(), true);
+        QCOMPARE(info.value(QStringLiteral("archive")).toString(), recomp::archiveName(cps2(), system));
+        QCOMPARE(info.value(QStringLiteral("pinned")).toString(), cps2().version);
+
+        // A wrong archive: nothing of it in place, nothing left behind.
+        arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), QString(64, QLatin1Char('0')));
+        arcade.downloadRecomp(kCps2);
+        QVERIFY(downloading(arcade));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY2(message(arcade).contains(QStringLiteral("not the file expected")), qPrintable(message(arcade)));
+        QVERIFY(!QFileInfo::exists(folder));
+        QCOMPARE(leftovers(data.path()), QStringList());
+        QVERIFY(!arcade.recompInstalled(kCps2));
+
+        // The right one.
+        arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        changed.clear();
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QVERIFY(changed.size() >= 2);
+        QCOMPARE(progress(arcade), 100);
+        const QString game = recomp::programPath(cps2(), folder, system, QStringLiteral("tfight"));
+        QCOMPARE(game, folder + programs + QStringLiteral("/tfight") + exe);
+        QCOMPARE(contents(game), QByteArray("a stand-in game\n"));
+        if (exe.isEmpty())
+            QVERIFY(QFileInfo(game).isExecutable());
+        QVERIFY(QFileInfo(folder + QStringLiteral("/portable.txt")).isFile());
+        QCOMPARE(QFileInfo(folder + QStringLiteral("/portable.txt")).size(), 0);
+        QCOMPARE(leftovers(data.path()), QStringList());
+        QVERIFY(arcade.recompInstalled(kCps2));
+        info = arcade.recompInfo(kCps2);
+        QCOMPARE(info.value(QStringLiteral("installed")).toBool(), true);
+        QCOMPARE(info.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+        QCOMPARE(info.value(QStringLiteral("folder")).toString(), folder);
+
+        // The games' settings and saves (its user folder), and portable.txt
+        // as the user has it, kept through a download again: a newer one.
+        writeFile(folder + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        writeFile(folder + QStringLiteral("/portable.txt"), "kept\n");
+        m_served.insert(path, made("2.2.0"));
+        arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.0"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // Removed: all of it, and nothing of the engine after.
+        changed.clear();
+        arcade.removeRecomp(kCps2);
+        QVERIFY(removing(arcade));
+        QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade), 10000);
+        QVERIFY(!QFileInfo::exists(folder));
+        QVERIFY(!arcade.recompInstalled(kCps2));
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("installed")).toBool(), false);
+        QVERIFY(changed.size() >= 2);
+    }
+#endif
+
+    // A set checked as its program looks for its files (recomp::checkSet()):
+    // in its zip by their CRC-32 whatever their names, the parent's zip
+    // beside it for what a clone takes from it, another region's program
+    // and key, a CPS-2 key needed and a CPS-1 needing none; in a folder by
+    // their names, each read for its CRC-32; and what a failing set says.
+    void checkSets() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        writeCheckCatalog(dir.path());
+        const recomp::Catalog catalog = recomp::readCatalog(dir.path() + QStringLiteral("/modules/arcade/recomp-sets.json"));
+        QCOMPARE(catalog.version, QStringLiteral("2.1.0"));
+        QCOMPARE(catalog.games.size(), 2);
+        const recomp::Game *fighter = catalog.gameOf(QStringLiteral("tfightu"));
+        QVERIFY(fighter);
+        QCOMPARE(catalog.gameOf(QStringLiteral("tfightj")), fighter);
+        QCOMPARE(catalog.gameOf(QStringLiteral("tfight")), nullptr);   // the parent alone isn't one it plays
+        QCOMPARE(catalog.gameOf(QStringLiteral("galaga")), nullptr);
+        QCOMPARE(fighter->id, QStringLiteral("fighter"));
+        QCOMPARE(fighter->refresh, 59.637405);
+        QVERIFY(!fighter->cps1);
+        const recomp::Game *brawler = catalog.gameOf(QStringLiteral("tbrawl"));
+        QVERIFY(brawler && brawler->cps1);
+        // Its CRC-32 is zip's.
+        QCOMPARE(recomp::crc32Of("123456789"), quint32(0xCBF43926));
+
+        const QString games = dir.path() + QStringLiteral("/games");
+        const auto check = [&](const QString &set, const QString &file) {
+            return recomp::checkSet(*catalog.gameOf(set), set, games + QLatin1Char('/') + file);
+        };
+        // Whole, the files under names of their own.
+        QList<Item> renamed;
+        for (const QString &name : fighterFiles())
+            renamed << Item{ QStringLiteral("dump/") + name.toUpper(), romData(name), 0644 };
+        writeFile(games + QStringLiteral("/tfightu.zip"), zip(renamed, dir.path()));
+        recomp::Verdict verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(verdict.stamps.contains(games + QStringLiteral("/tfightu.zip")));
+        QCOMPARE(verdict.stamps.value(games + QStringLiteral("/tfight.zip")), QStringLiteral("none"));
+        // A clone's: what it shares in its parent's zip beside it.
+        writeSetZip(games + QStringLiteral("/tfightu.zip"), { "tfu.03", "tfightu.key" });
+        verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY(!verdict.ok);
+        QCOMPARE(verdict.problem, QStringLiteral("The set has no tf.05 (CRC32 %1): it may be in tfight.zip, which should be beside it")
+                                      .arg(recomp::crc32Of(romData("tf.05")), 8, 16, QLatin1Char('0')));
+        writeSetZip(games + QStringLiteral("/tfight.zip"), { "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m" });
+        verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(verdict.stamps.value(games + QStringLiteral("/tfight.zip")) != QLatin1String("none"));
+        // Another dump of a file: not the one it is made from.
+        writeSetZip(games + QStringLiteral("/tfight.zip"), { "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m" }, "tf.13m");
+        verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY(!verdict.ok);
+        QVERIFY2(verdict.problem.startsWith(QStringLiteral("The set has no tf.13m (CRC32 ")), qPrintable(verdict.problem));
+        writeSetZip(games + QStringLiteral("/tfight.zip"), { "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m" });
+        // A CPS-2 game's key is needed.
+        writeSetZip(games + QStringLiteral("/tfightu.zip"), { "tfu.03" });
+        verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY(!verdict.ok);
+        QVERIFY2(verdict.problem.startsWith(QStringLiteral("The set has no tfightu.key")), qPrintable(verdict.problem));
+        // Another region's set, its own program and key, the rest its
+        // parent's; and one named for it whose own files aren't there but
+        // the game's own set's are, as the program takes those then.
+        writeSetZip(games + QStringLiteral("/tfightj.zip"), { "tfj.03", "tfightj.key" });
+        verdict = check(QStringLiteral("tfightj"), QStringLiteral("tfightj.zip"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        writeSetZip(games + QStringLiteral("/tfightj.zip"), { "tfj.03" });
+        verdict = check(QStringLiteral("tfightj"), QStringLiteral("tfightj.zip"));
+        QVERIFY(!verdict.ok);
+        QVERIFY2(verdict.problem.startsWith(QStringLiteral("The set has no tfightj.key")), qPrintable(verdict.problem));
+        writeSetZip(games + QStringLiteral("/tfightu.zip"), { "tfu.03", "tfightu.key" });
+        verdict = check(QStringLiteral("tfightj"), QStringLiteral("tfightj.zip"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        // A CPS-1 game in a folder of its files: no key; one file another
+        // dump, one missing.
+        writeSetFolder(games + QStringLiteral("/tbrawl"), brawlerFiles());
+        verdict = check(QStringLiteral("tbrawl"), QStringLiteral("tbrawl"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(verdict.stamps.value(games + QStringLiteral("/tbrawl")).startsWith(QStringLiteral("folder:")));
+        writeSetFolder(games + QStringLiteral("/tbrawl"), { "tb.7a" }, "tb.7a");
+        verdict = check(QStringLiteral("tbrawl"), QStringLiteral("tbrawl"));
+        QVERIFY(!verdict.ok);
+        QCOMPARE(verdict.problem, QStringLiteral("tb.7a is not the file its program is made from (CRC32 %1, expected %2)")
+                                      .arg(recomp::crc32Of("another dump of it\n"), 8, 16, QLatin1Char('0'))
+                                      .arg(recomp::crc32Of(romData("tb.7a")), 8, 16, QLatin1Char('0')));
+        QFile::remove(games + QStringLiteral("/tbrawl/tb.7a"));
+        verdict = check(QStringLiteral("tbrawl"), QStringLiteral("tbrawl"));
+        QCOMPARE(verdict.problem, QStringLiteral("Missing file: tb.7a"));
+        // Not a zip at all.
+        writeFile(games + QStringLiteral("/tfightu.zip"), "not a zip");
+        verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
+        QVERIFY(!verdict.ok);
+        QCOMPARE(verdict.problem, QStringLiteral("tfightu.zip is not a zip or 7z file it can read"));
+    }
+
+    // A set its programs can't read as it is (recomp::checkSet() with the
+    // kinds they read: SF3comp's zips and folders). A 7z, its files whole,
+    // plays from a copy of them in a folder; one whose parent's files are in
+    // a 7z beside it, or in a 7z inside a folder set, too; where they read
+    // no folder either, not at all, saying what they need. The copy
+    // (recomp::makeCopy()): the files taken by their CRC-32 whatever their
+    // names in the archive, under the names the list gives them, current
+    // while its places are as they were (copyIsCurrent()), nothing of it left
+    // where a file is missing; and those no set needs, and one cut short,
+    // taken away (dropCopies()).
+    void copies() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        writeSiblingCatalogs(dir.path());
+        const recomp::Catalog catalog = recomp::readCatalog(dir.path() + QStringLiteral("/modules/arcade/sf3comp-sets.json"));
+        const recomp::Game *street = catalog.gameOf(QStringLiteral("tstreet3"));
+        QVERIFY(street);
+        const QStringList reads{ "zip", "folder" };
+        const QString games = dir.path() + QStringLiteral("/games");
+        const QString set = games + QStringLiteral("/tstreet3.7z");
+        QList<std::pair<QString, QByteArray>> renamed;
+        for (const QString &name : streetFiles())
+            renamed.append({ QStringLiteral("dump/") + name.toUpper(), romData(name) });
+        writeFile(set, sevenZip(renamed));
+
+        // Read as OSD/OS reads it, it is whole.
+        recomp::Verdict verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(!verdict.copy);
+        QCOMPARE(recomp::formatOf(set), QStringLiteral("7z"));
+        // As its programs read it: from a copy.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set, reads);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QVERIFY(verdict.copy);
+        QVERIFY(verdict.stamps.contains(set));
+        // Programs that read zips alone: not at all.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), set, { QStringLiteral("zip") });
+        QVERIFY(!verdict.ok);
+        QVERIFY(!verdict.copy);
+        QCOMPARE(verdict.problem, QStringLiteral("needs a .zip"));
+        // A folder of the files is one they read as it is.
+        const QString folderSet = games + QStringLiteral("/folders/tstreet3");
+        writeSetFolder(folderSet, streetFiles());
+        QCOMPARE(recomp::formatOf(folderSet), QStringLiteral("folder"));
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), folderSet, reads);
+        QVERIFY2(verdict.ok && !verdict.copy, qPrintable(verdict.problem));
+        // A 7z missing a file is no set, copy or not.
+        writeSet7z(games + QStringLiteral("/short/tstreet3.7z"), { "ts3.u2", "ts3-simm1.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), games + QStringLiteral("/short/tstreet3.7z"), reads);
+        QVERIFY(!verdict.ok);
+        QVERIFY(!verdict.copy);
+        QVERIFY2(verdict.problem.startsWith(QStringLiteral("The set has no ts3-simm3.0")), qPrintable(verdict.problem));
+
+        // The copy: the list's names, the files' bytes, and what it is made
+        // from beside it.
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        QCOMPARE(recomp::copiesFolder(sf3, dir.path()), dir.path() + QStringLiteral("/arcade/sf3comp/sets"));
+        const QString copy = recomp::copyPath(sf3, dir.path(), QStringLiteral("tstreet3"));
+        QCOMPARE(copy, dir.path() + QStringLiteral("/arcade/sf3comp/sets/tstreet3"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+        QStringList made = QDir(copy).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name);
+        QStringList expected = streetFiles();
+        expected.sort();
+        QCOMPARE(made, expected);
+        for (const QString &name : streetFiles())
+            QCOMPARE(contents(copy + QLatin1Char('/') + name), romData(name));
+        QVERIFY(QFileInfo(copy + QStringLiteral(".source")).isFile());
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        // As its programs see it: a folder, whole.
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), copy, reads);
+        QVERIFY2(verdict.ok && !verdict.copy, qPrintable(verdict.problem));
+        // The set changed: no longer current. One a file of which is
+        // another dump: not made, the one before left as it was, nothing of
+        // the new one left.
+        writeSet7z(set, streetFiles(), QStringLiteral("ts3-simm3.0"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QStringLiteral("Missing file: ts3-simm3.0"));
+        QVERIFY(!QFileInfo::exists(recomp::copiesFolder(sf3, dir.path()) + QStringLiteral("/.tstreet3.part")));
+        QCOMPARE(contents(copy + QStringLiteral("/ts3-simm3.0")), romData(QStringLiteral("ts3-simm3.0")));
+        // Whole again: made again, current.
+        writeSet7z(set, streetFiles());
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        // Its .source gone (a copy cut short before it was written): not
+        // current.
+        QFile::remove(copy + QStringLiteral(".source"));
+        QVERIFY(!recomp::copyIsCurrent(*street, set, copy));
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), set, copy), QString());
+
+        // A clone's: its own file in its 7z, the rest in its parent's 7z
+        // beside it.
+        const QString clone = games + QStringLiteral("/clone/tstreet3.7z");
+        writeSet7z(clone, { "ts3.u2" });
+        writeSet7z(games + QStringLiteral("/clone/tstreet.7z"), { "ts3-simm1.0", "ts3-simm3.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), clone, reads);
+        QVERIFY2(verdict.ok && verdict.copy, qPrintable(verdict.problem));
+        const QString cloneCopy = dir.path() + QStringLiteral("/clone-copy/tstreet3");
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), clone, cloneCopy), QString());
+        QCOMPARE(QDir(cloneCopy).entryList(QDir::Files, QDir::Name), expected);
+        // A folder set whose parent's files are in a 7z inside it.
+        const QString inside = games + QStringLiteral("/inside/tstreet3");
+        writeSetFolder(inside, { "ts3.u2" });
+        writeSet7z(inside + QStringLiteral("/tstreet.7z"), { "ts3-simm1.0", "ts3-simm3.0" });
+        verdict = recomp::checkSet(*street, QStringLiteral("tstreet3"), inside, reads);
+        QVERIFY2(verdict.ok && verdict.copy, qPrintable(verdict.problem));
+        const QString insideCopy = dir.path() + QStringLiteral("/inside-copy/tstreet3");
+        QCOMPARE(recomp::makeCopy(*street, QStringLiteral("tstreet3"), inside, insideCopy), QString());
+        QCOMPARE(QDir(insideCopy).entryList(QDir::Files, QDir::Name), expected);
+
+        // The copies no set needs taken away, with what made them, and one
+        // cut short; the one kept as it is.
+        const QString copies = recomp::copiesFolder(sf3, dir.path());
+        writeSetFolder(copies + QStringLiteral("/tgone"), { "ts3.u2" });
+        writeFile(copies + QStringLiteral("/tgone.source"), "{}");
+        writeFile(copies + QStringLiteral("/.tcut.part/ts3.u2"), "half");
+        writeFile(copies + QStringLiteral("/tlost.source"), "{}");
+        recomp::dropCopies(copies, { QStringLiteral("tstreet3") });
+        QCOMPARE(QDir(copies).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name),
+                 QStringList({ "tstreet3", "tstreet3.source" }));
+        QVERIFY(recomp::copyIsCurrent(*street, set, copy));
+        recomp::dropCopies(copies, {});
+        QVERIFY(QDir(copies).isEmpty());
+    }
+
+    // The engine a game plays in. Not installed: nothing of CPS-2 Recomp
+    // anywhere, its sets MAME's as before. Installed: its sets that pass
+    // its check play in it on Auto, which says so, a game's options offer
+    // it beside MAME (and FinalBurn Neo where it has the set), a choice of
+    // MAME is kept, and the CPS-2 Recomp list (the Arcade screen's filter,
+    // Menu Filters' and Start Filter's choices, the tree's folder) holds
+    // them; a set that fails it, or one it doesn't know, is never offered
+    // it, and its details say what fails. What the check said is kept,
+    // and a set changed is checked again. Taken away, all of it goes.
+    void engineChoice() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(false);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tfightj.zip"), { "tfj.03", "tfightj.key" });
+        writeSetFolder(setup.games + QStringLiteral("/tbrawl"), brawlerFiles(), "tb.7a");   // another dump
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        AppCore core(setup.data.path(), setup.data.path());
+        const QString module = QStringLiteral("com.osdos.arcade");
+        {
+            ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+            connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+            readAll(arcade);
+            QVERIFY(!arcade.recompInstalled(kCps2));
+            for (const char *set : { "tfightu", "tfightj", "tbrawl", "galaga" }) {
+                QCOMPARE(arcade.engineOf(QLatin1String(set)), QStringLiteral("mame"));
+                QVERIFY(!ids(arcade.engineChoices(QLatin1String(set))).contains(QStringLiteral("cps2recomp")));
+                QVERIFY(!arcade.gameDetails(QLatin1String(set)).contains(QStringLiteral("recomp")));
+            }
+            QVERIFY(!ids(arcade.filters()).contains(QStringLiteral("cps2recomp")));
+            QCOMPARE(arcade.filterGames(QStringLiteral("cps2recomp"), 0, 10), QVariantList());
+            QVERIFY(!ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(QStringLiteral("cps2recomp")));
+            QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+            arcade.menuFilterOptions();
+            arcade.startFilterOptions();
+            QTRY_COMPARE(options.size(), 2);
+            QVERIFY(!ids(options.at(0).at(1).toList()).contains(QStringLiteral("cps2recomp")));
+            QVERIFY(!ids(options.at(1).at(1).toList()).contains(QStringLiteral("cps2recomp")));
+            QVERIFY(!QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-cps2recomp-check.json")));
+
+            // Installed (as a download ends): in use at once.
+            setup.install();
+            QSignalSpy changed(&arcade, &ArcadeBackend::gamesChanged);
+            arcade.refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(arcade.recompVerdict(kCps2, QStringLiteral("tfightu")) && !arcade.recompChecking(kCps2), 10000);
+            QVERIFY(!changed.isEmpty());
+            QVERIFY(arcade.recompInstalled(kCps2));
+            QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+            // Japan's set: its own program and key, the rest from the USA
+            // set's zip beside it, as the program looks there.
+            QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightj")));
+            QVERIFY(!arcade.recompPlays(kCps2, QStringLiteral("tbrawl")));
+            QVERIFY(!arcade.recompPlays(kCps2, QStringLiteral("galaga")));
+            QCOMPARE(arcade.recompVerdict(kCps2, QStringLiteral("galaga")), nullptr);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("cps2recomp"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightj")), QStringLiteral("cps2recomp"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("galaga")), QStringLiteral("mame"));
+            const QVariantList choices = arcade.engineChoices(QStringLiteral("tfightu"));
+            QCOMPARE(ids(choices), QStringList({ "auto", "mame", "cps2recomp" }));
+            QCOMPARE(choices.at(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Auto (CPS-2 Recomp)"));
+            QCOMPARE(choices.at(2).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("CPS-2 Recomp"));
+            QVERIFY(choices.at(0).toMap().value(QStringLiteral("current")).toBool());
+            QCOMPARE(ids(arcade.engineChoices(QStringLiteral("tbrawl"))), QStringList({ "auto", "mame" }));
+            QCOMPARE(ids(arcade.engineChoices(QStringLiteral("galaga"))), QStringList({ "auto", "mame" }));
+            QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("engine")).toString(),
+                     QStringLiteral("cps2recomp"));
+            QVERIFY(arcade.gameDetails(QStringLiteral("tbrawl")).value(QStringLiteral("recomp")).toString()
+                        .startsWith(QStringLiteral("CPS-2 Recomp: tb.7a is not the file its program is made from")));
+            QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("engineName")).toString(),
+                     QStringLiteral("CPS-2 Recomp"));
+            QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("recompEngine")).toBool());
+            QVERIFY(!arcade.gameDetails(QStringLiteral("tbrawl")).value(QStringLiteral("recompEngine")).toBool());
+            QCOMPARE(arcade.engineName(QStringLiteral("mame")), QStringLiteral("MAME"));
+            QCOMPARE(arcade.engineName(QStringLiteral("fbneo")), QStringLiteral("FinalBurn Neo"));
+            QVERIFY(!arcade.gameDetails(QStringLiteral("galaga")).contains(QStringLiteral("recomp")));
+            // Its list: the games it plays.
+            const QVariantList filters = arcade.filters();
+            QVERIFY(ids(filters).contains(QStringLiteral("cps2recomp")));
+            for (const QVariant &f : filters) {
+                if (f.toMap().value(QStringLiteral("id")) == QLatin1String("cps2recomp")) {
+                    QCOMPARE(f.toMap().value(QStringLiteral("name")).toString(), QStringLiteral("CPS-2 Recomp"));
+                    QCOMPARE(f.toMap().value(QStringLiteral("count")).toInt(), 2);
+                }
+            }
+            QCOMPARE(ids(arcade.filterGames(QStringLiteral("cps2recomp"), 0, 10), "set"),
+                     QStringList({ "tfightj", "tfightu" }));
+            QVERIFY(ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(QStringLiteral("cps2recomp")));
+            QCOMPARE(ids(arcade.requestEntries(QStringLiteral("cps2recomp")).toList(), "game"),
+                     QStringList({ "tfightj", "tfightu" }));
+            options.clear();
+            arcade.menuFilterOptions();
+            arcade.startFilterOptions();
+            QTRY_COMPARE(options.size(), 2);
+            QVERIFY(ids(options.at(0).at(1).toList()).contains(QStringLiteral("cps2recomp")));
+            QVERIFY(ids(options.at(1).at(1).toList()).contains(QStringLiteral("cps2recomp")));
+            // Settings' page counts them.
+            QVariantMap info = arcade.recompInfo(kCps2);
+            QCOMPARE(info.value(QStringLiteral("games")).toInt(), 2);
+            QCOMPARE(info.value(QStringLiteral("failed")).toInt(), 1);
+            QCOMPARE(info.value(QStringLiteral("checking")).toBool(), false);
+
+            // MAME chosen for one of its games: kept, and Auto again.
+            arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+            QVERIFY(arcade.engineChoices(QStringLiteral("tfightu")).at(1).toMap().value(QStringLiteral("current")).toBool());
+            arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("cps2recomp"));
+            QCOMPARE(core.get_setting(module, QStringLiteral("engines")).toMap().value(QStringLiteral("tfightu")).toString(),
+                     QStringLiteral("cps2recomp"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("cps2recomp"));
+            arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("mame"));
+            // Chosen for a set it doesn't play: as Auto has it.
+            arcade.setEngine(QStringLiteral("tbrawl"), QStringLiteral("cps2recomp"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("mame"));
+            QVERIFY(arcade.engineChoices(QStringLiteral("tbrawl")).at(0).toMap().value(QStringLiteral("current")).toBool());
+        }
+        // What the check said, kept for the next start: the set as it was
+        // isn't read again (its stamp the same); one changed is.
+        const QString kept = setup.data.path() + QStringLiteral("/arcade/recomp-cps2recomp-check.json");
+        QVERIFY(QFileInfo::exists(kept));
+        QVERIFY(contents(kept).contains("\"tfightu\""));
+        writeSetFolder(setup.games + QStringLiteral("/tbrawl"), { "tb.7a" });
+        {
+            ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+            connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+            readAll(arcade);
+            QTRY_VERIFY_WITH_TIMEOUT(arcade.recompVerdict(kCps2, QStringLiteral("tbrawl")), 10000);
+            QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tbrawl")));
+            QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+            // The choices kept through the start: MAME, and CPS-2 Recomp
+            // now that it plays the set.
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("cps2recomp"));
+            // Taken away: nothing of it after.
+            arcade.removeRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QVERIFY(!arcade.recompPlays(kCps2, QStringLiteral("tfightj")));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightj")), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("mame"));
+            QVERIFY(!ids(arcade.filters()).contains(QStringLiteral("cps2recomp")));
+            QVERIFY(!ids(arcade.engineChoices(QStringLiteral("tbrawl"))).contains(QStringLiteral("cps2recomp")));
+        }
+    }
+
+    // Why a program stopped, from its output: its own line, "<game>: why",
+    // else its last but ALSA's; and a pad's Back and Start as PadHold reads
+    // them.
+    void programOutput() {
+        QCOMPARE(recomp::lastError(QStringLiteral("starting\nTest Fighter: the set has no tfu.03\nALSA lib x\n"),
+                                   QStringLiteral("Test Fighter")),
+                 QStringLiteral("the set has no tfu.03"));
+        QCOMPARE(recomp::lastError(QStringLiteral("one\nsdl: no video device\nALSA lib y\n\n"), QStringLiteral("Test Fighter")),
+                 QStringLiteral("sdl: no video device"));
+        QCOMPARE(recomp::lastError(QString(), QStringLiteral("Test Fighter")), QString());
+        // A pad's Back and Start as OSD/OS's SDL maps it, by its GUID; the
+        // kernel's BTN_SELECT and BTN_START without a mapping; none for a
+        // node with neither.
+        const QString guid = PadHold::guidOf(3, 0x0079, 0x0006, 0x0110);
+        QCOMPARE(guid, QStringLiteral("03000000790000000600000010010000"));
+        const QList<int> generic{ BTN_TRIGGER, BTN_THUMB, BTN_THUMB2, BTN_TOP, BTN_TOP2, BTN_PINKIE,
+                                  BTN_BASE, BTN_BASE2, BTN_BASE3, BTN_BASE4 };
+        const QStringList mappings{ QStringLiteral("03000000790000000600000010010000,Generic USB Joystick,a:b2,b:b1,"
+                                                   "back:b8,start:b9,platform:Linux") };
+        QCOMPARE(PadHold::exitKeys(generic, guid, mappings), std::make_pair(int(BTN_BASE3), int(BTN_BASE4)));
+        // Another version of the same pad: its mapping all the same.
+        QCOMPARE(PadHold::exitKeys(generic, PadHold::guidOf(3, 0x0079, 0x0006, 0x0111), mappings),
+                 std::make_pair(int(BTN_BASE3), int(BTN_BASE4)));
+        QCOMPARE(PadHold::exitKeys(generic, PadHold::guidOf(3, 0x1234, 0x0006, 0x0110), mappings), std::make_pair(-1, -1));
+        const QList<int> gamepad{ BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START,
+                                  BTN_MODE };
+        QCOMPARE(PadHold::exitKeys(gamepad, PadHold::guidOf(3, 0x045e, 0x028e, 0x0114), {}),
+                 std::make_pair(int(BTN_SELECT), int(BTN_START)));
+    }
+
+    // A game in CPS-2 Recomp: its program, by the game's id, started with
+    // the set's file and full screen and nothing of RetroArch's netplay, in
+    // its folder, with the pads' variables; the screen handed over as for
+    // MAME, Game's Own Mode on a Pi 5's 15 kHz output putting it on the
+    // board's 224 lines at 59.637 Hz with osdos_keepmode.so preloaded; the
+    // time it played counted, a set it refused saying why with no time
+    // counted, a crash and a program that never started saying so, and
+    // one whose program is gone refused before anything starts.
+    void launch() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        const QString program = recomp::programPath(cps2(), setup.folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        // A console: no display server. The package's prefix the test's,
+        // without OSD/OS's SDL 3 at first.
+        const QByteArray display = qgetenv("DISPLAY");
+        const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        libretro::setPackagePrefix(setup.data.path() + QStringLiteral("/prefix"));
+        const auto unset = qScopeGuard([display, wayland] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            if (!display.isEmpty())
+                qputenv("DISPLAY", display);
+            if (!wayland.isEmpty())
+                qputenv("WAYLAND_DISPLAY", wayland);
+            libretro::setPackagePrefix(QString());
+        });
+        DisplayHandoff handoff;
+        QStringList asked;
+        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *) {
+            asked << QString::fromStdString(modetest::describe(m));
+            return true;
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&](const char *mode) {
+            QFile::remove(log);
+            finished.clear();
+            qputenv("RECOMP_MODE", mode);
+            const bool started = arcade.play(QStringLiteral("tfightu"), 3);
+            if (started)
+                [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return started;
+        };
+
+        QCOMPARE(arcade.wayBack(QStringLiteral("cps2recomp")), QStringLiteral("hold"));
+        QCOMPARE(arcade.wayBack(QStringLiteral("mame")), QStringLiteral("together"));
+        QCOMPARE(arcade.wayBack(QStringLiteral("fbneo")), QStringLiteral("together"));
+
+        // Played: its arguments, folder and environment; a second played.
+        // Its EEPROM and settings in the folder its launcher keeps for the
+        // game, made first, as the programs make none.
+        const QString kept = setup.folder + QStringLiteral("/user/Test Fighter");
+        const QString args = QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin "
+                                            "--settings %2/settings.ini --fullscreen")
+                                 .arg(setup.games, kept);
+        QVERIFY(!QFileInfo::exists(kept));
+        QVERIFY(play(""));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QVERIFY(QFileInfo(kept + QStringLiteral("/saves")).isDir());
+        QStringList lines = linesOf(log);
+        QCOMPARE(lines.value(0), args);
+        QCOMPARE(lines.value(1), QStringLiteral("cwd %1").arg(setup.folder));
+        QCOMPARE(lines.value(2), QStringLiteral("preload "));
+        QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
+        QCOMPARE(lines.value(4), QStringLiteral("sdl none none"));   // no SDL 3 of OSD/OS's: its own
+        QCOMPARE(lines.value(5), QStringLiteral("end"));
+        QVERIFY(!handoff.held());
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        QVERIFY(arcade.played());
+
+        // Refused: why, as it said; no time counted.
+        QVERIFY(play("refuse"));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(finished.first().at(2).toString(),
+                 QStringLiteral("CPS-2 Recomp stopped: the set has no tfu.03 (CRC32 0000abcd)"));
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        // A crash.
+        QVERIFY(play("crash"));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp closed unexpectedly (signal 11)"));
+        // A program that can't be run: it never started.
+        writeFile(program, QByteArray("\x01\x02 not a program", 17));
+        QVERIFY(play(""));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed_to_start"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp's program did not start"));
+        QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
+        // Gone: refused before anything starts.
+        QFile::remove(program);
+        QVERIFY(!play(""));
+        QVERIFY2(arcade.lastError().contains(QStringLiteral("no program for fighter")), qPrintable(arcade.lastError()));
+        QVERIFY(!arcade.running());
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        // A game whose engine is MAME plays as ever, the program not asked.
+        arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        arcade.setEngine(QStringLiteral("tfightu"), QStringLiteral("auto"));
+
+        // Game's Own Mode on a Pi 5's 15 kHz output: the board's 224 lines
+        // at its 59.637 Hz, set before the program starts, which is
+        // preloaded with what keeps it; its arguments the same. And OSD/OS's
+        // SDL 3 in the package's library folder: the program's SDL pointed
+        // at it, on KMS/DRM.
+        const QString sdl = setup.data.path() + QStringLiteral("/prefix/lib/osdos/libSDL3.so.0");
+        writeFile(sdl, "a stand-in library\n");
+        arcade.setBoard(board::Family::Pi5);
+        arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
+        arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("ON"));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tfightu in CPS-2 Recomp: 1920x224 .* asked for, from its 384x224 at 59\\.637405 Hz$")));
+        QVERIFY(play(""));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.64 Hz")),
+                 qPrintable(asked.first()));
+        lines = linesOf(log);
+        QCOMPARE(lines.value(0), args);
+        QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
+        QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
+        QVERIFY(!handoff.held() && !handoff.modeSet());
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+    }
+
+    // Two recomp projects installed side by side (a second row of the
+    // test's own, its pins CPS-2 Recomp's): a set both play goes to the
+    // first in the projects' order on Auto, the other chosen for it kept; a
+    // set only the second plays goes to it; each has its own list, page and
+    // check file; and the second taken away leaves the first as it was, a
+    // game chosen for the second going to Auto again.
+    void twoProjects() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        QJsonObject second = QJsonDocument::fromJson(projectsJson()).object().value(QLatin1String("projects")).toArray()
+                                 .first().toObject();
+        second.insert(QStringLiteral("id"), QStringLiteral("testrecomp"));
+        second.insert(QStringLiteral("name"), QStringLiteral("Test Recomp"));
+        second.insert(QStringLiteral("archive"), QStringLiteral("TestRecomp"));
+        second.insert(QStringLiteral("launcher"), QStringLiteral("testrecomp-launcher"));
+        second.insert(QStringLiteral("romOption"), QStringLiteral("--roms"));
+        second.insert(QStringLiteral("sets"), QStringLiteral("test-recomp-sets.json"));
+        // CPS-2 Recomp's row and the test's, the other projects of the app
+        // left out.
+        QJsonArray rows{ QJsonDocument::fromJson(projectsJson()).object().value(QLatin1String("projects")).toArray()
+                             .first() };
+        rows << second;
+        writeProjects(setup.data.path(), QJsonDocument(QJsonObject{ { "projects", rows } }).toJson());
+        // CPS-2 Recomp's list: the fighter alone; the second's: both games.
+        writeCheckCatalog(setup.data.path(), QStringLiteral("recomp-sets.json"), true, false);
+        writeCheckCatalog(setup.data.path(), QStringLiteral("test-recomp-sets.json"));
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetFolder(setup.games + QStringLiteral("/tbrawl"), brawlerFiles());
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        const QString test = QStringLiteral("testrecomp");
+        const recomp::Project testProject = recomp::readProjects(setup.data.path()
+                                                                 + QStringLiteral("/modules/arcade/recomp-projects.json")).value(1);
+        QCOMPARE(testProject.id, test);
+        const QString testFolder = recomp::installFolder(testProject, setup.data.path());
+        QCOMPARE(testFolder, setup.data.path() + QStringLiteral("/arcade/testrecomp"));
+        writeFile(recomp::launcherPath(testProject, testFolder, QStringLiteral("linux-x86_64")), "a stand-in launcher\n");
+        const QString program = recomp::programPath(testProject, testFolder, QStringLiteral("linux-x86_64"),
+                                                    QStringLiteral("brawler"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+        QStringList order;
+        for (const recomp::Project &project : arcade.recompProjects())
+            order << project.id;
+        QCOMPARE(order, QStringList({ kCps2, test }));
+        QVERIFY(arcade.recompInstalled(kCps2) && arcade.recompInstalled(test));
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QVERIFY(arcade.recompPlays(test, QStringLiteral("tfightu")));
+        QVERIFY(!arcade.recompPlays(kCps2, QStringLiteral("tbrawl")));
+        QVERIFY(arcade.recompPlays(test, QStringLiteral("tbrawl")));
+        QCOMPARE(arcade.recompFor(QStringLiteral("tfightu")), kCps2);
+        QCOMPARE(arcade.recompFor(QStringLiteral("tbrawl")), test);
+        QCOMPARE(arcade.recompFor(QStringLiteral("galaga")), QString());
+        // Auto: the first that plays it.
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), test);
+        QCOMPARE(arcade.engineOf(QStringLiteral("galaga")), QStringLiteral("mame"));
+        QVariantList choices = arcade.engineChoices(QStringLiteral("tfightu"));
+        QCOMPARE(ids(choices), QStringList({ "auto", "mame", kCps2, test }));
+        QCOMPARE(choices.at(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Auto (CPS-2 Recomp)"));
+        QCOMPARE(choices.at(3).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Test Recomp"));
+        choices = arcade.engineChoices(QStringLiteral("tbrawl"));
+        QCOMPARE(ids(choices), QStringList({ "auto", "mame", test }));
+        QCOMPARE(choices.at(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Auto (Test Recomp)"));
+        // The second chosen for the set both play: kept.
+        arcade.setEngine(QStringLiteral("tfightu"), test);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), test);
+        QVERIFY(arcade.engineChoices(QStringLiteral("tfightu")).at(3).toMap().value(QStringLiteral("current")).toBool());
+        QCOMPARE(arcade.wayBack(test), arcade.wayBack(kCps2));
+        QCOMPARE(arcade.engineName(test), QStringLiteral("Test Recomp"));
+        // Each its own list, named for it, its own folder in the tree, its
+        // own page and check file.
+        QStringList named;
+        for (const QVariant &f : arcade.filters()) {
+            const QVariantMap filter = f.toMap();
+            if (filter.value(QStringLiteral("id")) == kCps2 || filter.value(QStringLiteral("id")) == test)
+                named << filter.value(QStringLiteral("name")).toString() + QLatin1Char(' ')
+                             + filter.value(QStringLiteral("count")).toString();
+        }
+        QCOMPARE(named, QStringList({ "CPS-2 Recomp 1", "Test Recomp 2" }));
+        QCOMPARE(ids(arcade.filterGames(test, 0, 10), "set"), QStringList({ "tbrawl", "tfightu" }));
+        QCOMPARE(ids(arcade.requestEntries(test).toList(), "game"), QStringList({ "tbrawl", "tfightu" }));
+        QVERIFY(ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(test));
+        QCOMPARE(arcade.recompInfo(test).value(QStringLiteral("name")).toString(), QStringLiteral("Test Recomp"));
+        QCOMPARE(arcade.recompInfo(test).value(QStringLiteral("games")).toInt(), 2);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("games")).toInt(), 1);
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-cps2recomp-check.json")));
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-testrecomp-check.json")));
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        arcade.machineCapabilities();
+        QVERIFY(options.value(0).value(1).toStringList().contains(QStringLiteral("recomp_cps2recomp")));
+        QVERIFY(options.value(0).value(1).toStringList().contains(QStringLiteral("recomp_testrecomp")));
+
+        // Its game started in its program with its own ROM option.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.play(QStringLiteral("tbrawl")));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tbrawl --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen")
+                     .arg(setup.games, testFolder + QStringLiteral("/user/Test Brawler")));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(testFolder));
+
+        // The second taken away: the first as it was, the game chosen for
+        // the second on Auto again.
+        arcade.removeRecomp(test);
+        QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade, test), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+        QVERIFY(!QFileInfo::exists(testFolder));
+        QVERIFY(QFileInfo::exists(setup.folder));
+        QVERIFY(!arcade.recompInstalled(test));
+        QVERIFY(arcade.recompInstalled(kCps2));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("mame"));
+        QCOMPARE(ids(arcade.engineChoices(QStringLiteral("tfightu"))), QStringList({ "auto", "mame", kCps2 }));
+        QVERIFY(!ids(arcade.filters()).contains(test));
+        QVERIFY(ids(arcade.filters()).contains(kCps2));
+    }
+
+    // SF3comp and Spelunkomp installed beside CPS-2 Recomp, the app's own
+    // rows with lists of the test's: each plays its own game, which goes to
+    // it on Auto; each has its filter with its game, its page and check
+    // file, and its capability; each game's program is started with its own
+    // project's option for the set (Spelunkomp's --roms) and full screen, in
+    // its own folder; and on Game's Own Mode the CPS-3 game is on the board's
+    // 224 lines at its 59.599 Hz, the CV1000 one, its screen turned as its
+    // list says, on the display output's mode.
+    void siblingsPlay() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tstreet3.zip"), streetFiles());
+        writeSetZip(setup.games + QStringLiteral("/tshoot.zip"), shooterFiles());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const QString cave = QStringLiteral("spelunkomp");
+        const QString system = QStringLiteral("linux-x86_64");
+        QHash<QString, QString> folders;
+        for (const auto &[id, game] : { std::pair{ sf3, QStringLiteral("street") }, std::pair{ cave, QStringLiteral("shooter") } }) {
+            const recomp::Project project = projectOf(id);
+            QCOMPARE(project.id, id);
+            const QString folder = recomp::installFolder(project, setup.data.path());
+            folders.insert(id, folder);
+            writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+            const QString program = recomp::programPath(project, folder, system, game);
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const QByteArray display = qgetenv("DISPLAY");
+        const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        const auto unset = qScopeGuard([display, wayland] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            if (!display.isEmpty())
+                qputenv("DISPLAY", display);
+            if (!wayland.isEmpty())
+                qputenv("WAYLAND_DISPLAY", wayland);
+        });
+        DisplayHandoff handoff;
+        QStringList asked;
+        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *) {
+            asked << QString::fromStdString(modetest::describe(m));
+            return true;
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+
+        QStringList order;
+        for (const recomp::Project &project : arcade.recompProjects())
+            order << project.id;
+        QCOMPARE(order, QStringList({ kCps2, sf3, cave }));
+        for (const QString &id : { kCps2, sf3, cave })
+            QVERIFY2(arcade.recompInstalled(id), qPrintable(id));
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        QVERIFY(arcade.recompPlays(cave, QStringLiteral("tshoot")));
+        QVERIFY(!arcade.recompPlays(sf3, QStringLiteral("tshoot")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QCOMPARE(arcade.engineChoices(QStringLiteral("tshoot")).at(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (Spelunkomp)"));
+        QCOMPARE(arcade.engineName(sf3), QStringLiteral("SF3comp"));
+        QCOMPARE(arcade.wayBack(sf3), QStringLiteral("hold"));
+        QCOMPARE(arcade.wayBack(cave), QStringLiteral("hold"));
+        // Each its own filter, with its game.
+        QStringList named;
+        for (const QVariant &f : arcade.filters()) {
+            const QVariantMap filter = f.toMap();
+            if (QStringList({ kCps2, sf3, cave }).contains(filter.value(QStringLiteral("id")).toString()))
+                named << filter.value(QStringLiteral("name")).toString() + QLatin1Char(' ')
+                             + filter.value(QStringLiteral("count")).toString();
+        }
+        QCOMPARE(named, QStringList({ "CPS-2 Recomp 1", "SF3comp 1", "Spelunkomp 1" }));
+        QCOMPARE(ids(arcade.filterGames(sf3, 0, 10), "set"), QStringList({ "tstreet3" }));
+        QCOMPARE(ids(arcade.filterGames(cave, 0, 10), "set"), QStringList({ "tshoot" }));
+        QCOMPARE(arcade.recompInfo(sf3).value(QStringLiteral("games")).toInt(), 1);
+        QCOMPARE(arcade.recompInfo(cave).value(QStringLiteral("games")).toInt(), 1);
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json")));
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-spelunkomp-check.json")));
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        arcade.machineCapabilities();
+        const QStringList capabilities = options.value(0).value(1).toStringList();
+        for (const char *name : { "recomp_cps2recomp", "recomp_sf3comp", "recomp_spelunkomp" })
+            QVERIFY2(capabilities.contains(QLatin1String(name)), name);
+
+        // Each game in its program, with its project's option for the set.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&](const QString &set) {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(set))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        // Spelunkomp's settings and saves (its high scores, board settings,
+        // menu choices and save states), SF3comp's EEPROM and settings, in
+        // the folder each one's launcher keeps for the game.
+        const QString shooterData = folders.value(cave) + QStringLiteral("/user/Test Shooter");
+        const QString streetData = folders.value(sf3) + QStringLiteral("/user/Test Street III");
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(cave)));
+        QVERIFY(QFileInfo(shooterData + QStringLiteral("/saves")).isDir());
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, streetData));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(sf3)));
+        QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
+
+        // Game's Own Mode on a Pi 5's 15 kHz output: the CPS-3's frame for
+        // SF3comp's game; none for Spelunkomp's, a vertical game.
+        arcade.setBoard(board::Family::Pi5);
+        arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
+        arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("ON"));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tstreet3 in SF3comp: 1920x224 .* asked for, from its 384x224 at 59\\.599491 Hz$")));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.60 Hz")),
+                 qPrintable(asked.first()));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: none, a vertical game$")));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+    }
+
+    // A .7z set in SF3comp, whose programs read zips and folders: it plays
+    // there all the same, on Auto and in its filter, from a copy of its files
+    // in a folder made the first time it is played (the program given the
+    // copy, the loading screen's line saying so meanwhile, the game
+    // counted as running, the engine neither downloaded again nor removed
+    // under it, a second game refused), and from that copy after; made again
+    // as the set changes, and the game ending as never started where it
+    // can't be made; taken away once the set is gone, and with the engine.
+    // Spelunkomp's programs read a 7z: its own played as it is, with no copy.
+    void sevenZipPlay() {
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        const QString set = setup.games + QStringLiteral("/tstreet3.7z");
+        writeSet7z(set, streetFiles());
+        writeSet7z(setup.games + QStringLiteral("/tshoot.7z"), shooterFiles());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const QString cave = QStringLiteral("spelunkomp");
+        const QString system = QStringLiteral("linux-x86_64");
+        for (const auto &[id, game] : { std::pair{ sf3, QStringLiteral("street") }, std::pair{ cave, QStringLiteral("shooter") } }) {
+            const recomp::Project project = projectOf(id);
+            const QString folder = recomp::installFolder(project, setup.data.path());
+            writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+            const QString program = recomp::programPath(project, folder, system, game);
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QString sf3Folder = recomp::installFolder(projectOf(sf3), setup.data.path());
+        const QString copies = sf3Folder + QStringLiteral("/sets");
+        const QString copy = copies + QStringLiteral("/tstreet3");
+        const QString streetData = sf3Folder + QStringLiteral("/user/Test Street III");
+        const QString shooterData = recomp::installFolder(projectOf(cave), setup.data.path()) + QStringLiteral("/user/Test Shooter");
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(ids(arcade.filterGames(sf3, 0, 10), "set"), QStringList({ "tstreet3" }));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        // The check kept with the kinds it was made for, the set's copy said.
+        QJsonObject checked = QJsonDocument::fromJson(contents(setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json"))).object();
+        QCOMPARE(checked.value(QStringLiteral("reads")).toString(), QStringLiteral("zip,folder"));
+        QVERIFY(checked.value(QStringLiteral("sets")).toObject().value(QStringLiteral("tstreet3")).toObject().value(QStringLiteral("copy")).toBool());
+        checked = QJsonDocument::fromJson(contents(setup.data.path() + QStringLiteral("/arcade/recomp-spelunkomp-check.json"))).object();
+        QVERIFY(!checked.contains(QStringLiteral("reads")));
+        QVERIFY(!QFileInfo::exists(copy));
+
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QSignalSpy preparing(&arcade, &ArcadeBackend::preparingChanged);
+        QSignalSpy running(&arcade, &ArcadeBackend::runningChanged);
+        const auto play = [&](const QString &name) {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(name))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        const QString args = QStringLiteral("args --rom %1 --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen")
+                                 .arg(copy, streetData);
+
+        // The first time: the copy made first, the loading screen saying so,
+        // the game running meanwhile and the engine kept as it is.
+        QVERIFY(arcade.play(QStringLiteral("tstreet3")));
+        QVERIFY(arcade.running());
+        QCOMPARE(running.size(), 1);
+        QCOMPARE(arcade.preparing(), QStringLiteral("Unpacking the set for SF3comp, the first time only"));
+        QCOMPARE(preparing.size(), 1);
+        arcade.removeRecomp(sf3);
+        arcade.downloadRecomp(sf3);
+        QVERIFY(!removing(arcade, sf3) && !downloading(arcade, sf3));
+        QVERIFY(!arcade.play(QStringLiteral("tshoot")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("A game is still running"));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(arcade.preparing(), QString());
+        QCOMPARE(preparing.size(), 2);
+        QCOMPARE(linesOf(log).value(0), args);
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(sf3Folder));
+        QStringList expected = streetFiles();
+        expected.sort();
+        QCOMPARE(QDir(copy).entryList(QDir::Files, QDir::Name), expected);
+        QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
+        // After: from the copy, nothing unpacked.
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(preparing.size(), 2);
+        QCOMPARE(linesOf(log).value(0), args);
+
+        // Spelunkomp's: its 7z as it is.
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.7z --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        QVERIFY(QFileInfo(shooterData + QStringLiteral("/saves")).isDir());
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(projectOf(cave), setup.data.path()) + QStringLiteral("/sets")));
+        QCOMPARE(preparing.size(), 2);
+
+        // The set changed since its copy: made again as it starts.
+        QList<std::pair<QString, QByteArray>> again;
+        for (const QString &name : streetFiles())
+            again.prepend({ name, romData(name) });
+        writeFile(set, sevenZip(again));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(preparing.size(), 4);
+        QCOMPARE(linesOf(log).value(0), args);
+        // One that can't be made (a file of it another dump since it was
+        // checked): never started, saying why, nothing of it left.
+        writeSet7z(set, streetFiles(), QStringLiteral("ts3-simm3.0"));
+        QTest::ignoreMessage(QtWarningMsg, "[Arcade] SF3comp could not unpack the set: Missing file: ts3-simm3.0");
+        QVERIFY(!play(QStringLiteral("tstreet3")));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed_to_start"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("SF3comp could not unpack the set: Missing file: ts3-simm3.0"));
+        QVERIFY(!QFileInfo::exists(log));
+        QVERIFY(!arcade.running());
+        QVERIFY(!QFileInfo::exists(copies + QStringLiteral("/.tstreet3.part")));
+
+        // The set gone: its copy taken away at the next check.
+        QFile::remove(set);
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompVerdict(sf3, QStringLiteral("tstreet3")) && !arcade.recompChecking(sf3), 10000);
+        QCOMPARE(QDir(copies).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList());
+        // Back, played: its copy made; the engine removed: gone with it.
+        writeSet7z(set, streetFiles());
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompPlays(sf3, QStringLiteral("tstreet3")) && !arcade.recompChecking(sf3), 10000);
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QVERIFY(QFileInfo(copy).isDir());
+        arcade.removeRecomp(sf3);
+        QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade, sf3), 10000);
+        QVERIFY(!QFileInfo::exists(sf3Folder));
+    }
+
+    // The way back from it: Coin and Start held on a pad (a stand-in node of
+    // input_event's) for the hold's time ask its program to close, once,
+    // which it does as from its menu's Quit, and the game ends played out;
+    // a tap of the two, or either alone, does nothing from here.
+    void holdToLeave() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        const QString program = recomp::programPath(cps2(), setup.folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "wait");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QSignalSpy held(arcade.padHold(), &PadHold::held);
+        arcade.padHold()->setHoldMs(400);
+        QVERIFY(arcade.play(QStringLiteral("tfightu")));
+        QVERIFY(arcade.padHold()->watching());
+        int pipe[2];
+        QVERIFY(::pipe(pipe) == 0);
+        const auto closePipe = qScopeGuard([&pipe] {
+            ::close(pipe[0]);
+            ::close(pipe[1]);
+        });
+        arcade.padHold()->adoptForTest(pipe[0], BTN_SELECT, BTN_START);
+        QTRY_VERIFY(linesOf(log).size() >= 5);
+
+        // A tap: the game's menu, nothing from here.
+        key(pipe[1], BTN_SELECT, 1);
+        key(pipe[1], BTN_START, 1);
+        QTest::qWait(150);
+        key(pipe[1], BTN_START, 0);
+        key(pipe[1], BTN_SELECT, 0);
+        // Start alone, held long.
+        key(pipe[1], BTN_START, 1);
+        QTest::qWait(700);
+        key(pipe[1], BTN_START, 0);
+        QCOMPARE(held.size(), 0);
+        QVERIFY(arcade.running());
+        QVERIFY(!linesOf(log).contains(QStringLiteral("quit")));
+
+        // Held: the program asked to close, once; the game played out.
+        key(pipe[1], BTN_SELECT, 1);
+        key(pipe[1], BTN_START, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(held.size(), 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QCOMPARE(finished.first().at(2).toString(), QString());
+        QVERIFY(linesOf(log).contains(QStringLiteral("quit")));
+        QCOMPARE(held.size(), 1);
+        QVERIFY(!arcade.padHold()->watching());
+        QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong() >= 1);
+    }
+
+    // FreeBSD's and OpenBSD's packages: CPS-2 Recomp's programs the
+    // package's own build (with no game code), in <prefix>/lib/osdos/
+    // cps2recomp: none while the folder holds no game's program; then
+    // offered and installed with nothing downloaded, its sets checked and
+    // played in it on Auto, a game's program started from there with the
+    // set and full screen, its version its SOURCE.txt's tag, and nothing to
+    // download or remove.
+    void packaged() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(false);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        const QString prefix = setup.data.path() + QStringLiteral("/prefix");
+        const QString programs = prefix + QStringLiteral("/lib/osdos/cps2recomp");
+        QVERIFY(QDir().mkpath(programs));
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        libretro::setPackagePrefix(prefix);
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            libretro::setPackagePrefix(QString());
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        const auto capabilities = [&] {
+            options.clear();
+            arcade.machineCapabilities();
+            return options.value(0).value(1).toStringList();
+        };
+        const auto read = [&] {
+            arcade.refresh();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompChecking(kCps2), 10000);
+        };
+        arcade.setRecompSystem(QStringLiteral("freebsd"), QStringLiteral("x86_64"));
+        read();
+        // The folder without a game's program: none.
+        writeFile(programs + QStringLiteral("/README"), "not a game's program\n");
+        QVERIFY(!arcade.recompInstalled(kCps2));
+        QVERIFY(!capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+
+        // The package's programs, and the SOURCE.txt its build writes.
+        const QString program = programs + QStringLiteral("/fighter");
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        writeFile(prefix + QStringLiteral("/share/osdos/cps2recomp/SOURCE.txt"),
+                  "CPS-2 Recomp 2.1.0's game programs, built by OSD/OS (scripts/build-cps2recomp.sh)\n"
+                  "from https://github.com/tmcleroy/cps2recomp at tag v2.1.0, commit "
+                  "8643d1ff425ff1781e96747e9029f68024069529,\n");
+        read();
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompVerdict(kCps2, QStringLiteral("tfightu")), 10000);
+        QVERIFY(arcade.recompInstalled(kCps2));
+        QVERIFY(capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        const QVariantMap info = arcade.recompInfo(kCps2);
+        QVERIFY(info.value(QStringLiteral("offered")).toBool());
+        QVERIFY(info.value(QStringLiteral("packaged")).toBool());
+        QVERIFY(info.value(QStringLiteral("installed")).toBool());
+        QVERIFY(!info.value(QStringLiteral("canDownload")).toBool());
+        QCOMPARE(info.value(QStringLiteral("why")).toString(), QString());
+        QCOMPARE(info.value(QStringLiteral("folder")).toString(), programs);
+        QCOMPARE(info.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+        QCOMPARE(info.value(QStringLiteral("games")).toInt(), 1);
+
+        // Played from the package's folder, as a download's would be.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.play(QStringLiteral("tfightu")));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        // What it keeps in the user's own data folder, never in the
+        // package's.
+        const QString own = recomp::installFolder(cps2(), setup.data.path());
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, own + QStringLiteral("/user/Test Fighter")));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(programs));
+
+        // Nothing to download or remove: the package's programs stay, and
+        // what the game keeps.
+        arcade.downloadRecomp(kCps2);
+        QVERIFY(!downloading(arcade));
+        arcade.removeRecomp(kCps2);
+        QVERIFY(!removing(arcade));
+        QVERIFY(QFileInfo::exists(program));
+        QCOMPARE(QDir(own).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList({ "user" }));
+        QVERIFY(arcade.recompInstalled(kCps2));
+        // Gone from the package: refused before anything starts.
+        QFile::remove(program);
+        writeFile(programs + QStringLiteral("/brawler"), kFakeProgram);
+        read();
+        QVERIFY(!arcade.play(QStringLiteral("tfightu")));
+        QVERIFY2(arcade.lastError().contains(QStringLiteral("OSD/OS's package has no program of CPS-2 Recomp for fighter")),
+                 qPrintable(arcade.lastError()));
+    }
+
+    // Where its project has no release (the BSDs, without the package's
+    // programs), or the app no list of the sets it plays: Settings' row
+    // dimmed (no capability), and nothing to download.
+    void notOffered() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        AppCore core(data.path(), data.path());
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        const auto capabilities = [&] {
+            options.clear();
+            arcade.machineCapabilities();
+            return options.value(0).value(1).toStringList();
+        };
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
+        QVERIFY(capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        // SF3comp's and Spelunkomp's lists there too: SF3comp, with no
+        // SHA-256 pinned for Linux on arm64 (its release has no archive for
+        // it), not offered on a Raspberry Pi, nothing downloaded; offered on
+        // the other three systems, as Spelunkomp is on all four.
+        writeSiblingCatalogs(data.path());
+        const QString sf3 = QStringLiteral("sf3comp");
+        QStringList offered = capabilities();
+        QVERIFY(!offered.contains(QStringLiteral("recomp_sf3comp")));
+        QVERIFY(offered.contains(QStringLiteral("recomp_spelunkomp")));
+        QVariantMap sf3Info = arcade.recompInfo(sf3);
+        QCOMPARE(sf3Info.value(QStringLiteral("offered")).toBool(), false);
+        QCOMPARE(sf3Info.value(QStringLiteral("canDownload")).toBool(), false);
+        QCOMPARE(sf3Info.value(QStringLiteral("why")).toString(),
+                 QStringLiteral("SF3comp %1 has no release for this system").arg(projectOf(sf3).version));
+        arcade.downloadRecomp(sf3);
+        QTRY_VERIFY(!downloading(arcade, sf3));
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(projectOf(sf3), data.path())));
+        QVERIFY(arcade.recompInfo(QStringLiteral("spelunkomp")).value(QStringLiteral("canDownload")).toBool());
+        for (const auto &[os, arch] : { std::pair{ "linux", "x86_64" }, std::pair{ "windows", "x86_64" },
+                                        std::pair{ "macos", "arm64" } }) {
+            arcade.setRecompSystem(QLatin1String(os), QLatin1String(arch));
+            offered = capabilities();
+            QVERIFY2(offered.contains(QStringLiteral("recomp_sf3comp")), os);
+            QVERIFY2(offered.contains(QStringLiteral("recomp_spelunkomp")), os);
+            QVERIFY2(arcade.recompInfo(sf3).value(QStringLiteral("canDownload")).toBool(), os);
+        }
+        for (const char *os : { "freebsd", "openbsd" }) {
+            arcade.setRecompSystem(QLatin1String(os), QStringLiteral("x86_64"));
+            QVERIFY(!capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+            QVERIFY(!capabilities().contains(QStringLiteral("recomp_sf3comp")));
+            QVERIFY(!capabilities().contains(QStringLiteral("recomp_spelunkomp")));
+            const QVariantMap info = arcade.recompInfo(kCps2);
+            QCOMPARE(info.value(QStringLiteral("offered")).toBool(), false);
+            QCOMPARE(info.value(QStringLiteral("canDownload")).toBool(), false);
+            QVERIFY(info.value(QStringLiteral("why")).toString().contains(QStringLiteral("BSD")));
+        }
+        // Nothing downloads there.
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY(!downloading(arcade));
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(cps2(), data.path())));
+        // An app without the projects, or without the list of its sets:
+        // not offered anywhere; no project, no page.
+        QTemporaryDir bare;
+        AppCore bareCore(bare.path(), bare.path());
+        {
+            ArcadeBackend without(bare.path(), bare.path(), &bareCore, nullptr);
+            without.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
+            QSignalSpy bareOptions(&without, &ArcadeBackend::dynamicOptionsReady);
+            without.machineCapabilities();
+            QVERIFY(!bareOptions.value(0).value(1).toStringList().contains(QStringLiteral("recomp_cps2recomp")));
+            QVERIFY(without.recompProjects().isEmpty());
+            QVERIFY(without.recompInfo(kCps2).isEmpty());
+            QCOMPARE(without.engineName(kCps2), QString());
+        }
+        writeProjects(bare.path());
+        {
+            ArcadeBackend without(bare.path(), bare.path(), &bareCore, nullptr);
+            without.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
+            QSignalSpy bareOptions(&without, &ArcadeBackend::dynamicOptionsReady);
+            without.machineCapabilities();
+            QVERIFY(!bareOptions.value(0).value(1).toStringList().contains(QStringLiteral("recomp_cps2recomp")));
+            QCOMPARE(without.recompInfo(kCps2).value(QStringLiteral("offered")).toBool(), false);
+            QVERIFY(without.recompInfo(kCps2).value(QStringLiteral("why")).toString().contains(QStringLiteral("no list")));
+        }
+
+        // Its row in Settings → Arcade, beside MAME's and FinalBurn Neo's,
+        // waiting on the capability.
+        QFile manifest(QStringLiteral(TESTS_DIR "/../modules/arcade/manifest.json"));
+        QVERIFY(manifest.open(QIODevice::ReadOnly));
+        const QJsonArray rows = QJsonDocument::fromJson(manifest.readAll()).object().value(QLatin1String("settings")).toArray();
+        QStringList keys;
+        QJsonObject row;
+        for (const QJsonValue &v : rows) {
+            keys << v.toObject().value(QLatin1String("key")).toString();
+            if (keys.last() == QLatin1String("recomp_cps2recomp"))
+                row = v.toObject();
+        }
+        QCOMPARE(keys.indexOf(QStringLiteral("recomp_cps2recomp")), keys.indexOf(QStringLiteral("fbneo")) + 1);
+        QCOMPARE(row.value(QLatin1String("label")).toString(), QStringLiteral("CPS-2 Recomp"));
+        QCOMPARE(row.value(QLatin1String("type")).toString(), QStringLiteral("module_view"));
+        QCOMPARE(row.value(QLatin1String("params")).toObject().value(QLatin1String("recomp")).toString(), kCps2);
+        const QJsonObject need = row.value(QLatin1String("requires_capability")).toObject();
+        QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("recomp_cps2recomp"));
+        QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
+        QVERIFY(!need.value(QLatin1String("reason")).toString().isEmpty());
+        // SF3comp's and Spelunkomp's after it, each on its own capability.
+        QCOMPARE(keys.indexOf(QStringLiteral("recomp_sf3comp")), keys.indexOf(QStringLiteral("recomp_cps2recomp")) + 1);
+        QCOMPARE(keys.indexOf(QStringLiteral("recomp_spelunkomp")), keys.indexOf(QStringLiteral("recomp_sf3comp")) + 1);
+        for (const QJsonValue &v : rows) {
+            const QJsonObject o = v.toObject();
+            const QString key = o.value(QLatin1String("key")).toString();
+            if (key != QLatin1String("recomp_sf3comp") && key != QLatin1String("recomp_spelunkomp"))
+                continue;
+            const QString id = key.mid(7);
+            QCOMPARE(o.value(QLatin1String("label")).toString(), projectOf(id).name);
+            QCOMPARE(o.value(QLatin1String("type")).toString(), QStringLiteral("module_view"));
+            QCOMPARE(o.value(QLatin1String("params")).toObject().value(QLatin1String("recomp")).toString(), id);
+            QCOMPARE(o.value(QLatin1String("requires_capability")).toObject().value(QLatin1String("name")).toString(), key);
+            QCOMPARE(o.value(QLatin1String("requires_capability")).toObject().value(QLatin1String("slot")).toString(),
+                     QStringLiteral("machineCapabilities"));
+        }
+    }
+};
+
+QTEST_GUILESS_MAIN(RecompTest)
+#include "recomp_test.moc"

@@ -1,0 +1,195 @@
+#include "ZipFiles.h"
+#include "SevenZip.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#ifdef OSDOS_MINIZIP
+#include <minizip/unzip.h>
+#endif
+
+namespace zipfiles {
+
+#ifdef OSDOS_MINIZIP
+
+namespace {
+
+// What the archive says of its current entry: its name, sizes, and its Unix
+// mode where it was made on Unix (0 otherwise).
+struct Info {
+    QString name;
+    qint64 size = 0;
+    quint32 crc = 0;
+    unsigned mode = 0;
+    bool folder = false;
+};
+
+bool currentInfo(unzFile zip, Info *info) {
+    unz_file_info64 raw{};
+    char name[4096];
+    if (unzGetCurrentFileInfo64(zip, &raw, name, sizeof name, nullptr, 0, nullptr, 0) != UNZ_OK)
+        return false;
+    // Bit 11: the name in UTF-8; else (an older Windows zip's) taken as
+    // Latin-1, which keeps ASCII names as they are.
+    info->name = (raw.flag & (1 << 11)) ? QString::fromUtf8(name) : QString::fromLatin1(name);
+    info->size = qint64(raw.uncompressed_size);
+    info->crc = quint32(raw.crc);
+    // Made on Unix (version made by's high byte 3): the mode in the top half
+    // of the external attributes.
+    info->mode = (raw.version >> 8) == 3 ? unsigned(raw.external_fa >> 16) : 0;
+    info->folder = info->name.endsWith(QLatin1Char('/')) || info->name.endsWith(QLatin1Char('\\'))
+                   || (info->mode & 0170000) == 0040000;
+    return true;
+}
+
+// The archive's entries one after another, fn for each; false where the
+// table couldn't be read whole (why in error).
+bool each(const QString &archive, QString *error, const std::function<bool(unzFile, const Info &)> &fn) {
+    unzFile zip = unzOpen64(QFile::encodeName(archive).constData());
+    if (!zip) {
+        if (error)
+            *error = QStringLiteral("%1 is not a zip").arg(QFileInfo(archive).fileName());
+        return false;
+    }
+    int result = unzGoToFirstFile(zip);
+    bool stopped = false;
+    while (result == UNZ_OK) {
+        Info info;
+        if (!currentInfo(zip, &info)) {
+            result = UNZ_ERRNO;
+            break;
+        }
+        if (!fn(zip, info)) {
+            stopped = true;
+            break;
+        }
+        result = unzGoToNextFile(zip);
+    }
+    unzClose(zip);
+    if (stopped)
+        return false;
+    if (result != UNZ_END_OF_LIST_OF_FILE) {
+        if (error)
+            *error = QStringLiteral("%1 is damaged").arg(QFileInfo(archive).fileName());
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+QStringList list(const QString &archive, QString *error) {
+    QStringList names;
+    if (!each(archive, error, [&names](unzFile, const Info &info) {
+            names << (info.folder && !info.name.endsWith(QLatin1Char('/')) ? info.name + QLatin1Char('/') : info.name);
+            return true;
+        }))
+        return {};
+    return names;
+}
+
+QList<Entry> entries(const QString &archive, QString *error) {
+    QList<Entry> out;
+    if (!each(archive, error, [&out](unzFile, const Info &info) {
+            if (!info.folder)
+                out.append({ info.name, info.size, info.crc });
+            return true;
+        }))
+        return {};
+    return out;
+}
+
+QString extract(const QString &archive, const QString &folder, qint64 mostTotalBytes,
+                const std::function<bool(qint64 written, qint64 total)> &progress) {
+    // Its size as the table says first: nothing written for one too big.
+    QString error;
+    qint64 total = 0;
+    if (!each(archive, &error, [&total](unzFile, const Info &info) {
+            total += info.folder ? 0 : info.size;
+            return true;
+        }))
+        return error;
+    if (total > mostTotalBytes)
+        return QStringLiteral("The archive is bigger unpacked than it can be");
+    qint64 written = 0;
+    QString why;
+    QByteArray buffer(1 << 20, '\0');
+    each(archive, &error, [&](unzFile zip, const Info &info) {
+        const QString relative = sevenzip::safeRelativePath(QString(info.name).replace(QLatin1Char('\\'), QLatin1Char('/')));
+        // A symbolic link, and a name that would leave the folder: passed over.
+        if (relative.isEmpty() || (info.mode & 0170000) == 0120000)
+            return true;
+        const QString path = folder + QLatin1Char('/') + relative;
+        if (info.folder) {
+            if (!QDir().mkpath(path)) {
+                why = QStringLiteral("%1 could not be made").arg(path);
+                return false;
+            }
+            return true;
+        }
+        if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+            why = QStringLiteral("%1 could not be made").arg(QFileInfo(path).absolutePath());
+            return false;
+        }
+        if (unzOpenCurrentFile(zip) != UNZ_OK) {
+            why = QStringLiteral("%1 could not be read from the archive").arg(info.name);
+            return false;
+        }
+        QFile out(path);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            unzCloseCurrentFile(zip);
+            why = QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
+            return false;
+        }
+        qint64 mine = 0;
+        int read = 0;
+        while ((read = unzReadCurrentFile(zip, buffer.data(), buffer.size())) > 0) {
+            mine += read;
+            written += read;
+            if (mine > info.size || out.write(buffer.constData(), read) != read) {
+                unzCloseCurrentFile(zip);
+                why = mine > info.size ? QStringLiteral("The archive is damaged: %1 is bigger than it says").arg(info.name)
+                                       : QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
+                return false;
+            }
+            if (progress && !progress(written, total)) {
+                unzCloseCurrentFile(zip);
+                why = QStringLiteral("Stopped");
+                return false;
+            }
+        }
+        // A short read or a wrong CRC: unzCloseCurrentFile() says so.
+        if (read < 0 || unzCloseCurrentFile(zip) != UNZ_OK) {
+            why = QStringLiteral("The archive is damaged: %1").arg(info.name);
+            return false;
+        }
+        out.close();
+        if (info.mode & 0111)
+            out.setPermissions(out.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup | QFileDevice::ExeOther);
+        return true;
+    });
+    if (!why.isEmpty())
+        return why;
+    return error;
+}
+
+#else
+
+QStringList list(const QString &, QString *error) {
+    if (error)
+        *error = QStringLiteral("This build of OSD/OS can't unpack a zip (no minizip)");
+    return {};
+}
+
+QList<Entry> entries(const QString &, QString *error) {
+    if (error)
+        *error = QStringLiteral("This build of OSD/OS can't read a zip (no minizip)");
+    return {};
+}
+
+QString extract(const QString &, const QString &, qint64, const std::function<bool(qint64, qint64)> &) {
+    return QStringLiteral("This build of OSD/OS can't unpack a zip (no minizip)");
+}
+
+#endif
+
+} // namespace zipfiles

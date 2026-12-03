@@ -1710,6 +1710,21 @@ private slots:
         kept("keys that only end in a t", "https://nas.example/a?at=1&cat=2&t=");
         row("Jellyfin's header", "--http-header-fields=Authorization:MediaBrowser Token=\"made-up\"",
             "--http-header-fields=Authorization:MediaBrowser Token=\"REDACTED\"");
+        // A game's netplay passwords as RetroArch's config writes them, the
+        // one to play and the one to watch, a space or a # of their own
+        // with them; unquoted to the line's end; in JSON, the rest kept; an
+        // empty one kept, which says that none was given.
+        row("a netplay password", "netplay_password = \"made up #1\"\nnetplay_nickname = \"ann\"",
+            "netplay_password = \"REDACTED\"\nnetplay_nickname = \"ann\"");
+        row("a netplay password to watch", "netplay_spectate_password = \"made-up\"",
+            "netplay_spectate_password = \"REDACTED\"");
+        row("a netplay password with a space before it", "netplay_password = \" made-up\"",
+            "netplay_password = \"REDACTED\"");
+        row("a netplay password unquoted", "netplay_password=made-up and more\r\nnext",
+            "netplay_password=REDACTED\r\nnext");
+        row("a netplay password in JSON", "{\"netplay_password\": \"made-up\", \"x\": 1}",
+            "{\"netplay_password\": \"REDACTED\", \"x\": 1}");
+        kept("no netplay password", "netplay_password = \"\"\nnetplay_spectate_password = \"\"");
     }
     void anAddressLosesItsSignInAndKeepsItsHost() {
         QFETCH(QString, text);

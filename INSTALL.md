@@ -486,7 +486,7 @@ Settings → System → Update says when a newer version is out and names its zi
 
 ## On FreeBSD (amd64)
 
-For FreeBSD 15 on an amd64 PC, OSD/OS comes as a FreeBSD package, `OSD-OS-<version>-freebsd-amd64.pkg`: the app, and FinalBurn Neo's core for the Arcade module, built for FreeBSD from its source, as libretro has no FreeBSD build of it. Qt 6, SDL2 and mpv are FreeBSD's own packages. OSD/OS runs on your desktop, X11 or Wayland, on the whole screen or in a window. *The package is built, installed and started in a FreeBSD virtual machine for every release; it hasn't been tried on a FreeBSD computer yet.*
+For FreeBSD 15 on an amd64 PC, OSD/OS comes as a FreeBSD package, `OSD-OS-<version>-freebsd-amd64.pkg`: the app, and FinalBurn Neo's core for the Arcade module, built for FreeBSD from its source, as libretro has no FreeBSD build of it, and CPS-2 Recomp's game programs, built from its source with none of a game's code in them, as CPS-2 Recomp has no FreeBSD release. Qt 6, SDL2, SDL 3, curl and mpv are FreeBSD's own packages. OSD/OS runs on your desktop, X11 or Wayland, on the whole screen or in a window. *The package is built, installed and started in a FreeBSD virtual machine for every release; it hasn't been tried on a FreeBSD computer yet.*
 
 ### Requirements
 
@@ -532,7 +532,7 @@ Settings → System → Update says when a newer version is out and names its pa
 
 ## On OpenBSD (amd64)
 
-For OpenBSD 8.0 on an amd64 PC, OSD/OS comes as an OpenBSD package, `OSD-OS-<number>-openbsd-amd64.tgz`: the app, and FinalBurn Neo's core for the Arcade module, built for OpenBSD from its source, as neither libretro nor OpenBSD's packages have one. Qt 6, SDL2 and mpv are OpenBSD's own packages, which come with it. OSD/OS runs on your desktop, on the whole screen or in a window. *The package is built, installed and started in an OpenBSD virtual machine for every release; it hasn't been tried on an OpenBSD computer yet.*
+For OpenBSD 8.0 on an amd64 PC, OSD/OS comes as an OpenBSD package, `OSD-OS-<number>-openbsd-amd64.tgz`: the app, and FinalBurn Neo's core for the Arcade module, built for OpenBSD from its source, as neither libretro nor OpenBSD's packages have one, and CPS-2 Recomp's game programs, built from its source with none of a game's code in them, as CPS-2 Recomp has no OpenBSD release. Qt 6, SDL2, SDL 3, curl and mpv are OpenBSD's own packages, which come with it. OSD/OS runs on your desktop, on the whole screen or in a window. *The package is built, installed and started in an OpenBSD virtual machine for every release; it hasn't been tried on an OpenBSD computer yet.*
 
 Unlike the release's other files, it is named by the release's number without its `v`: `OSD-OS-0.0.24-openbsd-amd64.tgz` for v0.0.24. `pkg_add` takes a package's name from its file's, so keep the name the file is downloaded with, or `pkg_add` refuses it. On the system the package is called `OSD-OS`.
 

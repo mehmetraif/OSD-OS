@@ -156,12 +156,12 @@ Once signed in, each opens on the server's Continue Watching and its libraries. 
 
 ### Playing together
 
-Settings → Arcade → **LAN Play** and **Online Play**: up to six players across Raspberry Pis, PCs and Macs, each machine bringing as many as it has controllers ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
+Settings → Arcade → **LAN Play** and **Online Play**: up to six players across Raspberry Pis, PCs and Macs, each machine bringing as many as it has controllers ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)). A game hosted can have a password, typed on the on-screen keyboard from its options (**Host Password**) and asked of everyone who joins it; none is ever kept.
 
 <table>
 <tr><th width="50%">LAN Games</th><th width="50%">RetroArch Lobby</th></tr>
 <tr><td><img src="screenshots/arcade-screen-lan.png" width="100%" alt="The Arcade screen's LAN Games filter: Final Fight and Cadillacs and Dinosaurs hosted on the network, Final Fight's room in the box on the right" /></td><td><img src="screenshots/arcade-screen-lobby.png" width="100%" alt="The Arcade screen's RetroArch Lobby filter: every room hosted in RetroArch's lobby, Garou's room in the box on the right" /></td></tr>
-<tr><td>Games hosted on your network that you have, with what the host's machine says of the one selected: who hosts it and where, its core, versions and system. Select joins it, no internet needed.</td><td>Every game hosted in RetroArch's lobby, ▶ on those you can join and a lock on those with a password, with what the lobby says of the one selected.</td></tr>
+<tr><td>Games hosted on your network that you have, with what the host's machine says of the one selected: who hosts it and where, its core, versions and system. Select joins it, no internet needed, after its password on the on-screen keyboard for one with a lock.</td><td>Every game hosted in RetroArch's lobby, a lock on those with a password and ▶ on the others you can join, with what the lobby says of the one selected.</td></tr>
 </table>
 
 ### The original screen

@@ -9,7 +9,13 @@ import "ArcadePanelArt.js" as Art
 // player's side: 2 the right, else the left. Button 7 and 8 aren't on it.
 //
 // Each of the drawing's cells is cell screen pixels square, so it keeps its
-// pixels whole: root.px, a 240-line picture's pixel, by default.
+// pixels whole: root.px, a 240-line picture's pixel, by default. A screen
+// of fewer lines than that (a 240- or 288-line mode turned on its side,
+// whose menus have a band 180 or 216 lines high) still has whole pixels of
+// one: there the drawing is bigger against the menus than it was drawn to
+// be. The host gives it the room it has (maxWidth, maxHeight), and where
+// it doesn't fit there whole it isn't drawn (fits): a drawing squeezed into
+// it would lose its pixels, and one cut would lose the cabinet.
 Canvas {
     id: panel
 
@@ -17,6 +23,9 @@ Canvas {
     property int player: 1
     property int cell: root.px
     property color ink: root.primaryColor
+    property real maxWidth: Infinity
+    property real maxHeight: Infinity
+    readonly property bool fits: Art.width * cell <= maxWidth + 0.01 && Art.height * cell <= maxHeight + 0.01
 
     width: Art.width * cell
     height: Art.height * cell

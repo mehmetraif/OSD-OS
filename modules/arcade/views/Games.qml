@@ -12,7 +12,8 @@ import Components
 // and the line under the tree says what the game is. With Online Play on,
 // Online Games lists the rooms of RetroArch's lobby that host games of the
 // folder (ArcadeBackend::rooms()), read again every 20 s while they are
-// shown: select joins one. Its last line, RetroArch Lobby, opens the whole
+// shown: select joins one, one with a password once it is typed. Its last
+// line, RetroArch Lobby, opens the whole
 // lobby (Lobby.qml). With LAN Play on, LAN Games lists those hosted on the
 // local network (ArcadeBackend::lanRooms()), asked for as they come to be
 // shown and again every 5 s while they are. A game's screen, Game Details
@@ -42,12 +43,12 @@ FocusScope {
     }
 
     // Plays a game, or joins a room of the lobby or the local network
-    // (item.room, item.lan), or with online ({ hosting: true, lan }) hosts
-    // it.
+    // (item.room, item.lan; one with a password, locked, asks for it first:
+    // Root.qml), or with online ({ hosting: true, lan }) hosts it.
     function play(item, online) {
         var params = { game: item.game, title: item.name }
         if (item.room !== undefined)
-            params.online = { room: item.room, host: item.host, lan: !!item.lan }
+            params.online = { room: item.room, host: item.host, lan: !!item.lan, locked: !!item.password }
         else if (online)
             params.online = online
         gamesRoot.navigateTo("Play.qml", params, {})
@@ -178,17 +179,16 @@ FocusScope {
     // file, or why a set isn't one; where the games are, on anything else.
     // A room on the local network, the warning of this machine's link to
     // its host first, where there is one (2.4 GHz Wi-Fi with Bluetooth
-    // pads, lanLinkWarning()). What stands in the way of the list comes
-    // first.
+    // pads, lanLinkWarning()); a room with a password, that it is typed as
+    // it is joined, last. What stands in the way of the list comes first.
     HelpLine {
         id: infoLine
         visible: !tree.rootEmpty && !osk.visible && !options.menuUp
         readonly property var entry: tree.currentEntry
         text: moduleRoot.problem !== "" ? moduleRoot.problemLine
               : entry && (entry.game || entry.kind === "unknown" || entry.kind === "message" || entry.kind === "lobby")
-                ? (entry.lan && arcadeBackend ? [arcadeBackend.lanLinkWarning(entry.room), entry.detail || ""]
-                                                .filter(Boolean).join("\n")
-                                              : entry.detail)
+                ? [entry.lan && arcadeBackend ? arcadeBackend.lanLinkWarning(entry.room) : "", entry.detail || "",
+                   entry.password ? "It has a password: select to type it and join" : ""].filter(Boolean).join("\n")
               : entry && entry.kind === "search" ? "Find a game by its name"
               : moduleRoot.scanning ? "Reading the games…"
               : "Games folder: " + moduleRoot.gamesFolder

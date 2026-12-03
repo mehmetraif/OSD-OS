@@ -1,0 +1,40 @@
+#include "RecompSdl.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QLatin1Char>
+#include <QLatin1String>
+
+namespace recompsdl {
+
+QList<QPair<QString, QString>> consoleEnvironment(const QString &libraryFolder,
+                                                  const QProcessEnvironment &environment)
+{
+    QList<QPair<QString, QString>> entries;
+#ifdef Q_OS_LINUX
+    // A desktop's session: the game's own SDL draws in a window there.
+    if (!environment.value(QStringLiteral("WAYLAND_DISPLAY")).isEmpty()
+        || !environment.value(QStringLiteral("DISPLAY")).isEmpty())
+        return entries;
+    if (libraryFolder.isEmpty())
+        return entries;
+    const QFileInfo library(QDir(libraryFolder).filePath(QLatin1String(kLibraryFile)));
+    if (!library.isFile() || !library.isReadable())
+        return entries;
+    // By the path the system finds it at, as SDL's dlopen() will (a folder
+    // given through the app's bin/.., or a link, resolved).
+    const QString path = library.canonicalFilePath();
+    if (path.isEmpty() || path.contains(QLatin1Char(',')))
+        return entries;
+    if (environment.value(QStringLiteral("SDL3_DYNAMIC_API")).isEmpty())
+        entries << qMakePair(QStringLiteral("SDL3_DYNAMIC_API"), path);
+    if (environment.value(QStringLiteral("SDL_VIDEO_DRIVER")).isEmpty())
+        entries << qMakePair(QStringLiteral("SDL_VIDEO_DRIVER"), QStringLiteral("kmsdrm"));
+#else
+    Q_UNUSED(libraryFolder);
+    Q_UNUSED(environment);
+#endif
+    return entries;
+}
+
+} // namespace recompsdl

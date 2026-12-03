@@ -30,6 +30,9 @@ which ship with every build:
   logo (CC BY-SA 4.0).
 - `Hash-without-Sine.txt`: Dave Hoskins' notice, under the MIT License, for
   the hash in the shaders' `grain()`.
+- `SDL3.txt`: SDL 3's, the zlib License (Sam Lantinga), with the BSD
+  licences of HIDAPI and yuv2rgb, which are built into it, for the SDL 3
+  library the Linux arm64 tarball carries (below).
 
 The AppImage also carries mpv (GPL v2 or later, `GPL-2.0.txt`), built by
 `scripts/build-mpv.sh` from https://github.com/mpv-player/mpv at the tag the
@@ -41,11 +44,46 @@ The Linux arm64 tarball, and so the OSD/OS image, also carries RetroArch
 https://github.com/libretro/RetroArch at the commit `scripts/engines.env`
 names, with TLS. It is a modified RetroArch: `scripts/retroarch-fixes.patch`
 in OSD/OS's source changes it before the build, with fixes from RetroArch's
-and BearSSL's later commits and the network gamepad bound to 127.0.0.1, and
+and BearSSL's later commits, the network gamepad bound to 127.0.0.1 and a
+game's password taken from its configuration as it is joined, and
 `scripts/retroarch-stats.patch` after it adds the machine's state after the
 frame rate on the screen; each patch's header lists its changes. The licences of the libraries built into it from
 its source (BearSSL, FLAC, rcheevos, SPIRV-Cross and others) are beside it,
 in `share/osdos/retroarch/licenses.txt`.
 
+The Linux arm64 tarball, and so the OSD/OS image, also carries SDL 3's
+library (`lib/osdos/libSDL3.so.0`, zlib License, `SDL3.txt`), built by
+`scripts/build-sdl3.sh`, unchanged, from https://github.com/libsdl-org/SDL's
+release of the version `scripts/engines.env` names, with KMS/DRM, so that
+the recomp engines' games draw on the console. The same licences are beside it,
+in `share/osdos/sdl3/licenses.txt`.
+
 FinalBurn Neo's licence comes with the core: on the OSD/OS image, or
 downloaded with it from Settings → Arcade → FinalBurn Neo.
+
+CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp, GPL-3.0-only, OSD/OS's
+own `LICENSE`) is not shipped for Linux, Windows and macOS: Settings → Arcade
+→ CPS-2 Recomp downloads its project's release when the user asks, and its
+licence, its `THIRD_PARTY_NOTICES.md` and the licences of what is built into
+its programs come with that download, beside them. The same holds for the two
+other recomp engines, SF3comp (https://github.com/tmcleroy/sf3comp) and
+Spelunkomp (https://github.com/tmcleroy/spelunkomp), both GPL-3.0-only,
+OSD/OS's own `LICENSE`: Settings → Arcade → SF3comp and → Spelunkomp download
+their projects' releases when the user asks, with their licences and notices
+beside the programs, and neither is shipped with OSD/OS on any system.
+
+The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
+(GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from
+https://github.com/tmcleroy/cps2recomp at the tag and commit
+`scripts/engines.env` names, with none of a game's code in them (its
+`NO_GAME_CODE` build: they play a player's own sets in its interpreters) and
+without its launcher. They are a modified CPS-2 Recomp:
+`scripts/cps2recomp-bsd.patch` in OSD/OS's source changes it before the build
+so that it builds and runs on the two systems, and its header lists the
+changes. Beside them, in `share/osdos/cps2recomp/`, are its licence
+(`LICENSE.txt`), its `THIRD_PARTY_NOTICES.md`, the licences of the code built
+into them (`licenses/`: FAAC's LGPL v2.1, from
+https://github.com/knik0/faac's 2.2 release; minih264's and minimp4's CC0;
+stb_vorbis' and dr_libs' public domain or MIT; MAME's CPS-2 cipher and ymfm
+under the BSD-3-Clause licence, in the notices), the patch, and `SOURCE.txt`,
+which names the tag, the commit and the patch.

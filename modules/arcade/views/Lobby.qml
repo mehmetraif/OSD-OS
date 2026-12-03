@@ -161,7 +161,8 @@ FocusScope {
     function join() {
         if (!room || !room.joinable)
             return
-        lobbyRoot.navigateTo("Play.qml", { game: room.set, title: room.title, online: { room: room.id, host: room.host } },
+        lobbyRoot.navigateTo("Play.qml", { game: room.set, title: room.title,
+                                           online: { room: room.id, host: room.host, locked: Rooms.locked(room) } },
                              {})
     }
 

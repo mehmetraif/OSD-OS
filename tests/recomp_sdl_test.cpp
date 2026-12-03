@@ -1,0 +1,147 @@
+// What a CPS-2 Recomp game is started with to draw through OSD/OS's own SDL 3
+// on a console (util/RecompSdl.h), against library folders made here: on a
+// console with the library, SDL3_DYNAMIC_API by its canonical path and
+// SDL_VIDEO_DRIVER=kmsdrm; nothing on a desktop (Wayland or X11), without the
+// library, with a folder in its place or a comma in its path; a user's own
+// variable left out; the app's own environment by default. Off Linux, nothing.
+#include "util/RecompSdl.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using Entries = QList<QPair<QString, QString>>;
+
+class RecompSdlTest : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    // A library folder with a libSDL3.so.0 in it (a stand-in: never loaded).
+    QString folderWithLibrary(const QString &name) {
+        const QString folder = m_dir.filePath(name);
+        if (!QDir().mkpath(folder))
+            return QString();
+        QFile library(folder + QStringLiteral("/libSDL3.so.0"));
+        if (!library.open(QIODevice::WriteOnly) || library.write("\x7f" "ELF") != 4)
+            return QString();
+        return folder;
+    }
+
+    static QProcessEnvironment console() {
+        QProcessEnvironment environment;
+        environment.insert(QStringLiteral("HOME"), QStringLiteral("/home/pi"));
+        environment.insert(QStringLiteral("XDG_RUNTIME_DIR"), QStringLiteral("/run/user/1000"));
+        return environment;
+    }
+
+private slots:
+    void initTestCase() { QVERIFY(m_dir.isValid()); }
+
+#ifdef Q_OS_LINUX
+    // On a console with the library: both, the library by its canonical
+    // path, whichever way the folder is named: as the app's bin/../lib/osdos,
+    // through a link, or relative to the working folder.
+    void console_withLibrary() {
+        const QString folder = folderWithLibrary(QStringLiteral("lib/osdos"));
+        QVERIFY(!folder.isEmpty());
+        const QString path = QFileInfo(folder + QStringLiteral("/libSDL3.so.0")).canonicalFilePath();
+        QVERIFY(path.startsWith(QLatin1Char('/')));
+        const Entries expected { { QStringLiteral("SDL3_DYNAMIC_API"), path },
+                                 { QStringLiteral("SDL_VIDEO_DRIVER"), QStringLiteral("kmsdrm") } };
+        QCOMPARE(recompsdl::consoleEnvironment(folder, console()), expected);
+        QCOMPARE(recompsdl::consoleEnvironment(folder + QStringLiteral("/"), console()), expected);
+        QVERIFY(QDir().mkpath(m_dir.filePath(QStringLiteral("bin"))));
+        QCOMPARE(recompsdl::consoleEnvironment(m_dir.filePath(QStringLiteral("bin/../lib/osdos")), console()), expected);
+        QVERIFY(QFile::link(folder, m_dir.filePath(QStringLiteral("linked"))));
+        QCOMPARE(recompsdl::consoleEnvironment(m_dir.filePath(QStringLiteral("linked")), console()), expected);
+        // An empty display variable is none (as ArcadeBackend::onConsole() reads it).
+        QProcessEnvironment empty = console();
+        empty.insert(QStringLiteral("WAYLAND_DISPLAY"), QString());
+        empty.insert(QStringLiteral("DISPLAY"), QString());
+        QCOMPARE(recompsdl::consoleEnvironment(folder, empty), expected);
+        // A folder named relative to the working folder: absolute all the same.
+        const QString before = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(m_dir.path()));
+        const Entries relative = recompsdl::consoleEnvironment(QStringLiteral("lib/osdos"), console());
+        QVERIFY(QDir::setCurrent(before));
+        QCOMPARE(relative, expected);
+    }
+
+    // On a desktop the game's own SDL draws in its window: nothing.
+    void desktop_nothing() {
+        const QString folder = folderWithLibrary(QStringLiteral("desktop"));
+        QVERIFY(!folder.isEmpty());
+        QProcessEnvironment wayland = console();
+        wayland.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-0"));
+        QCOMPARE(recompsdl::consoleEnvironment(folder, wayland), Entries());
+        QProcessEnvironment x11 = console();
+        x11.insert(QStringLiteral("DISPLAY"), QStringLiteral(":0"));
+        QCOMPARE(recompsdl::consoleEnvironment(folder, x11), Entries());
+    }
+
+    // Without the library, the game's own SDL is all there is: nothing, not
+    // even the driver, which its SDL doesn't have.
+    void noLibrary_nothing() {
+        const QString empty = m_dir.filePath(QStringLiteral("empty"));
+        QVERIFY(QDir().mkpath(empty));
+        QCOMPARE(recompsdl::consoleEnvironment(empty, console()), Entries());
+        QCOMPARE(recompsdl::consoleEnvironment(m_dir.filePath(QStringLiteral("none")), console()), Entries());
+        QCOMPARE(recompsdl::consoleEnvironment(QString(), console()), Entries());
+        // A folder by the library's name is not the library.
+        const QString folder = m_dir.filePath(QStringLiteral("folder"));
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/libSDL3.so.0")));
+        QCOMPARE(recompsdl::consoleEnvironment(folder, console()), Entries());
+    }
+
+    // SDL reads SDL3_DYNAMIC_API as a list by commas: a path with one in it
+    // can't be named there.
+    void commaInPath_nothing() {
+        const QString folder = folderWithLibrary(QStringLiteral("a,b"));
+        QVERIFY(!folder.isEmpty());
+        QCOMPARE(recompsdl::consoleEnvironment(folder, console()), Entries());
+    }
+
+    // A user's own SDL or driver in the app's environment, which the game
+    // has from there: that one left out.
+    void usersOwn_leftOut() {
+        const QString folder = folderWithLibrary(QStringLiteral("own"));
+        QVERIFY(!folder.isEmpty());
+        QProcessEnvironment ownSdl = console();
+        ownSdl.insert(QStringLiteral("SDL3_DYNAMIC_API"), QStringLiteral("/home/pi/libSDL3.so.0"));
+        QCOMPARE(recompsdl::consoleEnvironment(folder, ownSdl),
+                 Entries({ { QStringLiteral("SDL_VIDEO_DRIVER"), QStringLiteral("kmsdrm") } }));
+        QProcessEnvironment ownDriver = console();
+        ownDriver.insert(QStringLiteral("SDL_VIDEO_DRIVER"), QStringLiteral("offscreen"));
+        QCOMPARE(recompsdl::consoleEnvironment(folder, ownDriver),
+                 Entries({ { QStringLiteral("SDL3_DYNAMIC_API"),
+                             QFileInfo(folder + QStringLiteral("/libSDL3.so.0")).canonicalFilePath() } }));
+    }
+
+    // Without an environment given, the app's own.
+    void appsOwnEnvironment() {
+        const QString folder = folderWithLibrary(QStringLiteral("app"));
+        QVERIFY(!folder.isEmpty());
+        qunsetenv("SDL3_DYNAMIC_API");
+        qunsetenv("SDL_VIDEO_DRIVER");
+        qunsetenv("DISPLAY");
+        qputenv("WAYLAND_DISPLAY", "wayland-1");
+        QCOMPARE(recompsdl::consoleEnvironment(folder), Entries());
+        qunsetenv("WAYLAND_DISPLAY");
+        QCOMPARE(recompsdl::consoleEnvironment(folder).size(), 2);
+    }
+#else
+    // Off Linux: nothing, whatever there is.
+    void otherSystems_nothing() {
+        const QString folder = folderWithLibrary(QStringLiteral("lib/osdos"));
+        QVERIFY(!folder.isEmpty());
+        QCOMPARE(recompsdl::consoleEnvironment(folder, console()), Entries());
+        QCOMPARE(recompsdl::consoleEnvironment(folder), Entries());
+    }
+#endif
+};
+
+QTEST_GUILESS_MAIN(RecompSdlTest)
+#include "recomp_sdl_test.moc"

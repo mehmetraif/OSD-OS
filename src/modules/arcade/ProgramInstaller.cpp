@@ -2,7 +2,10 @@
 #include "Http.h"
 #include "Libretro.h"
 #include "Mame.h"
+#include "Recomp.h"
 #include "../../util/SevenZip.h"
+#include "../../util/TarGz.h"
+#include "../../util/ZipFiles.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -38,6 +41,18 @@ constexpr qint64 kArchiveMaxBytes = 512 * 1024 * 1024;
 // memory whole (380 MB, the bigger of RetroArch's two).
 constexpr qint64 kUnpackedMaxBytes = qint64(3) * 1024 * 1024 * 1024;
 constexpr qint64 kBlockMaxBytes = qint64(1536) * 1024 * 1024;
+
+// How an archive is unpacked, by its name's ending: a 7z (or MAME's
+// self-extracting one), a .tar.gz or a zip.
+enum class Format { SevenZip, TarGz, Zip };
+Format formatOf(const QString &name) {
+    if (name.endsWith(QLatin1String(".tar.gz"), Qt::CaseInsensitive)
+        || name.endsWith(QLatin1String(".tgz"), Qt::CaseInsensitive))
+        return Format::TarGz;
+    if (name.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive))
+        return Format::Zip;
+    return Format::SevenZip;
+}
 
 // Whether this is a machine the two are built for.
 bool windows64() {
@@ -102,6 +117,35 @@ ProgramInstaller::Source ProgramInstaller::mame(const QString &dataRoot) {
     return source;
 }
 
+ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project, const QString &dataRoot,
+                                                  const QString &system) {
+    // The project's release of the version engines.env pins: one archive a
+    // system, its folder (CPS2Recomp/) in Linux's .tar.gz and Windows' zip
+    // with a program per game beside the launcher, its app ("CPS-2
+    // Recomp.app") in macOS's zip with them in its Contents/MacOS. The
+    // folder the launcher is in goes into place: the release's folder, or
+    // for macOS the archive's top, the app in it. Its user folder and
+    // portable.txt are the player's and stay as an update replaces the
+    // rest, as its own launcher's updates keep them, and so do the copies of
+    // sets OSD/OS has made for its programs (recomp::copiesFolder()), which
+    // the next check takes away where the new version doesn't need them.
+    Source source;
+    source.name = project.name;
+    source.version = project.version;
+    // Never one unchecked: a system the release engines.env pins has no
+    // archive for has no SHA-256 there, and isn't available.
+    source.available = !recomp::archiveName(project, system).isEmpty() && !recomp::sha256Of(project, system).isEmpty();
+    source.archive = recomp::archiveUrl(project, system);
+    source.sha256 = recomp::sha256Of(project, system);
+    source.program = recomp::archiveProgram(project, system);
+    source.target = recomp::installFolder(project, dataRoot);
+    source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt"), QStringLiteral("sets") };
+    source.touch = { QStringLiteral("portable.txt") };
+    // Some 240 MB for Linux on arm64; room for the others to grow.
+    source.archiveMaxBytes = qint64(1024) * 1024 * 1024;
+    return source;
+}
+
 Installer::Installer(QObject *parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)), m_watcher(new QFutureWatcher<QString>(this))
 {
@@ -144,6 +188,11 @@ ProgramInstaller::ProgramInstaller(QObject *parent)
 }
 
 QString ProgramInstaller::archivePart() const {
+    switch (formatOf(m_source.archive.fileName())) {
+    case Format::TarGz: return m_source.target + QStringLiteral(".tar.gz.part");
+    case Format::Zip: return m_source.target + QStringLiteral(".zip.part");
+    case Format::SevenZip: break;
+    }
     return m_source.target + QStringLiteral(".7z.part");
 }
 
@@ -169,7 +218,9 @@ void ProgramInstaller::fetchArchive(const QUrl &url) {
     // Given up on once nothing has come for a minute, and once it is bigger
     // than the archive can be. One that failed goes (fail()).
     arcadehttp::downloadToFile(
-        m_nam, url, archivePart(), kDownloadTimeoutMs, kArchiveMaxBytes, m_source.name + QStringLiteral("'s archive"),
+        m_nam, url, archivePart(), kDownloadTimeoutMs,
+        m_source.archiveMaxBytes > 0 ? m_source.archiveMaxBytes : kArchiveMaxBytes,
+        m_source.name + QStringLiteral("'s archive"),
         this,
         [this](qint64 received, qint64 total) {
             // No further than the download's share, should a server send
@@ -193,18 +244,23 @@ void ProgramInstaller::unpack() {
     // Off the GUI thread: hundreds of megabytes to write, and a block of
     // the archive held in memory meanwhile. Into a folder beside the one it
     // ends up as, then the folder the program came out in moved into place
-    // (RetroArch's archive holds RetroArch-Win64; MAME's has its files at
-    // the top, so the whole is moved), over the one downloaded before, which
-    // goes once it is.
+    // (RetroArch's archive holds RetroArch-Win64, CPS-2 Recomp's CPS2Recomp;
+    // MAME's has its files at the top, so the whole is moved, and CPS-2
+    // Recomp's for macOS its app), over the one downloaded before, which
+    // goes once it is, what of it is the user's (keep) carried over first.
     const QString part = archivePart();
     const QString staging = unpackFolder();
     const QString target = m_source.target;
     const QString program = m_source.program;
     const QString expected = m_source.sha256.toLower();
+    const Format format = formatOf(m_source.archive.fileName());
+    const QStringList keep = m_source.keep;
+    const QStringList touch = m_source.touch;
     if (expected.isEmpty())
         qWarning("[Arcade] %s's download is not checked: no SHA-256 is known for %s",
                  qPrintable(m_source.name), qPrintable(m_source.archive.fileName()));
-    m_watcher->setFuture(QtConcurrent::run([part, staging, target, program, expected](QPromise<QString> &promise) {
+    m_watcher->setFuture(QtConcurrent::run([part, staging, target, program, expected, format, keep,
+                                            touch](QPromise<QString> &promise) {
         promise.setProgressRange(0, 100);
         const auto cleanUp = [&] {
             QDir(staging).removeRecursively();
@@ -229,12 +285,15 @@ void ProgramInstaller::unpack() {
             }
         }
         QString error;
-        const QStringList names = sevenzip::list(part, &error);
+        const QStringList names = format == Format::TarGz ? targz::list(part, &error)
+                                  : format == Format::Zip  ? zipfiles::list(part, &error)
+                                                           : sevenzip::list(part, &error);
         if (!error.isEmpty()) {
             done(error);
             return;
         }
         // The program at the archive's top, or in a folder there.
+        const QStringList wanted = program.split(QLatin1Char('/'));
         QString programDir;
         bool found = false;
         for (const QString &name : names) {
@@ -242,8 +301,14 @@ void ProgramInstaller::unpack() {
             if (name.endsWith(QLatin1Char('/')) || relative.isEmpty())
                 continue;
             const QStringList parts = relative.split(QLatin1Char('/'));
-            if (parts.size() <= 2 && parts.last().compare(program, Qt::CaseInsensitive) == 0) {
-                programDir = parts.size() == 2 ? parts.first() : QString();
+            if (parts.size() != wanted.size() && parts.size() != wanted.size() + 1)
+                continue;
+            const QStringList tail = parts.mid(parts.size() - wanted.size());
+            bool same = true;
+            for (qsizetype i = 0; i < wanted.size() && same; ++i)
+                same = tail.at(i).compare(wanted.at(i), Qt::CaseInsensitive) == 0;
+            if (same) {
+                programDir = parts.size() > wanted.size() ? parts.first() : QString();
                 found = true;
                 break;
             }
@@ -253,11 +318,14 @@ void ProgramInstaller::unpack() {
             return;
         }
         QDir(staging).removeRecursively();
-        error = sevenzip::extract(part, staging, kUnpackedMaxBytes, kBlockMaxBytes, [&promise](qint64 written, qint64 total) {
+        const auto step = [&promise](qint64 written, qint64 total) {
             if (total > 0)
                 promise.setProgressValue(kDownloadDone + int((100 - kDownloadDone) * written / total));
             return true;
-        });
+        };
+        error = format == Format::TarGz ? targz::extract(part, staging, kUnpackedMaxBytes, step)
+                : format == Format::Zip  ? zipfiles::extract(part, staging, kUnpackedMaxBytes, step)
+                                         : sevenzip::extract(part, staging, kUnpackedMaxBytes, kBlockMaxBytes, step);
         if (!error.isEmpty()) {
             done(error);
             return;
@@ -277,7 +345,26 @@ void ProgramInstaller::unpack() {
             done(QStringLiteral("%1 could not be put in place").arg(target));
             return;
         }
-        QDir(before).removeRecursively();
+        // The user's own from the one before, where the new one hasn't its
+        // own: moved, not copied (a game's saves may be gigabytes of
+        // recordings), and the one before kept where a move fails.
+        bool kept = true;
+        for (const QString &name : keep) {
+            const QString was = before + QLatin1Char('/') + name;
+            const QString now = target + QLatin1Char('/') + name;
+            if (QFileInfo::exists(was) && !QFileInfo::exists(now) && !QDir().rename(was, now)) {
+                qWarning("[Arcade] %s could not be moved into the new %s: the one before is kept as %s",
+                         qPrintable(name), qPrintable(target), qPrintable(before));
+                kept = false;
+            }
+        }
+        for (const QString &name : touch) {
+            QFile file(target + QLatin1Char('/') + name);
+            if (!file.exists() && !file.open(QIODevice::WriteOnly))
+                qWarning("[Arcade] %s could not be made: %s", qPrintable(file.fileName()), qPrintable(file.errorString()));
+        }
+        if (kept)
+            QDir(before).removeRecursively();
         done(QString());
     }));
 }

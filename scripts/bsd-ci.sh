@@ -4,9 +4,12 @@
 # installed: the app built and installed into stage/, the regression tests
 # built and run, FinalBurn Neo's two cores built into fbneo/ from
 # fbneo-src.tar.gz (scripts/build-fbneo-cores.sh, unless a run before kept
-# them there), the system's package made (scripts/bsd-package.sh), then
-# installed as a user installs it, the cores loaded and the app started from
-# it, and removed again.
+# them there), CPS-2 Recomp's game programs, with no game code, built into
+# cps2recomp/ from cps2recomp-src.tar.gz and faac-src.tar.gz
+# (scripts/build-cps2recomp.sh, unless a run before kept them there), the
+# system's package made (scripts/bsd-package.sh), then installed as a user
+# installs it, the cores loaded, CPS-2 Recomp's programs and the app started
+# from it, and removed again.
 #
 #   scripts/bsd-ci.sh <version>
 #
@@ -50,6 +53,12 @@ if [ ! -f fbneo/share/osdos/fbneo/fbneo-arcade.dat ]; then
       fbneo/share/osdos/fbneo/license.txt
 fi
 tar -C fbneo -cf - . | tar -C stage/usr/local -xf -
+# CPS-2 Recomp's programs: their notes are written once every program is
+# built and has started.
+if [ ! -f cps2recomp/share/osdos/cps2recomp/SOURCE.txt ]; then
+    bash scripts/build-cps2recomp.sh build cps2recomp/lib/osdos/cps2recomp cps2recomp/share/osdos/cps2recomp
+fi
+tar -C cps2recomp -cf - . | tar -C stage/usr/local -xf -
 bash scripts/bsd-package.sh stage "$version" .
 
 case "$system" in
@@ -80,6 +89,20 @@ esac
 lan=$(/usr/local/bin/osdos --core-info /usr/local/lib/osdos/osdos_lan_libretro.so)
 echo "$lan"
 grep -qx 'name=OSD-OS LAN Core' <<< "$lan"
+# CPS-2 Recomp's programs from the package, with the libraries its
+# dependencies brought: each started with no display, as upstream's CI starts
+# them, listing its features (read to the end: grep -q would stop reading at
+# the line it looks for, and the program's next write fail with pipefail).
+ldd /usr/local/lib/osdos/cps2recomp/sfa2
+count=0
+for program in /usr/local/lib/osdos/cps2recomp/*; do
+    if ! "$program" --list-features | grep free_play > /dev/null; then
+        echo "$program does not start from the package" >&2
+        exit 1
+    fi
+    count=$((count + 1))
+done
+echo "CPS-2 Recomp: $count programs start from the package"
 bash tests/app_smoke_test.sh /usr/local/bin/osdos /usr/local/share/osdos /usr/local/lib/qt6/qml
 
 case "$system" in

@@ -1,0 +1,9 @@
+{
+  "about": "The sets CPS-2 Recomp 2.1.0 plays, made by scripts/make-recomp-sets.py from its games/<id>/game.cfg: each game's program, its set, parent and other regions' sets, their files' CRC-32, players, buttons and display. Not to be edited by hand.",
+  "version": "2.1.0",
+  "games": [
+    {"id": "brawler", "name": "Test Brawler", "set": "tbrawl", "parent": "tbrawl", "setName": "Test Brawler (World 900101)", "board": "cps1", "players": 3, "buttons": ["Attack", "Jump"], "display": [], "screen": {"width": 384, "height": 224, "refresh": 59.637405}, "files": {"program": [["tb_36.11f", "c0ffee01"], ["tb_42.11h", "c0ffee02"]], "graphics": [["tb-5m.7a", "c0ffee03"], ["tb-7m.9a", "c0ffee04"]], "sound_program": [["tb_09.12b", "c0ffee05"]], "samples": [["tb_18.11c", "c0ffee06"]], "key": []}, "others": []},
+    {"id": "fighter", "name": "Test Fighter", "set": "tfightu", "parent": "tfight", "setName": "Test Fighter (USA 990101)", "board": "cps2", "players": 2, "buttons": ["Punch", "Kick"], "display": ["widescreen"], "screen": {"width": 384, "height": 224, "refresh": 59.637405}, "files": {"program": [["tfu.03", "0000abcd"], ["tfu.04", "12345678"], ["tf.05", "9abcdef0"]], "graphics": [["tf.13m", "11111111"], ["tf.15m", "22222222"], ["tf.17m", "33333333"], ["tf.19m", "44444444"]], "sound_program": [["tf.01", "55555555"]], "samples": [["tf.11m", "66666666"], ["tf.12m", "77777777"]], "key": [["tfightu.key", "88888888"]]}, "others": [{"set": "tfight", "name": "Test Fighter (Europe 990101)", "program": [["tfe.03", "aaaa0001"], ["tfe.04", "aaaa0002"], ["tf.05", "9abcdef0"]], "key": [["tfight.key", "aaaa0003"]]}, {"set": "tfightj", "name": "Test Fighter (Japan 990101)", "program": [["tfj.03", "bbbb0001"], ["tfj.04", "bbbb0002"], ["tf.05", "9abcdef0"]], "key": [["tfightj.key", "bbbb0003"]]}]}
+  ],
+  "leftOut": {"pair": "it reads tfightu and tpair2 together, which one set of the folder can't start"}
+}
