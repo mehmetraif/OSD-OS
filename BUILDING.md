@@ -458,6 +458,8 @@ It is a modified CPS-2 Recomp: before the build the script applies [scripts/cps2
 3. **Online play's socket on OpenBSD**: OpenBSD has no IPv4-mapped addresses and refuses an IPv6 socket that is IPv4 too, which the program kept as an IPv6-only socket that reached no IPv4 relay, STUN server or player; the refusal now takes the IPv4 socket the program already falls back to.
 4. **Addresses on that IPv4 socket**: a sender's address is given in the IPv4-mapped form the program resolves every address to, so that its packets are not dropped as coming from someone else. Its own netplay check (`tools/check_netplay.cpp`) passes before and after the patch on Linux.
 
+All four are to be offered to CPS-2 Recomp, with the other changes OSD/OS would rather see made there: [docs/TODO-cps2recomp-upstream.md](docs/TODO-cps2recomp-upstream.md).
+
 None of it changes the version the programs say, their online protocol or what two programs send each other. Linux builds with the patch as without it: on Linux x86_64 with 4 cores, ccache and SDL 3.4.16, the 34 programs build in about 14 minutes (the first in a little over a minute, the rest sharing what ccache keeps), about 140 MB in all once stripped (up to 4.5 MB each), each needing SDL 3, zlib and the C and C++ libraries. CPS-2 Recomp's programs also ask its online service with `curl`, which the package depends on. A build anywhere else, with SDL 3 where CMake finds it:
 
 ```sh
