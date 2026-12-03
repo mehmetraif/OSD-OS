@@ -1,6 +1,6 @@
 # Online and LAN Play
 
-Every OSD/OS machine plays FinalBurn Neo's arcade games with the others: over the internet through RetroArch's lobby, or on the same network, straight from one machine to the other. Both are turned on in **Settings → Arcade**: **Online Play** and **LAN Play**. The games and the engines are on the [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) page.
+Every OSD/OS machine plays FinalBurn Neo's arcade games with the others: over the internet through RetroArch's lobby, or on the same network, straight from one machine to the other. The recomp engines' games play the same two ways in their own programs, listed beside RetroArch's games in the same lists ([The recomp engines' games](#the-recomp-engines-games)). Both are turned on in **Settings → Arcade**: **Online Play** and **LAN Play**. The games and the engines are on the [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) page.
 
 <table>
 <tr><th width="50%">LAN Games</th><th width="50%">RetroArch Lobby</th></tr>
@@ -37,7 +37,7 @@ Every system plays network games with the same FinalBurn Neo, so machines stay i
 - **FinalBurn Neo comes with OSD/OS** on every system, built from one commit of it. Machines whose cores differ drift apart in a game, and RetroArch drops one of them.
 - **RetroArch and MAME** are the OSD/OS image's versions, Debian's: RetroArch 1.20.0 and MAME 0.276. On Windows, OSD/OS downloads exactly these. Elsewhere they are the system's packages.
 - **MAME on a Mac and on the BSDs** is the system's own: Homebrew's, FreeBSD's or OpenBSD's package, which follows MAME's releases and is newer than the image's today. MAME's sets change from one version to the next (sets are renamed, split or redumped), so a ROM set that plays in MAME on the image may not in a newer MAME, and the other way round. Network play is FinalBurn Neo's alone, so this changes nothing for playing together; it matters when you copy a games folder between machines. The image and the Raspberry Pi tarball also bring that RetroArch built by OSD/OS with TLS, for [RetroAchievements](https://github.com/mehmetraif/OSD-OS/wiki/Arcade), and play in it. That build carries a few fixes from RetroArch's and BearSSL's later code (`scripts/retroarch-fixes.patch` in OSD/OS's source) and Show Stats' machine state (`scripts/retroarch-stats.patch`), none of which changes its version or its netplay protocol, so it plays with any other RetroArch 1.20.0.
-- **The recomp engines**, [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#cps-2-recomp), [SF3comp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#sf3comp) and [Spelunkomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#spelunkomp), each download the one version OSD/OS pins on every system, but OSD/OS doesn't play them over the network yet: a game hosted or joined from LAN Games, Online Games or the lobby plays in FinalBurn Neo, whatever its **Engine** says.
+- **The recomp engines**, [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#cps-2-recomp), [SF3comp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#sf3comp) and [Spelunkomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#spelunkomp), each download the one version OSD/OS pins on every system. A game whose **Engine** is one of them is hosted and joined in that engine's own program, which plays only with the same version ([The recomp engines' games](#the-recomp-engines-games)); every other game plays over the network in FinalBurn Neo.
 - **The newest core**: **Settings → Arcade → FinalBurn Neo → Upgrade to Latest** puts libretro's newest core in place of OSD/OS's. Play with others on OSD/OS's version: **Back to OSD/OS's Version** goes back to it.
 
 ## LAN play
@@ -173,9 +173,10 @@ Coin and Start together, or Esc, brings a player back to OSD/OS. When the host l
 
 ### Names, and how games are found
 
-- **Online Name** is the name the others see. Unset, it is the device's name on the local network ([System Information](https://github.com/mehmetraif/OSD-OS/wiki/Settings#system-information)).
+- **Online Name** is the name the others see, in RetroArch's games and the recomp engines' alike. Unset, it is the device's name on the local network ([System Information](https://github.com/mehmetraif/OSD-OS/wiki/Settings#system-information)), except in a recomp engine's game online, which then goes under no name.
 - OSD/OS asks every network it is on, with a broadcast to UDP port 55435, and each RetroArch hosting there answers. The port the answers come back to is open for that second alone, and the one a machine joining asks the host for its ports from only until the host answers.
 - A game hosted online (**Host Online Game**) isn't found this way: host it with **Host LAN Game**.
+- The same broadcast also asks UDP port 55436, where an OSD/OS hosting a recomp engine's game answers for it ([The recomp engines' games](#the-recomp-engines-games)).
 - Both machines need an address of a private network: `192.168.x.x`, `10.x.x.x`, or `172.16.x.x` to `172.31.x.x`. A router gives one. OSD/OS takes the games' answers, and a host's word on the ports a machine joining plays on, from those addresses alone.
 - Two machines joined by a cable alone need one set by hand on each (`192.168.50.1` and `192.168.50.2`, say).
 - A network of other addresses (a VPN's, such as Tailscale's `100.x.x.x`) finds no game.
@@ -225,9 +226,34 @@ RetroArch keeps a snapshot of the running game for every frame it may go back to
 
 Such a game is left out of Playable Online and Host Online Game, and its rooms out of Online Games. RetroArch Lobby says why: `Joining it over the network needs 10.0 GB of memory, and this machine has 7.9 GB`.
 
+## The recomp engines' games
+
+A game that plays in [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#cps-2-recomp), [SF3comp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#sf3comp) or [Spelunkomp](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#spelunkomp) is played with others in that engine's own program, online through the project's own service and on the local network straight from machine to machine. OSD/OS lists, hosts and joins these games from the same places as RetroArch's: **Online Games**, **LAN Games**, **Host Online Game** and **Host LAN Game**.
+
+| | Online | On the local network |
+|---|---|---|
+| **Listed in** | **Online Games**, beside RetroArch's rooms | **LAN Games**, beside RetroArch's rooms |
+| **Found through** | The project's own lobby, read with RetroArch's while Online Play is on | OSD/OS asking the network, as it asks for RetroArch's games |
+| **Hosted with** | **Host Online Game**: a public match in the project's lobby | **Host LAN Game**: the game's program at UDP port 7845 |
+| **Joined** | By the match's code, which OSD/OS gives the program | At the host's address and port |
+| **Watched** | A match under way, in CPS-2 Recomp | A game under way, in CPS-2 Recomp |
+| **Players** | Two, a machine each; in CPS-2 Recomp's games of three or four players, as many as the host's game is set for, one or two at a machine by its controllers | The same |
+| **Password** | **Host Password** hosts the match out of the lobby instead | None |
+
+- **The engine's mark.** Every row of Online Games and LAN Games starts with its engine's mark: `[RA]` for RetroArch's rooms, `[CPS2R]` for CPS-2 Recomp's, `[SF3C]` for SF3comp's and `[SPLK]` for Spelunkomp's. The room's page, and the box on the Arcade screen, name the engine in full. **RetroArch Lobby** stays RetroArch's own and lists no recomp game.
+- **What is listed.** A match is listed when you have its game, the game's set passed the engine's check, and your engine is the version of the match's host, as the two programs play only with the same version. On the local network a game of another version is listed with the reason it can't be joined.
+- **Joining.** Select joins a match. A match already under way shows **WATCH** where its engine lets others watch (CPS-2 Recomp): select watches it. Select held on the Arcade screen, or right in the tree, opens the room's page: its game and file, its engine, its code online or its host's address and port on the local network, its version against yours, its players, whether it is under way, and whether it can be joined and why not.
+- **Hosting online.** **Host Online Game** starts the game's program as a public host, listed in the project's lobby under your **Online Name**, so it appears in every OSD/OS's Online Games and in the project's own launcher. CPS-2 Recomp's host lets others watch, as its launcher does.
+- **Host Password.** The recomp engines take no password. With one set, **Host Online Game** hosts the match out of the lobby instead: only those given the code the game shows on screen can join it, from the project's own launcher. The password itself goes nowhere. A game that can't be hosted that way says `Host Password: Can't Take One`. On the local network a recomp game takes no password.
+- **On the local network.** **Host LAN Game** starts the game's program at UDP port 7845, without the project's service. The program tells the network nothing of its game, so OSD/OS answers for it while it runs: every OSD/OS whose LAN Games asks the network hears the game, who hosts it and its version. OSD/OS answers at its own port (UDP 55436), never at RetroArch's (55435), so RetroArch's own LAN list on another machine never lists a game it couldn't join, and a RetroArch game hosted on the same machine is never in the way: one game runs at a time. The answering stops as the game ends.
+- **Firewall.** On the OSD/OS image the [firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall) lets in UDP 7845 and 55436 from the home network's addresses alone, as it does every LAN game. The program asks the router to open no port on the local network.
+- **The name.** The others see your **Online Name**. Unset, a recomp game online goes under no name, and on the local network under the device's name. OSD/OS never sends an account's name or an email.
+- **Coming back.** Hold Coin and Start for two seconds, as in any recomp game; a tap opens the game's own menu.
+- **What OSD/OS asks the services.** With Online Play on, and only then, OSD/OS asks each installed engine's service for its lobby's list of matches, as it reads RetroArch's lobby: as Arcade opens and every 20 seconds while Online Games or a room's page is shown. The request names only the protocol the pinned version speaks. The program itself, once it hosts or joins, talks to its service as it always does.
+
 ## Passwords
 
-A game hosted from OSD/OS, online or on the local network, can have a password, and OSD/OS joins a game that has one.
+A game hosted from OSD/OS, online or on the local network, can have a password, and OSD/OS joins a game that has one. A recomp engine's game takes none: online, Host Password hosts it out of its lobby instead ([The recomp engines' games](#the-recomp-engines-games)).
 
 - **Hosting with one**: a game's options have **Host Password**, **None** until you type one. Select it, type the password on the keyboard (a star for each letter, **SHOW** shows them) and press **OK**: the options come back with **Host Password: Set** and the cursor on **Host Online Game**, so one more select hosts the game with it. **OK** on nothing typed takes it away. Hosting without a password stays a single select. The password is for that game alone: OSD/OS doesn't keep it, and the next game you host asks again.
 - **Joining one**: Online Games, LAN Games and RetroArch Lobby mark a game with a password with a lock. Select asks for its password on the keyboard: **OK** joins with it, back joins nothing. A password the host doesn't take ends the game at once, with RetroArch's words and what to do: `Could not join the game: Incorrect password`, then that choosing the game again asks for the password again. Nothing keeps a password you typed, so every try asks for it.

@@ -26,6 +26,8 @@ OSD/OS builds the games for the BSDs without game code ([BUILDING.md → CPS-2 R
 
 - [ ] **Finding a game on the local network**: CPS-2 Recomp, SF3comp and Spelunkomp play on a home network without their online service (`--host`, `--join ADDRESS[:PORT]`, `--net-service off`, UDP 7845), but the player who joins has to know the host's address. OSD/OS lists such games in its LAN Games itself; an announcement on the local network from the game, which any frontend could read, would make that the game's own.
 
+OSD/OS now does this itself: while it hosts such a game from Host LAN Game, it answers other OSD/OS machines' LAN Games for it at its own UDP port 55436, which only OSD/OS reads ([ARCHITECTURE.md → Online and LAN play of a recomp engine's game](../ARCHITECTURE.md#arcade-mame-and-finalburn-neo)).
+
 ## 5. SF3comp and Spelunkomp
 
 - [ ] **A Linux arm64 release of SF3comp**: SF3comp 0.2.0-beta.2 has archives for Linux x86_64, 64-bit Windows and macOS, but none for Linux arm64, so a Raspberry Pi cannot have it (its Settings → Arcade row is dimmed there). Its CI already builds and starts the programs on linux-arm64 (`.github/workflows/ci.yml`), but its release script (`tools/release/all.sh`) packs Linux for x86_64 only, where CPS-2 Recomp's and Spelunkomp's also make a `linux-arm64` archive. OSD/OS cannot fill the gap itself: the release programs hold the games' translated code, and OSD/OS never builds release programs with game code. Nearest: SF3comp's #61 (its launcher does not start on Linux) and Spelunkomp's #13 (an arm64 handheld), neither of which asks for an arm64 release.

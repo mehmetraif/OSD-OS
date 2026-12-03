@@ -55,7 +55,7 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
   | [Spelunkomp](https://github.com/tmcleroy/spelunkomp) | 26 Cave shooting games (CV1000, Cave's 68000 board, PGM) as native programs | Downloaded from Settings on Linux, Windows and macOS |
 - **A cabinet's selection screen**: a list, an arc or a 3D wheel, with pictures, high scores, filters, search and an attract mode.
 - **JAMMA cabinets**: 15, 25 and 31 kHz modes, the cabinet's sticks and buttons, Cabinet Lock, and monitors on their side (TATE).
-- **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs and Macs, and online through RetroArch's lobby ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
+- **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs and Macs, and online play, with one Online Games list for RetroArch's lobby and the recomp engines' own lobbies, and one LAN Games list for both on your network, each game marked with its engine and hosted from the same options ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
 - **RetroAchievements**: achievements, leaderboards and game pictures.
 
 ### On every screen
