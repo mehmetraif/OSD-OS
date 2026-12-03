@@ -412,7 +412,7 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back.
 
-A [CPS-2 Recomp](#cps-2-recomp) game opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows and macOS, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which.
+A [CPS-2 Recomp](#cps-2-recomp) game opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which.
 
 MAME's own menu is **Tab** on a keyboard, or the controller's guide button: **MODE** on the JAMMA board.
 
@@ -537,6 +537,39 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - A RetroArch installed elsewhere (a `RetroArch` folder beside OSD/OS, `C:\RetroArch-Win64`, Program Files, Steam's) has no such row.
 - Its own messages: `buildbot.libretro.com answered 404`, `The download has no retroarch.exe`.
 
+## CPS-2 Recomp
+
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 33 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+
+**Installing it**
+
+- On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
+- The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its own settings and saves, which it keeps in `user/` in its folder, stay.
+- **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
+- On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
+
+**Its games**
+
+- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them.
+- A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
+- A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.
+- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept.
+- The Arcade screen has a **CPS-2 Recomp** filter, and the original screen a folder, of the games it plays. Menu Filters and Start Filter offer it.
+- Vampire Savior's definitive edition, whose program reads two sets at once, isn't offered.
+
+**Playing**
+
+- The game starts full screen. Insert a coin in the game with COIN, or set Free play in its menu: credits bought on the Arcade screen and **Play Mode** don't reach it.
+- **Coin and Start together** open its menu: its training mode, every option, and **Quit game**. On Linux, the OSD/OS image too, **hold** them **for two seconds** to come back to the Arcade; on Windows, macOS and the BSDs, choose **Quit game** there. **Esc** on a keyboard opens its menu too.
+- Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
+- On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
+- Its games keep their high scores in their own files, which the High Scores module doesn't read.
+- **Online Play** and **LAN Play** play a game in FinalBurn Neo whatever its **Engine** says ([Playing together](#playing-together)).
+
+### On FreeBSD and OpenBSD
+
+CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, more slowly than the release programs do elsewhere, and without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
+
 ## Playing together
 
 **Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).
@@ -545,7 +578,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - **Online Play**: through RetroArch's lobby and a relay.
 - **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host. **Host LAN Game** and **Host Online Game** host one.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
-- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says.
+- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, a [CPS-2 Recomp](#cps-2-recomp) game too.
 
 ## The picture and the sound
 
@@ -700,6 +733,8 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/badges/` | The achievements' badges, when the games folder's `snap` can't be written |
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
+| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences, and `user/` with its own settings and saves. Remove takes it all away |
+| `arcade/recomp-cps2recomp-check.json` | What CPS-2 Recomp's check said of each of its sets, kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |
 | `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets |
@@ -735,10 +770,6 @@ mame galaga \
 `-comm_localhost 127.0.0.1` keeps the link board of a game that has one (CPS-2's Communication setting, Model 1/2/3, System 32) listening on the machine itself rather than on every address: OSD/OS never links two machines through MAME. `;…/bios` and the arguments after `-comm_localhost` are given only when they apply: `-autoboot_script` with credits bought or [Show Stats](#show-stats) on. The settings add `-video …`, `-rol` or `-ror`, `-nokeepaspect` and `-sound none` where they ask for them.
 
 Everything else is MAME's own settings: `/etc/mame/mame.ini` on the image, or a `mame.ini` of your own in `~/.mame`. A MAME of your own with its folders beside it runs in its own folder instead, and reads the `mame.ini` there.
-
-## CPS-2 Recomp on FreeBSD and OpenBSD
-
-On FreeBSD and OpenBSD, for which CPS-2 Recomp publishes no release, OSD/OS's package brings its own build of CPS-2 Recomp's game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them, which plays the same sets in the port's interpreters, more slowly than the release programs do elsewhere; whether it stays in step online with the release builds on other systems is still to be tested.
 
 ## Troubleshooting
 
