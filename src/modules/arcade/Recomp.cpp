@@ -31,6 +31,25 @@ const std::pair<QString, const char *> kShaKeys[] = {
     { kWindows, "_WINDOWS_X64_SHA256" }, { kMacos, "_MACOS_SHA256" },
 };
 
+QStringList stringsOf(const QJsonValue &value) {
+    QStringList list;
+    for (const QJsonValue &word : value.toArray())
+        list << word.toString();
+    return list;
+}
+
+// A path under a folder of its own, never out of it: parts with "/"
+// between them, none empty, "." or "..".
+bool relativeInside(const QString &path) {
+    if (path.isEmpty() || path.contains(QLatin1Char('\\')) || path.contains(QLatin1Char(':')))
+        return false;
+    for (const QString &part : path.split(QLatin1Char('/'))) {
+        if (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String(".."))
+            return false;
+    }
+    return true;
+}
+
 } // namespace
 
 QString pin(const QString &key) {
@@ -85,6 +104,9 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.lanJoin = words("join");
         p.lanWatch = words("watch");
         p.prereleases = o.value(QLatin1String("prereleases")).toBool();
+        p.dataArgs = stringsOf(o.value(QLatin1String("dataArgs")));
+        p.dataFolders = stringsOf(o.value(QLatin1String("dataFolders")));
+        const bool foldersInside = std::all_of(p.dataFolders.cbegin(), p.dataFolders.cend(), relativeInside);
         p.version = pin(p.pins + QStringLiteral("_VERSION"));
         for (const auto &[system, key] : kShaKeys)
             p.sha256.insert(system, pin(p.pins + QLatin1String(key)));
@@ -102,8 +124,9 @@ QList<Project> readProjects(const QString &path, QString *error) {
             return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))
                    && name != QLatin1String(".") && name != QLatin1String("..");
         };
+        // Its folders for what it keeps in the game's own folder.
         if (!id.match(p.id).hasMatch() || taken.contains(p.id) || p.name.isEmpty() || !plain(p.archive)
-            || !plain(p.launcher) || !plain(p.sets) || (!p.app.isEmpty() && !plain(p.app))) {
+            || !plain(p.launcher) || !plain(p.sets) || (!p.app.isEmpty() && !plain(p.app)) || !foldersInside) {
             qWarning("[Arcade] %s: a recomp project that isn't one (%s) is left out", qPrintable(path), qPrintable(p.id));
             continue;
         }
@@ -233,6 +256,47 @@ QString installedVersion(const Project &project, const QString &installFolder, c
     return versionIn(system == kMacos ? installFolder + QLatin1Char('/') + project.app
                                             + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
                                       : installFolder + QStringLiteral("/SOURCE.txt"));
+}
+
+QString folderName(const QString &name, bool windows) {
+    if (!windows)
+        return name;
+    static const QString refused = QStringLiteral("<>\"/\\|?*");
+    QString folder;
+    for (const QChar c : name) {
+        if (c == QLatin1Char(':'))
+            folder += QStringLiteral(" -");
+        else if (c.unicode() >= 32 && !refused.contains(c))
+            folder += c;
+    }
+    while (folder.endsWith(QLatin1Char('.')) || folder.endsWith(QLatin1Char(' ')))
+        folder.chop(1);
+    return folder.isEmpty() ? QStringLiteral("_") : folder;
+}
+
+QString dataFolder(const Project &project, const QString &dataRoot, const Game &game, bool windows) {
+    // By its name, as its launcher has it; by its id where the list has none.
+    QString name = folderName(game.name.isEmpty() ? game.id : game.name, windows);
+    // Elsewhere than on Windows a name is kept as it is: one that would be a
+    // path is made a name.
+    if (name == QLatin1String(".") || name == QLatin1String(".."))
+        name = game.id;
+    name.replace(QLatin1Char('/'), QLatin1Char('-'));
+    return installFolder(project, dataRoot) + QStringLiteral("/user/") + name;
+}
+
+QStringList dataArguments(const Project &project, const QString &folder) {
+    QStringList args;
+    for (QString arg : project.dataArgs)
+        args << arg.replace(QStringLiteral("{data}"), folder);
+    return args;
+}
+
+QStringList dataFolders(const Project &project, const QString &folder) {
+    QStringList folders{ folder };
+    for (const QString &inside : project.dataFolders)
+        folders << folder + QLatin1Char('/') + inside;
+    return folders;
 }
 
 QString packagedFolder(const Project &project, const QString &libraryFolder) {

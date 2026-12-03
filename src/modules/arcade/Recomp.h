@@ -21,8 +21,10 @@
 // games' translated code, so OSD/OS never ships them: Settings → Arcade →
 // <its name> downloads the project's release that engines.env pins, when the
 // user asks, checked against its SHA-256 (ProgramInstaller::recomp()), into
-// <data>/arcade/<its id>, with an empty portable.txt that keeps the
-// programs' settings and saves in its user folder there. Where a project has
+// <data>/arcade/<its id>, with an empty portable.txt for its launcher. A game
+// is started with its project's options for what it keeps (dataArgs) set to
+// the folder its launcher keeps for it there, user/<the game's name>, so its
+// settings and saves last from one game to the next. Where a project has
 // no release (FreeBSD, OpenBSD), OSD/OS's package may bring its own build of
 // the programs instead, made from the project's source with none of a game's
 // code (packagedFolder()). What is here: the projects, where each goes and
@@ -55,6 +57,12 @@ struct Project {
     int lanPort = 0;
     QStringList lanHost, lanJoin, lanWatch;
     bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // Its programs' own options for what they keep, as its launcher gives
+    // them: "{data}" in them the game's folder (dataFolder()), and the
+    // folders made in that folder before a game starts ("saves"). None, and
+    // its programs keep nothing between games.
+    QStringList dataArgs;
+    QStringList dataFolders;
     // From engines.env: the version OSD/OS downloads, and each system's
     // archive's SHA-256.
     QString version;
@@ -123,6 +131,26 @@ QString packagedNotices(const Project &project, const QString &shareFolder);
 // The version those programs are built from, as their SOURCE.txt names
 // its tag ("at tag v2.1.0"); "" where it doesn't say.
 QString packagedVersion(const Project &project, const QString &shareFolder);
+
+struct Game;
+// A player's folder's name for a game named so, as the project's launcher
+// names it (recomp-common's FolderName()): the name as it is, but on Windows
+// (windows), which refuses them, with ':' as " -", < > " / \ | ? * and the
+// control characters left out, and no dot or space at its end ("_" for
+// nothing left).
+QString folderName(const QString &name, bool windows);
+// A game's folder for what its program keeps (its settings.ini, its saves):
+// <data>/arcade/<its id>/user/<folderName() of the game's name>, the folder
+// its launcher keeps for it in portable mode, so the two share it. Never in
+// the folder of the programs a package brings (packagedFolder()), which
+// isn't the user's.
+QString dataFolder(const Project &project, const QString &dataRoot, const Game &game, bool windows);
+// The row's dataArgs with "{data}" that folder, its "/" kept on every system
+// (CPS-2 Recomp's programs take the folder of --eeprom by its last "/").
+QStringList dataArguments(const Project &project, const QString &folder);
+// The folders to make before the game starts: the game's folder and the
+// row's dataFolders in it.
+QStringList dataFolders(const Project &project, const QString &folder);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file

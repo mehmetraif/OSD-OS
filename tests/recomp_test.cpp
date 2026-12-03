@@ -487,27 +487,43 @@ private slots:
         QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
         QVERIFY(!p.prereleases);
+        // Its programs keep their settings and the game's EEPROM where they
+        // are told to (its launcher's options).
+        QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
+        QCOMPARE(p.dataFolders, QStringList({ "saves" }));
         // Rows that aren't one: an id another engine's or a list's, a sets
-        // file that is a path, a prefix engines.env pins no version under;
-        // and a file that isn't there.
+        // file that is a path, a prefix engines.env pins no version under, a
+        // folder for what it keeps that would be out of the game's; and a
+        // file that isn't there.
         QTemporaryDir dir;
         const QString bad = dir.path() + QStringLiteral("/projects.json");
-        const auto row = [](const char *id, const char *pins, const char *sets) {
-            return QJsonObject{ { "id", id }, { "name", "A Recomp" }, { "repo", "example/recomp" }, { "pins", pins },
-                                { "archive", "ARecomp" }, { "app", "A Recomp" }, { "launcher", "a-launcher" },
-                                { "sets", sets } };
+        const auto row = [](const char *id, const char *pins, const char *sets, const QJsonObject &more = {}) {
+            QJsonObject o{ { "id", id }, { "name", "A Recomp" }, { "repo", "example/recomp" }, { "pins", pins },
+                           { "archive", "ARecomp" }, { "app", "A Recomp" }, { "launcher", "a-launcher" },
+                           { "sets", sets } };
+            for (auto it = more.constBegin(); it != more.constEnd(); ++it)
+                o.insert(it.key(), it.value());
+            return o;
         };
-        writeFile(bad, QJsonDocument(QJsonObject{ { "projects", QJsonArray{ row("mame", "CPS2RECOMP", "a.json"),
-                                                                             row("favorites", "CPS2RECOMP", "a.json"),
-                                                                             row("arecomp", "CPS2RECOMP", "../a.json"),
-                                                                             row("brecomp", "NOSUCHPROJECT", "b.json"),
-                                                                             row("crecomp", "CPS2RECOMP", "c.json") } } })
+        writeFile(bad, QJsonDocument(QJsonObject{ { "projects", QJsonArray{
+                                                        row("mame", "CPS2RECOMP", "a.json"),
+                                                        row("favorites", "CPS2RECOMP", "a.json"),
+                                                        row("arecomp", "CPS2RECOMP", "../a.json"),
+                                                        row("brecomp", "NOSUCHPROJECT", "b.json"),
+                                                        row("frecomp", "CPS2RECOMP", "f.json",
+                                                            { { "dataFolders", QJsonArray{ "../saves" } } }),
+                                                        row("grecomp", "CPS2RECOMP", "g.json",
+                                                            { { "dataFolders", QJsonArray{ "/saves" } } }),
+                                                        row("crecomp", "CPS2RECOMP", "c.json") } } })
                            .toJson());
         const QList<recomp::Project> left = recomp::readProjects(bad, &error);
         QCOMPARE(left.size(), 1);
         QCOMPARE(left.first().id, QStringLiteral("crecomp"));
         QCOMPARE(left.first().romOption, QStringLiteral("--rom"));   // unsaid: --rom
         QCOMPARE(left.first().version, p.version);                    // the prefix's pins
+        // Unsaid: nothing kept between games.
+        QCOMPARE(left.first().dataArgs, QStringList());
+        QCOMPARE(left.first().dataFolders, QStringList());
         QVERIFY(recomp::readProjects(dir.path() + QStringLiteral("/none.json"), &error).isEmpty());
         QVERIFY(!error.isEmpty());
 
@@ -636,6 +652,9 @@ private slots:
         QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(sf3.lanWatch, QStringList());
         QVERIFY(sf3.prereleases);
+        // Its options for what it keeps CPS-2 Recomp's.
+        QCOMPARE(sf3.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
+        QCOMPARE(sf3.dataFolders, QStringList({ "saves" }));
 
         const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
         QCOMPARE(cave.name, QStringLiteral("Spelunkomp"));
@@ -653,6 +672,10 @@ private slots:
         QCOMPARE(cave.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(cave.lanWatch, QStringList());
         QVERIFY(cave.prereleases);
+        // Its settings and its saves (high scores, save states) in the
+        // folders it is given.
+        QCOMPARE(cave.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
+        QCOMPARE(cave.dataFolders, QStringList({ "saves" }));
 
         for (const recomp::Project &p : { sf3, cave }) {
             QCOMPARE(p.version, pinned.value(p.pins + QStringLiteral("_VERSION")));
@@ -756,6 +779,50 @@ private slots:
         QCOMPARE(clone->own.program.size(), 1);
         QCOMPARE(clone->own.program.first().name, QStringLiteral("ddpdfk10_u4"));
         QCOMPARE(clone->graphics.first().name, QStringLiteral("ddpdfk10_u2"));
+    }
+
+    // Where a game keeps what it keeps between games: the folder its
+    // project's launcher keeps for it in portable mode, user/<its name> in
+    // the engine's own (a name Windows refuses made one it takes, as the
+    // launcher makes it there), and its project's options pointing into it,
+    // "/" between the parts on every system, with the folders the programs
+    // write in but never make.
+    void dataFolders() {
+        const QString title = QStringLiteral("Street Fighter III: 3rd Strike");
+        QCOMPARE(recomp::folderName(title, false), title);
+        QCOMPARE(recomp::folderName(title, true), QStringLiteral("Street Fighter III - 3rd Strike"));
+        QCOMPARE(recomp::folderName(QStringLiteral("What?<>|*\"/\\ a."), true), QStringLiteral("What a"));
+        QCOMPARE(recomp::folderName(QStringLiteral("Tab\there "), true), QStringLiteral("Tabhere"));
+        QCOMPARE(recomp::folderName(QStringLiteral("..."), true), QStringLiteral("_"));
+
+        recomp::Game game;
+        game.id = QStringLiteral("sfiii3");
+        game.name = title;
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(recomp::dataFolder(sf3, QStringLiteral("/data"), game, false),
+                 QStringLiteral("/data/arcade/sf3comp/user/Street Fighter III: 3rd Strike"));
+        const QString folder = recomp::dataFolder(sf3, QStringLiteral("C:/OSD-OS"), game, true);
+        QCOMPARE(folder, QStringLiteral("C:/OSD-OS/arcade/sf3comp/user/Street Fighter III - 3rd Strike"));
+        QCOMPARE(recomp::dataArguments(sf3, folder),
+                 QStringList({ "--eeprom", folder + "/saves/eeprom.bin", "--settings", folder + "/settings.ini" }));
+        QCOMPARE(recomp::dataArguments(cps2(), folder), recomp::dataArguments(sf3, folder));
+        QCOMPARE(recomp::dataArguments(cave, folder),
+                 QStringList({ "--settings", folder + "/settings.ini", "--saves", folder + "/saves" }));
+        QCOMPARE(recomp::dataFolders(cave, folder), QStringList({ folder, folder + "/saves" }));
+        // A name that would be a path is made a name; none, its id.
+        game.name = QStringLiteral("AC/DC");
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/AC-DC"));
+        game.name = QStringLiteral("..");
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
+        game.name.clear();
+        QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
+        // A row that says none: nothing given, only the game's folder.
+        recomp::Project none = cave;
+        none.dataArgs.clear();
+        none.dataFolders.clear();
+        QCOMPARE(recomp::dataArguments(none, folder), QStringList());
+        QCOMPARE(recomp::dataFolders(none, folder), QStringList({ folder }));
     }
 
 #ifdef OSDOS_MINIZIP
@@ -1272,11 +1339,19 @@ private slots:
         QCOMPARE(arcade.wayBack(QStringLiteral("fbneo")), QStringLiteral("together"));
 
         // Played: its arguments, folder and environment; a second played.
+        // Its EEPROM and settings in the folder its launcher keeps for the
+        // game, made first, as the programs make none.
+        const QString kept = setup.folder + QStringLiteral("/user/Test Fighter");
+        const QString args = QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin "
+                                            "--settings %2/settings.ini --fullscreen")
+                                 .arg(setup.games, kept);
+        QVERIFY(!QFileInfo::exists(kept));
         QVERIFY(play(""));
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
         QCOMPARE(finished.first().at(2).toString(), QString());
+        QVERIFY(QFileInfo(kept + QStringLiteral("/saves")).isDir());
         QStringList lines = linesOf(log);
-        QCOMPARE(lines.value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        QCOMPARE(lines.value(0), args);
         QCOMPARE(lines.value(1), QStringLiteral("cwd %1").arg(setup.folder));
         QCOMPARE(lines.value(2), QStringLiteral("preload "));
         QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
@@ -1332,7 +1407,7 @@ private slots:
         QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.64 Hz")),
                  qPrintable(asked.first()));
         lines = linesOf(log);
-        QCOMPARE(lines.value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        QCOMPARE(lines.value(0), args);
         QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
@@ -1450,7 +1525,9 @@ private slots:
         QVERIFY(arcade.play(QStringLiteral("tbrawl")));
         QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
-        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --roms %1/tbrawl --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tbrawl --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen")
+                     .arg(setup.games, testFolder + QStringLiteral("/user/Test Brawler")));
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(testFolder));
 
         // The second taken away: the first as it was, the game chosen for
@@ -1575,12 +1652,24 @@ private slots:
             [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
             return finished.first().at(1).toString() == QLatin1String("ok");
         };
+        // Spelunkomp's settings and saves (its high scores, board settings,
+        // menu choices and save states), SF3comp's EEPROM and settings, in
+        // the folder each one's launcher keeps for the game.
+        const QString shooterData = folders.value(cave) + QStringLiteral("/user/Test Shooter");
+        const QString streetData = folders.value(sf3) + QStringLiteral("/user/Test Street III");
         QVERIFY(play(QStringLiteral("tshoot")));
-        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --roms %1/tshoot.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(cave)));
+        QVERIFY(QFileInfo(shooterData + QStringLiteral("/saves")).isDir());
         QVERIFY(play(QStringLiteral("tstreet3")));
-        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --rom %1/tstreet3.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, streetData));
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(sf3)));
+        QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
 
         // Game's Own Mode on a Pi 5's 15 kHz output: the CPS-3's frame for
         // SF3comp's game; none for Spelunkomp's, a vertical game.
@@ -1598,7 +1687,9 @@ private slots:
             "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: none, a vertical game$")));
         QVERIFY(play(QStringLiteral("tshoot")));
         QCOMPARE(asked.size(), 1);
-        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --roms %1/tshoot.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
     }
 
@@ -1742,16 +1833,23 @@ private slots:
         QVERIFY(arcade.play(QStringLiteral("tfightu")));
         QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
-        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --rom %1/tfightu.zip --fullscreen").arg(setup.games));
+        // What it keeps in the user's own data folder, never in the
+        // package's.
+        const QString own = recomp::installFolder(cps2(), setup.data.path());
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tfightu.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, own + QStringLiteral("/user/Test Fighter")));
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(programs));
 
-        // Nothing to download or remove: the package's programs stay.
+        // Nothing to download or remove: the package's programs stay, and
+        // what the game keeps.
         arcade.downloadRecomp(kCps2);
         QVERIFY(!downloading(arcade));
         arcade.removeRecomp(kCps2);
         QVERIFY(!removing(arcade));
         QVERIFY(QFileInfo::exists(program));
-        QVERIFY(!QFileInfo::exists(recomp::installFolder(cps2(), setup.data.path())));
+        QCOMPARE(QDir(own).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot), QStringList({ "user" }));
         QVERIFY(arcade.recompInstalled(kCps2));
         // Gone from the package: refused before anything starts.
         QFile::remove(program);

@@ -544,7 +544,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 **Installing it**
 
 - On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
-- The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its own settings and saves, which it keeps in `user/` in its folder, stay.
+- The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its games' settings and saves, in `user/` in its folder, stay.
 - **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
 - On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
 
@@ -563,7 +563,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - **Coin and Start together** open its menu: its training mode, every option, and **Quit game**. On Linux, the OSD/OS image too, **hold** them **for two seconds** to come back to the Arcade; on Windows, macOS and the BSDs, choose **Quit game** there. **Esc** on a keyboard opens its menu too.
 - Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
 - On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
-- Its games keep their high scores in their own files, which the High Scores module doesn't read.
+- Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
 - **Online Play** and **LAN Play** play a game in FinalBurn Neo whatever its **Engine** says ([Playing together](#playing-together)).
 
 ### On FreeBSD and OpenBSD
@@ -587,7 +587,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, some 260 MB, into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - Each version of a game is a set and a program of its own (DoDonPachi Dai-Fukkatsu 1.0 and 1.5, Mushihimesama Futari 1.0 and 1.5...), 33 in all. A clone's set needs its parent's zip beside it, and DoDonPachi II's the PGM BIOS, `pgm.zip`. DoDonPachi Dai-Ou-Jou Blue Label (`ddpdojblue`), a set MAME doesn't know, isn't listed.
 - Most of its games are vertical, so [a game's own video mode](#a-games-own-video-mode) is for its horizontal ones (Akai Katana, Deathsmiles, Deathsmiles MegaBlack Label): the CV1000's 240 lines at 60.02 Hz.
-- OSD/OS doesn't give its programs a folder for their saves yet, so its games keep no high scores, board settings or menu choices from one game to the next.
+- Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next.
 - The version OSD/OS pins is one of its pre-releases (`0.7.0-beta.1`), and newer pre-releases are taken as releases would be.
 
 ## Playing together
@@ -753,7 +753,7 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/badges/` | The achievements' badges, when the games folder's `snap` can't be written |
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
-| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences, and `user/` with its own settings and saves. Remove takes it all away |
+| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences, and `user/` with each game's settings and saves. Remove takes it all away |
 | `arcade/sf3comp/`, `arcade/spelunkomp/` | [SF3comp](#sf3comp) and [Spelunkomp](#spelunkomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |

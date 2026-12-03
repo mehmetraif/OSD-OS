@@ -3515,7 +3515,16 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
     }
     // The set's own file: its zip, 7z or folder, the parent's beside it.
     const QString rom = QDir::toNativeSeparators(m_gamesFolder + QLatin1Char('/') + m_sets.value(name));
-    const QStringList args{ project.romOption, rom, QStringLiteral("--fullscreen") };
+    // What it keeps between games in the folder its launcher keeps for the
+    // game, made first: the programs make none.
+    const QString data = recomp::dataFolder(project, m_dataRoot, *game, m_recompOs == QLatin1String("windows"));
+    for (const QString &folder : recomp::dataFolders(project, data)) {
+        if (!QDir().mkpath(folder))
+            qWarning("[Arcade] %s could not be made: %s keeps nothing of the game", qPrintable(folder),
+                     qPrintable(project.name));
+    }
+    const QStringList args = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
+                             + QStringList{ QStringLiteral("--fullscreen") };
 
     ScriptEntry entry;
     entry.path = program;

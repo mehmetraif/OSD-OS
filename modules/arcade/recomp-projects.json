@@ -12,6 +12,8 @@
       "app": "CPS-2 Recomp",
       "launcher": "cps2recomp-launcher",
       "romOption": "--rom",
+      "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
+      "dataFolders": ["saves"],
       "sets": "recomp-sets.json",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
       "lan": {
@@ -34,6 +36,8 @@
       "app": "SF3comp",
       "launcher": "sf3comp-launcher",
       "romOption": "--rom",
+      "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
+      "dataFolders": ["saves"],
       "sets": "sf3comp-sets.json",
       "online": "https://sf3comp-online.tmcleroy.workers.dev",
       "lan": {
@@ -55,6 +59,8 @@
       "app": "Spelunkomp",
       "launcher": "spelunkomp-launcher",
       "romOption": "--roms",
+      "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
+      "dataFolders": ["saves"],
       "sets": "spelunkomp-sets.json",
       "online": "https://spelunkomp-online.tmcleroy.workers.dev",
       "lan": {
