@@ -1,6 +1,6 @@
 name: SDL 3 build
 
-# Builds OSD/OS's own SDL 3 for CPS-2 Recomp's games (.github/actions/sdl3,
+# Builds OSD/OS's own SDL 3 for the recomp engines' games (.github/actions/sdl3,
 # scripts/build-sdl3.sh): SDL's release of the version scripts/engines.env
 # names (RECOMP_SDL_VERSION), with KMS/DRM, which the games' own SDL is built
 # without, so that they draw on a console without a desktop through SDL's

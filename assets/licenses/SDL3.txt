@@ -2,7 +2,7 @@ SDL 3, the Simple DirectMedia Layer, https://libsdl.org
 
 OSD/OS's package for a Raspberry Pi (the Linux arm64 tarball, and so the
 OSD/OS image) carries SDL 3's library, lib/osdos/libSDL3.so.0, so that
-CPS-2 Recomp's games draw on the console without a desktop. It is built by
+the recomp engines' games draw on the console without a desktop. It is built by
 scripts/build-sdl3.sh in OSD/OS's source, unchanged, from SDL's release of
 the version scripts/engines.env names (https://github.com/libsdl-org/SDL),
 with KMS/DRM. SDL is under the zlib License, below. HIDAPI and yuv2rgb are

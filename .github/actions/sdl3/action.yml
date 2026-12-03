@@ -1,6 +1,6 @@
-name: SDL 3 for CPS-2 Recomp's games
+name: SDL 3 for the recomp engines' games
 description: >
-  OSD/OS's own SDL 3 for CPS-2 Recomp's games in the Linux arm64 package,
+  OSD/OS's own SDL 3 for the recomp engines' games in the Linux arm64 package,
   built from SDL's release of the version scripts/engines.env names
   (RECOMP_SDL_VERSION, its archive checked against RECOMP_SDL_SHA256) with
   KMS/DRM, which the games' own SDL is built without (scripts/build-sdl3.sh),

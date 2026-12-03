@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SDL 3 for CPS-2 Recomp's games in OSD/OS's Linux arm64 package (the OSD/OS
+# SDL 3 for the recomp engines' games in OSD/OS's Linux arm64 package (the OSD/OS
 # image, and a Raspberry Pi OS it is installed on): libSDL3.so.0, built from
 # SDL's own release of the version scripts/engines.env names
 # (RECOMP_SDL_VERSION), with KMS/DRM. Nothing of the games is built here or
@@ -245,7 +245,7 @@ glibc=$(objdump -T "$library" | grep -o 'GLIBC_[0-9.]*' | sort -t. -k1,1 -k2,2n 
     echo "SDL $version (Simple DirectMedia Layer), https://libsdl.org, built by OSD/OS"
     echo "(scripts/build-sdl3.sh) unchanged from SDL's release archive"
     echo "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL3-$version.tar.gz"
-    echo "(SHA-256 $sha256), with KMS/DRM, for CPS-2 Recomp's games."
+    echo "(SHA-256 $sha256), with KMS/DRM, for the recomp engines' games."
     echo
     echo "SDL is under the zlib License, which follows. Code built into it from its"
     echo "source under licences of its own comes after it."
