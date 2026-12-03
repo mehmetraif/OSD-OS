@@ -1,0 +1,143 @@
+name: SDL 3 build
+
+# Builds OSD/OS's own SDL 3 for CPS-2 Recomp's games (.github/actions/sdl3,
+# scripts/build-sdl3.sh): SDL's release of the version scripts/engines.env
+# names (RECOMP_SDL_VERSION), with KMS/DRM, which the games' own SDL is built
+# without, so that they draw on a console without a desktop through SDL's
+# dynamic API. It is built on the Linux arm64 runner, which the package is
+# built on, and on x86_64 too, which costs a few minutes and shows the same on
+# the other processor. Then it proves, with nothing of the games, that a
+# program with SDL linked into it, as each game has, takes it
+# (tests/recomp_sdl_override_test.sh): a static SDL of the same version without
+# KMS/DRM, as the games' release builds it, and an older SDL 3, whose refusal
+# the test shows, are built beside it and kept in the cache for their
+# versions. A change to the version, the script or the test is built here
+# before a release does, because the release's own jobs run for a tag alone,
+# and the build is kept in the cache they take it from. It is uploaded as the
+# artifact sdl3-linux-<arm64|x86_64>; the Linux arm64 package carries it as
+# lib/osdos/libSDL3.so.0 (.github/workflows/os-image.yml).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'scripts/build-sdl3.sh'
+      - 'scripts/engines.env'
+      - 'tests/recomp_sdl_override_test.sh'
+      - 'tests/recomp_sdl_override.c'
+      - 'tests/build_sdl3_test.sh'
+      - '.github/actions/sdl3/**'
+      - '.github/actions/apt-packages/**'
+      - '.github/workflows/sdl3.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+# A newer push cancels the run before it: only the newest commit's result
+# matters.
+concurrency:
+  group: sdl3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      # An SDL 3 older than the games': Debian trixie's (libsdl3-0), which a
+      # Raspberry Pi OS may have. SDL refuses it as an override for theirs.
+      # Its SHA-256 is that of SDL's release archive of it.
+      OLDER_SDL_VERSION: 3.2.10
+      OLDER_SDL_SHA256: f87be7b4dec66db4098e9c167b2aa34e2ca10aeb5443bdde95ae03185ed513e0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The two SDLs the test needs beside OSD/OS's, kept for their versions.
+      - name: The test's SDLs, and the runner's image
+        id: what
+        run: |
+          . scripts/engines.env
+          echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+          echo "version=${RECOMP_SDL_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the test's SDLs
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: sdl3-test
+          key: sdl3-test-${{ steps.what.outputs.image }}-${{ runner.arch }}-${{ steps.what.outputs.version }}-${{ env.OLDER_SDL_VERSION }}-${{ hashFiles('.github/workflows/sdl3.yml') }}
+
+      # Its development packages always: the test builds a program with them.
+      - name: SDL 3 with KMS/DRM
+        uses: ./.github/actions/sdl3
+        with:
+          library-dir: out
+          licenses: out/sdl3-licenses.txt
+          install-packages: 'true'
+
+      # As the games' release links it (tools/release/lib.sh's sdl_static in
+      # CPS-2 Recomp's source: static, without the test library) and without
+      # KMS/DRM, as theirs is built without libdrm's and GBM's headers; and
+      # the older one shared, as a system has it. Each archive is checked
+      # against its SHA-256 before it is unpacked.
+      - name: Build the test's SDLs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          . scripts/engines.env
+          build_sdl() {  # version, SHA-256, prefix, CMake's options
+            local version=$1 sum=$2 prefix=$3
+            shift 3
+            local dir="$RUNNER_TEMP/sdl-$version"
+            mkdir -p "$dir"
+            curl -fsSL --retry 3 -o "$dir/SDL3-$version.tar.gz" \
+              "https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL3-$version.tar.gz"
+            echo "$sum  $dir/SDL3-$version.tar.gz" | sha256sum -c -
+            tar -xzf "$dir/SDL3-$version.tar.gz" -C "$dir"
+            cmake -S "$dir/SDL3-$version" -B "$dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+              -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF "$@"
+            cmake --build "$dir/build" --target install
+          }
+          build_sdl "$RECOMP_SDL_VERSION" "$RECOMP_SDL_SHA256" "$PWD/sdl3-test/static" \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_KMSDRM=OFF
+          build_sdl "$OLDER_SDL_VERSION" "$OLDER_SDL_SHA256" "$PWD/sdl3-test/older" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF
+
+      - name: Keep the test's SDLs
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: sdl3-test
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # OSD/OS's SDL taken by a program with SDL linked into it; the older one
+      # refused. Offline: nothing here reaches the network.
+      - name: Try the override
+        env:
+          http_proxy: http://127.0.0.1:9
+          https_proxy: http://127.0.0.1:9
+        run: |
+          bash tests/recomp_sdl_override_test.sh "$PWD/out/libSDL3.so.0" "$PWD/sdl3-test/static" \
+            "$PWD/sdl3-test/older/lib/libSDL3.so.0"
+          bash tests/build_sdl3_test.sh scripts/build-sdl3.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdl3-linux-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error

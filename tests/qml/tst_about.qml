@@ -192,8 +192,8 @@ StandInRoot {
             var at = labels.indexOf("# Arcade")
             verify(at > labels.indexOf("Data"))
             compare(labels.slice(at + 1), ["MAME", "RetroArch", "FinalBurn Neo", "openhi2txt", "hi2txt", "RapidXML",
-                                           "minizip, zlib", "LZMA SDK", "Switchres", "RetroAchievements", "Online Play",
-                                           "progetto-SNAPS", "ArcadeDB"])
+                                           "minizip, zlib", "LZMA SDK", "SDL 3", "Switchres", "RetroAchievements",
+                                           "Online Play", "progetto-SNAPS", "ArcadeDB"])
             downTo(page, "Data")
             keyClick(Qt.Key_Down)
             compare(cursor(page), "MAME")

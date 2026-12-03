@@ -1,0 +1,98 @@
+name: SDL 3 for CPS-2 Recomp's games
+description: >
+  OSD/OS's own SDL 3 for CPS-2 Recomp's games in the Linux arm64 package,
+  built from SDL's release of the version scripts/engines.env names
+  (RECOMP_SDL_VERSION, its archive checked against RECOMP_SDL_SHA256) with
+  KMS/DRM, which the games' own SDL is built without (scripts/build-sdl3.sh),
+  or kept from an earlier run, and put where the package keeps it, with its
+  licences. The games take it through SDL's dynamic API to draw on a console
+  without a desktop (src/util/RecompSdl.h). Nothing of the games is built or
+  shipped here. Run from the repository's root, after the checkout, on a
+  Debian or an Ubuntu.
+
+inputs:
+  library-dir:
+    description: The folder libSDL3.so.0 goes in
+    required: true
+  licenses:
+    description: The file its licences go in
+    required: true
+  install-packages:
+    description: >
+      'true' installs the development packages SDL is built with even when
+      the library is kept from an earlier run (for a caller that builds
+      another SDL beside it)
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # The runner's image as well as its processor: a library built on a
+    # newer Linux than a package's asks for a newer glibc.
+    - name: The runner's image and SDL's version
+      id: what
+      shell: bash
+      run: |
+        . scripts/engines.env
+        echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+        echo "version=${RECOMP_SDL_VERSION}" >> "$GITHUB_OUTPUT"
+
+    # Kept from a run before for the same version, script and packages
+    # (this file's list below).
+    - name: Restore SDL 3
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: sdl3-built
+        key: sdl3-${{ steps.what.outputs.image }}-${{ runner.arch }}-${{ steps.what.outputs.version }}-${{ hashFiles('scripts/build-sdl3.sh', '.github/actions/sdl3/action.yml') }}
+
+    # What it is built with: KMS/DRM's, OpenGL ES's and Vulkan's headers,
+    # udev's, ALSA's and PipeWire's (scripts/build-sdl3.sh asks for those by
+    # name), and those of X11, Wayland, PulseAudio and D-Bus, which SDL builds
+    # by default where they are, as the games' own release is built with
+    # them. SDL loads each library itself, so none is needed at run time.
+    - name: SDL's development packages
+      if: steps.cache.outputs.cache-hit != 'true' || inputs.install-packages == 'true'
+      uses: ./.github/actions/apt-packages
+      with:
+        no-install-recommends: 'true'
+        packages: |
+          build-essential cmake ninja-build pkg-config
+          libdrm-dev libgbm-dev libegl-dev libgles-dev libgl-dev libvulkan-dev
+          libudev-dev libdbus-1-dev libasound2-dev libpipewire-0.3-dev libpulse-dev
+          libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev libxtst-dev
+          libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev
+
+    - name: Build SDL 3
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/build-sdl3.sh sdl3-work sdl3-built sdl3-built/licenses.txt
+
+    - name: Keep SDL 3
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: sdl3-built
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    # Built now or kept: SDL 3's library under its SONAME, the version named,
+    # with the dynamic API's entry the games look it up by, and its licences.
+    - name: Check SDL 3
+      shell: bash
+      run: |
+        . scripts/engines.env
+        readelf -d sdl3-built/libSDL3.so.0 | grep -F '(SONAME)' | grep -F '[libSDL3.so.0]'
+        readelf -W --dyn-syms sdl3-built/libSDL3.so.0 | grep -E ' SDL_DYNAPI_entry(@|$)'
+        grep -a -q -F "SDL-release-${RECOMP_SDL_VERSION}-" sdl3-built/libSDL3.so.0
+        test -s sdl3-built/licenses.txt
+
+    - name: Put SDL 3 in place
+      shell: bash
+      env:
+        LIBRARY_DIR: ${{ inputs.library-dir }}
+        LICENSES_FILE: ${{ inputs.licenses }}
+      run: |
+        mkdir -p "$LIBRARY_DIR" "$(dirname "$LICENSES_FILE")"
+        install -m 644 sdl3-built/libSDL3.so.0 "$LIBRARY_DIR/libSDL3.so.0"
+        install -m 644 sdl3-built/licenses.txt "$LICENSES_FILE"

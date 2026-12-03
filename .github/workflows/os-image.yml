@@ -100,6 +100,16 @@ jobs:
           program-dir: install/usr/local/lib/osdos
           licenses: install/usr/local/share/osdos/retroarch/licenses.txt
 
+      # OSD/OS's own SDL 3 beside them, for CPS-2 Recomp's games, which the
+      # Arcade downloads from their own release (none of them comes with the
+      # package): built with KMS/DRM, which their own SDL lacks, so that they
+      # draw on the console through SDL's dynamic API (src/util/RecompSdl.h).
+      - name: SDL 3 for CPS-2 Recomp's games
+        uses: ./.github/actions/sdl3
+        with:
+          library-dir: install/usr/local/lib/osdos
+          licenses: install/usr/local/share/osdos/sdl3/licenses.txt
+
       - name: Create tarball
         run: |
           cd "${GITHUB_WORKSPACE}/install"

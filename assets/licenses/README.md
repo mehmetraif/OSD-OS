@@ -30,6 +30,9 @@ which ship with every build:
   logo (CC BY-SA 4.0).
 - `Hash-without-Sine.txt`: Dave Hoskins' notice, under the MIT License, for
   the hash in the shaders' `grain()`.
+- `SDL3.txt`: SDL 3's, the zlib License (Sam Lantinga), with the BSD
+  licences of HIDAPI and yuv2rgb, which are built into it, for the SDL 3
+  library the Linux arm64 tarball carries (below).
 
 The AppImage also carries mpv (GPL v2 or later, `GPL-2.0.txt`), built by
 `scripts/build-mpv.sh` from https://github.com/mpv-player/mpv at the tag the
@@ -46,6 +49,13 @@ and BearSSL's later commits and the network gamepad bound to 127.0.0.1, and
 frame rate on the screen; each patch's header lists its changes. The licences of the libraries built into it from
 its source (BearSSL, FLAC, rcheevos, SPIRV-Cross and others) are beside it,
 in `share/osdos/retroarch/licenses.txt`.
+
+The Linux arm64 tarball, and so the OSD/OS image, also carries SDL 3's
+library (`lib/osdos/libSDL3.so.0`, zlib License, `SDL3.txt`), built by
+`scripts/build-sdl3.sh`, unchanged, from https://github.com/libsdl-org/SDL's
+release of the version `scripts/engines.env` names, with KMS/DRM, so that
+CPS-2 Recomp's games draw on the console. The same licences are beside it,
+in `share/osdos/sdl3/licenses.txt`.
 
 FinalBurn Neo's licence comes with the core: on the OSD/OS image, or
 downloaded with it from Settings → Arcade → FinalBurn Neo.

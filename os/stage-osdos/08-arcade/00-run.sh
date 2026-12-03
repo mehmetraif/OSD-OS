@@ -20,6 +20,12 @@
 #   brings with it: the assets RetroArch's menu reads and every library the
 #   app's own RetroArch needs. It is started here, in the image, to see that
 #   it runs on them and is the version pinned.
+# - CPS-2 Recomp's games are never on the image: the Arcade downloads them
+#   from their own release when asked. What makes them draw on the console
+#   without a desktop comes with the app (/opt/osdos/lib/osdos/libSDL3.so.0,
+#   scripts/build-sdl3.sh: SDL 3 with KMS/DRM, which they take through SDL's
+#   dynamic API). The library is loaded here, in the image, to see that it
+#   loads on its C library and is the version pinned, with KMS/DRM.
 #
 # FinalBurn Neo's licence lets it be shared with its text, which goes with it,
 # but never sold, nor used by a project that asks for donations; OSD/OS does
@@ -33,6 +39,12 @@ for file in lib/osdos/fbneo_libretro.so lib/osdos/osdos_lan_libretro.so \
 	lib/osdos/retroarch share/osdos/retroarch/licenses.txt; do
 	if [ ! -s "${ROOTFS_DIR}/opt/osdos/${file}" ]; then
 		echo "The app's tarball has no ${file}: FinalBurn Neo's cores and RetroArch come with the app" >&2
+		exit 1
+	fi
+done
+for file in lib/osdos/libSDL3.so.0 share/osdos/sdl3/licenses.txt; do
+	if [ ! -s "${ROOTFS_DIR}/opt/osdos/${file}" ]; then
+		echo "The app's tarball has no ${file}: the SDL 3 CPS-2 Recomp's games draw on the console with comes with the app" >&2
 		exit 1
 	fi
 done
@@ -75,5 +87,29 @@ if [ ! -s "${ROOTFS_DIR}/etc/ssl/certs/ca-certificates.crt" ]; then
 		"RetroAchievements' certificate against" >&2
 	exit 1
 fi
-echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame} and" \
-	"FinalBurn Neo ${FBNEO_COMMIT:0:7}, as engines.env pins them"
+
+# The app's SDL 3 for CPS-2 Recomp's games, opened in the image as their SDL
+# opens it (by its path): its version, and its video drivers, KMS/DRM among
+# them.
+sdl=$(on_chroot << 'EOF' | grep -a '^sdl ' | tail -n1
+python3 -I -c '
+import ctypes
+sdl = ctypes.CDLL("/opt/osdos/lib/osdos/libSDL3.so.0")
+sdl.SDL_GetVersion.restype = ctypes.c_int
+sdl.SDL_GetVideoDriver.restype = ctypes.c_char_p
+v = sdl.SDL_GetVersion()
+drivers = [sdl.SDL_GetVideoDriver(i).decode() for i in range(sdl.SDL_GetNumVideoDrivers())]
+print("sdl %d.%d.%d %s" % (v // 1000000, v // 1000 % 1000, v % 1000, " ".join(drivers)))
+' 2>&1 || true
+EOF
+)
+case " ${sdl} " in
+	" sdl ${RECOMP_SDL_VERSION} "*" kmsdrm "*) ;;
+	*)
+		echo "The app's own SDL 3 does not load in the image as ${RECOMP_SDL_VERSION} with KMS/DRM: '${sdl}'" >&2
+		exit 1
+		;;
+esac
+
+echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame}," \
+	"FinalBurn Neo ${FBNEO_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's games, as engines.env pins them"

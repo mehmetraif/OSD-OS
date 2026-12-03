@@ -170,6 +170,12 @@ FocusScope {
           description: "Unpacks the MAME and RetroArch for Windows downloaded from their releases, 7z archives: the"
                        + " LZMA SDK's decoder by Igor Pavlov, 7-zip.org/sdk.html • In the public domain • {select}"
                        + " The notice's text" },
+        { key: "sdl3", label: "SDL 3", value: "zlib", license: "assets/licenses/SDL3.txt",
+          licenseName: "SDL 3's licenses",
+          description: "Draws CPS-2 Recomp's games on a Raspberry Pi's console, with no desktop: the Simple"
+                       + " DirectMedia Layer by Sam Lantinga and its contributors, libsdl.org • OSD/OS's own build"
+                       + " of it, unchanged, with KMS/DRM, on the OSD/OS image and a Raspberry Pi • Under the zlib"
+                       + " License, with HIDAPI and yuv2rgb in it under BSD licenses • {select} The licenses' text" },
         { key: "switchres", label: "Switchres", value: "GPL v2+", license: "assets/licenses/GPL-2.0.txt",
           licenseName: "GNU General Public License, version 2 or later",
           description: "How a game's own video mode is worked out for a 15 kHz arcade monitor (Emulator Video's"
