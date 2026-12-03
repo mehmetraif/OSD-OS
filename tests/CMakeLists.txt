@@ -447,6 +447,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # engines.env's SHA-256 before anything of it is unpacked.
     add_test(NAME build_sdl3 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/build_sdl3_test.sh
                                      ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-sdl3.sh)
+    # That SDL taken through SDL's dynamic API by a program with a static SDL
+    # 3 in it, as CPS-2 Recomp's games have, and an older SDL 3 refused. It
+    # needs the three built (the SDL workflow, sdl3.yml, builds them and runs
+    # the script itself), given here as OSDOS_TEST_RECOMP_SDL (the library),
+    # OSDOS_TEST_SDL3_STATIC (a static SDL 3's prefix) and
+    # OSDOS_TEST_SDL3_OLDER (an older libSDL3.so.0, optional); without the
+    # first two it is skipped.
+    set(OSDOS_TEST_RECOMP_SDL "" CACHE FILEPATH "OSD/OS's libSDL3.so.0 (scripts/build-sdl3.sh), for recomp_sdl_override")
+    set(OSDOS_TEST_SDL3_STATIC "" CACHE PATH "A static SDL 3's install prefix, for recomp_sdl_override")
+    set(OSDOS_TEST_SDL3_OLDER "" CACHE FILEPATH "An older libSDL3.so.0, for recomp_sdl_override")
+    add_test(NAME recomp_sdl_override COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_sdl_override_test.sh
+                                              "${OSDOS_TEST_RECOMP_SDL}" "${OSDOS_TEST_SDL3_STATIC}"
+                                              "${OSDOS_TEST_SDL3_OLDER}")
+    set_tests_properties(recomp_sdl_override PROPERTIES SKIP_RETURN_CODE 77)
 
     # The image's stop helper, osdos-stop (scripts/install.sh), on a stand-in
     # boot partition: the display presets it writes, and At Next Start's and
