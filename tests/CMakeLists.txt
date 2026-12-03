@@ -466,6 +466,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                               "${OSDOS_TEST_SDL3_OLDER}")
     set_tests_properties(recomp_sdl_override PROPERTIES SKIP_RETURN_CODE 77)
 
+    # CPS-2 Recomp's game programs with no game code for the BSD packages
+    # (scripts/build-cps2recomp.sh), on a stand-in of its source with
+    # stand-ins for git, curl, CMake and strip: the tag and FAAC's archive
+    # held to what they are pinned to, a patch of the test's own put in
+    # first, each game built with no translated code, the licences and
+    # SOURCE.txt, and translated code and a patch that does not apply refused.
+    add_test(NAME cps2recomp_build COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cps2recomp_build_test.sh
+                                            ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-cps2recomp.sh)
+
     # The image's stop helper, osdos-stop (scripts/install.sh), on a stand-in
     # boot partition: the display presets it writes, and At Next Start's and
     # the Wi-Fi country's requests, good and bad.

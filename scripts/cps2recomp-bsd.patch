@@ -1,0 +1,120 @@
+# OSD/OS's changes to CPS-2 Recomp 2.1.0 (tag v2.1.0, commit
+# 8643d1ff425ff1781e96747e9029f68024069529), which scripts/build-cps2recomp.sh
+# applies before it builds the game programs, with no translated code, for
+# OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
+# it is, but for the link; the rest is what it gets wrong there at run time.
+# Each part, and why:
+#
+# 1. CMakeLists.txt: every game's program links CMake's Threads::Threads.
+#    Its video recording and online play start threads (std::thread), and
+#    FreeBSD's compiler links no thread library to a C++ program unless it
+#    is asked to (the link stops at pthread_create), where Linux's C
+#    library has the threads in it and OpenBSD's compiler links them anyway.
+# 2. third_party/minih264e.h (minih264, the video recording's H.264
+#    encoder): on the BSDs, where <sys/endian.h> gives the byte order as
+#    _BYTE_ORDER and _BIG_ENDIAN, __BYTE_ORDER and __BIG_ENDIAN are defined
+#    from them. FreeBSD's and OpenBSD's headers leave both undefined, so
+#    the encoder's "#if __BYTE_ORDER == __BIG_ENDIAN" read 0 == 0 and took
+#    an amd64 machine for a big-endian one: its bitstream would come out
+#    byte-swapped, a recording no player could play. Upstream made the
+#    same kind of change for macOS (THIRD_PARTY_NOTICES.md).
+# 3. port/netplay.cpp, UdpSocket::Open(): online play's socket is IPv6 with
+#    IPv4 through it where the system lets an IPv6 socket be both. OpenBSD
+#    has no IPv4-mapped addresses: it refuses IPV6_V6ONLY off (EINVAL,
+#    sys/netinet6/ip6_output.c) and every send to such an address
+#    (EADDRNOTAVAIL, udp6_output.c), so the socket the game kept, IPv6
+#    alone, sent nothing to the relay, the STUN servers or any player with
+#    IPv4. A refusal now takes the IPv4 socket the function already falls
+#    back to. Nothing changes where the system lets the socket be both.
+# 4. port/netplay.cpp, UdpSocket::Receive(): on that IPv4 socket, a
+#    sender's address is given in the form the socket that is both gives
+#    it, IPv4 as IPv6 sees it, the form UdpSocket::Resolve() gives every
+#    address the game looks up. As it was, a packet from the relay, a STUN
+#    server or a player never compared equal to the address resolved for
+#    them, and was dropped (tools/check_netplay.cpp's sockets on a machine
+#    without IPv6 take the same path).
+#
+# None of it changes the version the programs say, their online protocol
+# or what two programs send each other. Made on 2026-12-03 with diff -u
+# against the tag; applied with patch -p1 --fuzz=0.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -36,6 +36,9 @@
+     find_package(SDL3 REQUIRED CONFIG)
+ endif ()
+ find_package(ZLIB REQUIRED)
++# (the game's threads, std::thread: FreeBSD's compiler links no thread library unless it is asked to, where Linux's C
++# library has the threads in it and OpenBSD's compiler links them to every C++ program)
++find_package(Threads REQUIRED)
+ 
+ # Translated game code: work/<game>/gen/native_*.cpp, written by tools/recomp.py.
+ # Without it the game still builds and runs everything in the interpreter.
+@@ -141,7 +144,7 @@
+ endif ()
+ foreach (target ${GAME} ${GAME}-check)
+     target_include_directories(${target} PRIVATE runtime port machine fight beat model shmup "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
+-    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB video_encoders)
++    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB video_encoders Threads::Threads)
+     if (APPLE)
+         target_link_libraries(${target} PRIVATE "-framework AppKit")
+     endif ()
+--- a/port/netplay.cpp
++++ b/port/netplay.cpp
+@@ -346,12 +346,14 @@
+     six = true;
+     if (s != static_cast<SocketHandle>(-1)) {
+         int off = 0;
+-        setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&off), sizeof(off));
++        // (a system whose IPv6 sockets reach no IPv4 address refuses this, OpenBSD's: the IPv4 socket below then,
++        // which reaches the relay and the players who have only IPv4, where the IPv6 one would send them nothing)
++        const bool both = setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&off), sizeof(off)) == 0;
+         sockaddr_in6 any{};
+         any.sin6_family = AF_INET6;
+         any.sin6_port = htons(static_cast<uint16_t>(port));
+         any.sin6_addr = in6addr_any;
+-        if (bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
++        if (!both || bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
+             closesocket(s);
+             s = static_cast<SocketHandle>(-1);
+         }
+@@ -465,6 +467,24 @@
+         return -1;
+     }
+     from = NetAddress{};
++    if (!six && address.ss_family == AF_INET) {
++        // (on the IPv4 socket, the sender as the socket that is both has it, an IPv4 address as IPv6 sees it: the
++        // form Resolve gives, so that it compares equal to the addresses resolved, and is answered as IPv4)
++        sockaddr_in6 mapped{};
++        mapped.sin6_family = AF_INET6;
++#ifdef SIN6_LEN
++        mapped.sin6_len = sizeof(mapped);
++#endif
++        mapped.sin6_port = reinterpret_cast<const sockaddr_in *>(&address)->sin_port;
++        mapped.sin6_addr.s6_addr[10] = 0xFF;
++        mapped.sin6_addr.s6_addr[11] = 0xFF;
++        memcpy(&mapped.sin6_addr.s6_addr[12], &reinterpret_cast<const sockaddr_in *>(&address)->sin_addr, 4);
++        memcpy(from.storage.data(), &mapped, sizeof(mapped));
++        from.length = sizeof(mapped);
++        memcpy(from.four.data(), &address, sizeof(sockaddr_in));
++        from.hasFour = true;
++        return got;
++    }
+     memcpy(from.storage.data(), &address, std::min<size_t>(length, sizeof(from.storage)));
+     from.length = static_cast<int>(length);
+     return got;
+--- a/third_party/minih264e.h
++++ b/third_party/minih264e.h
+@@ -375,6 +375,12 @@
+ #define __BIG_ENDIAN BIG_ENDIAN
+ #elif defined(__OpenBSD__) || defined(__NetBSD__) || defined(__FreeBSD__) || defined(__DragonFly__)
+ #include <sys/endian.h>
++#ifndef __BYTE_ORDER
++#define __BYTE_ORDER _BYTE_ORDER
++#endif
++#ifndef __BIG_ENDIAN
++#define __BIG_ENDIAN _BIG_ENDIAN
++#endif
+ #elif defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
+ // Other GCC/Clang targets (e.g. bare-metal or RTOS toolchains): use compiler-provided byte order.
+ #ifndef __BYTE_ORDER
