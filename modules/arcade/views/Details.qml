@@ -78,8 +78,9 @@ FocusScope {
         list.currentIndex = rows.length > 1 ? 1 : 0
     }
 
-    // What the game is: its maker, year, players, system and play time, and
-    // the files Check ROMs found it lacks.
+    // What the game is: its maker, year, players, system and play time, the
+    // files Check ROMs found it lacks, and the engine it plays in where that
+    // is CPS-2 Recomp, or why CPS-2 Recomp doesn't play a set of its games.
     readonly property string facts: {
         var d = details
         var parts = []
@@ -96,6 +97,10 @@ FocusScope {
         // What Check ROMs found missing of its files.
         if (d.roms)
             parts.push(d.roms)
+        if (d.engine === "cps2recomp")
+            parts.push("In CPS-2 Recomp")
+        else if (d.recomp)
+            parts.push("CPS-2 Recomp: " + d.recomp)
         return parts.join(" • ")
     }
 

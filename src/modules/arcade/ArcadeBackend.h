@@ -22,6 +22,7 @@
 #include "Libretro.h"
 #include "Mame.h"
 #include "OwnMode.h"
+#include "Recomp.h"
 #include "RomCheck.h"
 
 class AppCore;
@@ -323,17 +324,20 @@ public:
     // most; FinalBurn Neo takes them from the coin button). False, with
     // lastError(), when it couldn't be started; nothing was.
     Q_INVOKABLE bool play(const QString &name, int credits = 0);
-    // The engine a game plays in: "fbneo", RetroArch with the FinalBurn Neo
-    // core, for a set FinalBurn Neo has, chosen in its options, or by itself
-    // (Auto) while Online High Scores, Online Play or LAN Play is on, which
-    // only it has, or with no MAME, and always for one MAME doesn't know
-    // (fbneoOnly()); else "mame".
+    // The engine a game plays in: "cps2recomp", CPS-2 Recomp, for a set it
+    // plays (recompPlays(): installed, one of its sets, its check passed),
+    // chosen in its options or by itself (Auto); "fbneo", RetroArch with the
+    // FinalBurn Neo core, for a set FinalBurn Neo has, chosen in its options,
+    // or by itself (Auto) while Online High Scores, Online Play or LAN Play
+    // is on, which only it has, or with no MAME, and always for one MAME
+    // doesn't know (fbneoOnly()); else "mame".
     QString engineOf(const QString &set) const;
     // A game's choices of engine, for its options: [{ id ("auto", "mame",
-    // "fbneo"), label, current }], Auto naming the one it picks. Only Auto
-    // and MAME for a set FinalBurn Neo hasn't, or without it; only Auto and
-    // FinalBurn Neo for one MAME doesn't know: with nothing to choose
-    // between, the game's options have no Engine.
+    // "fbneo", "cps2recomp"), label, current }], Auto naming the one it
+    // picks. Only Auto and MAME for a set FinalBurn Neo hasn't, or without
+    // it; only Auto and FinalBurn Neo for one MAME doesn't know: with nothing
+    // to choose between, the game's options have no Engine. CPS-2 Recomp
+    // for a set it plays, alone.
     Q_INVOKABLE QVariantList engineChoices(const QString &set) const;
     Q_INVOKABLE void setEngine(const QString &set, const QString &engine);
     // A game's difficulty, for its options, where MAME plays it and its board
@@ -377,6 +381,18 @@ public:
     static QStringList setsOfFavoritesText(const QString &text);
     // RetroArch, the FinalBurn Neo core and its list of games are there.
     bool fbneoReady() const;
+    // CPS-2 Recomp plays the set: it is installed, the set is one of its
+    // games' (its own or another region's, recomp-sets.json), and the set's
+    // files passed its check (recomp::checkSet(), recompVerdict()).
+    bool recompPlays(const QString &set) const;
+    // What its check said of a set: nullptr for a set it doesn't know, one
+    // not checked yet, or with it not installed.
+    const recomp::Verdict *recompVerdict(const QString &set) const;
+    // The list of the sets it plays, read once (recompCatalogPath(), or an
+    // empty one where the app has none).
+    const recomp::Catalog &recompCatalog() const;
+    // Its check of the folder's sets it knows: under way, as the page says.
+    bool recompChecking() const { return m_recompChecking; }
     // A look at the games folder's names is under way (refresh()).
     bool looking() const { return m_looking; }
     // What was read no longer holds for a reason the folders' names wouldn't
@@ -596,7 +612,9 @@ public:
 
     // Settings → Arcade → CPS-2 Recomp (Recomp.qml): { offered (its project
     // has a release for this system, and the app its list of sets:
-    // recompOffered()), why (it hasn't: the BSDs, another processor), installed (its programs are in <data>/arcade/cps2recomp),
+    // recompOffered()), why (it hasn't: the BSDs, another processor), games
+    // (the folder's sets it plays, their check passed), failed (those of its
+    // sets whose check didn't), checking (the check under way), installed (its programs are in <data>/arcade/cps2recomp),
     // folder, version (the one installed, as its SOURCE.txt says; "" where
     // it doesn't), pinned (the one downloadRecomp() fetches, engines.env's),
     // canDownload (offered, and this build unpacks its archive: minizip and
@@ -1316,6 +1334,22 @@ private:
     QString m_recompSha256;
     bool m_recompRemoving = false;
     QString m_recompMessage;
+    // Its list of sets (recompCatalog()), and its check of the folder's
+    // sets: what it said of each, by set (kept in recomp-check.json, as it
+    // holds while the set's archives are as they were), the check under
+    // way, and another wanted once it ends.
+    mutable std::optional<recomp::Catalog> m_recompCatalog;
+    QHash<QString, recomp::Verdict> m_recompVerdicts;
+    bool m_recompVerdictsLoaded = false;
+    bool m_recompChecking = false;
+    bool m_recompCheckAgain = false;
+    // The folder's sets it knows checked, off the app's thread: those whose
+    // archives are as they were at the last check keep what it said (the
+    // file read once, as the first check starts); every other read for its
+    // files' CRC-32s. Started as the folder has been read and as it is
+    // installed; with it not installed, what it said is forgotten.
+    void startRecompCheck();
+    QString recompCheckFile() const { return m_home + QStringLiteral("/recomp-check.json"); }
     // The system's release as setRecompSystem() has it ("" for none).
     QString recompSystem() const;
     // Its installed folder: <data>/arcade/cps2recomp.

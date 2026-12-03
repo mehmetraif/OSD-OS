@@ -1454,7 +1454,7 @@ StandInRoot {
             arcadeBackend.recompMessage = ""
             arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.1.0", version: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
-            tryVerify(function() { return JSON.stringify(page.keys) === JSON.stringify(["recomp", "download", "remove"]) }, 1000)
+            tryVerify(function() { return JSON.stringify(page.keys) === JSON.stringify(["recomp", "download", "games", "remove"]) }, 1000)
             verify(findText(page, "2.1.0", true) !== null)
             page.currentIndex = 0
             verify(findText(page, "Version 2.1.0, in /data/arcade/cps2recomp") !== null)

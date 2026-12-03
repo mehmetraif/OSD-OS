@@ -34,7 +34,7 @@ KeyedPage {
         if (info.canDownload)
             made.push("download")
         if (info.installed)
-            made.push("remove")
+            made.push("games", "remove")
         setKeys(made)
     }
     onInfoChanged: updateKeys()
@@ -71,6 +71,9 @@ KeyedPage {
         case "games":
             return "The games folder's sets it plays, each checked file by file against the set its program is made"
                    + " from: Auto plays them in CPS-2 Recomp, and the CPS-2 Recomp list has them"
+                   + (info.failed > 0 ? " • " + info.failed + (info.failed === 1 ? " set of its games doesn't pass:"
+                                                                                     : " sets of its games don't pass:")
+                                        + " its Game Details say which file" : "")
         case "remove":
             return "Its programs taken away, with the settings and saves they keep in its folder: the games play in"
                    + " MAME or FinalBurn Neo again"

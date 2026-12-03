@@ -1144,6 +1144,8 @@ void ArcadeBackend::onRead() {
         emit scanningChanged();
     // The folders shown list the folder as it is now.
     emitShown();
+    // CPS-2 Recomp's sets checked as they are now.
+    startRecompCheck();
     const QList<std::function<void()>> waiting = std::exchange(m_afterRead, {});
     for (const std::function<void()> &fn : waiting)
         fn();
@@ -1708,7 +1710,7 @@ QStringList ArcadeBackend::filterSets(const QString &filter) const {
     if (filter == QLatin1String("search"))
         return searchRows();
     if (filter == QLatin1String("achievements") || filter == QLatin1String("netplay")
-        || filter == QLatin1String("vertical"))
+        || filter == QLatin1String("vertical") || filter == QLatin1String(recomp::kEngine))
         return madeSets(filter);
     const Index &games = index();
     if (filter == QLatin1String("all"))
@@ -1760,6 +1762,11 @@ QVariantList ArcadeBackend::filters() {
             continue;
         if (const qsizetype count = filterSets(QLatin1String(id)).size(); count > 0)
             list << filter(QLatin1String(id), QLatin1String(name), count);
+    }
+    // CPS-2 Recomp's games, with it installed and a game on it.
+    if (recompInstalled() && menuShows(QLatin1String(recomp::kEngine))) {
+        if (const qsizetype count = filterSets(QLatin1String(recomp::kEngine)).size(); count > 0)
+            list << filter(QLatin1String(recomp::kEngine), QStringLiteral("CPS-2 Recomp"), count);
     }
     if (scanning())
         return list;
@@ -1854,6 +1861,10 @@ QVariantMap ArcadeBackend::gameDetails(const QString &set) {
                          { QStringLiteral("picture"), pictures.value(0) },
                          { QStringLiteral("engine"), engineOf(set) },
                          { QStringLiteral("roms"), romsDetail(set) } };
+    // A set CPS-2 Recomp knows that its check found a file missing or not
+    // the one expected of: which, as its launcher says it.
+    if (const recomp::Verdict *verdict = recompVerdict(set); verdict && !verdict->ok)
+        details.insert(QStringLiteral("recomp"), verdict->problem);
     const mame::Machine *machine = machineOf(set);
     if (!machine)
         return details;
@@ -2222,6 +2233,9 @@ void ArcadeBackend::startFilterOptions() {
                     options << option(QLatin1String(id), QLatin1String(label));
             }
         }
+        // CPS-2 Recomp's games, with it installed.
+        if (recompInstalled() && menuShows(QLatin1String(recomp::kEngine)))
+            options << option(QLatin1String(recomp::kEngine), QStringLiteral("CPS-2 Recomp"));
         const QVariantList places = placeFilters();
         for (const QVariant &v : places) {
             const QVariantMap place = v.toMap();
@@ -2245,6 +2259,9 @@ void ArcadeBackend::menuFilterOptions() {
         QVariantList options{ heading(QStringLiteral("Lists")) };
         for (const auto &[id, label] : kLists)
             options << choice(QLatin1String(id), QLatin1String(label));
+        // CPS-2 Recomp's games, with it installed.
+        if (recompInstalled())
+            options << choice(QLatin1String(recomp::kEngine), QStringLiteral("CPS-2 Recomp"));
         options << choice(QLatin1String(kUnknown.first), QLatin1String(kUnknown.second));
         for (const auto &[kind, label] : kKinds) {
             const QString k = QLatin1String(kind);
@@ -2424,6 +2441,9 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
                                 { QStringLiteral("isFolder"), false },
                                 { QStringLiteral("kind"), QStringLiteral("search") } }
                 << folder(QStringLiteral("All Games"), QStringLiteral("all"));
+            // CPS-2 Recomp's games, with it installed and a game it plays.
+            if (!madeSets(QLatin1String(recomp::kEngine)).isEmpty())
+                top << folder(QStringLiteral("CPS-2 Recomp"), QLatin1String(recomp::kEngine));
             // Only with what MAME said of them.
             for (const auto &[kind, name] : { std::pair{ "players", "Players" }, std::pair{ "years", "Years" },
                                               std::pair{ "makers", "Makers" } }) {
@@ -2437,6 +2457,8 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
     }
     if (path == QLatin1String("all"))
         return gameEntries(games.games);
+    if (path == QLatin1String(recomp::kEngine))
+        return gameEntries(madeSets(path));
     // Found as the Arcade screen's Search finds them; nothing for no words.
     if (path.startsWith(QLatin1String("search/"))) {
         const QString words = path.mid(7);
@@ -2934,12 +2956,18 @@ QString ArcadeBackend::engineOf(const QString &set) const {
 }
 
 QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame) const {
+    const QString chosen = m_engines.value(set).toString();
+    // CPS-2 Recomp for a set it plays, unless another was chosen for it:
+    // installed, it plays its sets natively, with its training mode. Chosen
+    // for a set it no longer plays (taken away, or the set changed), the
+    // game goes as Auto would have it otherwise.
+    if (recompPlays(set) && (chosen.isEmpty() || chosen == QLatin1String(recomp::kEngine)))
+        return QLatin1String(recomp::kEngine);
     // One MAME doesn't know, whatever was chosen: without FinalBurn Neo
     // ready, it says what is missing.
     if (fbneoOnly(set))
         return QStringLiteral("fbneo");
     const bool fbneo = fbneoUsable && fbneoHas(set);
-    const QString chosen = m_engines.value(set).toString();
     // MAME chosen is MAME, with none installed too: the game then says so
     // (play()), rather than playing in FinalBurn Neo against the choice.
     // FinalBurn Neo chosen without it falls to MAME, which says what is
@@ -2987,6 +3015,14 @@ QStringList ArcadeBackend::madeSets(const QString &filter) const {
             if (canHost(set))
                 sets << set;
         }
+    } else if (filter == QLatin1String(recomp::kEngine)) {
+        // CPS-2 Recomp's: the games it plays, their sets' check passed.
+        if (recompInstalled()) {
+            for (const QString &set : index().games) {
+                if (recompPlays(set))
+                    sets << set;
+            }
+        }
     } else if (filter == QLatin1String("vertical")) {
         // The games whose screen stood upright in their cabinets, taller than
         // wide, as MAME or FinalBurn Neo's list has it (gameAspect()): the
@@ -3014,24 +3050,35 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
     QString chosen = m_engines.value(set).toString();
     if (only && chosen == QLatin1String("mame"))
         chosen.clear();
+    // CPS-2 Recomp chosen for a set it no longer plays: Auto's.
+    const bool recomp = recompPlays(set);
+    if (!recomp && chosen == QLatin1String(recomp::kEngine))
+        chosen.clear();
     const auto choice = [&chosen](const QString &id, const QString &label) {
         return QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("label"), label },
                             { QStringLiteral("current"), chosen == id || (id == QLatin1String("auto") && chosen.isEmpty()) } };
     };
+    const QVariantMap recompChoice = choice(QLatin1String(recomp::kEngine), QStringLiteral("CPS-2 Recomp"));
+    const QString recompAuto = QStringLiteral("Auto (CPS-2 Recomp)");
     if (only)
-        return { choice(QStringLiteral("auto"), QStringLiteral("Auto (FinalBurn Neo)")),
-                 choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) };
+        return recomp ? QVariantList{ choice(QStringLiteral("auto"), recompAuto),
+                                      choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")), recompChoice }
+                      : QVariantList{ choice(QStringLiteral("auto"), QStringLiteral("Auto (FinalBurn Neo)")),
+                                      choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) };
     // Auto as it stands: what the game would play in left to it. MAME with
     // none installed says so, as choosing it has the game say so too.
     const bool fbneo = fbneoPlays(set);
     const bool haveMame = !mamePath().isEmpty();
     const bool autoFbneo = fbneo && (fbneoWanted() || !haveMame);
     QVariantList choices{ choice(QStringLiteral("auto"),
-                                 autoFbneo ? QStringLiteral("Auto (FinalBurn Neo)") : QStringLiteral("Auto (MAME)")),
+                                 recomp      ? recompAuto
+                                 : autoFbneo ? QStringLiteral("Auto (FinalBurn Neo)") : QStringLiteral("Auto (MAME)")),
                           choice(QStringLiteral("mame"),
                                  haveMame ? QStringLiteral("MAME") : QStringLiteral("MAME (Not Installed)")) };
     if (fbneo)
         choices << choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo"));
+    if (recomp)
+        choices << recompChoice;
     return choices;
 }
 
@@ -3039,7 +3086,7 @@ void ArcadeBackend::setEngine(const QString &set, const QString &engine) {
     if (!m_appCore || !mame::isShortName(set))
         return;
     QVariantMap engines = m_engines;
-    if (engine == QLatin1String("mame") || engine == QLatin1String("fbneo"))
+    if (engine == QLatin1String("mame") || engine == QLatin1String("fbneo") || engine == QLatin1String(recomp::kEngine))
         engines.insert(set, engine);
     else
         engines.remove(set);
@@ -4662,6 +4709,8 @@ bool ArcadeBackend::recompInstalled() const {
 QVariantMap ArcadeBackend::recompInfo() const {
     const QString system = recompSystem();
     const bool installed = recompInstalled();
+    const qsizetype failed = std::count_if(m_recompVerdicts.cbegin(), m_recompVerdicts.cend(),
+                                           [](const recomp::Verdict &v) { return !v.ok; });
 #ifdef OSDOS_MINIZIP
     const bool unpacks = true;
 #else
@@ -4679,7 +4728,10 @@ QVariantMap ArcadeBackend::recompInfo() const {
              { QStringLiteral("version"), installed ? recomp::installedVersion(recompFolder(), system) : QString() },
              { QStringLiteral("pinned"), recomp::version() },
              { QStringLiteral("canDownload"), recompOffered() && unpacks },
-             { QStringLiteral("archive"), recomp::archiveName(system) } };
+             { QStringLiteral("archive"), recomp::archiveName(system) },
+             { QStringLiteral("games"), installed ? int(m_recompVerdicts.size() - failed) : 0 },
+             { QStringLiteral("failed"), installed ? int(failed) : 0 },
+             { QStringLiteral("checking"), m_recompChecking } };
 }
 
 void ArcadeBackend::downloadRecomp() {
@@ -4724,6 +4776,136 @@ void ArcadeBackend::removeRecomp() {
         emit recompChanged();
     });
     watcher->setFuture(QtConcurrent::run([folder] { return QDir(folder).removeRecursively(); }));
+}
+
+const recomp::Catalog &ArcadeBackend::recompCatalog() const {
+    if (!m_recompCatalog) {
+        QString why;
+        m_recompCatalog = recomp::readCatalog(recompCatalogPath(), &why);
+        if (!why.isEmpty() && QFileInfo::exists(recompCatalogPath()))
+            qWarning("[Arcade] CPS-2 Recomp's list of sets: %s", qPrintable(why));
+    }
+    return *m_recompCatalog;
+}
+
+const recomp::Verdict *ArcadeBackend::recompVerdict(const QString &set) const {
+    if (!recompInstalled())
+        return nullptr;
+    const auto it = m_recompVerdicts.constFind(set);
+    return it == m_recompVerdicts.constEnd() ? nullptr : &*it;
+}
+
+bool ArcadeBackend::recompPlays(const QString &set) const {
+    const recomp::Verdict *verdict = recompVerdict(set);
+    return verdict && verdict->ok;
+}
+
+namespace {
+
+QHash<QString, recomp::Verdict> readRecompVerdicts(const QString &path, const QString &version) {
+    QHash<QString, recomp::Verdict> verdicts;
+    QJsonObject json;
+    QString why;
+    if (!filetext::readJsonObject(path, &json, &why) || json.value(QLatin1String("version")).toInt() != 1
+        || json.value(QLatin1String("sets")).isUndefined() || json.value(QLatin1String("list")).toString() != version)
+        return verdicts;
+    const QJsonObject sets = json.value(QLatin1String("sets")).toObject();
+    for (auto it = sets.constBegin(); it != sets.constEnd(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        recomp::Verdict verdict;
+        verdict.ok = o.value(QLatin1String("ok")).toBool();
+        verdict.problem = o.value(QLatin1String("problem")).toString();
+        const QJsonObject stamps = o.value(QLatin1String("stamps")).toObject();
+        for (auto s = stamps.constBegin(); s != stamps.constEnd(); ++s)
+            verdict.stamps.insert(s.key(), s.value().toString());
+        verdicts.insert(it.key(), verdict);
+    }
+    return verdicts;
+}
+
+QByteArray recompVerdictsJson(const QHash<QString, recomp::Verdict> &verdicts, const QString &version) {
+    QJsonObject sets;
+    for (auto it = verdicts.constBegin(); it != verdicts.constEnd(); ++it) {
+        QJsonObject stamps;
+        for (auto s = it->stamps.constBegin(); s != it->stamps.constEnd(); ++s)
+            stamps.insert(s.key(), s.value());
+        QJsonObject o{ { QStringLiteral("ok"), it->ok }, { QStringLiteral("stamps"), stamps } };
+        if (!it->problem.isEmpty())
+            o.insert(QStringLiteral("problem"), it->problem);
+        sets.insert(it.key(), o);
+    }
+    return QJsonDocument(QJsonObject{ { QStringLiteral("version"), 1 }, { QStringLiteral("list"), version },
+                                      { QStringLiteral("sets"), sets } })
+        .toJson(QJsonDocument::Compact);
+}
+
+} // namespace
+
+void ArcadeBackend::startRecompCheck() {
+    // Not installed: nothing of it holds, and nothing is read.
+    if (!recompInstalled()) {
+        if (!m_recompVerdicts.isEmpty()) {
+            m_recompVerdicts.clear();
+            invalidate();
+            emit gamesChanged();
+            emit recompChanged();
+        }
+        return;
+    }
+    if (m_recompChecking) {
+        m_recompCheckAgain = true;
+        return;
+    }
+    const recomp::Catalog catalog = recompCatalog();
+    // The folder's sets it knows, by their file there.
+    QList<std::pair<QString, QString>> sets;
+    for (auto it = m_sets.cbegin(); it != m_sets.cend(); ++it) {
+        if (catalog.gameOf(it.key()))
+            sets.append({ it.key(), m_gamesFolder + QLatin1Char('/') + it.value() });
+    }
+    const bool load = !std::exchange(m_recompVerdictsLoaded, true);
+    m_recompChecking = true;
+    emit recompChanged();
+    QtConcurrent::run([catalog, sets, load, before = m_recompVerdicts, file = recompCheckFile()]() {
+        QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version) : before;
+        QHash<QString, recomp::Verdict> verdicts;
+        for (const auto &[set, path] : sets) {
+            const recomp::Game *game = catalog.gameOf(set);
+            const auto was = kept.constFind(set);
+            if (was != kept.constEnd() && was->stamps == recomp::stampsOf(*game, path)) {
+                verdicts.insert(set, *was);
+                continue;
+            }
+            verdicts.insert(set, recomp::checkSet(*game, set, path));
+        }
+        // Kept for the next start, written whole.
+        const QByteArray json = recompVerdictsJson(verdicts, catalog.version);
+        if (json != filetext::readText(file, 16 * 1024 * 1024)) {
+            QDir().mkpath(QFileInfo(file).absolutePath());
+            if (!writeFileAtomically(file, json))
+                qWarning("[Arcade] %s could not be written", qPrintable(file));
+        }
+        return verdicts;
+    }).then(this, [this](const QHash<QString, recomp::Verdict> &verdicts) {
+        m_recompChecking = false;
+        // Taken away meanwhile: nothing of it holds.
+        if (!recompInstalled()) {
+            m_recompVerdicts.clear();
+        } else {
+            for (auto it = verdicts.cbegin(); it != verdicts.cend(); ++it) {
+                const recomp::Verdict *before = m_recompVerdicts.contains(it.key()) ? &m_recompVerdicts[it.key()] : nullptr;
+                if (!before || before->ok != it->ok || before->problem != it->problem)
+                    qInfo("[Arcade] CPS-2 Recomp's check of %s: %s", qPrintable(it.key()),
+                          it->ok ? "it plays" : qPrintable(it->problem));
+            }
+            m_recompVerdicts = verdicts;
+        }
+        invalidate();
+        emit gamesChanged();
+        emit recompChanged();
+        if (std::exchange(m_recompCheckAgain, false))
+            startRecompCheck();
+    });
 }
 
 bool ArcadeBackend::recompDownloading() const {

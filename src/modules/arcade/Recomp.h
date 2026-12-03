@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QList>
 #include <QPair>
 #include <QString>
@@ -63,5 +64,87 @@ QString archiveProgram(const QString &system);
 // The version installed, as its SOURCE.txt names its source's tag
 // (".../tree/v2.1.0"); "" where it doesn't say.
 QString installedVersion(const QString &installFolder, const QString &system);
+
+// --- The sets it plays (modules/arcade/recomp-sets.json, made by
+// scripts/make-recomp-sets.py from the release's game.cfg files) ---
+
+// A file a program reads, as game.cfg names it, with its CRC-32.
+struct File {
+    QString name;
+    quint32 crc = 0;
+};
+// A set a game's program plays: its own (the set it is translated from),
+// or another region's that also plays (game.cfg's other_set), whose
+// program and key it reads in place of the set's own.
+struct Variant {
+    QString set;
+    QString name;
+    QList<File> program;
+    QList<File> key;   // none on a CPS-1
+};
+struct Game {
+    QString id;        // its program's name: "sfa2"
+    QString name;      // "Street Fighter Alpha 2"
+    QString parent;    // the set looked for beside it: "sfa2"
+    Variant own;       // "sfa2u"
+    QList<Variant> others;
+    QList<File> graphics, soundProgram, samples;
+    bool cps1 = false;
+    int players = 2;
+    QStringList buttons;
+    QStringList display;   // its display features: "widescreen"
+    // The picture and rate its program runs at: the board's 384 x 224 at
+    // 59.637405 Hz.
+    int width = 384;
+    int height = 224;
+    double refresh = 0;
+};
+struct Catalog {
+    QString version;
+    QList<Game> games;
+    // A set it plays (a game's own or another region's), by name, to its
+    // game's place in games.
+    QHash<QString, int> bySet;
+    // The game a set is played as; nullptr for a set it doesn't play.
+    const Game *gameOf(const QString &set) const {
+        const auto it = bySet.constFind(set);
+        return it == bySet.constEnd() ? nullptr : &games.at(*it);
+    }
+};
+// The list read; an empty one, with why, for a file that can't be read or
+// isn't one.
+Catalog readCatalog(const QString &path, QString *error = nullptr);
+
+// --- A set checked against what its program reads, as the program itself
+// looks for its files (cps2recomp's machine/romset.cpp, LoadRomSet()) ---
+
+// Where a set's files are looked for: the set's own zip, 7z or folder
+// (setPath), then the zips and 7zs named after the game's set, its parent
+// and every other region's set beside it (inside the folder, for a folder,
+// as the program looks), those of them that are there.
+QStringList placesOf(const Game &game, const QString &setPath);
+// What a check holds against: each of those places as it is now (a file's
+// size and time, a folder's files' too, "none" for one not there), by its
+// path. A check holds while they are the same.
+QHash<QString, QString> stampsOf(const Game &game, const QString &setPath);
+// The CRC-32 of a file's bytes, as zip and the programs make it.
+quint32 crc32Of(const QByteArray &data);
+
+struct Verdict {
+    bool ok = false;
+    // Why not, as the program's launcher says it: the file missing or not
+    // the one expected, with its CRC-32.
+    QString problem;
+    // The places as they were (stampsOf()).
+    QHash<QString, QString> stamps;
+};
+// Whether the program plays set (one of the game's) from setPath: every
+// file it reads there with the CRC-32 it is made from, nothing inflated (a
+// zip's and a 7z's table, a folder's files read for their CRC-32). In an
+// archive a file is found by its CRC-32 whatever its name, in a folder by
+// its name. The program and its key are the set's own, else another
+// region's whose files are all there (the set named first), as the program
+// takes them; the graphics, sound program and samples every region's.
+Verdict checkSet(const Game &game, const QString &set, const QString &setPath);
 
 } // namespace recomp
