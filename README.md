@@ -59,7 +59,13 @@ As of November 2026. Corrections are welcome in an [issue](https://github.com/me
 
 ### Arcade
 
-- **Arcade games** in MAME and FinalBurn Neo, from a folder of ROM sets, for up to six players.
+- **Arcade games** from a folder of ROM sets, for up to six players, in three engines; each game plays in the one that suits it (Auto), or the one you choose for it:
+
+  | Engine | What it plays | Where it comes from |
+  |---|---|---|
+  | [MAME](https://www.mamedev.org/) | Nearly every arcade game | On the OSD/OS image; Debian's and the BSDs' packages, Homebrew on a Mac; downloaded from Settings on Windows |
+  | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) | Arcade games, and the ones played online and on the LAN | OSD/OS's own build of its cores, in every OSD/OS download |
+  | [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) | 32 Capcom CPS-2 and CPS-1 games as native programs, not emulated: training mode, rollback online play | Downloaded from Settings on Linux, Windows and macOS; on FreeBSD and OpenBSD, OSD/OS's own build of it, which plays the sets more slowly |
 - **A cabinet's selection screen**: a list, an arc or a 3D wheel, with pictures, high scores, filters, search and an attract mode.
 - **JAMMA cabinets**: 15, 25 and 31 kHz modes, the cabinet's sticks and buttons, Cabinet Lock, and monitors on their side (TATE).
 - **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs and Macs, and online through RetroArch's lobby ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
