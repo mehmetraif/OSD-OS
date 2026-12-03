@@ -423,6 +423,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME release_notes COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_notes_test.sh
                                         ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/release-notes.sh)
 
+    # The sets CPS-2 Recomp plays (scripts/make-recomp-sets.py), made from
+    # made-up games' game.cfg: each game's sets and files, a game that reads
+    # two sets left out, and what is refused.
+    add_test(NAME recomp_sets COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_sets_test.sh
+                                      ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-recomp-sets.py
+                                      ${CMAKE_CURRENT_SOURCE_DIR}/data/recomp)
+
     # The Downloads table at the end of the notes (.github/workflows/release.yml):
     # a row per file published, in the order the release page lists the files.
     add_test(NAME release_downloads COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_downloads_test.sh
