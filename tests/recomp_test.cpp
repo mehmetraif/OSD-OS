@@ -583,10 +583,12 @@ private slots:
         QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
         QVERIFY(!p.prereleases);
-        // Its programs read every kind of set, and keep their settings and
-        // the game's EEPROM where they are told to (its launcher's options).
-        QCOMPARE(p.romFormats, QStringList({ "zip", "7z", "folder" }));
-        QVERIFY(p.readsEveryFormat());
+        // Its programs read a set's zip or folder, never a 7z (2.1.0's
+        // machine/romset.cpp: "is not a zip file", in a box a pad can't
+        // close), and keep their settings and the game's EEPROM where they
+        // are told to (its launcher's options).
+        QCOMPARE(p.romFormats, QStringList({ "zip", "folder" }));
+        QVERIFY(!p.readsEveryFormat());
         QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(p.dataFolders, QStringList({ "saves" }));
         // Rows that aren't one: an id another engine's or a list's, a sets
