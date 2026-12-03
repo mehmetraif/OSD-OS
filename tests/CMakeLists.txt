@@ -597,7 +597,9 @@ endfunction()
 osdos_qml_test(tree_browser tst_tree_browser.qml)
 # Settings → Controls' pages (views/Controllers.qml, ControllerSettings.qml,
 # MenuButtons.qml, ControllerTest.qml, ArcadeButtons.qml) against a stand-in
-# for InputManager, with the same QML test runner.
+# for InputManager, with the same QML test runner; and the JAMMA board's pages
+# inside every layout's frame on each JAMMA preset's screen, upright and
+# turned.
 osdos_qml_test(controls_views tst_controllers.qml)
 # The Arcade module's views (modules/arcade/views/Games.qml, ArcadeScreen.qml,
 # Play.qml) against a stand-in for ArcadeBackend.
