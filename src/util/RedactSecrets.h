@@ -11,8 +11,11 @@
 // before its host (scheme://user:password@host) or in its query
 // (?username=...&password=..., as a television provider's addresses have
 // it), which a card's tag file, an .m3u or a playlist may hold and mpv
-// prints as it was given. The host and the rest of the query stay: they
-// are what a log is read for. Header only: what mpv says goes
+// prints as it was given; and a game's netplay password as RetroArch's
+// config writes it (netplay_password = "value", and
+// netplay_spectate_password), or as JSON or an option has it. The host and
+// the rest of the query stay: they are what a log is read for. Header
+// only: what mpv says goes
 // through it wherever it is logged, a process's output (MpvController) and
 // libmpv's messages (EmbeddedMpv) alike.
 // scripts/save-logs.sh does the same to the logs it copies (hide()): the
@@ -49,10 +52,20 @@ inline QString redactSecrets(QString text) {
     static const QRegularExpression kQuerySignIn(
         QStringLiteral("([?&;](?:[\\w.-]*(?:password|passwd|pwd|token)|pass|pw|username|user|login|t)=)[^&\\s]+"),
         QRegularExpression::CaseInsensitiveOption);
+    // RetroArch's netplay passwords: in quotes, up to the closing one;
+    // without, to the line's end. The key, the separator and the spaces or
+    // quote around it kept as written, and an empty value too, which says
+    // that none was given.
+    static const QRegularExpression kQuotedNetplayPassword(
+        QStringLiteral("(netplay_(?:spectate_)?password\"?\\h*[=:]\\h*\")[^\"\\r\\n]+"));
+    static const QRegularExpression kNetplayPassword(
+        QStringLiteral("(netplay_(?:spectate_)?password\"?\\h*[=:]\\h*)[^\"\\s][^\"\\r\\n]*"));
     text.replace(kApiKey, QStringLiteral("ApiKey=REDACTED"));
     text.replace(kPlexToken, QStringLiteral("\\1REDACTED"));
     text.replace(kQuotedToken, QStringLiteral("Token=\"REDACTED\""));
     text.replace(kSignIn, QStringLiteral("://REDACTED@"));
     text.replace(kQuerySignIn, QStringLiteral("\\1REDACTED"));
+    text.replace(kQuotedNetplayPassword, QStringLiteral("\\1REDACTED"));
+    text.replace(kNetplayPassword, QStringLiteral("\\1REDACTED"));
     return text;
 }
