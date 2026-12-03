@@ -176,7 +176,8 @@ def main(argv):
     if len(argv) not in (3, 4):
         raise SystemExit("usage: make-recomp-sets.py <games folder> <version> [out]")
     folder, version = argv[1], argv[2]
-    if not re.match(r"^[0-9]+(\.[0-9]+)+$", version):
+    # A release's version, a pre-release's too ("0.2.0-beta.2").
+    if not re.match(r"^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$", version):
         raise SystemExit("%r is not a version" % version)
     out = argv[3] if len(argv) == 4 else OUT
     data = make(folder, version)

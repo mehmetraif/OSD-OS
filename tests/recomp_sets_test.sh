@@ -57,7 +57,8 @@ check "an other set's program, a word's /be left out, and its key" \
 check "a CPS-1 board, no key, its players" "cps1 [] 3 []" \
       "$(say "' '.join(str(x) for x in ($brawler['board'], $brawler['files']['key'], $brawler['players'], $brawler['others']))")"
 
-# Refused: a set two games claim, a CRC that isn't one, no version.
+# Refused: a set two games claim, a CRC that isn't one, no version; a
+# pre-release's version taken.
 mkdir -p "$work/twice"
 cp -r "$data/games/fighter" "$work/twice/"
 mkdir -p "$work/twice/again"
@@ -79,6 +80,12 @@ if python3 -I "$script" "$data/games" latest "$work/v.json" > /dev/null 2>&1; th
     check "a version that isn't one" "refused" "made"
 else
     check "a version that isn't one" "refused" "refused"
+fi
+if python3 -I "$script" "$data/games" 0.2.0-beta.2 "$work/beta.json" > /dev/null 2>&1; then
+    check "a pre-release's version" "0.2.0-beta.2" \
+          "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$work/beta.json")"
+else
+    check "a pre-release's version" "made" "refused"
 fi
 check "nothing written for a run refused" "no" "$([ -e "$work/twice.json" ] || [ -e "$work/bad.json" ] && echo yes || echo no)"
 

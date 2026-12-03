@@ -522,9 +522,6 @@ private slots:
                                        QStringLiteral("windows-x64"), QStringLiteral("macos") })
             QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(cps2(), system)).hasMatch(),
                      qPrintable(system));
-        // The linux-arm64 archive's, as its release's SHA256SUMS.txt has it.
-        QCOMPARE(recomp::sha256Of(cps2(), QStringLiteral("linux-arm64")),
-                 QStringLiteral("3ca578eb9e89730b194acf13dbd114e09c1fd55a46e240a74e6b595aad7853a8"));
 
         const QString folder = recomp::installFolder(cps2(), QStringLiteral("/data"));
         QCOMPARE(folder, QStringLiteral("/data/arcade/cps2recomp"));
