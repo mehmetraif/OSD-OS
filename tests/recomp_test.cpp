@@ -54,8 +54,8 @@
 // one taken away leaving the other as it was. And their games played
 // together: each project's lobby read from a stand-in for its service beside
 // a stand-in for RetroArch's, its matches listed with RetroArch's rooms,
-// joined and watched in the stand-in program with the arguments its project
-// takes.
+// joined, watched and hosted in the stand-in program with the arguments its
+// project takes.
 class RecompTest : public QObject {
     Q_OBJECT
 
@@ -2237,9 +2237,13 @@ private slots:
     // matches of the folder's games that pass its check, at the version
     // installed, listed after RetroArch's rooms in Online Games, each marked
     // with its engine, one under way to be watched; RetroArch Lobby
-    // RetroArch's alone. A match joined and one watched in its program, by
-    // its code, with Online Name; a lobby that can't be read said so; turned
-    // off, the matches forgotten.
+    // RetroArch's alone. A match joined and one watched, and a game hosted,
+    // in its program, by its code, with Online Name, listed and with viewers
+    // let in as the project's launcher does, for a game of four with the
+    // people at this machine; Host Password hosting it out of the lobby, the
+    // password itself given to nothing; a lobby that can't be read said so;
+    // turned off, the matches forgotten. A project with no host out of its
+    // lobby: a password refused, saying so.
     void onlineGames() {
 #ifndef OSDOS_MINIZIP
         QSKIP("the check reads a zip's table with minizip");
@@ -2309,17 +2313,21 @@ private slots:
             arcade.setCoreInfoCommand({ coreInfo, QStringLiteral("--core-info") });
             readAll(arcade);
             QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+            QCOMPARE(arcade.netEngine(QStringLiteral("tfightu"), false), kCps2);
+            QCOMPARE(arcade.netEngine(QStringLiteral("sf2"), false), QStringLiteral("fbneo"));
 
-            // Off: nothing asked, nothing listed.
+            // Off: nothing asked, nothing listed, nothing to host.
             arcade.refreshRooms();
             QTest::qWait(300);
             QCOMPARE(m_requests.size(), 0);
             QVERIFY(arcade.rooms().isEmpty());
+            QVERIFY(!arcade.canHost(QStringLiteral("tfightu")));
 
             // On: both lobbies in the same refresh, CPS-2 Recomp's for its
             // protocol, with nothing else.
             arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
             arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+            QVERIFY(arcade.canHost(QStringLiteral("tfightu")));
             QSignalSpy ready(&arcade, &ArcadeBackend::entriesReady);
             arcade.refreshRooms();
             QTRY_COMPARE_WITH_TIMEOUT(arcade.rooms().size(), 3, 10000);
@@ -2401,6 +2409,36 @@ private slots:
             QVERIFY(!arcade.joinRoom(ArcadeBackend::kRecompRoomBase + 999));
             QCOMPARE(arcade.lastError(), QStringLiteral("The game is no longer in its lobby"));
 
+            // Hosted, in its lobby, with viewers let in; a game of more than
+            // two with the two players at this machine.
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-list --net-name Zed --net-spectators"));
+            controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600aaaa") },
+                                                { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600bbbb") } });
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tbrawl")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0),
+                     brawlerArgs + QStringLiteral(" --host --net-list --net-name Zed --net-spectators --net-people 2"));
+            controllers::setPlayerEnvironment({});
+            // With no Online Name: none, the program's own.
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QString());
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-list --net-spectators"));
+            arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
+            // Host Password: out of the lobby, joined by the code the game
+            // shows; the password given to nothing.
+            QVariantMap password = arcade.hostPassword(QStringLiteral("tfightu"));
+            QVERIFY(password.value(QStringLiteral("taken")).toBool());
+            QCOMPARE(password.value(QStringLiteral("note")).toString(),
+                     QStringLiteral("CPS-2 Recomp takes no password: with one set, Host Online Game hosts it out of "
+                                    "the lobby, joined only with the code the game shows"));
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu"), QStringLiteral("s3cret")); }),
+                     QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-name Zed --net-spectators"));
+            QVERIFY(!contents(log).contains("s3cret"));
+            // RetroArch's game: a password as it has always taken one.
+            QVERIFY(arcade.hostPassword(QStringLiteral("sf2")).value(QStringLiteral("taken")).toBool());
+            QCOMPARE(arcade.hostPassword(QStringLiteral("sf2")).value(QStringLiteral("note")).toString(), QString());
+
             // Read again: the ids kept while a match is listed.
             const qsizetype reads = m_requests.size();
             arcade.refreshRooms();
@@ -2425,7 +2463,26 @@ private slots:
             arcade.refreshRooms();
             QTest::qWait(300);
             QCOMPARE(m_requests.size(), before);
+            QVERIFY(!arcade.canHost(QStringLiteral("tfightu")));
         }
+
+        // A project whose programs host none out of their lobby: a password
+        // refused, saying so, nothing started.
+        writeProjects(data, projectsJson().replace("\"unlisted\": true", "\"unlisted\": false"));
+        AppCore core(data, data);
+        ArcadeBackend arcade(data, data, &core, nullptr);
+        arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+        readAll(arcade);
+        arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+        const QVariantMap password = arcade.hostPassword(QStringLiteral("tfightu"));
+        QVERIFY(!password.value(QStringLiteral("taken")).toBool());
+        QCOMPARE(password.value(QStringLiteral("note")).toString(),
+                 QStringLiteral("CPS-2 Recomp can't take a password: its games are hosted for anyone to join"));
+        QFile::remove(log);
+        QVERIFY(!arcade.hostGame(QStringLiteral("tfightu"), QStringLiteral("s3cret")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("CPS-2 Recomp can't take a password: set Host Password to None to host it"));
+        QVERIFY(!arcade.running());
+        QVERIFY(!QFileInfo::exists(log));
     }
 
     // FreeBSD's and OpenBSD's packages: CPS-2 Recomp's programs the

@@ -3148,11 +3148,12 @@ QStringList ArcadeBackend::madeSets(const QString &filter) const {
                 && m_retroAchievements->hasGame(m_sets.value(set)))
                 sets << set;
         }
-    } else if (filter == QLatin1String("netplay") && m_onlinePlay && fbneoReady()) {
+    } else if (filter == QLatin1String("netplay") && m_onlinePlay) {
         // The games that can be hosted, and joined in the lobby, with Online
         // Play on: FinalBurn Neo's, whichever engine plays them off line, as
         // a game online plays in it, whole as far as Check ROMs found, with
-        // the memory to host them (canHost(), netplayRefusal()).
+        // the memory to host them (canHost(), netplayRefusal()); and a
+        // recomp engine's, hosted in its program (netEngine()).
         for (const QString &set : index().games) {
             if (canHost(set))
                 sets << set;
@@ -4139,6 +4140,17 @@ QString ArcadeBackend::netplayRefusal(const QString &set, bool lanCore, bool hos
     return netplayTooBig(set, lanCore, hosting);
 }
 
+const ArcadeBackend::RecompEngine *ArcadeBackend::netRecomp(const QString &set, bool lan) const {
+    // The engine the game plays in here, Auto's or the one chosen for it,
+    // where its project plays over that network; else RetroArch's, as a
+    // game MAME plays here is over the network.
+    const RecompEngine *engine = recompOf(engineOf(set));
+    if (!engine || !recompInstalled(engine->project.id))
+        return nullptr;
+    const bool plays = lan ? recompnet::playsOnLan(engine->project) : recompnet::playsOnline(engine->project);
+    return plays ? engine : nullptr;
+}
+
 bool ArcadeBackend::recompPlaysNet(bool lan) const {
     return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, lan](const auto &engine) {
         return recompInstalled(engine->project.id)
@@ -4146,11 +4158,38 @@ bool ArcadeBackend::recompPlaysNet(bool lan) const {
     });
 }
 
+QString ArcadeBackend::netEngine(const QString &set, bool lan) const {
+    const RecompEngine *engine = netRecomp(set, lan);
+    return engine ? engine->project.id : QStringLiteral("fbneo");
+}
+
+QVariantMap ArcadeBackend::hostPassword(const QString &set) const {
+    const RecompEngine *online = m_onlinePlay ? netRecomp(set, false) : nullptr;
+    if (!online)
+        return { { QStringLiteral("taken"), true }, { QStringLiteral("note"), QString() } };
+    const QString &name = online->project.name;
+    // A match out of its lobby, which only those given its code join: the
+    // password itself goes nowhere.
+    const bool unlisted = online->project.onlineUnlisted;
+    const QString note = unlisted ? QStringLiteral("%1 takes no password: with one set, Host Online Game hosts it out "
+                                                   "of the lobby, joined only with the code the game shows").arg(name)
+                                  : QStringLiteral("%1 can't take a password: its games are hosted for anyone to join")
+                                        .arg(name);
+    return { { QStringLiteral("taken"), unlisted }, { QStringLiteral("note"), note } };
+}
+
 bool ArcadeBackend::canHost(const QString &set) const {
-    return m_onlinePlay && netplayRefusal(set, false, true).isEmpty();
+    if (!m_onlinePlay)
+        return false;
+    // A recomp engine's game, in its program, through its service.
+    if (netRecomp(set, false))
+        return true;
+    return netplayRefusal(set, false, true).isEmpty();
 }
 
 bool ArcadeBackend::hostGame(const QString &set, const QString &password) {
+    if (const RecompEngine *engine = m_onlinePlay ? netRecomp(set, false) : nullptr)
+        return hostRecomp(set, *engine, password);
     return playFbneo(set, libretro::Launch::Netplay::Host, QString(), -1, 0, libretro::Launch::Layout::Classic, false, 0,
                      password);
 }
@@ -4210,6 +4249,36 @@ bool ArcadeBackend::joinRecomp(const RecompEngine &engine, const QString &set, r
     net.args = recompnet::arguments(engine.project, play);
     if (net.args.isEmpty()) {
         m_lastError = QStringLiteral("%1 can't join a game this way").arg(engine.project.name);
+        return false;
+    }
+    return playRecomp(set, engine, net);
+}
+
+bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, const QString &password) {
+    m_lastError.clear();
+    const recomp::Project &project = engine.project;
+    const recomp::Game *game = recompCatalog(project.id).gameOf(set);
+    if (!game) {
+        m_lastError = QStringLiteral("%1 doesn't play this game").arg(project.name);
+        return false;
+    }
+    // A password: a match out of the lobby, which only those given the code
+    // its game shows join, where the project hosts one; the password itself
+    // goes nowhere.
+    if (!password.isEmpty() && !project.onlineUnlisted) {
+        m_lastError = QStringLiteral("%1 can't take a password: set Host Password to None to host it").arg(project.name);
+        return false;
+    }
+    recompnet::Play play;
+    play.way = password.isEmpty() ? recompnet::Way::Host : recompnet::Way::Unlisted;
+    play.name = recompName(false);
+    play.gamePlayers = game->players;
+    play.controllers = libretro::localPorts(controllers::playerGuids());
+    RecompNet net;
+    net.way = play.way;
+    net.args = recompnet::arguments(project, play);
+    if (net.args.isEmpty()) {
+        m_lastError = QStringLiteral("%1 can't host a game this way").arg(project.name);
         return false;
     }
     return playRecomp(set, engine, net);

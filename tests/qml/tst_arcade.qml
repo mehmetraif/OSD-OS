@@ -381,9 +381,18 @@ StandInRoot {
         function hostAdvice() { return advice }
         // The layout a game hosted plays with: RetroArch's own.
         function onlineLayout(set, hosting) { return "classic" }
-        // A recomp engine's rooms' info by id (recompRoom()), kept where a
-        // page sees it change only on roomsChanged() and lanRoomsChanged(),
-        // as with the backend's.
+        // The engine a game is played in over the network (netEngine()): its
+        // recomp engine's, else FinalBurn Neo's. What Host Password does for
+        // a game, by set (hostPassword(): taken, note), else as RetroArch
+        // takes one. A recomp engine's rooms' info by id (recompRoom()),
+        // kept where a page sees it change only on roomsChanged() and
+        // lanRoomsChanged(), as with the backend's.
+        function netEngine(set, lan) {
+            var engine = engineOf(set)
+            return recompIds.indexOf(engine) >= 0 ? engine : "fbneo"
+        }
+        property var passwordNotes: ({})
+        function hostPassword(set) { return passwordNotes[set] || { taken: true, note: "" } }
         property var recompStore: ({ data: {} })
         function recompRoom(id, lan) { return recompStore.data[id] || {} }
         signal lanRoomsChanged()
@@ -674,6 +683,7 @@ StandInRoot {
             arcadeBackend.advice = ""
             arcadeBackend.lanJoined = []
             arcadeBackend.lanHosted = []
+            arcadeBackend.passwordNotes = {}
             arcadeBackend.recompStore = { data: {} }
             arcadeBackend.passwords = []
             moduleRoot.netplayPassword = ""
@@ -2983,7 +2993,8 @@ StandInRoot {
 
         // A recomp engine's game over the network on its screen: joined, or
         // watched, in its engine, which says how to come back (Coin and Start
-        // held), its coins its own.
+        // held), its coins its own; hosted online from Online Games, with a
+        // password out of its lobby.
         function test_playRecompOnline() {
             arcadeBackend.engines = { ssf2t: "cps2recomp" }
             var play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo (Ann)",
@@ -3014,6 +3025,47 @@ StandInRoot {
             verify(findText(play, "Watching: the players' coins are their own") !== null)
             loader.source = ""
             moduleRoot.screen = "Original"
+            play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo", online: { hosting: true } })
+            compare(play.engine, "cps2recomp")
+            verify(findText(play, "Hosting online in CPS-2 Recomp: others join from Online Games") !== null)
+            loader.source = ""
+            moduleRoot.netplayPassword = "s3cret"
+            play = open("Play.qml", { game: "ssf2t", title: "Super Street Fighter II Turbo", online: { hosting: true } })
+            verify(findText(play, "Hosting online in CPS-2 Recomp, out of its lobby: others join with the code the game shows") !== null)
+            compare(findText(play, "with a password"), null)
+        }
+
+        // Host Password for a game a recomp engine hosts: what it does there
+        // under the options, out of its lobby; where the engine can't take
+        // one, the line says so, and select on it brings the options back,
+        // no keys, nothing hosted.
+        function test_recompHostPassword() {
+            arcadeBackend.hostable = ["pacman"]
+            arcadeBackend.passwordNotes = { pacman: { taken: true,
+                note: "CPS-2 Recomp takes no password: with one set, Host Online Game hosts it out of the lobby, joined only with the code the game shows" } }
+            var games = open("Games.qml")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: None", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)
+            var note = findChild(games, "choiceNote")
+            verify(note !== null && note.visible)
+            compare(note.text, arcadeBackend.passwordNotes.pacman.note)
+            keyClick(Qt.Key_Escape)
+            arcadeBackend.passwordNotes = { pacman: { taken: false,
+                note: "Spelunkomp can't take a password: its games are hosted for anyone to join" } }
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host Password: Can't Take One", true) !== null }, 1000)
+            compare(findText(games, "Host Password: None", true), null)
+            keyClick(Qt.Key_Up)
+            compare(note.text, "Spelunkomp can't take a password: its games are hosted for anyone to join")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Host Password: Can't Take One", true) !== null }, 1000)
+            var keys = findChild(games, "passwordKeys")
+            verify(keys === null || !keys.visible)
+            compare(root.navigations.length, 0)
+            compare(moduleRoot.netplayPassword, "")
         }
 
         // Online Games in the tree with a recomp engine's matches: each

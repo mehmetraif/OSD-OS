@@ -71,11 +71,13 @@ FocusScope {
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
-    // "hold" or "menu". Over the network, the room's engine: a recomp
-    // engine's, or FinalBurn Neo's.
+    // "hold" or "menu". Over the network, the room's engine, or for a game
+    // hosted the one it is hosted in (netEngine()): a recomp engine's, or
+    // FinalBurn Neo's.
     readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
     readonly property string netEngine: !online ? ""
                                         : online.engine ? online.engine
+                                        : online.hosting && arcadeBackend ? arcadeBackend.netEngine(game, !!online.lan)
                                         : "fbneo"
     readonly property string engine: !!online ? netEngine : details.engine || ""
     readonly property bool recompGame: !!online ? netEngine !== "fbneo" : !!details.recompEngine
@@ -327,18 +329,26 @@ FocusScope {
         // whether with a password; hosting on the local network, under it the
         // warning of this machine's link to the network, then the advice on
         // which machine should host, each where there is one
-        // (hostingNote()). A recomp engine's game says its engine.
+        // (hostingNote()). A recomp engine's game says its engine; hosted
+        // with a password, it is out of its lobby, joined with the code the
+        // game shows.
         Text {
             readonly property string withPassword: playRoot.withPassword ? " with a password" : ""
             readonly property string inEngine: playRoot.recompGame ? " in " + playRoot.engineName : ""
             visible: !!playRoot.online && playRoot.before
             width: parent.width
             text: !playRoot.online ? ""
-                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + withPassword
+                  : playRoot.online.hosting ? (playRoot.online.lan ? ["Hosting on this network" + inEngine
+                                                                      + (playRoot.recompGame ? "" : withPassword)
                                                                       + ": others join from LAN Games"]
                                                                      .concat(playRoot.hostingNote).join("\n")
-                                                                   : "Hosting online" + withPassword
-                                                                     + ": others join from RetroArch's lobby")
+                                               : playRoot.recompGame && playRoot.withPassword
+                                                 ? "Hosting online" + inEngine
+                                                   + ", out of its lobby: others join with the code the game shows"
+                                               : playRoot.recompGame ? "Hosting online" + inEngine
+                                                                       + ": others join from Online Games"
+                                                                     : "Hosting online" + withPassword
+                                                                       + ": others join from RetroArch's lobby")
                   : (playRoot.watching ? "Watching " : "Joining ") + Words.possessive(playRoot.online.host || "a player")
                     + " game " + (playRoot.online.lan ? "on this network" : "online") + inEngine
                     + (playRoot.recompGame ? "" : withPassword)
