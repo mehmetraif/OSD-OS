@@ -1,8 +1,9 @@
 import QtQuick
 import Components
 
-// Settings → Arcade → a recomp engine's page (CPS-2 Recomp's), opened with
-// its project's id (navParams.project): one of the engines whose games'
+// Settings → Arcade → a recomp engine's page (CPS-2 Recomp's, SF3comp's or
+// Spelunkomp's), opened with its project's id (navParams.project): one of
+// the engines whose games'
 // code is translated ahead of time, a program per game, each for one set.
 // Their programs hold the games' translated code, so OSD/OS never ships
 // them: its download (ArcadeBackend::downloadRecomp()) fetches the
@@ -13,7 +14,8 @@ import Components
 // of the project is the project's (recompInfo(): its name, what it is, its
 // licence, its download's size), so another project's page is this one.
 // Offered where its project has a release (Linux on arm64 and x86_64,
-// Windows, macOS), or where OSD/OS's package brings its own build of the
+// Windows, macOS, as its pins say: SF3comp has none for Linux on arm64),
+// or where OSD/OS's package brings its own build of the
 // programs, with none of a game's code (FreeBSD's and OpenBSD's: CPS-2
 // Recomp's), which is part of the package, with nothing to download or
 // remove; the row is dimmed elsewhere, with why (machineCapabilities()).

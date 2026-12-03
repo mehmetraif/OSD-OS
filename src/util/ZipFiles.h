@@ -5,7 +5,7 @@
 #include <functional>
 
 // A zip archive's files, with minizip (OSDOS_MINIZIP, as the High Scores
-// module and FinalBurn Neo's download have it): what CPS-2 Recomp's Windows
+// module and FinalBurn Neo's download have it): what the recomp engines' Windows
 // and macOS releases come as (ProgramInstaller), and the table of an arcade
 // set's zip read for its files' names and CRC-32s (recomp::checkSet()).
 // Regular files and folders; a symbolic link is skipped, as is an entry

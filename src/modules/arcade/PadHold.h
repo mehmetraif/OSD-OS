@@ -9,9 +9,11 @@
 class QSocketNotifier;
 class QTimer;
 
-// The way back from a CPS-2 Recomp game: Coin and Start held together on a
-// pad for two seconds (kHoldMs). Its program opens its own menu on a tap of
-// the two (its training mode, every option, and Quit), so OSD/OS's way out
+// The way back from a recomp engine's game (CPS-2 Recomp's, SF3comp's,
+// Spelunkomp's): Coin and Start held together on a pad for two seconds
+// (kHoldMs). Its program opens its own menu on a tap of the two (its
+// training mode, every option, and Quit: their toolkit's, recomp-common's,
+// alike), so OSD/OS's way out
 // of a MAME or RetroArch game, the two pressed together at once, would never
 // reach it there; held, the game is ended from here (ArcadeBackend sends its
 // program SIGTERM, which its SDL turns into a quit, and it closes as from

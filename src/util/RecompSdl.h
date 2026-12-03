@@ -4,7 +4,8 @@
 #include <QProcessEnvironment>
 #include <QString>
 
-// OSD/OS's own SDL 3 for CPS-2 Recomp's games: libSDL3.so.0 in the app's
+// OSD/OS's own SDL 3 for the recomp engines' games (CPS-2 Recomp's and
+// Spelunkomp's, which have Linux arm64 releases): libSDL3.so.0 in the app's
 // library folder (<prefix>/lib/osdos, /opt/osdos/lib/osdos on the image),
 // built by scripts/build-sdl3.sh with KMS/DRM from the SDL release
 // scripts/engines.env names (RECOMP_SDL_VERSION), in the Linux arm64 package.
@@ -21,7 +22,7 @@ namespace recompsdl {
 // The library's file in the app's library folder.
 inline constexpr char kLibraryFile[] = "libSDL3.so.0";
 
-// The variables a CPS-2 Recomp game's program is started with, over the rest
+// The variables a recomp engine's game's program is started with, over the rest
 // of its environment, on a console without a display server: SDL3_DYNAMIC_API
 // naming libraryFolder's libSDL3.so.0 by its canonical path, and
 // SDL_VIDEO_DRIVER=kmsdrm, when the file is there and neither WAYLAND_DISPLAY

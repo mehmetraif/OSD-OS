@@ -80,8 +80,8 @@ FocusScope {
 
     // What the game is: its maker, year, players, system and play time, the
     // files Check ROMs found it lacks, and the engine it plays in where that
-    // is a recomp engine ("In CPS-2 Recomp"), or why one doesn't play a set
-    // of its games ("CPS-2 Recomp: <the file>").
+    // is a recomp engine ("In CPS-2 Recomp", "In Spelunkomp"), or why one
+    // doesn't play a set of its games ("SF3comp: <the file>").
     readonly property string facts: {
         var d = details
         var parts = []

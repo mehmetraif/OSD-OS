@@ -178,7 +178,7 @@ StandInRoot {
             var details = gameInfo[set]
             var engine = engineOf(set)
             return details ? Object.assign({}, details, { engine: engine, engineName: engineName(engine),
-                                                          recompEngine: engine === "cps2recomp" }) : ({})
+                                                          recompEngine: recompIds.indexOf(engine) >= 0 }) : ({})
         }
         function play(name, credits) {
             started = started.concat([name])
@@ -233,12 +233,32 @@ StandInRoot {
         property bool recompRemoving: false
         property int recompDownloads: 0
         property int recompRemovals: 0
+        // SF3comp's and Spelunkomp's pages beside it, as the app's projects
+        // have them, neither installed: SF3comp not offered on the Pi
+        // (recompSiblings' sf3comp changed by a test), the downloads asked
+        // for each in recompAsked.
+        readonly property var recompIds: ["cps2recomp", "sf3comp", "spelunkomp"]
+        property var recompSiblings: ({})
+        readonly property var recompSiblingsAtFirst: ({
+            sf3comp: { name: "SF3comp", license: "GPL-3.0", size: "some 200 MB", repo: "tmcleroy/sf3comp",
+                       about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)",
+                       offered: true, installed: false, canDownload: true, pinned: "0.2.0-beta.2",
+                       archive: "SF3comp-linux-x86_64.tar.gz", folder: "/data/arcade/sf3comp" },
+            spelunkomp: { name: "Spelunkomp", license: "GPL-3.0", size: "some 260 MB", repo: "tmcleroy/spelunkomp",
+                          about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM",
+                          offered: true, installed: false, canDownload: true, pinned: "0.7.0-beta.1",
+                          archive: "Spelunkomp-linux-arm64.tar.gz", folder: "/data/arcade/spelunkomp" }
+        })
+        property var recompAsked: []
         function recompInfo(project) {
+            if (recompSiblings[project])
+                return Object.assign({}, recompSiblings[project])
             return project !== "cps2recomp" ? ({})
                  : Object.assign({}, recompProject, recomp, { downloading: recompDownloading, progress: recompProgress,
                                                               message: recompMessage, removing: recompRemoving })
         }
         function downloadRecomp(project) {
+            recompAsked = recompAsked.concat([project])
             if (project !== "cps2recomp")
                 return
             recompDownloads++
@@ -254,7 +274,8 @@ StandInRoot {
             recompChanged()
         }
         function engineName(engine) {
-            return engine === "cps2recomp" ? "CPS-2 Recomp" : engine === "fbneo" ? "FinalBurn Neo"
+            return engine === "cps2recomp" ? "CPS-2 Recomp" : engine === "sf3comp" ? "SF3comp"
+                 : engine === "spelunkomp" ? "Spelunkomp" : engine === "fbneo" ? "FinalBurn Neo"
                  : engine === "mame" ? "MAME" : ""
         }
         // fbneo's own change signal stands for the backend's fbneoChanged().
@@ -399,10 +420,10 @@ StandInRoot {
         function engineOf(set) {
             return engines[set] || (fbneoSets.indexOf(set) >= 0 ? "fbneo" : "mame")
         }
-        // How a game in an engine is left: a CPS-2 Recomp game's way, "hold"
-        // (Linux) or "menu" (elsewhere), by recompWay.
+        // How a game in an engine is left: a recomp engine's game's way,
+        // "hold" (Linux) or "menu" (elsewhere), by recompWay.
         property string recompWay: "hold"
-        function wayBack(engine) { return engine === "cps2recomp" ? recompWay : "together" }
+        function wayBack(engine) { return recompIds.indexOf(engine) >= 0 ? recompWay : "together" }
         function engineChoices(set) {
             if (fbneoSets.indexOf(set) < 0)
                 return [{ id: "auto", label: "Auto (MAME)", current: true }, { id: "mame", label: "MAME", current: false }]
@@ -634,6 +655,8 @@ StandInRoot {
             arcadeBackend.lanState = { name: "No LAN Games",
                                        detail: "No one on this network hosts a game you have: host one from a game's options" }
             arcadeBackend.filterStates = {}
+            arcadeBackend.recompSiblings = JSON.parse(JSON.stringify(arcadeBackend.recompSiblingsAtFirst))
+            arcadeBackend.recompAsked = []
             arcadeBackend.pendingFilters = []
             arcadeBackend.searchWords = ""
             arcadeBackend.searches = []
@@ -1532,6 +1555,87 @@ StandInRoot {
             compare(arcadeBackend.recompRemovals, removals)
             arcadeBackend.recomp = { offered: true, installed: false, canDownload: true, pinned: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
+        }
+
+        // SF3comp's and Spelunkomp's pages, the same page as CPS-2 Recomp's
+        // on their own projects' facts: not installed, what each is and its
+        // repository, the release it fetches and its size, its download
+        // asked for it alone. SF3comp where its release has no archive
+        // (Linux on arm64): no download, the page saying nothing of one.
+        function test_recompSiblingPage_data() {
+            return [{ tag: "sf3comp", name: "SF3comp", version: "0.2.0-beta.2", archive: "SF3comp-linux-x86_64.tar.gz",
+                      size: "some 200 MB", about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)" },
+                    { tag: "spelunkomp", name: "Spelunkomp", version: "0.7.0-beta.1",
+                      archive: "Spelunkomp-linux-arm64.tar.gz", size: "some 260 MB",
+                      about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM" }]
+        }
+        function test_recompSiblingPage(data) {
+            var page = open("Recomp.qml", { project: data.tag })
+            compare(page.keys, ["recomp", "download"])
+            compare(page.subtitle, data.name)
+            verify(findText(page, "Not Installed") !== null)
+            verify(findText(page, data.about + " • Free software under GPL-3.0: github.com/tmcleroy/" + data.tag) !== null)
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "download")
+            verify(findText(page, data.name + " " + data.version + "'s programs, from its project's releases on GitHub,"
+                                  + " which hold the games' translated code: " + data.archive + ", " + data.size) !== null)
+            var cps2 = arcadeBackend.recompDownloads
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompAsked, [data.tag])
+            compare(arcadeBackend.recompDownloads, cps2)
+            loader.source = ""
+            if (data.tag !== "sf3comp")
+                return
+            arcadeBackend.recompSiblings = Object.assign({}, arcadeBackend.recompSiblings, {
+                sf3comp: Object.assign({}, arcadeBackend.recompSiblings.sf3comp,
+                                       { offered: false, canDownload: false, archive: "",
+                                         why: "SF3comp 0.2.0-beta.2 has no release for this system" }) })
+            page = open("Recomp.qml", { project: "sf3comp" })
+            compare(page.keys, ["recomp"])
+            compare(findText(page, "'s programs, from its project's releases"), null)
+        }
+
+        // SF3comp's and Spelunkomp's lists on the Arcade screen, beside CPS-2
+        // Recomp's, each named for its project with its game, ◄ ► going
+        // round to them as to any list.
+        function test_recompFilters() {
+            arcadeBackend.filterList = arcadeBackend.filterList.concat([
+                { id: "cps2recomp", name: "CPS-2 Recomp", sets: ["avsp"] },
+                { id: "sf3comp", name: "SF3comp", sets: ["sfiii3nr1"] },
+                { id: "spelunkomp", name: "Spelunkomp", sets: ["ddonpach"] }
+            ])
+            arcadeBackend.gameInfo = Object.assign({}, arcadeBackend.gameInfo, {
+                "sfiii3nr1": { set: "sfiii3nr1", title: "Street Fighter III 3rd Strike",
+                               name: "Street Fighter III 3rd Strike: Fight for the Future (Japan 990512, NO CD)",
+                               system: "CPS-3", maker: "Capcom", year: "1999", players: 2, playTime: 0, picture: "",
+                               vertical: false },
+                "ddonpach": { set: "ddonpach", title: "DoDonPachi", name: "DoDonPachi (World, 1997 2/ 5 Master Ver.)",
+                              system: "DoDonPachi", maker: "Cave (Atlus license)", year: "1997", players: 2,
+                              playTime: 0, picture: "", vertical: true }
+            })
+            arcadeBackend.engines = { avsp: "cps2recomp", sfiii3nr1: "sf3comp", ddonpach: "spelunkomp" }
+            var names = arcadeBackend.filters().map(function(f) { return f.name + " " + f.count })
+            compare(names.slice(-3), ["CPS-2 Recomp 1", "SF3comp 1", "Spelunkomp 1"])
+            var screen = openScreen()
+            compare(screen.filterId, "all")
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "spelunkomp")
+            compare(screen.currentSet, "ddonpach")
+            verify(findText(screen, "Spelunkomp") !== null)
+            verify(findText(screen, "DoDonPachi") !== null)
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "sf3comp")
+            compare(screen.currentSet, "sfiii3nr1")
+            verify(findText(screen, "SF3comp") !== null)
+            verify(findText(screen, "Street Fighter III 3rd Strike") !== null)
+            keyClick(Qt.Key_Left)
+            compare(screen.filterId, "cps2recomp")
+            compare(screen.currentSet, "avsp")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            compare(screen.filterId, "spelunkomp")
+            compare(arcadeBackend.gameDetails("ddonpach").engineName, "Spelunkomp")
+            verify(arcadeBackend.gameDetails("sfiii3nr1").recompEngine)
         }
 
         function test_mamePage() {
@@ -3743,19 +3847,25 @@ StandInRoot {
             compare(screen.currentSet, "sf2")
         }
 
-        // A CPS-2 Recomp game: its pad's Back and Start held to come back, a
-        // tap opening its menu (Linux); elsewhere pressed for its menu and
-        // Quit there; on the loading screen too. No credits go in, COIN
-        // buying none: its coins are its own.
-        function test_playRecomp() {
+        // A recomp engine's game (CPS-2 Recomp's, SF3comp's, Spelunkomp's):
+        // its pad's Back and Start held to come back, a tap opening its menu
+        // (Linux); elsewhere pressed for its menu and Quit there; on the
+        // loading screen too. No credits go in, COIN buying none: its coins
+        // are its own.
+        function test_playRecomp_data() {
+            return [{ tag: "cps2recomp", name: "CPS-2 Recomp" }, { tag: "sf3comp", name: "SF3comp" },
+                    { tag: "spelunkomp", name: "Spelunkomp" }]
+        }
+        function test_playRecomp(data) {
             moduleRoot.screen = "Arcade"
             moduleRoot.credits = 2
-            arcadeBackend.engines = { sf2: "cps2recomp" }
+            arcadeBackend.engines = { sf2: data.tag }
             var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
             compare(play.wayBack, "hold")
+            verify(play.recompGame)
             verify(findText(play, "Hold COIN + START to come back to OSD/OS") !== null)
             verify(findText(play, "A tap opens the game's menu") !== null)
-            verify(findText(play, "CPS-2 Recomp: insert a coin in the game, or Free play in its menu") !== null)
+            verify(findText(play, data.name + ": insert a coin in the game, or Free play in its menu") !== null)
             verify(!play.takesCoin)
             keyClick(Qt.Key_5)
             compare(moduleRoot.credits, 2)

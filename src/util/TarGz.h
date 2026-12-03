@@ -4,7 +4,7 @@
 #include <functional>
 
 // A .tar.gz archive's files, read with zlib's inflate as they come, nothing
-// held whole: what CPS-2 Recomp's Linux releases come as (ProgramInstaller).
+// held whole: what the recomp engines' Linux releases come as (ProgramInstaller).
 // It reads POSIX ustar archives and GNU tar's (a long name in a ././@LongLink
 // entry before the file's own, a pax header's path), regular files and
 // folders, each file's mode's executable bits kept; a link of either kind, a

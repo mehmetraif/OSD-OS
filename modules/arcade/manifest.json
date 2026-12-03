@@ -190,7 +190,7 @@
       "type": "list_single",
       "options": ["Credits", "Free Play"],
       "default": "Credits",
-      "description": "How a game is paid for, in MAME and FinalBurn Neo alike, played on this machine; a CPS-2 Recomp game's coins go in in the game, and its menu has its own Free play\n[CREDITS] COIN on the game list puts credits in, up to 9, which go in as the game starts  [FREE PLAY] Every game starts with 9 credits in, no coin needed"
+      "description": "How a game is paid for, in MAME and FinalBurn Neo alike, played on this machine; a recomp engine's game (CPS-2 Recomp's, SF3comp's, Spelunkomp's) takes its coins in the game, and its menu has its own Free play\n[CREDITS] COIN on the game list puts credits in, up to 9, which go in as the game starts  [FREE PLAY] Every game starts with 9 credits in, no coin needed"
     },
     {
       "key": "play_at_startup",
@@ -209,7 +209,7 @@
       "label": "Save High Scores",
       "type": "toggle",
       "default": "ON",
-      "description": "Keep each game's high score table, as MAME's hiscore plugin does, for the games that forget it when they are switched off; CPS-2 Recomp's games keep their own\n[OFF] Those games' tables are gone as they are switched off"
+      "description": "Keep each game's high score table, as MAME's hiscore plugin does, for the games that forget it when they are switched off; not in the recomp engines' games, which keep their tables as their own programs do\n[OFF] Those games' tables are gone as they are switched off"
     },
     {
       "key": "online_high_scores",
@@ -318,7 +318,7 @@
       "type": "toggle",
       "default": "ON",
       "requires_capability": { "name": "raspberry_pi", "slot": "machineCapabilities", "reason": "Only on a Raspberry Pi" },
-      "description": "While a game plays, in MAME, FinalBurn Neo and CPS-2 Recomp alike, the Pi's processor clocked as high as it goes, and put back after it, on the OSD/OS image or after install.sh\n[ON] Steadier frames, the Pi warmer; a Pi already hot or throttled keeps its own clock  [OFF] The processor's clock as the system sets it"
+      "description": "While a game plays, in MAME, FinalBurn Neo and the recomp engines alike, the Pi's processor clocked as high as it goes, and put back after it, on the OSD/OS image or after install.sh\n[ON] Steadier frames, the Pi warmer; a Pi already hot or throttled keeps its own clock  [OFF] The processor's clock as the system sets it"
     },
     {
       "key": "show_stats",
@@ -326,7 +326,7 @@
       "type": "list_single",
       "options": ["Off", "FPS", "FPS + System"],
       "default": "Off",
-      "description": "A line in the top left corner of the game's picture, in MAME and FinalBurn Neo alike, from the next game started; not in CPS-2 Recomp's games, whose menu has its own FPS counter\n[OFF] None  [FPS] The frame rate, and MAME's speed  [FPS + SYSTEM] With the processor's load and temperature after it, and THROTTLED or UNDERVOLT while a Raspberry Pi's firmware reports it: on Linux, and for FinalBurn Neo with the RetroArch of OSD/OS's Linux arm64 package, a Raspberry Pi's"
+      "description": "A line in the top left corner of the game's picture, in MAME and FinalBurn Neo alike, from the next game started; not in the recomp engines' games, which have their own menus\n[OFF] None  [FPS] The frame rate, and MAME's speed  [FPS + SYSTEM] With the processor's load and temperature after it, and THROTTLED or UNDERVOLT while a Raspberry Pi's firmware reports it: on Linux, and for FinalBurn Neo with the RetroArch of OSD/OS's Linux arm64 package, a Raspberry Pi's"
     },
     {
       "key": "mame",
@@ -351,10 +351,26 @@
       "description": "The third engine, native ports of Capcom's CPS-2 and CPS-1 games with training mode, which plays the sets it knows once it is downloaded, or as part of OSD/OS's FreeBSD and OpenBSD packages: whether it is installed, its download from its project's releases, and its removal"
     },
     {
+      "key": "recomp_sf3comp",
+      "label": "SF3comp",
+      "type": "module_view",
+      "params": { "recomp": "sf3comp" },
+      "requires_capability": { "name": "recomp_sf3comp", "slot": "machineCapabilities", "reason": "Only on Linux on a PC (x86_64), Windows and macOS, which SF3comp has releases for" },
+      "description": "A recomp engine as CPS-2 Recomp is, native ports of Capcom's three Street Fighter III games on the CPS-3 with training mode, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+    },
+    {
+      "key": "recomp_spelunkomp",
+      "label": "Spelunkomp",
+      "type": "module_view",
+      "params": { "recomp": "spelunkomp" },
+      "requires_capability": { "name": "recomp_spelunkomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Spelunkomp has releases for" },
+      "description": "A recomp engine as CPS-2 Recomp is, native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+    },
+    {
       "key": "emulator_video",
       "label": "Emulator Video",
       "type": "submenu",
-      "description": "How MAME and FinalBurn Neo draw a game's picture on your screen; a CPS-2 Recomp game draws as its menu's Display page says, only Game's Own Mode reaching it",
+      "description": "How MAME and FinalBurn Neo draw a game's picture on your screen; a recomp engine's game draws as its menu's Display page says, only Game's Own Mode reaching it",
       "settings": [
         {
           "key": "game_picture",
@@ -362,7 +378,7 @@
           "type": "list_single",
           "options": ["Original", "Fit to Screen"],
           "default": "Original",
-          "description": "How a game's picture fills your screen, in MAME and FinalBurn Neo alike; not in CPS-2 Recomp's games, which have their menu's Display page\n[ORIGINAL] In the game's own shape, as Screen Shape and Integer Scale draw it, black around it where it doesn't fill the screen  [FIT TO SCREEN] Stretched over the whole screen, top to bottom and side to side; Screen Shape and Integer Scale then don't apply"
+          "description": "How a game's picture fills your screen, in MAME and FinalBurn Neo alike; not in the recomp engines' games, which have their menu's Display page\n[ORIGINAL] In the game's own shape, as Screen Shape and Integer Scale draw it, black around it where it doesn't fill the screen  [FIT TO SCREEN] Stretched over the whole screen, top to bottom and side to side; Screen Shape and Integer Scale then don't apply"
         },
         {
           "key": "screen_shape",
@@ -396,7 +412,7 @@
           "type": "toggle",
           "default": "OFF",
           "requires_capability": { "name": "own_video_mode", "slot": "machineCapabilities", "reason": "Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output" },
-          "description": "The screen put on each game's own lines and refresh rate while it plays, in MAME, FinalBurn Neo and CPS-2 Recomp alike, on a 15 kHz arcade monitor: it goes black for a moment as a game starts and as it ends, and the menus come back on the display output's mode\n[ON] A horizontal game of 192 to 288 lines plays on a video mode made for it, each of its lines one of the screen's, at its own speed; a vertical game, and any game the monitor has no mode for, on the display output's mode  [OFF] Every game on the display output's mode"
+          "description": "The screen put on each game's own lines and refresh rate while it plays, in MAME, FinalBurn Neo and the recomp engines alike, on a 15 kHz arcade monitor: it goes black for a moment as a game starts and as it ends, and the menus come back on the display output's mode\n[ON] A horizontal game of 192 to 288 lines plays on a video mode made for it, each of its lines one of the screen's, at its own speed; a vertical game, and any game the monitor has no mode for, on the display output's mode  [OFF] Every game on the display output's mode"
         },
         {
           "key": "video",

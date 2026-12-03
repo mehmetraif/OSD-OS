@@ -312,7 +312,7 @@ endif()
 # reads MAME's high score files through hi2txt's game definitions, a zip it
 # opens with minizip. Optional: without minizip the module is there but says
 # its tables were left out. The Arcade module unpacks the FinalBurn Neo core it
-# downloads with minizip too (OSDOS_MINIZIP), and CPS-2 Recomp's releases, a
+# downloads with minizip too (OSDOS_MINIZIP), and the recomp engines' releases, a
 # zip for Windows and macOS (src/util/ZipFiles) and a .tar.gz for Linux, which
 # zlib, minizip's own, inflates (src/util/TarGz).
 include(cmake/openhi2txt.cmake)

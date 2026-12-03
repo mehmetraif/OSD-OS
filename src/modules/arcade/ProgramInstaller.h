@@ -50,8 +50,9 @@ private:
 // the version every OSD/OS machine plays with (scripts/engines.env): the
 // OSD/OS image's, Debian trixie's, so that a PC plays with a Pi on the same
 // programs: the same sets, and the same RetroArch over the network. And on
-// every system its releases are for, CPS-2 Recomp (Settings → Arcade →
-// CPS-2 Recomp), from its project's release that engines.env pins, a .tar.gz
+// every system its releases are for, each recomp engine (Settings → Arcade →
+// CPS-2 Recomp, SF3comp, Spelunkomp), from its project's release that
+// engines.env pins, a .tar.gz
 // for Linux and a zip for Windows and macOS. The archive is downloaded as a
 // .part file and unpacked beside it (SevenZip, TarGz or ZipFiles, by its
 // name's ending), and the folder the program came out in is moved into place

@@ -163,6 +163,27 @@ FocusScope {
                        + " under the GNU General Public License, version 3, changed for the two systems in OSD/OS's"
                        + " source (scripts/cps2recomp-bsd.patch) • Built in, with their notices beside the programs:"
                        + " FAAC (LGPL v2.1), MAME's CPS-2 cipher and ymfm (BSD) • {select} The license's text" },
+        { key: "sf3comp", label: "SF3comp", value: "GPL v3", license: "LICENSE",
+          licenseName: "GNU General Public License, version 3",
+          description: "Native ports of Capcom's three Street Fighter III games on the CPS-3, a program per game,"
+                       + " by Tommy McLeroy and its contributors, github.com/tmcleroy/sf3comp • Not shipped with"
+                       + " OSD/OS on Linux, Windows and macOS: Settings → Arcade → SF3comp downloads its project's"
+                       + " release, the version OSD/OS pins, when you ask, and OSD/OS starts its programs • Free"
+                       + " software under the GNU General Public License, version 3 only, its source at the"
+                       + " release's tag • Its programs carry their own notices (THIRD_PARTY_NOTICES.md beside"
+                       + " them): SDL 3, Dear ImGui, the Inter font, librashader, MAME's CPS-3 driver, jtcores'"
+                       + " SH7604 model, FAAC, zlib and flag-icons • {select} The license's text" },
+        { key: "spelunkomp", label: "Spelunkomp", value: "GPL v3", license: "LICENSE",
+          licenseName: "GNU General Public License, version 3",
+          description: "Native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM, a"
+                       + " program per game, by Tommy McLeroy and its contributors, github.com/tmcleroy/spelunkomp"
+                       + " • Not shipped with OSD/OS on Linux, Windows and macOS: Settings → Arcade → Spelunkomp"
+                       + " downloads its project's release, the version OSD/OS pins, when you ask, and OSD/OS"
+                       + " starts its programs • Free software under the GNU General Public License, version 3"
+                       + " only, its source at the release's tag • Its programs carry their own notices"
+                       + " (THIRD_PARTY_NOTICES.md beside them): SDL 3, Dear ImGui, the Inter font, librashader,"
+                       + " MAME's Cave and PGM drivers, ymfm, HyperSquid3, flag-icons, the LZMA SDK, and Switchres"
+                       + " on Windows • {select} The license's text" },
         { key: "openhi2txt", label: "openhi2txt", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
           description: "Reads MAME's high score files into the High Scores tables, by inigomonyota,"
@@ -190,7 +211,7 @@ FocusScope {
                        + " The notice's text" },
         { key: "sdl3", label: "SDL 3", value: "zlib", license: "assets/licenses/SDL3.txt",
           licenseName: "SDL 3's licenses",
-          description: "Draws CPS-2 Recomp's games on a Raspberry Pi's console, with no desktop: the Simple"
+          description: "Draws the recomp engines' games on a Raspberry Pi's console, with no desktop: the Simple"
                        + " DirectMedia Layer by Sam Lantinga and its contributors, libsdl.org • OSD/OS's own build"
                        + " of it, unchanged, with KMS/DRM, on the OSD/OS image and a Raspberry Pi • Under the zlib"
                        + " License, with HIDAPI and yuv2rgb in it under BSD licenses • {select} The licenses' text" },

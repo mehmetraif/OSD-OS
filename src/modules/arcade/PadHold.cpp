@@ -165,7 +165,7 @@ void PadHold::start(const QStringList &mappings) {
         addNode(fd, true, back, start);
     }
     if (!m_nodes.isEmpty())
-        qInfo("[Arcade] CPS-2 Recomp: Coin and Start held %d s on any of %d pads ends the game",
+        qInfo("[Arcade] Recomp engine: Coin and Start held %d s on any of %d pads ends the game",
               m_holdMs / 1000, int(m_nodes.size()));
 #else
     Q_UNUSED(mappings)

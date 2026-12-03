@@ -54,7 +54,7 @@ The Linux arm64 tarball, and so the OSD/OS image, also carries SDL 3's
 library (`lib/osdos/libSDL3.so.0`, zlib License, `SDL3.txt`), built by
 `scripts/build-sdl3.sh`, unchanged, from https://github.com/libsdl-org/SDL's
 release of the version `scripts/engines.env` names, with KMS/DRM, so that
-CPS-2 Recomp's games draw on the console. The same licences are beside it,
+the recomp engines' games draw on the console. The same licences are beside it,
 in `share/osdos/sdl3/licenses.txt`.
 
 FinalBurn Neo's licence comes with the core: on the OSD/OS image, or
@@ -64,7 +64,12 @@ CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp, GPL-3.0-only, OSD/OS's
 own `LICENSE`) is not shipped for Linux, Windows and macOS: Settings → Arcade
 → CPS-2 Recomp downloads its project's release when the user asks, and its
 licence, its `THIRD_PARTY_NOTICES.md` and the licences of what is built into
-its programs come with that download, beside them.
+its programs come with that download, beside them. The same holds for the two
+other recomp engines, SF3comp (https://github.com/tmcleroy/sf3comp) and
+Spelunkomp (https://github.com/tmcleroy/spelunkomp), both GPL-3.0-only,
+OSD/OS's own `LICENSE`: Settings → Arcade → SF3comp and → Spelunkomp download
+their projects' releases when the user asks, with their licences and notices
+beside the programs, and neither is shipped with OSD/OS on any system.
 
 The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
 (GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from

@@ -220,6 +220,48 @@ class RecompTest : public QObject {
         return { "tfu.03", "tf.05", "tf.13m", "tf.15m", "tf.01", "tf.11m", "tfightu.key" };
     }
     static QStringList brawlerFiles() { return { "tb.11f", "tb.7a", "tb.12b", "tb.11c" }; }
+    // SF3comp's and Spelunkomp's lists, as the script writes them, of a
+    // made-up game each: a CPS-3 one, tstreet3 (parent tstreet), and a
+    // CV1000 one, tshoot, its screen turned.
+    static void writeSiblingCatalogs(const QString &appRoot) {
+        const QJsonObject street{
+            { "id", "street" }, { "name", "Test Street III" }, { "set", "tstreet3" }, { "parent", "tstreet" },
+            { "setName", "Test Street III (Japan 990101, NO CD)" }, { "board", "cps3" }, { "players", 2 },
+            { "display", QJsonArray{ "widescreen" } },
+            { "screen", QJsonObject{ { "width", 384 }, { "height", 224 }, { "refresh", 59.599491 } } },
+            { "files", QJsonObject{ { "program", romList({ "ts3.u2", "ts3-simm1.0" }) },
+                                    { "graphics", romList({ "ts3-simm3.0" }) }, { "sound_program", QJsonArray{} },
+                                    { "samples", QJsonArray{} }, { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        const QJsonObject shooter{
+            { "id", "shooter" }, { "name", "Test Shooter" }, { "set", "tshoot" }, { "parent", "tshoot" },
+            { "setName", "Test Shooter (Japan)" }, { "board", "cv1000" }, { "players", 2 },
+            { "buttons", QJsonArray{ "Shot", "Bomb" } },
+            { "screen", QJsonObject{ { "width", 320 }, { "height", 240 }, { "refresh", 60.018379 }, { "rotate", 270 } } },
+            { "files", QJsonObject{ { "program", romList({ "tshoot_u4" }) }, { "graphics", romList({ "tshoot_u2" }) },
+                                    { "sound_program", QJsonArray{} }, { "samples", romList({ "u23", "u24" }) },
+                                    { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        writeFile(appRoot + QStringLiteral("/modules/arcade/sf3comp-sets.json"),
+                  QJsonDocument(QJsonObject{ { "version", "0.2.0-beta.2" }, { "games", QJsonArray{ street } },
+                                             { "leftOut", QJsonObject{} } })
+                      .toJson());
+        writeFile(appRoot + QStringLiteral("/modules/arcade/spelunkomp-sets.json"),
+                  QJsonDocument(QJsonObject{ { "version", "0.7.0-beta.1" }, { "games", QJsonArray{ shooter } },
+                                             { "leftOut", QJsonObject{} } })
+                      .toJson());
+    }
+    static QStringList streetFiles() { return { "ts3.u2", "ts3-simm1.0", "ts3-simm3.0" }; }
+    static QStringList shooterFiles() { return { "tshoot_u4", "tshoot_u2", "u23", "u24" }; }
+    // A row of the app's projects by its id, its pins engines.env's.
+    static recomp::Project projectOf(const QString &id) {
+        for (const recomp::Project &project :
+             recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json"))) {
+            if (project.id == id)
+                return project;
+        }
+        return recomp::Project();
+    }
 
     // MAME as far as the module asks it: -listxml for the made-up sets, as
     // CPS-2 and CPS-1 games of Capcom's, and for galaga.
@@ -231,6 +273,8 @@ machine() {
 	tfightj) echo '<machine name="tfightj" sourcefile="capcom/cps2.cpp" cloneof="tfight" romof="tfight"><description>Test Fighter (Japan 990101)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
 	tbrawl) echo '<machine name="tbrawl" sourcefile="capcom/cps1.cpp"><description>Test Brawler (World 900101)</description><year>1990</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.637405"/><input players="3"/><driver status="good"/></machine>' ;;
 	tvert) echo '<machine name="tvert" sourcefile="capcom/cps2.cpp"><description>Test Vertical (World 000101)</description><year>2000</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="270" width="384" height="224" refresh="59.637405"/><input players="2"/><driver status="good"/></machine>' ;;
+	tstreet3) echo '<machine name="tstreet3" sourcefile="capcom/cps3.cpp" cloneof="tstreet" romof="tstreet"><description>Test Street III (Japan 990101, NO CD)</description><year>1999</year><manufacturer>Capcom</manufacturer><display tag="screen" type="raster" rotate="0" width="384" height="224" refresh="59.599491"/><input players="2"/><driver status="good"/></machine>' ;;
+	tshoot) echo '<machine name="tshoot" sourcefile="cave/cv1000.cpp"><description>Test Shooter (Japan)</description><year>2005</year><manufacturer>Cave</manufacturer><display tag="screen" type="raster" rotate="270" width="320" height="240" refresh="60.000000"/><input players="2"/><driver status="good"/></machine>' ;;
 	galaga) echo '<machine name="galaga" sourcefile="namco/galaga.cpp"><description>Galaga (Namco rev. B)</description><year>1981</year><manufacturer>Namco</manufacturer><input players="2"/><driver status="good"/></machine>' ;;
 	*) return 1 ;;
 	esac
@@ -426,7 +470,10 @@ private slots:
         const QList<recomp::Project> projects =
             recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json"), &error);
         QCOMPARE(error, QString());
-        QCOMPARE(projects.size(), 1);
+        QStringList order;
+        for (const recomp::Project &project : projects)
+            order << project.id;
+        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp" }));
         const recomp::Project p = projects.first();
         QCOMPARE(p.id, QStringLiteral("cps2recomp"));
         QCOMPARE(p.name, QStringLiteral("CPS-2 Recomp"));
@@ -550,6 +597,165 @@ private slots:
         QCOMPARE(source.touch, QStringList({ "portable.txt" }));
         QCOMPARE(source.sha256, recomp::sha256Of(cps2(), QStringLiteral("macos")));
         QVERIFY(!ProgramInstaller::recomp(cps2(), QStringLiteral("/data"), QString()).available);
+    }
+
+    // SF3comp's and Spelunkomp's rows, as the app has them: their
+    // repositories, archives, programs' places, the option each takes a set
+    // by (Spelunkomp's --roms), their online services and LAN arguments
+    // (neither has a way to watch), their pre-releases taken, and the pins
+    // engines.env has under their prefixes. SF3comp's release has no
+    // archive for Linux on arm64, its SHA-256 pinned empty: not offered on
+    // a Raspberry Pi, and never downloaded there. Each one's list of sets,
+    // as the app ships it: of the version pinned, its games, their sets,
+    // boards' pictures and rates, and Spelunkomp's turned screens.
+    void siblings() {
+        QHash<QString, QString> pinned;
+        QFile env(QStringLiteral(TESTS_DIR "/../scripts/engines.env"));
+        QVERIFY(env.open(QIODevice::ReadOnly));
+        for (const QByteArray &line : env.readAll().split('\n')) {
+            const qsizetype equals = line.indexOf('=');
+            if (equals > 0 && !line.startsWith('#'))
+                pinned.insert(QString::fromLatin1(line.left(equals)), QString::fromLatin1(line.mid(equals + 1)));
+        }
+        const QStringList systems{ "linux-arm64", "linux-x86_64", "windows-x64", "macos" };
+        const QStringList keys{ "LINUX_ARM64", "LINUX_X86_64", "WINDOWS_X64", "MACOS" };
+
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        QCOMPARE(sf3.name, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.license, QStringLiteral("GPL-3.0"));
+        QCOMPARE(sf3.repo, QStringLiteral("tmcleroy/sf3comp"));
+        QCOMPARE(sf3.pins, QStringLiteral("SF3COMP"));
+        QCOMPARE(sf3.archive, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.app, QStringLiteral("SF3comp"));
+        QCOMPARE(sf3.launcher, QStringLiteral("sf3comp-launcher"));
+        QCOMPARE(sf3.romOption, QStringLiteral("--rom"));
+        QCOMPARE(sf3.sets, QStringLiteral("sf3comp-sets.json"));
+        QCOMPARE(sf3.online, QStringLiteral("https://sf3comp-online.tmcleroy.workers.dev"));
+        QCOMPARE(sf3.lanPort, 7845);
+        QCOMPARE(sf3.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(sf3.lanWatch, QStringList());
+        QVERIFY(sf3.prereleases);
+
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(cave.name, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.license, QStringLiteral("GPL-3.0"));
+        QCOMPARE(cave.repo, QStringLiteral("tmcleroy/spelunkomp"));
+        QCOMPARE(cave.pins, QStringLiteral("SPELUNKOMP"));
+        QCOMPARE(cave.archive, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.app, QStringLiteral("Spelunkomp"));
+        QCOMPARE(cave.launcher, QStringLiteral("spelunkomp-launcher"));
+        QCOMPARE(cave.romOption, QStringLiteral("--roms"));
+        QCOMPARE(cave.sets, QStringLiteral("spelunkomp-sets.json"));
+        QCOMPARE(cave.online, QStringLiteral("https://spelunkomp-online.tmcleroy.workers.dev"));
+        QCOMPARE(cave.lanPort, 7845);
+        QCOMPARE(cave.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(cave.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(cave.lanWatch, QStringList());
+        QVERIFY(cave.prereleases);
+
+        for (const recomp::Project &p : { sf3, cave }) {
+            QCOMPARE(p.version, pinned.value(p.pins + QStringLiteral("_VERSION")));
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9]+(\\.[0-9]+)+(-[0-9A-Za-z.]+)?$")).match(p.version).hasMatch(),
+                     qPrintable(p.version));
+            for (qsizetype i = 0; i < systems.size(); ++i) {
+                const QString key = p.pins + QLatin1Char('_') + keys.at(i) + QStringLiteral("_SHA256");
+                QVERIFY2(pinned.contains(key), qPrintable(key));
+                QCOMPARE(recomp::sha256Of(p, systems.at(i)), pinned.value(key));
+            }
+            const QString folder = recomp::installFolder(p, QStringLiteral("/data"));
+            QCOMPARE(folder, QStringLiteral("/data/arcade/") + p.id);
+            QCOMPARE(recomp::archiveUrl(p, QStringLiteral("macos")).toString(),
+                     QStringLiteral("https://github.com/tmcleroy/%1/releases/download/v%2/%3-macOS.zip")
+                         .arg(p.id, p.version, p.archive));
+            QCOMPARE(recomp::archiveName(p, QStringLiteral("windows-x64")), p.archive + QStringLiteral("-windows-x64.zip"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("linux-x86_64"), QStringLiteral("game")),
+                     folder + QStringLiteral("/game"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("windows-x64"), QStringLiteral("game")),
+                     folder + QStringLiteral("/game.exe"));
+            QCOMPARE(recomp::programPath(p, folder, QStringLiteral("macos"), QStringLiteral("game")),
+                     QStringLiteral("%1/%2.app/Contents/MacOS/game").arg(folder, p.app));
+            QCOMPARE(recomp::archiveProgram(p, QStringLiteral("linux-x86_64")), p.launcher);
+            QCOMPARE(recomp::archiveProgram(p, QStringLiteral("macos")),
+                     QStringLiteral("%1.app/Contents/MacOS/%2").arg(p.app, p.launcher));
+            // On the BSDs: no release, and no package of OSD/OS's brings it.
+            QVERIFY(!recomp::unavailableReason(p, QStringLiteral("freebsd"), QStringLiteral("x86_64")).isEmpty());
+        }
+        // SF3comp: no archive for Linux on arm64, pinned empty; the rest.
+        QCOMPARE(pinned.value(QStringLiteral("SF3COMP_LINUX_ARM64_SHA256")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("linux"), QStringLiteral("arm64")),
+                 QStringLiteral("SF3comp %1 has no release for this system").arg(sf3.version));
+        QVERIFY(!ProgramInstaller::recomp(sf3, QStringLiteral("/data"), QStringLiteral("linux-arm64")).available);
+        for (const QString &system : { QStringLiteral("linux-x86_64"), QStringLiteral("windows-x64"), QStringLiteral("macos") }) {
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(sf3, system)).hasMatch(),
+                     qPrintable(system));
+            QVERIFY(ProgramInstaller::recomp(sf3, QStringLiteral("/data"), system).available);
+        }
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("linux"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("windows"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::unavailableReason(sf3, QStringLiteral("macos"), QStringLiteral("arm64")), QString());
+        // Spelunkomp: all four.
+        for (const QString &system : systems) {
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(cave, system)).hasMatch(),
+                     qPrintable(system));
+            QVERIFY(ProgramInstaller::recomp(cave, QStringLiteral("/data"), system).available);
+        }
+        QCOMPARE(recomp::unavailableReason(cave, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+
+        // Their lists of sets, as the app ships them.
+        QString error;
+        const recomp::Catalog sf3Sets =
+            recomp::readCatalog(QStringLiteral(TESTS_DIR "/../modules/arcade/") + sf3.sets, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(sf3Sets.version, sf3.version);
+        // (The games a raise of the version may add to; these stay.)
+        for (const char *set : { "sfiiin", "sfiii2n", "sfiii3nr1", "sfiii3n" })
+            QVERIFY2(sf3Sets.gameOf(QLatin1String(set)), set);
+        for (const recomp::Game &game : sf3Sets.games)
+            QVERIFY2(!game.own.program.isEmpty() && !game.graphics.isEmpty() && game.own.key.isEmpty(), qPrintable(game.id));
+        const recomp::Game *third = sf3Sets.gameOf(QStringLiteral("sfiii3nr1"));
+        QVERIFY(third);
+        QCOMPARE(third->id, QStringLiteral("sfiii3"));
+        QCOMPARE(third->parent, QStringLiteral("sfiii3"));
+        QVERIFY(third->own.key.isEmpty());
+        QVERIFY(!third->cps1);
+        QCOMPARE(third->width, 384);
+        QCOMPARE(third->height, 224);
+        QCOMPARE(third->refresh, 59.599491);
+        QCOMPARE(third->rotate, 0);
+        QCOMPARE(third->display, QStringList({ "widescreen" }));
+
+        const recomp::Catalog caveSets =
+            recomp::readCatalog(QStringLiteral(TESTS_DIR "/../modules/arcade/") + cave.sets, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(caveSets.version, cave.version);
+        QVERIFY(caveSets.games.size() >= 30);
+        QCOMPARE(caveSets.bySet.size(), caveSets.games.size());
+        for (const recomp::Game &game : caveSets.games)
+            QVERIFY2(!game.own.program.isEmpty() && !game.graphics.isEmpty() && game.refresh > 0, qPrintable(game.id));
+        const recomp::Game *ketsui = caveSets.gameOf(QStringLiteral("ket"));
+        QVERIFY(ketsui);
+        QCOMPARE(ketsui->width, 448);
+        QCOMPARE(ketsui->height, 224);
+        QCOMPARE(ketsui->refresh, 59.185606);
+        QCOMPARE(ketsui->rotate, 270);
+        const recomp::Game *katana = caveSets.gameOf(QStringLiteral("akatana"));
+        QVERIFY(katana);
+        QCOMPARE(katana->width, 320);
+        QCOMPARE(katana->height, 240);
+        QCOMPARE(katana->refresh, 60.018379);
+        QCOMPARE(katana->rotate, 0);
+        const recomp::Game *mazinger = caveSets.gameOf(QStringLiteral("mazinger"));
+        QVERIFY(mazinger);
+        QCOMPARE(mazinger->width, 384);
+        QCOMPARE(mazinger->refresh, 57.444853);
+        QCOMPARE(mazinger->rotate, 90);
+        const recomp::Game *clone = caveSets.gameOf(QStringLiteral("ddpdfk10"));
+        QVERIFY(clone);
+        QCOMPARE(clone->parent, QStringLiteral("ddpdfk"));
+        QCOMPARE(clone->own.program.size(), 1);
+        QCOMPARE(clone->own.program.first().name, QStringLiteral("ddpdfk10_u4"));
+        QCOMPARE(clone->graphics.first().name, QStringLiteral("ddpdfk10_u2"));
     }
 
 #ifdef OSDOS_MINIZIP
@@ -1152,7 +1358,10 @@ private slots:
         second.insert(QStringLiteral("launcher"), QStringLiteral("testrecomp-launcher"));
         second.insert(QStringLiteral("romOption"), QStringLiteral("--roms"));
         second.insert(QStringLiteral("sets"), QStringLiteral("test-recomp-sets.json"));
-        QJsonArray rows = QJsonDocument::fromJson(projectsJson()).object().value(QLatin1String("projects")).toArray();
+        // CPS-2 Recomp's row and the test's, the other projects of the app
+        // left out.
+        QJsonArray rows{ QJsonDocument::fromJson(projectsJson()).object().value(QLatin1String("projects")).toArray()
+                             .first() };
         rows << second;
         writeProjects(setup.data.path(), QJsonDocument(QJsonObject{ { "projects", rows } }).toJson());
         // CPS-2 Recomp's list: the fighter alone; the second's: both games.
@@ -1258,6 +1467,139 @@ private slots:
         QCOMPARE(ids(arcade.engineChoices(QStringLiteral("tfightu"))), QStringList({ "auto", "mame", kCps2 }));
         QVERIFY(!ids(arcade.filters()).contains(test));
         QVERIFY(ids(arcade.filters()).contains(kCps2));
+    }
+
+    // SF3comp and Spelunkomp installed beside CPS-2 Recomp, the app's own
+    // rows with lists of the test's: each plays its own game, which goes to
+    // it on Auto; each has its filter with its game, its page and check
+    // file, and its capability; each game's program is started with its own
+    // project's option for the set (Spelunkomp's --roms) and full screen, in
+    // its own folder; and on Game's Own Mode the CPS-3 game is on the board's
+    // 224 lines at its 59.599 Hz, the CV1000 one, its screen turned as its
+    // list says, on the display output's mode.
+    void siblingsPlay() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tstreet3.zip"), streetFiles());
+        writeSetZip(setup.games + QStringLiteral("/tshoot.zip"), shooterFiles());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const QString cave = QStringLiteral("spelunkomp");
+        const QString system = QStringLiteral("linux-x86_64");
+        QHash<QString, QString> folders;
+        for (const auto &[id, game] : { std::pair{ sf3, QStringLiteral("street") }, std::pair{ cave, QStringLiteral("shooter") } }) {
+            const recomp::Project project = projectOf(id);
+            QCOMPARE(project.id, id);
+            const QString folder = recomp::installFolder(project, setup.data.path());
+            folders.insert(id, folder);
+            writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+            const QString program = recomp::programPath(project, folder, system, game);
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const QByteArray display = qgetenv("DISPLAY");
+        const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        const auto unset = qScopeGuard([display, wayland] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+            if (!display.isEmpty())
+                qputenv("DISPLAY", display);
+            if (!wayland.isEmpty())
+                qputenv("WAYLAND_DISPLAY", wayland);
+        });
+        DisplayHandoff handoff;
+        QStringList asked;
+        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *) {
+            asked << QString::fromStdString(modetest::describe(m));
+            return true;
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+
+        QStringList order;
+        for (const recomp::Project &project : arcade.recompProjects())
+            order << project.id;
+        QCOMPARE(order, QStringList({ kCps2, sf3, cave }));
+        for (const QString &id : { kCps2, sf3, cave })
+            QVERIFY2(arcade.recompInstalled(id), qPrintable(id));
+        QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        QVERIFY(arcade.recompPlays(cave, QStringLiteral("tshoot")));
+        QVERIFY(!arcade.recompPlays(sf3, QStringLiteral("tshoot")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QCOMPARE(arcade.engineChoices(QStringLiteral("tshoot")).at(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (Spelunkomp)"));
+        QCOMPARE(arcade.engineName(sf3), QStringLiteral("SF3comp"));
+        QCOMPARE(arcade.wayBack(sf3), QStringLiteral("hold"));
+        QCOMPARE(arcade.wayBack(cave), QStringLiteral("hold"));
+        // Each its own filter, with its game.
+        QStringList named;
+        for (const QVariant &f : arcade.filters()) {
+            const QVariantMap filter = f.toMap();
+            if (QStringList({ kCps2, sf3, cave }).contains(filter.value(QStringLiteral("id")).toString()))
+                named << filter.value(QStringLiteral("name")).toString() + QLatin1Char(' ')
+                             + filter.value(QStringLiteral("count")).toString();
+        }
+        QCOMPARE(named, QStringList({ "CPS-2 Recomp 1", "SF3comp 1", "Spelunkomp 1" }));
+        QCOMPARE(ids(arcade.filterGames(sf3, 0, 10), "set"), QStringList({ "tstreet3" }));
+        QCOMPARE(ids(arcade.filterGames(cave, 0, 10), "set"), QStringList({ "tshoot" }));
+        QCOMPARE(arcade.recompInfo(sf3).value(QStringLiteral("games")).toInt(), 1);
+        QCOMPARE(arcade.recompInfo(cave).value(QStringLiteral("games")).toInt(), 1);
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json")));
+        QVERIFY(QFileInfo::exists(setup.data.path() + QStringLiteral("/arcade/recomp-spelunkomp-check.json")));
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        arcade.machineCapabilities();
+        const QStringList capabilities = options.value(0).value(1).toStringList();
+        for (const char *name : { "recomp_cps2recomp", "recomp_sf3comp", "recomp_spelunkomp" })
+            QVERIFY2(capabilities.contains(QLatin1String(name)), name);
+
+        // Each game in its program, with its project's option for the set.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&](const QString &set) {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(set))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --roms %1/tshoot.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(cave)));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --rom %1/tstreet3.zip --fullscreen").arg(setup.games));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(sf3)));
+
+        // Game's Own Mode on a Pi 5's 15 kHz output: the CPS-3's frame for
+        // SF3comp's game; none for Spelunkomp's, a vertical game.
+        arcade.setBoard(board::Family::Pi5);
+        arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
+        arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("ON"));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tstreet3 in SF3comp: 1920x224 .* asked for, from its 384x224 at 59\\.599491 Hz$")));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(asked.size(), 1);
+        QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.60 Hz")),
+                 qPrintable(asked.first()));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: none, a vertical game$")));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(linesOf(log).value(0), QStringLiteral("args --roms %1/tshoot.zip --fullscreen").arg(setup.games));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
     }
 
     // The way back from it: Coin and Start held on a pad (a stand-in node of
@@ -1437,9 +1779,37 @@ private slots:
         };
         arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
         QVERIFY(capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+        // SF3comp's and Spelunkomp's lists there too: SF3comp, with no
+        // SHA-256 pinned for Linux on arm64 (its release has no archive for
+        // it), not offered on a Raspberry Pi, nothing downloaded; offered on
+        // the other three systems, as Spelunkomp is on all four.
+        writeSiblingCatalogs(data.path());
+        const QString sf3 = QStringLiteral("sf3comp");
+        QStringList offered = capabilities();
+        QVERIFY(!offered.contains(QStringLiteral("recomp_sf3comp")));
+        QVERIFY(offered.contains(QStringLiteral("recomp_spelunkomp")));
+        QVariantMap sf3Info = arcade.recompInfo(sf3);
+        QCOMPARE(sf3Info.value(QStringLiteral("offered")).toBool(), false);
+        QCOMPARE(sf3Info.value(QStringLiteral("canDownload")).toBool(), false);
+        QCOMPARE(sf3Info.value(QStringLiteral("why")).toString(),
+                 QStringLiteral("SF3comp %1 has no release for this system").arg(projectOf(sf3).version));
+        arcade.downloadRecomp(sf3);
+        QTRY_VERIFY(!downloading(arcade, sf3));
+        QVERIFY(!QFileInfo::exists(recomp::installFolder(projectOf(sf3), data.path())));
+        QVERIFY(arcade.recompInfo(QStringLiteral("spelunkomp")).value(QStringLiteral("canDownload")).toBool());
+        for (const auto &[os, arch] : { std::pair{ "linux", "x86_64" }, std::pair{ "windows", "x86_64" },
+                                        std::pair{ "macos", "arm64" } }) {
+            arcade.setRecompSystem(QLatin1String(os), QLatin1String(arch));
+            offered = capabilities();
+            QVERIFY2(offered.contains(QStringLiteral("recomp_sf3comp")), os);
+            QVERIFY2(offered.contains(QStringLiteral("recomp_spelunkomp")), os);
+            QVERIFY2(arcade.recompInfo(sf3).value(QStringLiteral("canDownload")).toBool(), os);
+        }
         for (const char *os : { "freebsd", "openbsd" }) {
             arcade.setRecompSystem(QLatin1String(os), QStringLiteral("x86_64"));
             QVERIFY(!capabilities().contains(QStringLiteral("recomp_cps2recomp")));
+            QVERIFY(!capabilities().contains(QStringLiteral("recomp_sf3comp")));
+            QVERIFY(!capabilities().contains(QStringLiteral("recomp_spelunkomp")));
             const QVariantMap info = arcade.recompInfo(kCps2);
             QCOMPARE(info.value(QStringLiteral("offered")).toBool(), false);
             QCOMPARE(info.value(QStringLiteral("canDownload")).toBool(), false);
@@ -1494,6 +1864,22 @@ private slots:
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("recomp_cps2recomp"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QVERIFY(!need.value(QLatin1String("reason")).toString().isEmpty());
+        // SF3comp's and Spelunkomp's after it, each on its own capability.
+        QCOMPARE(keys.indexOf(QStringLiteral("recomp_sf3comp")), keys.indexOf(QStringLiteral("recomp_cps2recomp")) + 1);
+        QCOMPARE(keys.indexOf(QStringLiteral("recomp_spelunkomp")), keys.indexOf(QStringLiteral("recomp_sf3comp")) + 1);
+        for (const QJsonValue &v : rows) {
+            const QJsonObject o = v.toObject();
+            const QString key = o.value(QLatin1String("key")).toString();
+            if (key != QLatin1String("recomp_sf3comp") && key != QLatin1String("recomp_spelunkomp"))
+                continue;
+            const QString id = key.mid(7);
+            QCOMPARE(o.value(QLatin1String("label")).toString(), projectOf(id).name);
+            QCOMPARE(o.value(QLatin1String("type")).toString(), QStringLiteral("module_view"));
+            QCOMPARE(o.value(QLatin1String("params")).toObject().value(QLatin1String("recomp")).toString(), id);
+            QCOMPARE(o.value(QLatin1String("requires_capability")).toObject().value(QLatin1String("name")).toString(), key);
+            QCOMPARE(o.value(QLatin1String("requires_capability")).toObject().value(QLatin1String("slot")).toString(),
+                     QStringLiteral("machineCapabilities"));
+        }
     }
 };
 

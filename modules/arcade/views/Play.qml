@@ -30,7 +30,8 @@ import Components
 // The way back is MAME's own, Coin and Start together on any player's
 // controller or Esc on a keyboard (the controller file ArcadeBackend writes),
 // so that MAME saves the game's high scores and settings as it closes, and
-// RetroArch's the same. A recomp engine's game (CPS-2 Recomp's) opens its
+// RetroArch's the same. A recomp engine's game (CPS-2 Recomp's, SF3comp's,
+// Spelunkomp's) opens its
 // own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
 // seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
 // Quit is the way.
@@ -75,7 +76,7 @@ FocusScope {
     readonly property bool arcade: moduleRoot.arcadeScreen
     // The credits bought beforehand go in a game played here, in MAME or
     // FinalBurn Neo; one over the network takes none, its coins going in the
-    // game, nor one in a recomp engine (CPS-2 Recomp), whose program has
+    // game, nor one in a recomp engine (CPS-2 Recomp and the rest), whose program has
     // its own coins (and its menu its own Free play). On Free Play every
     // game starts with the most (Root.qml).
     readonly property bool takesCredits: !online && !recompGame

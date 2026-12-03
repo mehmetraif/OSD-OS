@@ -3536,13 +3536,16 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine) 
     entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
     entry.nice = GameSystem::emulatorNice();
     // Emulator Video → Game's Own Mode: the screen on the board's lines and
-    // rate (its program's: 224 at 59.637 Hz, CPS-1 and CPS-2 alike), the
-    // game's turn as MAME knows it, with what keeps the mode found, as for
-    // MAME. Its program draws full screen on the mode the screen is on.
+    // rate (its program's, as its list of sets says: 224 at 59.637 Hz on a
+    // CPS-1 or CPS-2), the game's turn as its list says it, else as MAME
+    // knows it, with what keeps the mode found, as for MAME. Its program
+    // draws full screen on the mode the screen is on.
     mame::Machine figures = ownModeFigures(name);
     figures.width = game->width;
     figures.height = game->height;
     figures.refresh = game->refresh;
+    if (game->rotate)
+        figures.rotate = game->rotate;
     figures.screens = 1;
     if (const std::optional<modetest::ModeLine> mode = ownMode(name, project.name, figures)) {
         entry.mode = mode;

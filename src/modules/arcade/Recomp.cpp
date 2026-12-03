@@ -404,6 +404,7 @@ Catalog readCatalog(const QString &path, QString *error) {
         game.width = screen.value(QLatin1String("width")).toInt(384);
         game.height = screen.value(QLatin1String("height")).toInt(224);
         game.refresh = screen.value(QLatin1String("refresh")).toDouble();
+        game.rotate = screen.value(QLatin1String("rotate")).toInt();
         for (const QJsonValue &other : o.value(QLatin1String("others")).toArray()) {
             const QJsonObject x = other.toObject();
             game.others.append({ x.value(QLatin1String("set")).toString(), x.value(QLatin1String("name")).toString(),

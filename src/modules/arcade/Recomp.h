@@ -9,10 +9,12 @@
 // The Arcade's recomp engines: projects of one author's toolkit
 // (recomp-common), each a program per game, each game's code translated
 // ahead of time to C++ and built into a program of its own for one exact ROM
-// set, with a launcher OSD/OS never starts and its own online service. CPS-2
-// Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only: Capcom's CPS-2 and
-// CPS-1 games) is the first; others of the toolkit (SF3comp, Spelunkomp)
-// come the same way. Each is a row of modules/arcade/recomp-projects.json
+// set, with a launcher OSD/OS never starts and its own online service: CPS-2
+// Recomp (github.com/tmcleroy/cps2recomp: Capcom's CPS-2 and CPS-1 games),
+// SF3comp (github.com/tmcleroy/sf3comp: the CPS-3's Street Fighter III
+// games) and Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on
+// the CV1000, Cave's 68000 board and IGS's PGM), each GPL-3.0-only. Each is
+// a row of modules/arcade/recomp-projects.json
 // (Project), its version and archives' SHA-256 in scripts/engines.env under
 // its own prefix, and the list of the sets it plays (its sets file, made by
 // scripts/make-recomp-sets.py): data, not code. Their programs hold the
@@ -156,11 +158,14 @@ struct Game {
     int players = 2;
     QStringList buttons;
     QStringList display;   // its display features: "widescreen"
-    // The picture and rate its program runs at: the board's 384 x 224 at
-    // 59.637405 Hz.
+    // The picture and rate its program runs at: the board's (a CPS-2's
+    // 384 x 224 at 59.637405 Hz), and its screen's turn where the list says
+    // one (a Cave game's 270); 0 where it doesn't, MAME's figures then
+    // saying it.
     int width = 384;
     int height = 224;
     double refresh = 0;
+    int rotate = 0;
 };
 struct Catalog {
     QString version;
