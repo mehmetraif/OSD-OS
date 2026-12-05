@@ -3664,9 +3664,9 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine, 
     // said, or, before the check has said, where the set's own file is of a
     // kind they don't read.
     const recomp::Verdict *verdict = recompVerdict(project.id, name);
+    const QStringList formats = recompFormats(engine);
     const bool copy = verdict ? verdict->copy
-                              : !project.romFormats.contains(recomp::formatOf(setPath))
-                                    && project.romFormats.contains(QLatin1String("folder"));
+                              : !formats.contains(recomp::formatOf(setPath)) && formats.contains(QLatin1String("folder"));
     if (!copy)
         return startRecomp(name, engine, program, setPath, net);
     const QString copyPath = recomp::copyPath(project, m_dataRoot, name);
@@ -4464,6 +4464,13 @@ QString ArcadeBackend::recompVersion(const RecompEngine &engine) const {
                                 ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
                                 : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
     return version.isEmpty() ? engine.project.version : version;
+}
+
+QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
+    QStringList formats = engine.project.romFormats;
+    if (recompVersion(engine) != engine.project.version)
+        formats.removeAll(QStringLiteral("7z"));
+    return formats;
 }
 
 QString ArcadeBackend::recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred) const {
@@ -6210,8 +6217,12 @@ namespace {
 
 // What the engine's programs read a set as, for its check's file: "" for
 // every kind, which a file without the key says.
-QString recompReads(const recomp::Project &project) {
-    return project.readsEveryFormat() ? QString() : project.romFormats.join(QLatin1Char(','));
+QString recompReads(const QStringList &formats) {
+    for (const QLatin1String kind : { QLatin1String("zip"), QLatin1String("7z"), QLatin1String("folder") }) {
+        if (!formats.contains(kind))
+            return formats.join(QLatin1Char(','));
+    }
+    return QString();
 }
 
 // A check made for the same list and the same kinds read holds.
@@ -6290,10 +6301,15 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
             sets.append({ it.key(), m_gamesFolder + QLatin1Char('/') + it.value() });
     }
     const bool load = !std::exchange(engine.verdictsLoaded, true);
+    // What its programs read as they are installed now: the verdicts made
+    // for other kinds (an engine updated since, which reads .7z sets itself)
+    // don't hold.
+    const QStringList formats = recompFormats(engine);
+    const bool sameFormats = std::exchange(engine.verdictsFormats, formats) == formats;
     engine.checking = true;
     emit recompChanged();
-    QtConcurrent::run([catalog, sets, load, before = engine.verdicts, file = recompCheckFile(engine),
-                       formats = engine.project.romFormats, reads = recompReads(engine.project)]() {
+    QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
+                       file = recompCheckFile(engine), formats, reads = recompReads(formats)]() {
         QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version, reads) : before;
         QHash<QString, recomp::Verdict> verdicts;
         for (const auto &[set, path] : sets) {

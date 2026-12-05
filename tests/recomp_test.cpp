@@ -2362,6 +2362,71 @@ private slots:
         QVERIFY(!QFileInfo::exists(sf3Folder));
     }
 
+    // A download older than the version this OSD/OS pins (its SOURCE.txt's
+    // tag), whose programs may read no .7z (SF3comp before 0.3.0, CPS-2
+    // Recomp before 2.2.0), until its page's Update: a .7z set plays from a
+    // copy all the same, the check kept with the kinds it read. Updated, the
+    // set plays as it is, checked again for what the programs read now.
+    void sevenZipOlderDownload() {
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const recomp::Project project = projectOf(sf3);
+        QVERIFY(project.readsEveryFormat());
+        const QString set = setup.games + QStringLiteral("/tstreet3.7z");
+        writeSet7z(set, streetFiles());
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(project, setup.data.path());
+        writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+        const QString program = recomp::programPath(project, folder, system, QStringLiteral("street"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString source = folder + QStringLiteral("/SOURCE.txt");
+        writeFile(source, "Source for this version (GPL-3.0): https://example.invalid/sf3comp/tree/v0.2.0-beta.2\n");
+        const QString copy = folder + QStringLiteral("/sets/tstreet3");
+        const QString data = folder + QStringLiteral("/user/Test Street III");
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        const QString checkFile = setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json");
+        QJsonObject checked = QJsonDocument::fromJson(contents(checkFile)).object();
+        QCOMPARE(checked.value(QStringLiteral("reads")).toString(), QStringLiteral("zip,folder"));
+        QVERIFY(arcade.recompVerdict(sf3, QStringLiteral("tstreet3"))->copy);
+
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&] {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(QStringLiteral("tstreet3")))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        const QString args = QStringLiteral("args --rom %1 --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen");
+        QVERIFY(play());
+        QCOMPARE(linesOf(log).value(0), args.arg(copy, data));
+        QVERIFY(QFileInfo(copy).isDir());
+
+        // Updated to the version pinned: the .7z as it is, its copy gone.
+        writeFile(source, "Source for this version (GPL-3.0): https://example.invalid/sf3comp/tree/v" + project.version.toUtf8()
+                              + "\n");
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompVerdict(sf3, QStringLiteral("tstreet3"))->copy, 10000);
+        checked = QJsonDocument::fromJson(contents(checkFile)).object();
+        QVERIFY(!checked.contains(QStringLiteral("reads")));
+        QVERIFY(!QFileInfo::exists(copy));
+        QVERIFY(play());
+        QCOMPARE(linesOf(log).value(0), args.arg(set, data));
+    }
+
     // The way back from it: Coin and Start held on a pad (a stand-in node of
     // input_event's) for the hold's time ask its program to close, once,
     // which it does as from its menu's Quit, and the game ends played out;
