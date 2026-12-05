@@ -360,6 +360,8 @@ With Settings → Screen → Rotation turned:
 
 A desktop's monitor is turned in the system's display settings; OSD/OS then lays itself out the same way.
 
+The recomp engines' programs turn only the games made for a monitor on its side, and not every way: **Spelunkomp** turns its vertical games for a monitor turned either way, **CPS-2 Recomp** turns Dimahoo for one Turned Left only, and **SF3comp** turns none. A game they can't turn, a horizontal one with Settings → Screen → Rotation turned among them, plays in MAME or FinalBurn Neo on Auto, which turn every game; with the recomp engine chosen in its options, it stands up on the screen as it is.
+
 ## Game Details
 
 **Game Details**, in a game's options, opens a page of the game. Under its title is a line of what it is: maker, year, players, system, play time, and what [Check ROMs](#check-roms) found missing (`2 Files Missing for MAME`). Its achievements on RetroAchievements follow.
@@ -554,7 +556,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 - A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
 - It reads a set as a zip, a `.7z` or a folder, and its parent's archive beside it, as they are.
 - A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.
-- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept.
+- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept. On a monitor on its side, Auto passes a game to MAME or FinalBurn Neo where its recomp engine can't turn it ([A monitor on its side](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-monitor-on-its-side-tate)).
 - The Arcade screen has a **CPS-2 Recomp** filter, and the original screen a folder, of the games it plays. Menu Filters and Start Filter offer it.
 - Vampire Savior's definitive edition, whose program reads two sets at once, isn't offered.
 

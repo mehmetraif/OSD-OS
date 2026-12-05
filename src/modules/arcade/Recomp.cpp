@@ -208,6 +208,9 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject shape = o.value(QLatin1String("shape")).toObject();
         p.shapeCabinet = stringsOf(shape.value(QLatin1String("cabinet")));
         p.shapeFill = stringsOf(shape.value(QLatin1String("fill")));
+        const QJsonObject turn = o.value(QLatin1String("turn")).toObject();
+        p.turnBoard = stringsOf(turn.value(QLatin1String("board")));
+        p.turnHalf = stringsOf(turn.value(QLatin1String("half")));
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
@@ -438,6 +441,17 @@ QStringList shapeArguments(const Project &project, double game, double screen, c
     const double cabinet = std::abs(std::log(pixel));
     const double whole = std::abs(std::log(screen / game));
     return whole < cabinet ? project.shapeFill : project.shapeCabinet;
+}
+
+std::optional<QStringList> turnArguments(const Project &project, int rotate, int monitor) {
+    if (monitor % 360 == 0)
+        return QStringList();
+    if (rotate % 180 == 0 || monitor % 180 == 0)
+        return std::nullopt;
+    const QStringList &args = (monitor - rotate) % 360 == 0 ? project.turnBoard : project.turnHalf;
+    if (args.isEmpty())
+        return std::nullopt;
+    return args;
 }
 
 QString padInputName(const QString &token) {

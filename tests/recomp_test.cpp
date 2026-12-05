@@ -1094,6 +1094,39 @@ private slots:
         QCOMPARE(recomp::shapeArguments(cave, across, wide, QSize(1920, 1080), true), QStringList());
     }
 
+    // A vertical game on a monitor on its side (the row's "turn"): the
+    // board's picture as it is where the monitor is turned as the game's own
+    // was (a 270's top at the right: Turned Left), turned half round where
+    // it is turned the other way; none where a row has no arguments for the
+    // turn (CPS-2 Recomp's Picture turned has no half turn), a game across
+    // on a turned monitor or a row with none at all (SF3comp's).
+    void pictureTurn() {
+        const recomp::Project cps = cps2();
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const QStringList onItsSide{ "--features", "display_turn=1" };
+        QCOMPARE(cps.turnBoard, onItsSide);
+        QVERIFY(cps.turnHalf.isEmpty());
+        QCOMPARE(cave.turnBoard, QStringList({ "--features", "screen=1" }));
+        QCOMPARE(cave.turnHalf, QStringList({ "--features", "screen=2" }));
+        QVERIFY(sf3.turnBoard.isEmpty() && sf3.turnHalf.isEmpty());
+        const int right = 90, left = 270;
+
+        // A monitor as it is: nothing, whatever the game.
+        QCOMPARE(recomp::turnArguments(cps, 270, 0), std::optional<QStringList>(QStringList()));
+        QCOMPARE(recomp::turnArguments(sf3, 0, 0), std::optional<QStringList>(QStringList()));
+        QCOMPARE(recomp::turnArguments(cave, 270, left), std::optional<QStringList>(cave.turnBoard));
+        QCOMPARE(recomp::turnArguments(cave, 270, right), std::optional<QStringList>(cave.turnHalf));
+        // A 90's top at the left: the board's picture on a monitor turned right.
+        QCOMPARE(recomp::turnArguments(cave, 90, right), std::optional<QStringList>(cave.turnBoard));
+        QCOMPARE(recomp::turnArguments(cave, 90, left), std::optional<QStringList>(cave.turnHalf));
+        QCOMPARE(recomp::turnArguments(cps, 270, left), std::optional<QStringList>(onItsSide));
+        QVERIFY(!recomp::turnArguments(cps, 270, right));
+        QVERIFY(!recomp::turnArguments(cave, 0, left));
+        QVERIFY(!recomp::turnArguments(sf3, 0, right));
+        QVERIFY(!recomp::turnArguments(sf3, 270, left));
+    }
+
 #ifdef OSDOS_MINIZIP
     // A .tar.gz read and unpacked (TarGz): its folders and files, a long
     // name's ././@LongLink, an executable kept so, a link and a name that
@@ -2117,6 +2150,44 @@ private slots:
                  QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
                      .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+
+        // A monitor turned for vertical games (Vertical Games): Spelunkomp's
+        // shooter, a 270, as its board sends the picture on one turned left,
+        // turned half round on one turned right; SF3comp's game, across, as
+        // it is. On a monitor that stays turned (Settings → Screen →
+        // Rotation), the games its programs can't turn pass to MAME on Auto,
+        // and stay with their engine where it is chosen, stood up on the
+        // screen as it is, which the log says.
+        const QString shooterArgs = QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves "
+                                                   "--fullscreen")
+                                        .arg(setup.games, shooterData);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Turned Left"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0), shooterArgs + QStringLiteral(" --features screen=1"));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Turned Right"));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0), shooterArgs + QStringLiteral(" --features screen=2"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Horizontal"));
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("Turned Left")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineChoices(QStringLiteral("tstreet3")).at(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (MAME)"));
+        arcade.setEngine(QStringLiteral("tstreet3"), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] SF3comp can't turn tstreet3 for a monitor Turned Left: its picture stands up on the screen as it is$")));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, streetData));
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("None")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
     }
 
     // A .7z set in SF3comp, whose programs read zips and folders: it plays

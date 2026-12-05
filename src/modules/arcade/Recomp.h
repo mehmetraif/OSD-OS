@@ -9,6 +9,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <optional>
+
 // The Arcade's recomp engines: projects of one author's toolkit
 // (recomp-common), each a program per game, each game's code translated
 // ahead of time to C++ and built into a program of its own for one exact ROM
@@ -96,6 +98,15 @@ struct Project {
     // "--features display_shape=0" and "=2"). None (Spelunkomp's, whose
     // programs have no picture over the whole screen): its programs' own.
     QStringList shapeCabinet, shapeFill;
+    // The arguments that show a game made for a monitor on its side as its
+    // board sends the picture, for a monitor turned the way the game's own
+    // was (the row's "turn": "board"), and turned half round, for one
+    // turned the other way ("half"): CPS-2 Recomp's "--features
+    // display_turn=1" (its Picture turned: On its side), Spelunkomp's
+    // "--features screen=1" and "=2" (its Screen: As the cabinet). None,
+    // and its programs stand such a game's picture up on the screen as it
+    // is, whichever way the monitor is turned (turnArguments()).
+    QStringList turnBoard, turnHalf;
     // Where its programs read which gamepad input does what (the row's
     // "pad"): the file in the game's folder ("settings.ini", recomp-common's
     // [gamepad1] lp = x), and its programs' names for Button 1 to 8, Coin
@@ -205,6 +216,16 @@ QStringList dataFolders(const Project &project, const QString &folder);
 // screen's pixels as square), its programs' own choice standing. `fill`
 // (Emulator Video's Fit to Screen): the whole screen.
 QStringList shapeArguments(const Project &project, double game, double screen, const QSize &mode, bool fill);
+// The arguments (the row's "turn") that stand a game's picture upright on a
+// monitor turned `monitor` degrees clockwise (90: Turned Right, its top on
+// the right as you face it; 270: Turned Left; 0: as it is), for a game
+// whose screen its board turns `rotate` degrees (MAME's ROT270: its
+// picture's top at the right): the board's picture as it is where the
+// monitor is turned as the game's own was, turned half round where it is
+// turned the other way. Nothing for a monitor as it is; std::nullopt
+// where its programs can't: a game of an ordinary monitor on a turned one,
+// or a turn the row has no arguments for.
+std::optional<QStringList> turnArguments(const Project &project, int rotate, int monitor);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file

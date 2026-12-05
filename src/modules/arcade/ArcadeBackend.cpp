@@ -3121,27 +3121,64 @@ double ArcadeBackend::gameAspect(const QString &set) const {
     if (listed > 0)
         return listed;
     const mame::Machine *machine = machineOf(set);
-    const int rotate = machine ? machine->rotate : 0;
+    int rotate = machine ? machine->rotate : 0;
+    // Else a recomp engine's list's (Spelunkomp's CV1000 games, which
+    // FinalBurn Neo hasn't).
+    if (!machine) {
+        if (const recomp::Game *game = recompCatalog(recompFor(set)).gameOf(set))
+            rotate = game->rotate;
+    }
     return rotate == 90 || rotate == 270 ? 3.0 / 4.0 : 4.0 / 3.0;
+}
+
+std::optional<QStringList> ArcadeBackend::recompTurn(const QString &engine, const QString &set) const {
+    const recomp::Project *project = recompProject(engine);
+    const recomp::Game *game = recompCatalog(engine).gameOf(set);
+    if (!project || !game)
+        return std::nullopt;
+    const mame::Machine *machine = machineOf(set);
+    const int rotate = game->rotate ? game->rotate : machine ? machine->rotate : 0;
+    const QString monitor = monitorFor(set);
+    return recomp::turnArguments(*project, rotate, monitor == mame::kTurnedRight  ? 90
+                                                   : monitor == mame::kTurnedLeft ? 270
+                                                                                  : 0);
 }
 
 QString ArcadeBackend::engineOf(const QString &set) const {
     return engineFor(set, fbneoReady(), !mamePath().isEmpty());
 }
 
-QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame) const {
-    const QString chosen = m_engines.value(set).toString();
+QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame,
+                                 const std::optional<QString> &choice) const {
+    const QString chosen = choice ? *choice : m_engines.value(set).toString();
     // A recomp engine for a set it plays, unless MAME or FinalBurn Neo was
     // chosen for it: installed, it plays its sets natively, with their
     // training modes. The one chosen, else the first in the projects' order
     // that plays it. Chosen for a set it no longer plays (taken away, or the
     // set changed), the game goes as Auto would have it.
-    if (chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo")) {
-        if (recompPlays(chosen, set))
-            return chosen;
-        if (const QString first = recompFor(set); !first.isEmpty())
-            return first;
+    const bool recomp = chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo");
+    if (recomp && recompPlays(chosen, set))
+        return chosen;
+    const QString emulator = emulatorFor(set, chosen, fbneoUsable, haveMame);
+    if (recomp) {
+        // On Auto, one whose programs can't stand the game's picture up on
+        // its monitor as it is turned (recompTurn(): a game across on a
+        // monitor that stays turned, a vertical one turned a way they don't
+        // turn it) is passed over while MAME or FinalBurn Neo, which turn
+        // every picture, can play it.
+        const bool emulatorPlays = emulator == QLatin1String("fbneo")
+                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1
+                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1;
+        for (const auto &engine : m_recomps) {
+            const QString &id = engine->project.id;
+            if (recompPlays(id, set) && (!emulatorPlays || recompTurn(id, set)))
+                return id;
+        }
     }
+    return emulator;
+}
+
+QString ArcadeBackend::emulatorFor(const QString &set, const QString &chosen, bool fbneoUsable, bool haveMame) const {
     // One MAME doesn't know, whatever was chosen: without FinalBurn Neo
     // ready, it says what is missing.
     if (fbneoOnly(set))
@@ -3245,26 +3282,17 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
         if (recompPlays(engine->project.id, set))
             recompChoices << choice(engine->project.id, engine->project.name);
     }
-    const QString recompAuto = recompChoices.isEmpty()
-                                   ? QString()
-                                   : QStringLiteral("Auto (%1)").arg(recompChoices.first().toMap().value(QStringLiteral("label")).toString());
-    if (only) {
-        if (recompChoices.isEmpty())
-            return QVariantList{ choice(QStringLiteral("auto"), QStringLiteral("Auto (FinalBurn Neo)")),
-                                 choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) };
-        return QVariantList{ choice(QStringLiteral("auto"), recompAuto),
+    // Auto as it stands: what the game would play in left to it
+    // (engineFor()). MAME with none installed says so, as choosing it has
+    // the game say so too.
+    const bool haveMame = !mamePath().isEmpty();
+    const QString autoLabel = QStringLiteral("Auto (%1)").arg(engineName(engineFor(set, fbneoReady(), haveMame, QString())));
+    if (only)
+        return QVariantList{ choice(QStringLiteral("auto"), autoLabel),
                              choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) }
                + recompChoices;
-    }
-    // Auto as it stands: what the game would play in left to it. MAME with
-    // none installed says so, as choosing it has the game say so too.
     const bool fbneo = fbneoPlays(set);
-    const bool haveMame = !mamePath().isEmpty();
-    const bool autoFbneo = fbneo && (fbneoWanted() || !haveMame);
-    QVariantList choices{ choice(QStringLiteral("auto"),
-                                 !recompAuto.isEmpty() ? recompAuto
-                                 : autoFbneo           ? QStringLiteral("Auto (FinalBurn Neo)")
-                                                       : QStringLiteral("Auto (MAME)")),
+    QVariantList choices{ choice(QStringLiteral("auto"), autoLabel),
                           choice(QStringLiteral("mame"),
                                  haveMame ? QStringLiteral("MAME") : QStringLiteral("MAME (Not Installed)")) };
     if (fbneo)
@@ -3709,10 +3737,23 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // the name it goes by there, a code, an address.
     const QString glass = screenShape();
     const double screen = glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
-    const double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
+    // A monitor on its side (Settings → Screen → Rotation, Vertical Games):
+    // a vertical game's picture as its board sends it, or turned half
+    // round, where its programs can (recompTurn()), lying along the
+    // screen's lines; else, with the engine chosen for the game, its
+    // programs' own, stood up on the screen as it is.
+    const std::optional<QStringList> turn = recompTurn(project.id, name);
+    if (!turn)
+        qWarning("[Arcade] %s can't turn %s for a monitor %s: its picture stands up on the screen as it is",
+                 qPrintable(project.name), qPrintable(name), qPrintable(monitorFor(name)));
+    const QStringList turned = turn.value_or(QStringList());
+    double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
+    if (!turned.isEmpty())
+        shown = 1.0 / shown;
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
                               + QStringList{ QStringLiteral("--fullscreen") };
-    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + net.args;
+    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + turned
+                             + net.args;
 
     ScriptEntry entry;
     entry.path = program;
@@ -3746,14 +3787,15 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     if (game->rotate)
         figures.rotate = game->rotate;
     figures.screens = 1;
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, project.name, figures)) {
+    // (none for a picture its programs don't turn for the monitor)
+    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, figures) : std::nullopt) {
         entry.mode = mode;
         // (the picture's shape in the mode's pixels: a board's lines across
         // a screen's columns)
         entry.modeArgv = start
                          + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay),
                                                   m_fitScreen)
-                         + net.args;
+                         + turned + net.args;
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
     qInfo("[Arcade] %s in %s: %s %s", qPrintable(name), qPrintable(project.name),

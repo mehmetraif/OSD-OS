@@ -18,6 +18,9 @@
         "cabinet": ["--features", "display_shape=0"],
         "fill": ["--features", "display_shape=2"]
       },
+      "turn": {
+        "board": ["--features", "display_turn=1"]
+      },
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
@@ -100,6 +103,10 @@
       "romOption": "--roms",
       "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
       "dataFolders": ["saves"],
+      "turn": {
+        "board": ["--features", "screen=1"],
+        "half": ["--features", "screen=2"]
+      },
       "pad": {
         "settings": "settings.ini",
         "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]
