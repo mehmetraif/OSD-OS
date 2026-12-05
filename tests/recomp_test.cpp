@@ -979,7 +979,7 @@ private slots:
         const QString ini = QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = a\nppp = leftshoulder\n\n"
                                            "[gamepad2]\nlp = y\n");
         recomp::PadWritten written;
-        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, &written);
+        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, {}, &written);
         QCOMPARE(text, QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = x\nppp = leftshoulder\n"
                                       "coin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nmk = b\nmp = y\n"
                                       "start = start\n\n[gamepad2]\nlp = y\n"));
@@ -988,33 +988,56 @@ private slots:
         QCOMPARE(written.value("gamepad1").size(), 8);
         // Again as it is: nothing changes.
         recomp::PadWritten again;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, written, &again), text);
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, {}, written, &again), text);
         QCOMPARE(again, written);
         // Engine's since, Medium kick changed in the game's menu: OSD/OS's
         // lines go, the player's stays.
         text.replace(QStringLiteral("mk = b"), QStringLiteral("mk = rightstick"));
         recomp::PadWritten none;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, written, &none),
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, {}, written, &none),
                  QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nppp = leftshoulder\nmk = rightstick\n\n"
                                 "[gamepad2]\nlp = y\n"));
         QVERIFY(none.isEmpty());
 
+        // Each player's pad by its GUID under [controllers], as SDL writes
+        // it, in lower case: a second pad of the same kind "-2", in the
+        // players' order; a player without a pad not named, nor one past
+        // the fourth.
+        const QString kind = QStringLiteral("03000000aaaa0000bbbb000000010000");
+        const QString other = QStringLiteral("05000000cccc0000dddd000001000000");
+        const QStringList guids{ kind, QString(), kind.toUpper(), other, QStringLiteral("06000000eeee0000ffff000000010000") };
+        recomp::PadWritten seats;
+        text = recomp::withPadButtons(QStringLiteral("[controllers]\n") + other + QStringLiteral(" = none\n"), cps2(), {},
+                                      guids, {}, &seats);
+        QCOMPARE(text, QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 3\n").arg(other, kind));
+        QCOMPARE(seats.keys(), QStringList({ "controllers" }));
+        QCOMPARE(seats.value("controllers").size(), 3);
+        // Player 3's pad gone: OSD/OS's line for it goes; one the player
+        // changed in the game's menu since stays.
+        recomp::PadWritten fewer;
+        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, &fewer),
+                 QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n").arg(other, kind));
+        QCOMPARE(fewer.value("controllers").size(), 2);
+        text.replace(kind + QStringLiteral("-2 = 3"), kind + QStringLiteral("-2 = 2"));
+        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, nullptr),
+                 QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 2\n").arg(other, kind));
+
         // A file without the section, or none at all; Windows' line breaks.
         const QStringList neogeo{ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "", "", "back", "start" };
-        QCOMPARE(recomp::withPadButtons(QString(), cave, { {}, neogeo }, {}, nullptr),
+        QCOMPARE(recomp::withPadButtons(QString(), cave, { {}, neogeo }, {}, {}, nullptr),
                  QStringLiteral("[gamepad2]\nb1 = a\nb2 = b\nb3 = x\nb4 = y\ncoin = back\nstart = start\n"));
-        QCOMPARE(recomp::withPadButtons(QStringLiteral("[features]\r\nscaling = 1\r\n"), cave, { neogeo }, {}, nullptr),
+        QCOMPARE(recomp::withPadButtons(QStringLiteral("[features]\r\nscaling = 1\r\n"), cave, { neogeo }, {}, {}, nullptr),
                  QStringLiteral("[features]\r\nscaling = 1\r\n\r\n[gamepad1]\r\nb1 = a\r\nb2 = b\r\nb3 = x\r\n"
                                 "b4 = y\r\ncoin = back\r\nstart = start\r\n"));
         // A pad without one of them: none.
         QStringList missing = six;
         missing[5].clear();
-        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, nullptr).contains(QStringLiteral("hk = none\n")));
+        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, {}, nullptr).contains(QStringLiteral("hk = none\n")));
         // A row without "pad": the file as it was.
         recomp::Project bare = cps2();
         bare.padSettings.clear();
         bare.padActions.clear();
-        QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, &written), ini);
+        QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, {}, &written), ini);
         QVERIFY(written.isEmpty());
 
         // Written into the game's folder, with what was written beside it;
@@ -1023,12 +1046,12 @@ private slots:
         const QString settings = folder.path() + QStringLiteral("/settings.ini");
         writeFile(settings, "[features]\nwidescreen = 1\n");
         QString error;
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, &error));
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, {}, &error));
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(contents(settings).startsWith("[features]\nwidescreen = 1\n\n[gamepad1]\ncoin = back\n"));
         QVERIFY(contents(settings).contains("\nlp = x\n"));
         QVERIFY(QFileInfo::exists(recomp::padWrittenPath(folder.path())));
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, &error));
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, {}, &error));
         QCOMPARE(contents(settings), QByteArray("[features]\nwidescreen = 1\n\n[gamepad1]\n"));
         QVERIFY(!QFileInfo::exists(recomp::padWrittenPath(folder.path())));
     }

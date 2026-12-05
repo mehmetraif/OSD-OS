@@ -3689,12 +3689,14 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // row by the buttons the list says the game has (a fighter's six where
     // it names none); Engine's leaves the program's own layout, and what
     // OSD/OS wrote before is taken back for it (recomp::writePadButtons()).
+    // And each player's pad, as MAME's mapdevice lines give it
+    // ([controllers] <GUID> = 1).
     const bool many = game->buttons.isEmpty() || game->buttons.size() >= 5;
     QList<QStringList> pads;
     for (const controllers::ArcadeBinds &binds : controllers::playerArcade())
         pads << binds.sdlFor(many);
     QString padError;
-    if (!recomp::writePadButtons(project, data, pads, &padError))
+    if (!recomp::writePadButtons(project, data, pads, controllers::playerGuids(), &padError))
         qWarning("[Arcade] %s: the players' buttons aren't the game's: %s", qPrintable(project.name),
                  qPrintable(padError));
     if (!project.padSettings.isEmpty())

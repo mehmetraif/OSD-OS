@@ -2332,6 +2332,14 @@ void InputManager::publishArcade() {
                 binds.automatic = true;
                 bind(arcadeRowOf(key, true), binds.mameMany, binds.retroarchMany, binds.sdlMany);
             }
+        } else if (gc && controllers::isJammaStick(binds.name)) {
+            // A JAMMA board's stick on Engine's: its buttons 1 to 8 in order
+            // for the recomp engines' programs too, as MAME numbers them,
+            // where a program's own layout, by a pad's buttons' names, would
+            // put them out of order.
+            const controllers::PadShape shape = padShape(gc);
+            for (const QString &token : controllers::arcadeActing(controllers::arcadeDefaultInputs(), shape))
+                binds.sdl << (shape.has(token) ? token : QString());
         }
         players << binds;
     }

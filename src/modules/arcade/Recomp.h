@@ -229,13 +229,19 @@ QString padInputName(const QString &token);
 // settings.ini's text with each player's Game Buttons (players: for each
 // player, controllers::kArcadeInputs tokens, as ArcadeBinds::sdlFor() has
 // them; none for a player without a pad or on Engine's): under
-// [gamepad<n>], the row's action for each = its input, the rest of the file
-// as it was. A line OSD/OS wrote before (before) that it writes no more,
-// still as written, is taken away, the programs' own layout back for it
-// (Engine's chosen since); one the player changed is left. *after: what it
-// wrote now.
+// [gamepad<n>], the row's action for each = its input; and which pad is
+// which player's (guids: each player's pad's SDL GUID, as
+// controllers::playerGuids() has them, "" for none), under recomp-common's
+// [controllers], <GUID> = <n> (the second pad of a kind <GUID>-2, in the
+// players' order), as MAME's mapdevice lines are, so that a program gives
+// each player the pad Settings → Controls → Players does, not the pads in
+// the order it found them; the rest of the file as it was. A line OSD/OS
+// wrote before (before) that it writes no more, still as written, is taken
+// away, the programs' own layout or order back for it (Engine's chosen
+// since, a player's pad changed); one the player changed is left. *after:
+// what it wrote now.
 QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
-                       const PadWritten &before, PadWritten *after);
+                       const QStringList &guids, const PadWritten &before, PadWritten *after);
 // The file beside the game's settings that says what OSD/OS last wrote of
 // its buttons: <folder>/osdos-buttons.json.
 QString padWrittenPath(const QString &folder);
@@ -243,7 +249,7 @@ QString padWrittenPath(const QString &folder);
 // (withPadButtons()), each file written whole and only where it changes;
 // nothing for a row without "pad". False, with why, where one couldn't be.
 bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
-                     QString *error = nullptr);
+                     const QStringList &guids, QString *error = nullptr);
 
 // --- The sets it plays (modules/arcade/recomp-sets.json, made by
 // scripts/make-recomp-sets.py from the release's game.cfg files) ---

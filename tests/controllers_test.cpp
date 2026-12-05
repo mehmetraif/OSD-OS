@@ -2560,6 +2560,14 @@ private slots:
         QCOMPARE(SDL_JoystickGetPlayerIndex(stick2.joystick), 1);
         QCOMPARE(SDL_JoystickGetPlayerIndex(padA.joystick), 2);
         QCOMPARE(SDL_JoystickGetPlayerIndex(padB.joystick), 3);
+        // A JAMMA board's stick on Engine's, as it starts: MAME numbers its
+        // buttons itself, and the recomp engines' programs, which bind by a
+        // button's name, get them 1 to 8 in order too.
+        QTRY_COMPARE(controllers::playerArcade().value(0).sdl,
+                     QStringList({ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "lefttrigger+", "righttrigger+",
+                                   "back", "start" }));
+        QCOMPARE(controllers::playerArcade().value(0).layout, QString("default"));
+        QVERIFY(controllers::playerArcade().value(0).mame.isEmpty());
 
         // Chosen: Pad A for player 1. Auto's player 2 keeps its own stick.
         QSignalSpy changed(&im, &InputManager::playersChanged);
