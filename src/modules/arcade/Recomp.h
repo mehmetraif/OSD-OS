@@ -3,6 +3,7 @@
 #include <QList>
 #include <QPair>
 #include <QSet>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -88,6 +89,12 @@ struct Project {
     // its programs keep nothing between games.
     QStringList dataArgs;
     QStringList dataFolders;
+    // The arguments that tell its programs the picture's shape for a run,
+    // over what their menu keeps (the row's "shape"): the cabinet's 4:3
+    // (3:4 stood up) and the whole screen (CPS-2 Recomp's and SF3comp's
+    // "--features display_shape=0" and "=2"). None (Spelunkomp's, whose
+    // programs have no picture over the whole screen): its programs' own.
+    QStringList shapeCabinet, shapeFill;
     // Whether its programs read a set of every kind (romFormats).
     bool readsEveryFormat() const;
     // From engines.env: the version OSD/OS downloads, and each system's
@@ -178,6 +185,17 @@ QStringList dataArguments(const Project &project, const QString &folder);
 // The folders to make before the game starts: the game's folder and the
 // row's dataFolders in it.
 QStringList dataFolders(const Project &project, const QString &folder);
+// The arguments (the row's "shape") that give a game whose picture is
+// `game` wide to its height its shape on a screen whose glass is `screen`
+// (4:3, 16:9) wide to its height, driven at `mode`: a program draws the
+// cabinet's shape in the mode's pixels as though they were square, which a
+// TV's 720 x 480 (4:3 glass) shows narrower, black at its sides, and the
+// screen's own mode for a game (a board's lines) far narrower. Where they
+// aren't square, the cabinet's or the whole screen's, the one nearer the
+// game's shape on the glass; nothing where they are (`screen` 0: the
+// screen's pixels as square), its programs' own choice standing. `fill`
+// (Emulator Video's Fit to Screen): the whole screen.
+QStringList shapeArguments(const Project &project, double game, double screen, const QSize &mode, bool fill);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file

@@ -562,7 +562,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 - The game starts full screen. Insert a coin in the game with COIN, or set Free play in its menu: credits bought on the Arcade screen and **Play Mode** don't reach it.
 - **Coin and Start together** open its menu: its training mode, every option, and **Quit game**. On Linux, the OSD/OS image too, **hold** them **for two seconds** to come back to the Arcade; on Windows, macOS and the BSDs, choose **Quit game** there. **Esc** on a keyboard opens its menu too.
-- Its menu's Display page draws the picture: **Emulator Video**, **Game Picture** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
+- Its menu's Display page draws the picture, and its **Picture shape** is set for each game from **Screen Shape** and **Game Picture**. On a screen whose pixels aren't square (a TV's 720 x 480 over composite), OSD/OS sets it to **Fill**, which the TV shows 4:3: the game drawn 4:3 there would look narrower, black at its sides. **Fit to Screen** sets **Fill** on any screen. With square pixels the menu's own choice stands. The rest of **Emulator Video** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
 - On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
 - Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
 - **Online Play** and **LAN Play** play its games in its own program: its matches are listed in **Online Games** and **LAN Games** with its mark, **Join by Code** joins one hosted out of its lobby, and **Host Online Game** and **Host LAN Game** host one ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
@@ -579,7 +579,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Its five sets are the CPS-3's no-CD sets: `sfiiin` (New Generation), `sfiii2n` (2nd Impact), `sfiii3nr1` and `sfiii3n` (3rd Strike, 990512 and 990608) and `sfiii4n` (3rd Strike's 4rd Arrange Edition). Each needs its parent's zip beside it (`sfiii`, `sfiii2`, `sfiii3`).
 - The version OSD/OS pins reads a set's zip or folder, but no `.7z`. A `.7z` set plays all the same: the first time it is played, OSD/OS unpacks its files into a folder of `arcade/sf3comp/sets` and gives SF3comp that folder. The loading screen says so meanwhile, which takes a moment. The copy is used from then on and made again only when the set changes. It goes once its set has left the games folder, and **Remove** takes them all away.
 - 3rd Strike uses New Generation's and 2nd Impact's sets, where it finds them beside its own, for its definitive version's stages. Played from a copy, it finds only their copies there. Keep 3rd Strike as a zip beside their zips to have those stages.
-- [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.60 Hz.
+- [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.60 Hz. Its **Picture shape** is set as CPS-2 Recomp's is.
 - The version OSD/OS pins is one of its pre-releases (`0.2.0-beta.2`), and newer pre-releases are taken as releases would be.
 
 ## Spelunkomp
@@ -590,6 +590,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Each version of a game is a set and a program of its own (DoDonPachi Dai-Fukkatsu 1.0 and 1.5, Mushihimesama Futari 1.0 and 1.5...), 33 in all. A clone's set needs its parent's zip beside it, and DoDonPachi II's the PGM BIOS, `pgm.zip`. DoDonPachi Dai-Ou-Jou Blue Label (`ddpdojblue`), a set MAME doesn't know, isn't listed.
 - Most of its games are vertical, so [a game's own video mode](#a-games-own-video-mode) is for its horizontal ones (Akai Katana, Deathsmiles, Deathsmiles MegaBlack Label): the CV1000's 240 lines at 60.02 Hz.
 - Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next.
+- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
 - The version OSD/OS pins is one of its pre-releases (`0.7.0-beta.1`), and newer pre-releases are taken as releases would be.
 
 ## Playing together
