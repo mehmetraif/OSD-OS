@@ -183,7 +183,7 @@ On a CRT, move each side to where the tube's edge cuts the picture off.
 Three settings hide games from every filter and list, on both screens. Favorites and Recently Played keep the hidden games.
 
 - **Hide Bootlegs** hides the sets marked as a bootleg or a hack, in the parentheses of the name (`Galaga (bootleg)`) or as the maker.
-- **Hide Incomplete Games** hides the games [Check ROMs](#check-roms) found files missing of for every engine that knows them.
+- **Hide Incomplete Games** hides the games [Check ROMs](#check-roms) found files missing of for every engine that knows them. A game a recomp engine plays, whose own check its set passed, stays.
 - **Regions** hides the sets of the regions turned off: World, USA, Europe, Asia, Japan, Korea, China, Hong Kong, Taiwan, Hispanic, Brazil, Oceania and Others.
 
 A set's region is the one in the parentheses of its name: `Street Fighter Alpha 3 (Euro 980904)`.
@@ -359,6 +359,8 @@ With Settings → Screen → Rotation turned:
 - The controls stay as they are.
 
 A desktop's monitor is turned in the system's display settings; OSD/OS then lays itself out the same way.
+
+The recomp engines' programs turn only the games made for a monitor on its side, and not every way: **Spelunkomp** turns its vertical games for a monitor turned either way, **CPS-2 Recomp** turns Dimahoo for one Turned Left only, and **SF3comp** turns none. A game they can't turn, a horizontal one with Settings → Screen → Rotation turned among them, plays in MAME or FinalBurn Neo on Auto, which turn every game; with the recomp engine chosen in its options, it stands up on the screen as it is.
 
 ## Game Details
 
@@ -552,9 +554,9 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 - Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them.
 - A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
-- The version OSD/OS pins reads a set's zip or folder, but no `.7z`. A `.7z` set plays all the same: the first time it is played, OSD/OS unpacks its files (and those it needs from its parent's archive) into a folder of `arcade/cps2recomp/sets` and gives CPS-2 Recomp that folder. The loading screen says so meanwhile, which takes a moment. The copy is used from then on and made again only when the set changes. It goes once its set has left the games folder, and **Remove** takes them all away.
+- It reads a set as a zip, a `.7z` or a folder, and its parent's archive beside it, as they are.
 - A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.
-- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept.
+- **Engine**, in a game's options, offers **CPS-2 Recomp** beside MAME and FinalBurn Neo for the sets it plays, and Auto reads `Auto (CPS-2 Recomp)`. MAME or FinalBurn Neo chosen is kept. On a monitor on its side, Auto passes a game to MAME or FinalBurn Neo where its recomp engine can't turn it ([A monitor on its side](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-monitor-on-its-side-tate)).
 - The Arcade screen has a **CPS-2 Recomp** filter, and the original screen a folder, of the games it plays. Menu Filters and Start Filter offer it.
 - Vampire Savior's definitive edition, whose program reads two sets at once, isn't offered.
 
@@ -562,7 +564,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 - The game starts full screen. Insert a coin in the game with COIN, or set Free play in its menu: credits bought on the Arcade screen and **Play Mode** don't reach it.
 - **Coin and Start together** open its menu: its training mode, every option, and **Quit game**. On Linux, the OSD/OS image too, **hold** them **for two seconds** to come back to the Arcade; on Windows, macOS and the BSDs, choose **Quit game** there. **Esc** on a keyboard opens its menu too.
-- Each player's [Game Buttons](https://github.com/mehmetraif/OSD-OS/wiki/Controls#game-buttons) reach it: as a game starts, OSD/OS writes the player's Buttons 1 to 6, Coin and Start into the game's settings as its gamepad's punches and kicks (light, medium, heavy), coin and start. Auto plays a game of up to four buttons as Neo Geo 4 and any other as Fighting 6, as in MAME. With **Engine's**, its own layout stands, and what its menu's Controllers page sets. With several pads, it gives the first pad to player 1, the second to player 2, and so on, unless its Controllers page says otherwise.
+- Each player's [Game Buttons](https://github.com/mehmetraif/OSD-OS/wiki/Controls#game-buttons) reach it: as a game starts, OSD/OS writes the player's Buttons 1 to 6, Coin and Start into the game's settings as its gamepad's punches and kicks (light, medium, heavy), coin and start. Auto plays a game of up to four buttons as Neo Geo 4 and any other as Fighting 6, as in MAME. With **Engine's**, its own layout stands, and what its menu's Controllers page sets; a JAMMA board's stick gets its buttons 1 to 8 in order, as in MAME. A button on the right stick (an N64 pad's C buttons) is none there: the programs bind buttons and triggers only. Each player gets the pad [Settings → Controls → Players](https://github.com/mehmetraif/OSD-OS/wiki/Controls) gives them, written into the game's Controllers settings; a pad that is no player's goes to the first player without one.
 - Its menu's Display page draws the picture, and its **Picture shape** is set for each game from **Screen Shape** and **Game Picture**. On a screen whose pixels aren't square (a TV's 720 x 480 over composite), OSD/OS sets it to **Fill**, which the TV shows 4:3: the game drawn 4:3 there would look narrower, black at its sides. **Fit to Screen** sets **Fill** on any screen. With square pixels the menu's own choice stands. The rest of **Emulator Video** and **Show Stats** don't reach it. [A game's own video mode](#a-games-own-video-mode) does: the board's 224 lines at 59.64 Hz.
 - On a Raspberry Pi's console, with no desktop, it draws through the SDL 3 that comes with the OSD/OS image and the Raspberry Pi tarball.
 - Each game keeps its settings, the board's memory (its high scores and the board's own settings), its save states and its screenshots in `arcade/cps2recomp/user/<the game's name>`, the folder its own launcher uses, so they last from one game to the next. The High Scores module doesn't read those scores.
@@ -570,7 +572,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 ### On FreeBSD and OpenBSD
 
-CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, more slowly than the release programs do elsewhere, and without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
+CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
 
 ## SF3comp
 
@@ -578,10 +580,10 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 - It has releases for Linux on a PC (x86_64), 64-bit Windows and macOS: **Settings → Arcade → SF3comp → Download**, some 200 MB, into `arcade/sf3comp`. There is none for Linux on arm64, so the row is dimmed on a Raspberry Pi, and on FreeBSD and OpenBSD.
 - Its five sets are the CPS-3's no-CD sets: `sfiiin` (New Generation), `sfiii2n` (2nd Impact), `sfiii3nr1` and `sfiii3n` (3rd Strike, 990512 and 990608) and `sfiii4n` (3rd Strike's 4rd Arrange Edition). Each needs its parent's zip beside it (`sfiii`, `sfiii2`, `sfiii3`).
-- The version OSD/OS pins reads a set's zip or folder, but no `.7z`. A `.7z` set plays all the same: the first time it is played, OSD/OS unpacks its files into a folder of `arcade/sf3comp/sets` and gives SF3comp that folder. The loading screen says so meanwhile, which takes a moment. The copy is used from then on and made again only when the set changes. It goes once its set has left the games folder, and **Remove** takes them all away.
-- 3rd Strike uses New Generation's and 2nd Impact's sets, where it finds them beside its own, for its definitive version's stages. Played from a copy, it finds only their copies there. Keep 3rd Strike as a zip beside their zips to have those stages.
+- It reads a set as a zip, a `.7z` or a folder, as it is.
+- 3rd Strike uses New Generation's and 2nd Impact's sets, where it finds them beside its own, for its definitive version's stages.
 - [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.60 Hz. Its **Picture shape** and its buttons are set as CPS-2 Recomp's are.
-- The version OSD/OS pins is one of its pre-releases (`0.2.0-beta.2`), and newer pre-releases are taken as releases would be.
+- The version OSD/OS pins is one of its pre-releases (`0.3.0-beta.1`), and newer pre-releases are taken as releases would be.
 
 ## Spelunkomp
 
@@ -593,7 +595,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next.
 - Each player's Game Buttons reach it as they reach CPS-2 Recomp: Buttons 1 to 4, Coin and Start. Its training tools stay where its menu puts them (rewind on the left trigger, the practice point on the shoulders), so a layout with a button there (Fighting 6's Button 3 on the right shoulder) works that tool too while training mode has it on.
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
-- The version OSD/OS pins is one of its pre-releases (`0.7.0-beta.1`), and newer pre-releases are taken as releases would be.
+- The version OSD/OS pins is one of its pre-releases (`0.8.0-beta.1`), and newer pre-releases are taken as releases would be.
 
 ## Playing together
 
@@ -758,8 +760,8 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/badges/` | The achievements' badges, when the games folder's `snap` can't be written |
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
-| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences, `user/` with each game's settings and saves, and `sets/` with the files of the `.7z` sets it has played. Remove takes it all away |
-| `arcade/sf3comp/`, `arcade/spelunkomp/` | [SF3comp](#sf3comp) and [Spelunkomp](#spelunkomp), once downloaded, as CPS-2 Recomp's; SF3comp's `sets/`, as CPS-2 Recomp's, holds the files of the `.7z` sets it has played. Remove takes each away |
+| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences and `user/` with each game's settings and saves. Remove takes it all away |
+| `arcade/sf3comp/`, `arcade/spelunkomp/` | [SF3comp](#sf3comp) and [Spelunkomp](#spelunkomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |

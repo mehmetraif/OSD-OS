@@ -30,8 +30,14 @@
 #   packages are present.
 # CMake is asked for each by name, and the build stops after it when one is
 # missing (SDL itself would build without it). SDL loads each of those
-# libraries when it first needs it, so the library itself needs only the C
-# library's at start: the build is held to that list as well.
+# libraries when it first needs it, but for KMS/DRM's: libdrm and GBM are
+# linked in, so that the library reaches them through the dynamic linker,
+# where osdos_keepmode.so (src/modetest/KeepMode.c), preloaded into a game
+# OSD/OS has set its own mode for, comes between and shows SDL that mode as
+# the connector's only one. Opened by SDL itself, libdrm would answer SDL
+# directly, with the connector's own list, and SDL would set the preferred
+# mode of it at the game's first frame. So the library needs the C
+# library's, libdrm's and GBM's at start, and the build is held to that list.
 #
 # The licences file is SDL's (the zlib License), then those of the code built
 # into it from its source under licences of their own.
@@ -90,7 +96,7 @@ cmake -S "$src" -B "$build" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib \
     -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
     -DSDL_DEPS_SHARED=ON -DSDL_RPATH=OFF \
-    -DSDL_KMSDRM=ON -DSDL_OPENGLES=ON -DSDL_VULKAN=ON -DSDL_GPU=ON \
+    -DSDL_KMSDRM=ON -DSDL_KMSDRM_SHARED=OFF -DSDL_OPENGLES=ON -DSDL_VULKAN=ON -DSDL_GPU=ON \
     -DSDL_RENDER_VULKAN=ON -DSDL_RENDER_GPU=ON \
     -DSDL_LIBUDEV=ON -DSDL_HIDAPI=ON \
     -DSDL_ALSA=ON -DSDL_PIPEWIRE=ON
@@ -219,12 +225,13 @@ for wanted in video:kmsdrm video:offscreen gpu:vulkan render:opengles2 render:vu
     has "${wanted%%:*}" "${wanted#*:}" || { echo "the library built has no ${wanted#*:} among its ${wanted%%:*} drivers" >&2; exit 1; }
 done
 
-# The libraries it needs at start: the C library's alone, whose names are the
-# same on the runner (Ubuntu) and the image (Debian). The rest SDL opens
-# itself when a driver needs it (libdrm, libgbm, libEGL, libvulkan, libudev,
+# The libraries it needs at start: the C library's, libdrm's and GBM's (for
+# the keep-mode library, above), whose names are the same on the runner
+# (Ubuntu) and the image (Debian), which has both with Mesa. The rest SDL
+# opens itself when a driver needs it (libEGL, libvulkan, libudev,
 # libasound, PipeWire's, X11's, Wayland's...).
 allowed=" ld-linux-aarch64.so.1 ld-linux-x86-64.so.2 ld-linux-armhf.so.3 libc.so.6 libm.so.6
- libdl.so.2 libpthread.so.0 librt.so.1 "
+ libdl.so.2 libpthread.so.0 librt.so.1 libdrm.so.2 libgbm.so.1 "
 other=""
 for needed in $(readelf -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
     case "$allowed" in

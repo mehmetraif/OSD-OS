@@ -707,6 +707,16 @@ void ArcadeBackend::onSettingChanged(const QString &moduleId, const QString &key
                                      const QVariant &value) {
     if (moduleId != kModuleId)
         return;
+    // One entry of a setting kept as a map, by its dotted key ("regions.
+    // japan"), as a pasted OSD/OS Setup and a dotted save tell it: the whole
+    // map read again, an entry gone going too.
+    static const QStringList kMaps = { QStringLiteral("regions"), QStringLiteral("menu_filters"),
+                                       QStringLiteral("difficulties"), QStringLiteral("monitors"),
+                                       QStringLiteral("engines") };
+    if (const QString map = key.section(QLatin1Char('.'), 0, 0); map != key && kMaps.contains(map) && m_appCore) {
+        applySetting(map, m_appCore->get_setting(kModuleId, map));
+        return;
+    }
     applySetting(key, value);
     // Start Filter offers Online Games and RetroArch Lobby while Online Play
     // is on, and LAN Games while LAN Play is: its choices again, for the
@@ -1634,8 +1644,9 @@ bool ArcadeBackend::isGame(const QString &set) const {
     if (!machine->isGame() || (m_hideBootlegs && mame::isBootlegOrHack(*machine)))
         return false;
     // Hide Incomplete Games: those Check ROMs found files missing of for
-    // every engine that knows them.
-    if (m_hideIncomplete && romsIncomplete(set))
+    // every engine that knows them, but a recomp engine that plays them
+    // (its own check passed).
+    if (m_hideIncomplete && romsIncomplete(set) && recompFor(set).isEmpty())
         return false;
     // Regions: a set of several ("(Japan / World)") goes once they all are
     // off, one whose name gives none never.
@@ -2287,7 +2298,8 @@ QString ArcadeBackend::romsDetail(const QString &set) const {
         return missing.isEmpty() ? QStringLiteral("Files") : missing.size() == 1 ? QStringLiteral("1 File")
                                                                                  : QStringLiteral("%1 Files").arg(missing.size());
     };
-    if (romsIncomplete(set)) {
+    // (a recomp engine's game: missing for MAME, which it doesn't need)
+    if (romsIncomplete(set) && recompFor(set).isEmpty()) {
         const QStringList missing = mame == -1 ? state->mameMissing : state->fbneoMissing;
         return files(missing) + QStringLiteral(" Missing");
     }
@@ -2846,9 +2858,11 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     // where MAME draws through KMS (mameVsync()).
     if (mameVsync())
         args << QStringLiteral("-waitvsync");
-    // A screen too big or too slow for a game: 1920x1080 at 60 Hz.
+    // A screen too big or too slow for a game: 1920x1080 at 60 Hz, which
+    // MAME switches the screen to in full screen only with -switchres (else
+    // it draws on the mode the screen is on).
     if (const std::optional<libretro::GameMode> mode = gameMode())
-        args << QStringLiteral("-resolution")
+        args << QStringLiteral("-switchres") << QStringLiteral("-resolution")
              << QStringLiteral("%1x%2@%3").arg(mode->size.width()).arg(mode->size.height()).arg(mode->refresh);
     // Emulator Video: the screen's shape, and the game's lines whole.
     const qsizetype screenAt = args.size();
@@ -3121,27 +3135,64 @@ double ArcadeBackend::gameAspect(const QString &set) const {
     if (listed > 0)
         return listed;
     const mame::Machine *machine = machineOf(set);
-    const int rotate = machine ? machine->rotate : 0;
+    int rotate = machine ? machine->rotate : 0;
+    // Else a recomp engine's list's (Spelunkomp's CV1000 games, which
+    // FinalBurn Neo hasn't).
+    if (!machine) {
+        if (const recomp::Game *game = recompCatalog(recompFor(set)).gameOf(set))
+            rotate = game->rotate;
+    }
     return rotate == 90 || rotate == 270 ? 3.0 / 4.0 : 4.0 / 3.0;
+}
+
+std::optional<QStringList> ArcadeBackend::recompTurn(const QString &engine, const QString &set) const {
+    const recomp::Project *project = recompProject(engine);
+    const recomp::Game *game = recompCatalog(engine).gameOf(set);
+    if (!project || !game)
+        return std::nullopt;
+    const mame::Machine *machine = machineOf(set);
+    const int rotate = game->rotate ? game->rotate : machine ? machine->rotate : 0;
+    const QString monitor = monitorFor(set);
+    return recomp::turnArguments(*project, rotate, monitor == mame::kTurnedRight  ? 90
+                                                   : monitor == mame::kTurnedLeft ? 270
+                                                                                  : 0);
 }
 
 QString ArcadeBackend::engineOf(const QString &set) const {
     return engineFor(set, fbneoReady(), !mamePath().isEmpty());
 }
 
-QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame) const {
-    const QString chosen = m_engines.value(set).toString();
+QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame,
+                                 const std::optional<QString> &choice) const {
+    const QString chosen = choice ? *choice : m_engines.value(set).toString();
     // A recomp engine for a set it plays, unless MAME or FinalBurn Neo was
     // chosen for it: installed, it plays its sets natively, with their
     // training modes. The one chosen, else the first in the projects' order
     // that plays it. Chosen for a set it no longer plays (taken away, or the
     // set changed), the game goes as Auto would have it.
-    if (chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo")) {
-        if (recompPlays(chosen, set))
-            return chosen;
-        if (const QString first = recompFor(set); !first.isEmpty())
-            return first;
+    const bool recomp = chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo");
+    if (recomp && recompPlays(chosen, set))
+        return chosen;
+    const QString emulator = emulatorFor(set, chosen, fbneoUsable, haveMame);
+    if (recomp) {
+        // On Auto, one whose programs can't stand the game's picture up on
+        // its monitor as it is turned (recompTurn(): a game across on a
+        // monitor that stays turned, a vertical one turned a way they don't
+        // turn it) is passed over while MAME or FinalBurn Neo, which turn
+        // every picture, can play it.
+        const bool emulatorPlays = emulator == QLatin1String("fbneo")
+                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1
+                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1;
+        for (const auto &engine : m_recomps) {
+            const QString &id = engine->project.id;
+            if (recompPlays(id, set) && (!emulatorPlays || recompTurn(id, set)))
+                return id;
+        }
     }
+    return emulator;
+}
+
+QString ArcadeBackend::emulatorFor(const QString &set, const QString &chosen, bool fbneoUsable, bool haveMame) const {
     // One MAME doesn't know, whatever was chosen: without FinalBurn Neo
     // ready, it says what is missing.
     if (fbneoOnly(set))
@@ -3245,26 +3296,17 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
         if (recompPlays(engine->project.id, set))
             recompChoices << choice(engine->project.id, engine->project.name);
     }
-    const QString recompAuto = recompChoices.isEmpty()
-                                   ? QString()
-                                   : QStringLiteral("Auto (%1)").arg(recompChoices.first().toMap().value(QStringLiteral("label")).toString());
-    if (only) {
-        if (recompChoices.isEmpty())
-            return QVariantList{ choice(QStringLiteral("auto"), QStringLiteral("Auto (FinalBurn Neo)")),
-                                 choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) };
-        return QVariantList{ choice(QStringLiteral("auto"), recompAuto),
+    // Auto as it stands: what the game would play in left to it
+    // (engineFor()). MAME with none installed says so, as choosing it has
+    // the game say so too.
+    const bool haveMame = !mamePath().isEmpty();
+    const QString autoLabel = QStringLiteral("Auto (%1)").arg(engineName(engineFor(set, fbneoReady(), haveMame, QString())));
+    if (only)
+        return QVariantList{ choice(QStringLiteral("auto"), autoLabel),
                              choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) }
                + recompChoices;
-    }
-    // Auto as it stands: what the game would play in left to it. MAME with
-    // none installed says so, as choosing it has the game say so too.
     const bool fbneo = fbneoPlays(set);
-    const bool haveMame = !mamePath().isEmpty();
-    const bool autoFbneo = fbneo && (fbneoWanted() || !haveMame);
-    QVariantList choices{ choice(QStringLiteral("auto"),
-                                 !recompAuto.isEmpty() ? recompAuto
-                                 : autoFbneo           ? QStringLiteral("Auto (FinalBurn Neo)")
-                                                       : QStringLiteral("Auto (MAME)")),
+    QVariantList choices{ choice(QStringLiteral("auto"), autoLabel),
                           choice(QStringLiteral("mame"),
                                  haveMame ? QStringLiteral("MAME") : QStringLiteral("MAME (Not Installed)")) };
     if (fbneo)
@@ -3689,12 +3731,14 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // row by the buttons the list says the game has (a fighter's six where
     // it names none); Engine's leaves the program's own layout, and what
     // OSD/OS wrote before is taken back for it (recomp::writePadButtons()).
+    // And each player's pad, as MAME's mapdevice lines give it
+    // ([controllers] <GUID> = 1).
     const bool many = game->buttons.isEmpty() || game->buttons.size() >= 5;
     QList<QStringList> pads;
     for (const controllers::ArcadeBinds &binds : controllers::playerArcade())
         pads << binds.sdlFor(many);
     QString padError;
-    if (!recomp::writePadButtons(project, data, pads, &padError))
+    if (!recomp::writePadButtons(project, data, pads, controllers::playerGuids(), &padError))
         qWarning("[Arcade] %s: the players' buttons aren't the game's: %s", qPrintable(project.name),
                  qPrintable(padError));
     if (!project.padSettings.isEmpty())
@@ -3707,10 +3751,23 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // the name it goes by there, a code, an address.
     const QString glass = screenShape();
     const double screen = glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
-    const double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
+    // A monitor on its side (Settings → Screen → Rotation, Vertical Games):
+    // a vertical game's picture as its board sends it, or turned half
+    // round, where its programs can (recompTurn()), lying along the
+    // screen's lines; else, with the engine chosen for the game, its
+    // programs' own, stood up on the screen as it is.
+    const std::optional<QStringList> turn = recompTurn(project.id, name);
+    if (!turn)
+        qWarning("[Arcade] %s can't turn %s for a monitor %s: its picture stands up on the screen as it is",
+                 qPrintable(project.name), qPrintable(name), qPrintable(monitorFor(name)));
+    const QStringList turned = turn.value_or(QStringList());
+    double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
+    if (!turned.isEmpty())
+        shown = 1.0 / shown;
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
                               + QStringList{ QStringLiteral("--fullscreen") };
-    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + net.args;
+    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + turned
+                             + net.args;
 
     ScriptEntry entry;
     entry.path = program;
@@ -3731,6 +3788,11 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
     entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    // Without a sound card that can play now, the game in silence, as MAME
+    // is given -sound none and RetroArch no sound: SDL's dummy driver,
+    // rather than its programs' SDL left to open a card that can't play.
+    if (!AudioOutput::hasPlaybackCard())
+        entry.environment << qMakePair(QStringLiteral("SDL_AUDIO_DRIVER"), QStringLiteral("dummy"));
     entry.nice = GameSystem::emulatorNice();
     // Emulator Video → Game's Own Mode: the screen on the board's lines and
     // rate (its program's, as its list of sets says: 224 at 59.637 Hz on a
@@ -3744,14 +3806,15 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     if (game->rotate)
         figures.rotate = game->rotate;
     figures.screens = 1;
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, project.name, figures)) {
+    // (none for a picture its programs don't turn for the monitor)
+    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, figures) : std::nullopt) {
         entry.mode = mode;
         // (the picture's shape in the mode's pixels: a board's lines across
         // a screen's columns)
         entry.modeArgv = start
                          + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay),
                                                   m_fitScreen)
-                         + net.args;
+                         + turned + net.args;
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
     qInfo("[Arcade] %s in %s: %s %s", qPrintable(name), qPrintable(project.name),
@@ -3772,7 +3835,8 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     m_playingNetplay = libretro::Launch::Netplay::None;
     m_playingRecompNet = net.way;
     m_playClock.start();
-    m_gameSystem->started(false);
+    // (over the network: the Pi's Wi-Fi watched during it, as for RetroArch)
+    m_gameSystem->started(net.way.has_value());
     // Hosted on the local network: said there while it runs, for LAN Games
     // on the other machines, as its program says nothing of it. The game is
     // hosted all the same where it can't be (LanRooms::startAnnouncing()).
@@ -4052,16 +4116,23 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         // RetroArch would pause it ("Setting not allowed:
         // fbneo-allow-patched-romsets=enabled"). The core's options are given
         // the value hardcore wants, the rest kept, and written only when that
-        // changes them. (Over the network the options it reads have it.)
-        const QString options = libretro::coreOptionsPath(launch.configDir);
-        QFile file(options);
-        const QString before = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-        // Closed before it is replaced: Windows renames no file over one
-        // still open (QSaveFile's commit), and the game would not start.
-        file.close();
-        const QString after = libretro::withHardcoreOptions(before);
-        if (after != before)
-            written = QDir().mkpath(QFileInfo(options).path()) && writeFileAtomically(options, after.toUtf8(), kOwnerOnly);
+        // changes them: the core's, and the game's own and its folder's,
+        // which RetroArch reads over it, where the user saved some from its
+        // menu. (Over the network the options it reads have it.)
+        const QString core = libretro::coreOptionsPath(launch.configDir);
+        for (const QString &options : QStringList{core} + libretro::ownOptionsPaths(launch.configDir, launch.content)) {
+            QFile file(options);
+            if (options != core && !file.exists())
+                continue;
+            const QString before = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+            // Closed before it is replaced: Windows renames no file over one
+            // still open (QSaveFile's commit), and the game would not start.
+            file.close();
+            const QString after = libretro::withHardcoreOptions(before);
+            if (after != before)
+                written = written && QDir().mkpath(QFileInfo(options).path())
+                          && writeFileAtomically(options, after.toUtf8(), kOwnerOnly);
+        }
     }
     if (!written || !writeFileAnew(launch.config, libretro::configText(launch).toUtf8(), kOwnerOnly)) {
         m_lastError = QStringLiteral("RetroArch's settings could not be written");

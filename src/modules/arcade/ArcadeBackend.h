@@ -339,8 +339,10 @@ public:
     // The engine a game plays in: a recomp project's id ("cps2recomp", CPS-2
     // Recomp) for a set it plays (recompPlays(): installed, one of its sets,
     // its check passed), the one chosen in its options, else the first in
-    // the projects' order that plays it (Auto: recompFor()), unless MAME or
-    // FinalBurn Neo was chosen; "fbneo", RetroArch with the
+    // the projects' order that plays it (Auto: recompFor()) and can stand
+    // its picture up on the monitor as it is turned (recompTurn(); one that
+    // can't is passed over while MAME or FinalBurn Neo can play it), unless
+    // MAME or FinalBurn Neo was chosen; "fbneo", RetroArch with the
     // FinalBurn Neo core, for a set FinalBurn Neo has, chosen in its options,
     // or by itself (Auto) while Online High Scores, Online Play or LAN Play
     // is on, which only it has, or with no MAME, and always for one MAME
@@ -1243,7 +1245,8 @@ private:
     // monitor that stays turned; "" for Horizontal.
     QString screenMonitor() const;
     // A game's shape on the glass, its width over its height: FinalBurn
-    // Neo's list's, else 3:4 for a vertical one (machineOf()), else 4:3.
+    // Neo's list's, else 3:4 for a vertical one (machineOf(), else the
+    // list of the recomp engine that plays it), else 4:3.
     double gameAspect(const QString &set) const;
     // A game started in RetroArch with FinalBurn Neo, the checks play() makes
     // of every game made: alone, hosted online or joining a room. Online,
@@ -1434,8 +1437,19 @@ private:
     // fbneoPlays() but for FinalBurn Neo being ready, asked once for many.
     bool fbneoHas(const QString &set) const;
     // engineOf() with FinalBurn Neo's being ready and MAME's being there
-    // asked once for many.
-    QString engineFor(const QString &set, bool fbneoUsable, bool haveMame) const;
+    // asked once for many; with `choice`, as though it were the game's
+    // choice of engine ("" for Auto).
+    QString engineFor(const QString &set, bool fbneoUsable, bool haveMame,
+                      const std::optional<QString> &choice = std::nullopt) const;
+    // MAME or FinalBurn Neo, whichever plays the game where no recomp
+    // engine does (engineFor()'s rest, `chosen` its choice in the game's
+    // options).
+    QString emulatorFor(const QString &set, const QString &chosen, bool fbneoUsable, bool haveMame) const;
+    // The arguments that stand the game's picture upright on its monitor
+    // (monitorFor()) in a recomp engine's programs, by its list's turn, else
+    // MAME's (recomp::turnArguments()): none for a monitor as it is;
+    // std::nullopt where they can't.
+    std::optional<QStringList> recompTurn(const QString &engine, const QString &set) const;
     // A setting only FinalBurn Neo serves is on (Online High Scores, Online
     // Play, LAN Play): Auto then plays a game it has in it.
     bool fbneoWanted() const { return m_achievements || m_onlinePlay || m_lanPlay; }

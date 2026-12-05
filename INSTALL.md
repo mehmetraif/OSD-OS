@@ -458,6 +458,14 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
   Remove-NetQosPolicy -Name OSDOS-LAN -Confirm:$false
   ```
 
+  The recomp engines' LAN games (CPS-2 Recomp, SF3comp, Spelunkomp) are a program per game, so their policy goes by the port alone, UDP 7845, whichever program sends:
+
+  ```powershell
+  New-NetQosPolicy -Name OSDOS-LAN-RECOMP -IPProtocolMatchCondition UDP -IPPortMatchCondition 7845 -DSCPAction 32 -NetworkProfile All
+  ```
+
+  `Remove-NetQosPolicy -Name OSDOS-LAN-RECOMP -Confirm:$false` removes it.
+
 - It matters where the PC's packets reach a Pi over Wi-Fi, most when the PC hosts in **Smooth** ([Online and LAN Play → Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)). Some routers clear the mark. To see whether yours keeps it, on a Pi joined to the PC's game (with `tcpdump`: `sudo apt install tcpdump`), with the PC's address:
 
   ```sh

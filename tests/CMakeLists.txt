@@ -522,7 +522,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # to nft where it is here and root.
     add_test(NAME netplay_priority COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/netplay_priority_test.sh
                                            ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system
-                                           ${CMAKE_CURRENT_SOURCE_DIR}/../src/modules/arcade/Libretro.h)
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../src/modules/arcade/Libretro.h
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../modules/arcade/recomp-projects.json)
 
     # The image's inbound filter (osdos-firewall): what the input chain
     # takes, the unit before the network and its place in the stage, avahi by

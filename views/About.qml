@@ -159,7 +159,7 @@ FocusScope {
           licenseName: "GNU General Public License, version 3",
           description: "On FreeBSD and OpenBSD, OSD/OS's package brings CPS-2 Recomp's game programs itself, built"
                        + " from its source, github.com/tmcleroy/cps2recomp, with none of a game's code in them: they"
-                       + " play a player's own sets in its interpreters, more slowly than its releases • Free software"
+                       + " play a player's own sets in its interpreters • Free software"
                        + " under the GNU General Public License, version 3, changed for the two systems in OSD/OS's"
                        + " source (scripts/cps2recomp-bsd.patch) • Built in, with their notices beside the programs:"
                        + " FAAC (LGPL v2.1), MAME's CPS-2 cipher and ymfm (BSD) • {select} The license's text" },

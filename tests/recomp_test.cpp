@@ -381,6 +381,25 @@ exit 0
     static void writeProjects(const QString &appRoot, const QByteArray &json = projectsJson()) {
         writeFile(appRoot + QStringLiteral("/modules/arcade/recomp-projects.json"), json);
     }
+    // The projects with one row's romFormats as given: a version of it that
+    // reads only those kinds of set.
+    static QByteArray projectsReading(const QString &id, const QStringList &formats) {
+        QJsonObject top = QJsonDocument::fromJson(projectsJson()).object();
+        QJsonArray rows = top.value(QStringLiteral("projects")).toArray();
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            QJsonObject row = rows.at(i).toObject();
+            if (row.value(QStringLiteral("id")).toString() == id) {
+                row.insert(QStringLiteral("romFormats"), QJsonArray::fromStringList(formats));
+                rows.replace(i, row);
+            }
+        }
+        top.insert(QStringLiteral("projects"), rows);
+        return QJsonDocument(top).toJson();
+    }
+    // The version of CPS-2 Recomp engines.env pins, which an installed
+    // engine says it is where its files say none: the matches and hosts the
+    // tests make up are of it, so that they hold as that version rises.
+    static QString cps2Pinned() { return recomp::pin(QStringLiteral("CPS2RECOMP_VERSION")); }
     // An engine's page as recompInfo() has it.
     static bool downloading(const ArcadeBackend &arcade, const QString &id = kCps2) {
         return arcade.recompInfo(id).value(QStringLiteral("downloading")).toBool();
@@ -447,6 +466,7 @@ exit 0
 	echo "preload ${LD_PRELOAD:-}"
 	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
 	echo "sdl ${SDL3_DYNAMIC_API:-none} ${SDL_VIDEO_DRIVER:-none}"
+	echo "audio ${SDL_AUDIO_DRIVER:-none}"
 } >> "$RECOMP_LOG"
 case "$RECOMP_MODE" in
 refuse)
@@ -583,12 +603,11 @@ private slots:
         QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
         QVERIFY(!p.prereleases);
-        // Its programs read a set's zip or folder, never a 7z (2.1.0's
-        // machine/romset.cpp: "is not a zip file", in a box a pad can't
-        // close), and keep their settings and the game's EEPROM where they
-        // are told to (its launcher's options).
-        QCOMPARE(p.romFormats, QStringList({ "zip", "folder" }));
-        QVERIFY(!p.readsEveryFormat());
+        // Its programs read a set's zip, 7z or folder (2.2.0's
+        // machine/romset.cpp, through recomp-common's archive.h), and keep
+        // their settings and the game's EEPROM where they are told to (its
+        // launcher's options).
+        QVERIFY(p.readsEveryFormat());
         QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(p.dataFolders, QStringList({ "saves" }));
         // Rows that aren't one: an id another engine's or a list's, a sets
@@ -757,10 +776,9 @@ private slots:
         QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(sf3.lanWatch, QStringList());
         QVERIFY(sf3.prereleases);
-        // 0.2.0-beta.2 reads a set's zip or folder, never a 7z; its options
-        // for what it keeps CPS-2 Recomp's.
-        QCOMPARE(sf3.romFormats, QStringList({ "zip", "folder" }));
-        QVERIFY(!sf3.readsEveryFormat());
+        // 0.3.0-beta.1 reads a set's zip, 7z or folder as CPS-2 Recomp does;
+        // its options for what it keeps CPS-2 Recomp's.
+        QVERIFY(sf3.readsEveryFormat());
         QCOMPARE(sf3.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(sf3.dataFolders, QStringList({ "saves" }));
 
@@ -962,7 +980,7 @@ private slots:
         const QString ini = QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = a\nppp = leftshoulder\n\n"
                                            "[gamepad2]\nlp = y\n");
         recomp::PadWritten written;
-        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, &written);
+        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, {}, &written);
         QCOMPARE(text, QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = x\nppp = leftshoulder\n"
                                       "coin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nmk = b\nmp = y\n"
                                       "start = start\n\n[gamepad2]\nlp = y\n"));
@@ -971,33 +989,56 @@ private slots:
         QCOMPARE(written.value("gamepad1").size(), 8);
         // Again as it is: nothing changes.
         recomp::PadWritten again;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, written, &again), text);
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, {}, written, &again), text);
         QCOMPARE(again, written);
         // Engine's since, Medium kick changed in the game's menu: OSD/OS's
         // lines go, the player's stays.
         text.replace(QStringLiteral("mk = b"), QStringLiteral("mk = rightstick"));
         recomp::PadWritten none;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, written, &none),
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, {}, written, &none),
                  QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nppp = leftshoulder\nmk = rightstick\n\n"
                                 "[gamepad2]\nlp = y\n"));
         QVERIFY(none.isEmpty());
 
+        // Each player's pad by its GUID under [controllers], as SDL writes
+        // it, in lower case: a second pad of the same kind "-2", in the
+        // players' order; a player without a pad not named, nor one past
+        // the fourth.
+        const QString kind = QStringLiteral("03000000aaaa0000bbbb000000010000");
+        const QString other = QStringLiteral("05000000cccc0000dddd000001000000");
+        const QStringList guids{ kind, QString(), kind.toUpper(), other, QStringLiteral("06000000eeee0000ffff000000010000") };
+        recomp::PadWritten seats;
+        text = recomp::withPadButtons(QStringLiteral("[controllers]\n") + other + QStringLiteral(" = none\n"), cps2(), {},
+                                      guids, {}, &seats);
+        QCOMPARE(text, QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 3\n").arg(other, kind));
+        QCOMPARE(seats.keys(), QStringList({ "controllers" }));
+        QCOMPARE(seats.value("controllers").size(), 3);
+        // Player 3's pad gone: OSD/OS's line for it goes; one the player
+        // changed in the game's menu since stays.
+        recomp::PadWritten fewer;
+        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, &fewer),
+                 QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n").arg(other, kind));
+        QCOMPARE(fewer.value("controllers").size(), 2);
+        text.replace(kind + QStringLiteral("-2 = 3"), kind + QStringLiteral("-2 = 2"));
+        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, nullptr),
+                 QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 2\n").arg(other, kind));
+
         // A file without the section, or none at all; Windows' line breaks.
         const QStringList neogeo{ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "", "", "back", "start" };
-        QCOMPARE(recomp::withPadButtons(QString(), cave, { {}, neogeo }, {}, nullptr),
+        QCOMPARE(recomp::withPadButtons(QString(), cave, { {}, neogeo }, {}, {}, nullptr),
                  QStringLiteral("[gamepad2]\nb1 = a\nb2 = b\nb3 = x\nb4 = y\ncoin = back\nstart = start\n"));
-        QCOMPARE(recomp::withPadButtons(QStringLiteral("[features]\r\nscaling = 1\r\n"), cave, { neogeo }, {}, nullptr),
+        QCOMPARE(recomp::withPadButtons(QStringLiteral("[features]\r\nscaling = 1\r\n"), cave, { neogeo }, {}, {}, nullptr),
                  QStringLiteral("[features]\r\nscaling = 1\r\n\r\n[gamepad1]\r\nb1 = a\r\nb2 = b\r\nb3 = x\r\n"
                                 "b4 = y\r\ncoin = back\r\nstart = start\r\n"));
         // A pad without one of them: none.
         QStringList missing = six;
         missing[5].clear();
-        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, nullptr).contains(QStringLiteral("hk = none\n")));
+        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, {}, nullptr).contains(QStringLiteral("hk = none\n")));
         // A row without "pad": the file as it was.
         recomp::Project bare = cps2();
         bare.padSettings.clear();
         bare.padActions.clear();
-        QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, &written), ini);
+        QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, {}, &written), ini);
         QVERIFY(written.isEmpty());
 
         // Written into the game's folder, with what was written beside it;
@@ -1006,12 +1047,12 @@ private slots:
         const QString settings = folder.path() + QStringLiteral("/settings.ini");
         writeFile(settings, "[features]\nwidescreen = 1\n");
         QString error;
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, &error));
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, {}, &error));
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(contents(settings).startsWith("[features]\nwidescreen = 1\n\n[gamepad1]\ncoin = back\n"));
         QVERIFY(contents(settings).contains("\nlp = x\n"));
         QVERIFY(QFileInfo::exists(recomp::padWrittenPath(folder.path())));
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, &error));
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, {}, &error));
         QCOMPARE(contents(settings), QByteArray("[features]\nwidescreen = 1\n\n[gamepad1]\n"));
         QVERIFY(!QFileInfo::exists(recomp::padWrittenPath(folder.path())));
     }
@@ -1052,6 +1093,39 @@ private slots:
         // A row without one: nothing.
         QCOMPARE(recomp::shapeArguments(cave, across, tube, QSize(720, 480), false), QStringList());
         QCOMPARE(recomp::shapeArguments(cave, across, wide, QSize(1920, 1080), true), QStringList());
+    }
+
+    // A vertical game on a monitor on its side (the row's "turn"): the
+    // board's picture as it is where the monitor is turned as the game's own
+    // was (a 270's top at the right: Turned Left), turned half round where
+    // it is turned the other way; none where a row has no arguments for the
+    // turn (CPS-2 Recomp's Picture turned has no half turn), a game across
+    // on a turned monitor or a row with none at all (SF3comp's).
+    void pictureTurn() {
+        const recomp::Project cps = cps2();
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const QStringList onItsSide{ "--features", "display_turn=1" };
+        QCOMPARE(cps.turnBoard, onItsSide);
+        QVERIFY(cps.turnHalf.isEmpty());
+        QCOMPARE(cave.turnBoard, QStringList({ "--features", "screen=1" }));
+        QCOMPARE(cave.turnHalf, QStringList({ "--features", "screen=2" }));
+        QVERIFY(sf3.turnBoard.isEmpty() && sf3.turnHalf.isEmpty());
+        const int right = 90, left = 270;
+
+        // A monitor as it is: nothing, whatever the game.
+        QCOMPARE(recomp::turnArguments(cps, 270, 0), std::optional<QStringList>(QStringList()));
+        QCOMPARE(recomp::turnArguments(sf3, 0, 0), std::optional<QStringList>(QStringList()));
+        QCOMPARE(recomp::turnArguments(cave, 270, left), std::optional<QStringList>(cave.turnBoard));
+        QCOMPARE(recomp::turnArguments(cave, 270, right), std::optional<QStringList>(cave.turnHalf));
+        // A 90's top at the left: the board's picture on a monitor turned right.
+        QCOMPARE(recomp::turnArguments(cave, 90, right), std::optional<QStringList>(cave.turnBoard));
+        QCOMPARE(recomp::turnArguments(cave, 90, left), std::optional<QStringList>(cave.turnHalf));
+        QCOMPARE(recomp::turnArguments(cps, 270, left), std::optional<QStringList>(onItsSide));
+        QVERIFY(!recomp::turnArguments(cps, 270, right));
+        QVERIFY(!recomp::turnArguments(cave, 0, left));
+        QVERIFY(!recomp::turnArguments(sf3, 0, right));
+        QVERIFY(!recomp::turnArguments(sf3, 270, left));
     }
 
 #ifdef OSDOS_MINIZIP
@@ -1651,19 +1725,30 @@ private slots:
         qputenv("RECOMP_LOG", log.toUtf8());
         qputenv("RECOMP_MODE", "");
         // A console: no display server. The package's prefix the test's,
-        // without OSD/OS's SDL 3 at first.
+        // without OSD/OS's SDL 3 at first. ALSA's cards the test's (none
+        // listed: a machine whose cards aren't known, which may play).
         const QByteArray display = qgetenv("DISPLAY");
         const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        const QByteArray pulse = qgetenv("PULSE_SERVER");
+        const QByteArray xdg = qgetenv("XDG_RUNTIME_DIR");
         qunsetenv("DISPLAY");
         qunsetenv("WAYLAND_DISPLAY");
+        qputenv("OSDOS_ASOUND_DIR", (setup.data.path() + QStringLiteral("/asound")).toUtf8());
         libretro::setPackagePrefix(setup.data.path() + QStringLiteral("/prefix"));
-        const auto unset = qScopeGuard([display, wayland] {
+        const auto unset = qScopeGuard([display, wayland, pulse, xdg] {
             qunsetenv("RECOMP_LOG");
             qunsetenv("RECOMP_MODE");
+            qunsetenv("OSDOS_ASOUND_DIR");
             if (!display.isEmpty())
                 qputenv("DISPLAY", display);
             if (!wayland.isEmpty())
                 qputenv("WAYLAND_DISPLAY", wayland);
+            if (!pulse.isNull())
+                qputenv("PULSE_SERVER", pulse);
+            if (xdg.isNull())
+                qunsetenv("XDG_RUNTIME_DIR");
+            else
+                qputenv("XDG_RUNTIME_DIR", xdg);
             libretro::setPackagePrefix(QString());
         });
         DisplayHandoff handoff;
@@ -1710,7 +1795,8 @@ private slots:
         QCOMPARE(lines.value(2), QStringLiteral("preload "));
         QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
         QCOMPARE(lines.value(4), QStringLiteral("sdl none none"));   // no SDL 3 of OSD/OS's: its own
-        QCOMPARE(lines.value(5), QStringLiteral("end"));
+        QCOMPARE(lines.value(5), QStringLiteral("audio none"));
+        QCOMPARE(lines.value(6), QStringLiteral("end"));
         QVERIFY(!handoff.held());
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         QVERIFY(arcade.played());
@@ -1798,6 +1884,24 @@ private slots:
         QVERIFY(play(""));
         QCOMPARE(linesOf(log).value(0), filled);
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("game_picture"), QStringLiteral("Original"));
+        // No sound card that can play, nor a sound server: SDL's dummy
+        // driver, as MAME's -sound none.
+        {
+            QTemporaryDir runtime;
+            QVERIFY(runtime.isValid());
+            writeFile(setup.data.path() + QStringLiteral("/asound/cards"), "--- no soundcards ---\n");
+            qunsetenv("PULSE_SERVER");
+            qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+            QVERIFY(play(""));
+            QCOMPARE(linesOf(log).value(5), QStringLiteral("audio dummy"));
+            QFile::remove(setup.data.path() + QStringLiteral("/asound/cards"));
+            if (!pulse.isNull())
+                qputenv("PULSE_SERVER", pulse);
+            if (xdg.isNull())
+                qunsetenv("XDG_RUNTIME_DIR");
+            else
+                qputenv("XDG_RUNTIME_DIR", xdg);
+        }
     }
 
     // Two recomp projects installed side by side (a second row of the
@@ -2077,6 +2181,44 @@ private slots:
                  QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
                      .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+
+        // A monitor turned for vertical games (Vertical Games): Spelunkomp's
+        // shooter, a 270, as its board sends the picture on one turned left,
+        // turned half round on one turned right; SF3comp's game, across, as
+        // it is. On a monitor that stays turned (Settings → Screen →
+        // Rotation), the games its programs can't turn pass to MAME on Auto,
+        // and stay with their engine where it is chosen, stood up on the
+        // screen as it is, which the log says.
+        const QString shooterArgs = QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves "
+                                                   "--fullscreen")
+                                        .arg(setup.games, shooterData);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Turned Left"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0), shooterArgs + QStringLiteral(" --features screen=1"));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Turned Right"));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0), shooterArgs + QStringLiteral(" --features screen=2"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("vertical_monitor"), QStringLiteral("Horizontal"));
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("Turned Left")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineChoices(QStringLiteral("tstreet3")).at(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (MAME)"));
+        arcade.setEngine(QStringLiteral("tstreet3"), sf3);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] SF3comp can't turn tstreet3 for a monitor Turned Left: its picture stands up on the screen as it is$")));
+        QVERIFY(play(QStringLiteral("tstreet3")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, streetData));
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("None")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
     }
 
     // A .7z set in SF3comp, whose programs read zips and folders: it plays
@@ -2090,6 +2232,9 @@ private slots:
     // Spelunkomp's programs read a 7z: its own played as it is, with no copy.
     void sevenZipPlay() {
         Setup setup(true);
+        // An SF3comp that reads a set's zip or folder only (0.2.0-beta.2
+        // did), so a .7z set plays from a copy.
+        writeProjects(setup.data.path(), projectsReading(QStringLiteral("sf3comp"), { "zip", "folder" }));
         writeSiblingCatalogs(setup.data.path());
         const QString set = setup.games + QStringLiteral("/tstreet3.7z");
         writeSet7z(set, streetFiles());
@@ -2556,13 +2701,14 @@ private slots:
         // another version, one of a game the folder hasn't, one whose code
         // isn't one, none of them listed.
         m_served.insert("/list", contents(QStringLiteral(TESTS_DIR "/data/arcade/lobby.json")));
-        const QByteArray matches = R"({"matches":[
+        const QByteArray matches = QByteArray(R"({"matches":[
             {"game":"brawler","title":"Test Brawler","version":"v2.1.0","code":"h4j-r9t","name":"Bo","waiting":30,
              "watching":true},
             {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"K7QM2X","name":"Ann","waiting":125},
             {"game":"fighter","title":"Test Fighter","version":"2.0.0","code":"MNPQRS","name":"Old"},
             {"game":"vampire","title":"Test Vampire","version":"2.1.0","code":"ABCDEF","name":"Cy"},
-            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"OOOOOO","name":"Bad"}]})";
+            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"OOOOOO","name":"Bad"}]})")
+                                       .replace("2.1.0", cps2Pinned().toLatin1());
         m_served.insert("/cps2/v1/lobby", matches);
         m_requests.clear();
         const auto unserve = qScopeGuard([this] {
@@ -2663,8 +2809,8 @@ private slots:
             QCOMPARE(page.value(QStringLiteral("title")).toString(), QStringLiteral("Test Fighter"));
             QCOMPARE(page.value(QStringLiteral("file")).toString(), QStringLiteral("tfightu.zip"));
             QCOMPARE(page.value(QStringLiteral("code")).toString(), QStringLiteral("K7Q-M2X"));
-            QCOMPARE(page.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
-            QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), QStringLiteral("2.1.0"));
+            QCOMPARE(page.value(QStringLiteral("version")).toString(), cps2Pinned());
+            QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), cps2Pinned());
             QCOMPARE(page.value(QStringLiteral("minutes")).toInt(), 2);
             QCOMPARE(page.value(QStringLiteral("action")).toString(), QStringLiteral("join"));
             QCOMPARE(page.value(QStringLiteral("players")).toInt(), 2);
@@ -2841,7 +2987,7 @@ private slots:
                                                                                { "protocol", protocol }, { "players", 2 } })
                                                          .toJson() };
         };
-        const QString version = QStringLiteral("2.1.0");
+        const QString version = cps2Pinned();
 
         // The code's requests, whole and by their first line.
         const auto codeRequests = [this] {
@@ -2991,18 +3137,19 @@ private slots:
             m_answered.insert("/cps2/v1/code/MNPQRS", said("fighter", QStringLiteral("2.0.0"), 21));
             answer = lookUp(QStringLiteral("MNP-QRS"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match is on CPS-2 Recomp 2.0.0, and you have 2.1.0: the two can't "
-                                                  "play together"));
+            QCOMPARE(text(answer), QStringLiteral("The match is on CPS-2 Recomp 2.0.0, and you have %1: the two can't "
+                                                  "play together").arg(version));
             QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("MNPQRS")));
-            m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v2.1.0"), 21));
+            m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v") + version, 21));
             answer = lookUp(QStringLiteral("MNPQRT"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v2.1.0 speaks protocol 21, and yours 22: the "
-                                                  "two can't play together"));
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 22: the "
+                                                  "two can't play together").arg(version));
 
             // A game not in the folder, named.
             m_answered.insert("/cps2/v1/code/HJKMNP",
-                              { 200, R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})" });
+                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})")
+                                             .replace("2.1.0", version.toLatin1()) });
             answer = lookUp(QStringLiteral("hjk-mnp"));
             QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
             QCOMPARE(text(answer), QStringLiteral("The match is of Test Vampire, which isn't in your games folder or "
@@ -3209,7 +3356,7 @@ private slots:
         QCOMPARE(said->engine, kCps2);
         QCOMPARE(said->game, QStringLiteral("fighter"));
         QCOMPARE(said->set, QStringLiteral("tfightu"));
-        QCOMPARE(said->version, QStringLiteral("2.1.0"));
+        QCOMPARE(said->version, cps2Pinned());
         QCOMPARE(said->name, QStringLiteral("Ann"));
         QCOMPARE(said->port, 7845);
         QCOMPARE(said->players, 2);
@@ -3230,7 +3377,8 @@ private slots:
         QCOMPARE(row.value(QStringLiteral("host")).toString(), QStringLiteral("Ann"));
         QVERIFY(!row.value(QStringLiteral("watch")).toBool());
         QCOMPARE(row.value(QStringLiteral("detail")).toString(),
-                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightu.zip • CPS-2 Recomp 2.1.0, the same as yours"));
+                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightu.zip • CPS-2 Recomp %1, the same as yours")
+                     .arg(cps2Pinned()));
         QCOMPARE(ids(joining.filterGames(QStringLiteral("lan"), 0, 10), "name"), QStringList({ "[CPS2R] Test Fighter (Ann)" }));
         QVariantMap page = joining.recompRoom(id, true);
         QCOMPARE(page.value(QStringLiteral("address")).toString(), QStringLiteral("127.0.0.1"));

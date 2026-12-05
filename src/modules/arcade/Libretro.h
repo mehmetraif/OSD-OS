@@ -429,8 +429,12 @@ bool ownsRemap(const QString &path, QString *text = nullptr);
 // Setting not allowed: fbneo-allow-patched-romsets=enabled"), and FinalBurn
 // Neo's default allows patched sets. withHardcoreOptions() sets that line, or
 // adds it, and leaves the rest of the text as it is: the same text back when
-// nothing is to change.
+// nothing is to change. ownOptionsPaths() are the two RetroArch reads over
+// it where they exist, saved from its menu: the game's own (<core name>/<the
+// content's name>.opt) and its folder's (<core name>/<the folder's name>.opt),
+// in the order it looks for them.
 QString coreOptionsPath(const QString &configDir);
+QStringList ownOptionsPaths(const QString &configDir, const QString &content);
 QString withHardcoreOptions(const QString &text);
 // Over the network, the core's options both machines play with alike, in a
 // file of OSD/OS's own in configDir that RetroArch reads in place of the

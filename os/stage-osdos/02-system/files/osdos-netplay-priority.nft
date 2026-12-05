@@ -2,8 +2,10 @@
 # OSD/OS image: a network game's packets ahead of the rest.
 #
 # A game on the local network is RetroArch's netplay: a small TCP packet a
-# frame each way, to and from the host's port 55435 (libretro::kLanPort), and
-# a game is only as smooth as the latest of them. On Wi-Fi every packet waits
+# frame each way, to and from the host's port 55435 (libretro::kLanPort); or
+# a recomp engine's program's, small UDP packets to and from the host's port
+# 7845 (each project's lan port in modules/arcade/recomp-projects.json). A
+# game is only as smooth as the latest of them. On Wi-Fi every packet waits
 # its turn for the air with everything else there: a film streaming to the
 # next room, a phone's backup. Wi-Fi has four queues for that (WMM), and
 # picks one by the packet's DSCP mark, which nothing sets for a game: it
@@ -35,5 +37,7 @@ table inet osdos_netplay {
 		# Joining: to the host's port. Hosting: from it.
 		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport 55435 ip dscp set cs4
 		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp sport 55435 ip dscp set cs4
+		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } udp dport 7845 ip dscp set cs4
+		ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } udp sport 7845 ip dscp set cs4
 	}
 }

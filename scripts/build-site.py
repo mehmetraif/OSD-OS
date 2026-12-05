@@ -469,6 +469,20 @@ def logo_on_the_page(svg):
     return bare
 
 
+def wordmark_of(svg):
+    """The logo's letters alone, OSD/OS, for the landing page's bar and foot:
+    without its ground, its rule and its line (SMART TV FOR CRT), which the
+    page sets in its own letters under it, as the logo's would be 5 px high
+    at the bar's size, and cut to the letters."""
+    bare = logo_on_the_page(svg)
+    bare, rule = re.subn(r'<rect x="40" y="110"[^>]*/>\n?(<path d="[^"]*" fill="#e8eeff"/>)?', "", bare, count=1)
+    bare, box = re.subn(r'viewBox="0 0 440 150" width="880" height="300"',
+                        'viewBox="58 31 323 64" width="323" height="64"', bare, count=1)
+    if not rule or not box:
+        raise SystemExit("build-site: the logo's rule, line or size isn't where it was (docs/images/osdos-logo.svg)")
+    return bare
+
+
 def write_icons(folder, logo=True):
     """The tab's icon, OSD/OS's own, in the sizes a browser picks from (the
     app's window's, assets/images/app-icon), and the app's logo where the
@@ -562,6 +576,7 @@ def main():
         shutil.copy2(SITE / name, out / name)
     (out / "js").mkdir()
     shutil.copy2(SITE / "js/home.js", out / "js")
+    shutil.copy2(SITE / "js/live.mjs", out / "js")
     copy_fonts(out)
     write_icons(out, logo=False)
     (out / "assets").mkdir()
@@ -570,7 +585,7 @@ def main():
         shutil.copy2(path, out / "assets" / path.name)
     for name in ("tour.mp4", "osdos-on-a-crt.jpg"):
         shutil.copy2(IMAGES / name, out / "assets" / name)
-    (out / "assets/osdos-logo.svg").write_text(logo_on_the_page((IMAGES / "osdos-logo.svg").read_text()))
+    (out / "assets/osdos-wordmark.svg").write_text(wordmark_of((IMAGES / "osdos-logo.svg").read_text()))
     shutil.copy2(SCREENSHOTS / "arcade-list-3d-curved.png", out / "assets/arcade-screen.png")
     shutil.copy2(SCREENSHOTS / "arcade-screen-lan.png", out / "assets/arcade-lan.png")
     (out / "themes.json").write_text(json.dumps(landing_themes(data["looks"]), indent=1, ensure_ascii=False) + "\n")

@@ -75,6 +75,11 @@ PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp",
             "cv1000": "Spelunkomp", "cave68k": "Spelunkomp", "pgm": "Spelunkomp"}
 CRC = re.compile(r"^[0-9a-fA-F]{1,8}$")
 SET = re.compile(r"^[a-z0-9_]+$")
+# The buttons of a game whose game.cfg names none, where they aren't a
+# fighter's six, which the Arcade module takes a list naming none for (its
+# Auto row's layout, ArcadeBackend::startRecomp()): Super Puzzle Fighter II
+# Turbo's two, as MAME's spf2t has them.
+BUTTONS_LEFT_OUT = {"puzzle_fighter": ["Turn left", "Turn right"]}
 
 
 def read_cfg(path):
@@ -190,7 +195,7 @@ def game(folder, game_id):
         "setName": one(keys, "rom_name"),
         "board": board,
         "players": int(one(keys, "players", "2")),
-        "buttons": [b.strip() for b in one(keys, "buttons").split("|") if b.strip()],
+        "buttons": [b.strip() for b in one(keys, "buttons").split("|") if b.strip()] or BUTTONS_LEFT_OUT.get(gid, []),
         "display": [d.split("|", 1)[0].strip() for d in keys.get("display", []) if d.strip()],
         "screen": screen,
         "files": board_files(keys, board, path),

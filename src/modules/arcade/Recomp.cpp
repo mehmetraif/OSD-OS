@@ -208,6 +208,9 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject shape = o.value(QLatin1String("shape")).toObject();
         p.shapeCabinet = stringsOf(shape.value(QLatin1String("cabinet")));
         p.shapeFill = stringsOf(shape.value(QLatin1String("fill")));
+        const QJsonObject turn = o.value(QLatin1String("turn")).toObject();
+        p.turnBoard = stringsOf(turn.value(QLatin1String("board")));
+        p.turnHalf = stringsOf(turn.value(QLatin1String("half")));
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
@@ -440,6 +443,17 @@ QStringList shapeArguments(const Project &project, double game, double screen, c
     return whole < cabinet ? project.shapeFill : project.shapeCabinet;
 }
 
+std::optional<QStringList> turnArguments(const Project &project, int rotate, int monitor) {
+    if (monitor % 360 == 0)
+        return QStringList();
+    if (rotate % 180 == 0 || monitor % 180 == 0)
+        return std::nullopt;
+    const QStringList &args = (monitor - rotate) % 360 == 0 ? project.turnBoard : project.turnHalf;
+    if (args.isEmpty())
+        return std::nullopt;
+    return args;
+}
+
 QString padInputName(const QString &token) {
     if (token.isEmpty())
         return QStringLiteral("none");
@@ -451,7 +465,7 @@ QString padInputName(const QString &token) {
 }
 
 QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
-                       const PadWritten &before, PadWritten *after) {
+                       const QStringList &guids, const PadWritten &before, PadWritten *after) {
     PadWritten written;
     if (project.padActions.isEmpty()) {
         if (after)
@@ -465,16 +479,9 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
         if (line.endsWith(QLatin1Char('\r')))
             line.chop(1);
     }
-    for (int p = 0; p < kPadPlayers; ++p) {
-        const QString section = QStringLiteral("gamepad%1").arg(p + 1);
-        const QStringList inputs = players.value(p);
-        QMap<QString, QString> now;
-        if (!inputs.isEmpty()) {
-            for (qsizetype i = 0; i < project.padActions.size(); ++i) {
-                if (!project.padActions.at(i).isEmpty())
-                    now.insert(project.padActions.at(i), padInputName(inputs.value(i)));
-            }
-        }
+    // A section's lines as OSD/OS has them now; those it wrote before and
+    // no more taken away where still as written.
+    const auto put = [&lines, &before, &written](const QString &section, const QMap<QString, QString> &now) {
         for (auto it = now.cbegin(); it != now.cend(); ++it)
             iniSet(lines, section, it.key(), it.value());
         const QMap<QString, QString> was = before.value(section);
@@ -486,7 +493,31 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
         }
         if (!now.isEmpty())
             written.insert(section, now);
+    };
+    for (int p = 0; p < kPadPlayers; ++p) {
+        const QStringList inputs = players.value(p);
+        QMap<QString, QString> now;
+        if (!inputs.isEmpty()) {
+            for (qsizetype i = 0; i < project.padActions.size(); ++i) {
+                if (!project.padActions.at(i).isEmpty())
+                    now.insert(project.padActions.at(i), padInputName(inputs.value(i)));
+            }
+        }
+        put(QStringLiteral("gamepad%1").arg(p + 1), now);
     }
+    // Which pad is which player's, by its GUID as SDL names it (a second of
+    // the same kind as the programs number it, "-2"); a pad not named goes
+    // to the first player without one, as the programs do by themselves.
+    QMap<QString, QString> pads;
+    QHash<QString, int> kinds;
+    for (int p = 0; p < kPadPlayers && p < guids.size(); ++p) {
+        const QString guid = guids.at(p).trimmed().toLower();
+        if (guid.isEmpty())
+            continue;
+        const int nth = ++kinds[guid];
+        pads.insert(nth == 1 ? guid : guid + QLatin1Char('-') + QString::number(nth), QString::number(p + 1));
+    }
+    put(QStringLiteral("controllers"), pads);
     if (after)
         *after = written;
     return lines.join(eol);
@@ -497,7 +528,7 @@ QString padWrittenPath(const QString &folder) {
 }
 
 bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
-                     QString *error) {
+                     const QStringList &guids, QString *error) {
     if (project.padSettings.isEmpty())
         return true;
     const QString path = folder + QLatin1Char('/') + project.padSettings;
@@ -512,7 +543,7 @@ bool writePadButtons(const Project &project, const QString &folder, const QList<
     }
     const QString ini = QString::fromUtf8(filetext::readText(path));
     PadWritten after;
-    const QString text = withPadButtons(ini, project, players, before, &after);
+    const QString text = withPadButtons(ini, project, players, guids, before, &after);
     if (text != ini && !writeFileAtomically(path, text.toUtf8())) {
         if (error)
             *error = QStringLiteral("%1 couldn't be written").arg(path);

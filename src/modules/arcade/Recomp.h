@@ -9,6 +9,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include <optional>
+
 // The Arcade's recomp engines: projects of one author's toolkit
 // (recomp-common), each a program per game, each game's code translated
 // ahead of time to C++ and built into a program of its own for one exact ROM
@@ -96,6 +98,15 @@ struct Project {
     // "--features display_shape=0" and "=2"). None (Spelunkomp's, whose
     // programs have no picture over the whole screen): its programs' own.
     QStringList shapeCabinet, shapeFill;
+    // The arguments that show a game made for a monitor on its side as its
+    // board sends the picture, for a monitor turned the way the game's own
+    // was (the row's "turn": "board"), and turned half round, for one
+    // turned the other way ("half"): CPS-2 Recomp's "--features
+    // display_turn=1" (its Picture turned: On its side), Spelunkomp's
+    // "--features screen=1" and "=2" (its Screen: As the cabinet). None,
+    // and its programs stand such a game's picture up on the screen as it
+    // is, whichever way the monitor is turned (turnArguments()).
+    QStringList turnBoard, turnHalf;
     // Where its programs read which gamepad input does what (the row's
     // "pad"): the file in the game's folder ("settings.ini", recomp-common's
     // [gamepad1] lp = x), and its programs' names for Button 1 to 8, Coin
@@ -164,7 +175,7 @@ QString installedVersion(const Project &project, const QString &installFolder, c
 // for the system: FreeBSD's and OpenBSD's packages carry CPS-2 Recomp's,
 // built by OSD/OS from its source at the version engines.env pins with none
 // of a game's code in them (scripts/build-cps2recomp.sh), which play the
-// sets in its interpreters, more slowly than its releases. A program per
+// sets in its interpreters. A program per
 // game, by the game's id, in <prefix>/lib/osdos/<its id> (libraryFolder is
 // <prefix>/lib/osdos), without the launcher; their licences and the
 // SOURCE.txt naming their tag in <prefix>/share/osdos/<its id> (shareFolder
@@ -205,6 +216,16 @@ QStringList dataFolders(const Project &project, const QString &folder);
 // screen's pixels as square), its programs' own choice standing. `fill`
 // (Emulator Video's Fit to Screen): the whole screen.
 QStringList shapeArguments(const Project &project, double game, double screen, const QSize &mode, bool fill);
+// The arguments (the row's "turn") that stand a game's picture upright on a
+// monitor turned `monitor` degrees clockwise (90: Turned Right, its top on
+// the right as you face it; 270: Turned Left; 0: as it is), for a game
+// whose screen its board turns `rotate` degrees (MAME's ROT270: its
+// picture's top at the right): the board's picture as it is where the
+// monitor is turned as the game's own was, turned half round where it is
+// turned the other way. Nothing for a monitor as it is; std::nullopt
+// where its programs can't: a game of an ordinary monitor on a turned one,
+// or a turn the row has no arguments for.
+std::optional<QStringList> turnArguments(const Project &project, int rotate, int monitor);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file
@@ -229,13 +250,19 @@ QString padInputName(const QString &token);
 // settings.ini's text with each player's Game Buttons (players: for each
 // player, controllers::kArcadeInputs tokens, as ArcadeBinds::sdlFor() has
 // them; none for a player without a pad or on Engine's): under
-// [gamepad<n>], the row's action for each = its input, the rest of the file
-// as it was. A line OSD/OS wrote before (before) that it writes no more,
-// still as written, is taken away, the programs' own layout back for it
-// (Engine's chosen since); one the player changed is left. *after: what it
-// wrote now.
+// [gamepad<n>], the row's action for each = its input; and which pad is
+// which player's (guids: each player's pad's SDL GUID, as
+// controllers::playerGuids() has them, "" for none), under recomp-common's
+// [controllers], <GUID> = <n> (the second pad of a kind <GUID>-2, in the
+// players' order), as MAME's mapdevice lines are, so that a program gives
+// each player the pad Settings → Controls → Players does, not the pads in
+// the order it found them; the rest of the file as it was. A line OSD/OS
+// wrote before (before) that it writes no more, still as written, is taken
+// away, the programs' own layout or order back for it (Engine's chosen
+// since, a player's pad changed); one the player changed is left. *after:
+// what it wrote now.
 QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
-                       const PadWritten &before, PadWritten *after);
+                       const QStringList &guids, const PadWritten &before, PadWritten *after);
 // The file beside the game's settings that says what OSD/OS last wrote of
 // its buttons: <folder>/osdos-buttons.json.
 QString padWrittenPath(const QString &folder);
@@ -243,7 +270,7 @@ QString padWrittenPath(const QString &folder);
 // (withPadButtons()), each file written whole and only where it changes;
 // nothing for a row without "pad". False, with why, where one couldn't be.
 bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
-                     QString *error = nullptr);
+                     const QStringList &guids, QString *error = nullptr);
 
 // --- The sets it plays (modules/arcade/recomp-sets.json, made by
 // scripts/make-recomp-sets.py from the release's game.cfg files) ---

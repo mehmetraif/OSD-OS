@@ -54,7 +54,7 @@ function filesNamed(folder, html, css) {
 
 test("the website's files are all there", () => {
     // The landing page, at the root.
-    for (const file of ["index.html", "style.css", "js/home.js", "themes.json", ".nojekyll",
+    for (const file of ["index.html", "style.css", "js/home.js", "js/live.mjs", "themes.json", ".nojekyll",
                         "fonts/VCR_OSD_MONO_1.001.ttf", "fonts/LICENSE-vcr-osd-mono.txt", "img/icon-16.png", "img/icon-32.png"])
         assert.ok(existsSync(join(out, file)), file);
     for (const [file, path] of filesNamed(out, "index.html", "style.css"))
@@ -74,6 +74,18 @@ test("the website's files are all there", () => {
     assert.ok(loads.length >= 4 && loads.every(u => !/^(?:https?:)?\/\//.test(u)), `nothing loaded from elsewhere: ${loads.join(" ")}`);
     assert.ok(!/url\(["']?(?:https?:)?\/\//.test(readFileSync(join(out, "style.css"), "utf8")), "no style from elsewhere");
     execFileSync("node", ["--check", join(out, "js/home.js")], { stdio: "ignore" });
+    // The live screens: Setup's preview, imported from under setup/.
+    execFileSync("node", ["--check", join(out, "js/live.mjs")], { stdio: "ignore" });
+    for (const [, path] of readFileSync(join(out, "js/live.mjs"), "utf8").matchAll(/^import [^;]* from "(\.[^"]+)";/gm))
+        assert.ok(existsSync(join(out, "js", path)), `js/live.mjs's ${path}`);
+    assert.match(landing, /<script type="module" src="js\/live\.mjs"><\/script>/);
+    for (const id of ["arcade-live", "theme-live"])
+        assert.match(landing, new RegExp(`<figure [^>]*id="${id}"[^>]*>[\\s\\S]*?<img `), `${id} keeps its still`);
+    // The wordmark: the logo's letters alone, cut to them.
+    const wordmark = readFileSync(join(out, "assets/osdos-wordmark.svg"), "utf8");
+    assert.match(wordmark, /viewBox="58 31 323 64"/);
+    assert.ok(!wordmark.includes('<rect'), "no ground and no rule");
+    assert.equal(wordmark.match(/<path /g).length, 1, "the letters alone, not the line");
     // OSD/OS Setup, under setup/.
     for (const file of ["index.html", "style.css", "js/core.mjs", "js/page.mjs", "schema.json",
                         "fonts/VCR_OSD_MONO_1.001.ttf", "fonts/LICENSE-vcr-osd-mono.txt", "img/logo.svg", "img/icon-16.png", "img/icon-32.png"])

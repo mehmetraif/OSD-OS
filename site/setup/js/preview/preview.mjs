@@ -7,7 +7,9 @@
 // keys: ▲ ▼ to move, ◄ ► the Arcade screen's filters, select on ARCADE to open
 // it (in the Orb look, on a game to start it), back to leave it, 5 for a
 // coin. One element, kept as the page draws its form again; update() gives it
-// the settings.
+// the settings. The landing page shows it too (js/live.mjs), without its tabs
+// and its line (options.controls false), driven by key() as a remote would,
+// and held still (hold()) for a visitor who asked for less motion.
 import { lookOf, rgbOf, bytesOf, ARCADE, SCREEN_KNOBS, TEXT_KNOBS } from "./look.mjs";
 import { el } from "../dom.mjs";
 import { Assets } from "./assets.mjs";
@@ -57,7 +59,7 @@ const facing = (isNew, progress) => (isNew ? Math.sin : Math.cos)(progress * Mat
 
 export class Preview {
     // looks: schema.json's; base: where the page's files are.
-    constructor(looks, base = "") {
+    constructor(looks, base = "", options = {}) {
         this.looks = looks;
         this.base = base;
         this.look = null;
@@ -89,7 +91,10 @@ export class Preview {
             tabRow.append(this.tabs[screen]);
         }
         this.caption = el("figcaption", {});
-        this.element = el("figure", { class: "preview" }, tabRow, this.canvas, this.caption);
+        this.element = options.controls === false ? el("div", { class: "preview bare" }, this.canvas)
+                                                  : el("figure", { class: "preview" }, tabRow, this.canvas, this.caption);
+        // Held: the picture as it is, nothing on it moving.
+        this.held = false;
 
         this.groundCanvas = el("canvas", { width: SW, height: SH });
         this.contentCanvas = el("canvas", { width: SW, height: SH });
@@ -188,6 +193,12 @@ export class Preview {
     redraw() {
         this.dirty = true;
         this.wake();
+    }
+
+    // Held still, or let go: drawn once more either way.
+    hold(held) {
+        this.held = held;
+        this.redraw();
     }
 
     markTabs() {
@@ -408,9 +419,10 @@ export class Preview {
         this.redraw();
     }
 
-    // Running while it can be seen.
+    // Running while it can be seen; held, only until what changed is drawn.
     wake() {
-        const run = this.visible && document.visibilityState !== "hidden" && !!this.look;
+        const run = this.visible && document.visibilityState !== "hidden" && !!this.look
+            && (!this.held || this.dirty || !!this.change);
         if (run && this.frameId === null) {
             this.lastTick = performance.now();
             this.frameId = requestAnimationFrame(t => this.frame(t));
@@ -422,6 +434,12 @@ export class Preview {
 
     frame(now) {
         this.frameId = requestAnimationFrame(t => this.frame(t));
+        if (this.held) {
+            if (!this.lost && (this.dirty || this.change))
+                this.draw(now);
+            this.wake();
+            return;
+        }
         // The app's clock: a tick every 33 ms, the effects' time with it
         // while one of them moves, and the selectors a frame on each.
         if (now - this.lastTick > 1000)

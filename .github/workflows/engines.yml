@@ -40,14 +40,16 @@ name: Engines
 # changed in the parts OSD/OS leans on, and each recomp release taken.
 #
 # A rise is a pull request on the branch engines/raise, made again on each
-# run while it is open. Merged, the next release brings the new engines to
-# every machine. The repository has to let GitHub Actions create pull
-# requests (Settings → Actions → General).
+# run while it is open: from the default branch, with the commits added to it
+# by hand carried over (a run where one no longer applies fails, the branch
+# left as it was), and left as it is where nothing has changed. Merged, the
+# next release brings the new engines to every machine. The repository has
+# to let GitHub Actions create pull requests (Settings → Actions → General).
 
 on:
   schedule:
-    # Mondays at 04:23 UTC.
-    - cron: '23 4 * * 1'
+    # Every day at 04:23 UTC.
+    - cron: '23 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -554,6 +556,28 @@ jobs:
           # engines.env, and a recomp engine's list of sets and credits.
           git add -A scripts/engines.env modules/arcade docs/wiki/Credits.md
           git commit -q -m "$title" -m "$message"
+          # The open pull request's branch, from an earlier run: a commit
+          # added to it by hand since (a patch made again for a new commit, a
+          # row's romFormats) is carried onto this one, and where this comes
+          # out the same as it, it is left as it is, its checks with it. A
+          # commit that no longer applies stops the run with the branch as it
+          # was, for the reviewer to carry it over by hand.
+          if [ -n "$(gh pr list --head engines/raise --state open --json number --jq '.[].number')" ] &&
+             git fetch -q origin engines/raise; then
+            before=$(git rev-parse FETCH_HEAD)
+            bot="41898282+github-actions[bot]@users.noreply.github.com"
+            while read -r commit email; do
+              if [ "$email" != "$bot" ] && ! git cherry-pick --keep-redundant-commits "$commit" > /dev/null; then
+                git cherry-pick --abort
+                echo "::error::${commit:0:7}, added to engines/raise by hand, does not apply to this raise: carry it over by hand"
+                exit 1
+              fi
+            done < <(git log --reverse --no-merges --format='%H %ae' "HEAD~1..${before}")
+            if git diff --quiet "$before" HEAD; then
+              echo "The open pull request raises the engines to these already"
+              exit 0
+            fi
+          fi
           git push -f origin engines/raise
           body="The floor the arcade engines stand on has risen, so every machine rises with it (scripts/engines.env):
 
