@@ -707,6 +707,16 @@ void ArcadeBackend::onSettingChanged(const QString &moduleId, const QString &key
                                      const QVariant &value) {
     if (moduleId != kModuleId)
         return;
+    // One entry of a setting kept as a map, by its dotted key ("regions.
+    // japan"), as a pasted OSD/OS Setup and a dotted save tell it: the whole
+    // map read again, an entry gone going too.
+    static const QStringList kMaps = { QStringLiteral("regions"), QStringLiteral("menu_filters"),
+                                       QStringLiteral("difficulties"), QStringLiteral("monitors"),
+                                       QStringLiteral("engines") };
+    if (const QString map = key.section(QLatin1Char('.'), 0, 0); map != key && kMaps.contains(map) && m_appCore) {
+        applySetting(map, m_appCore->get_setting(kModuleId, map));
+        return;
+    }
     applySetting(key, value);
     // Start Filter offers Online Games and RetroArch Lobby while Online Play
     // is on, and LAN Games while LAN Play is: its choices again, for the
@@ -1634,8 +1644,9 @@ bool ArcadeBackend::isGame(const QString &set) const {
     if (!machine->isGame() || (m_hideBootlegs && mame::isBootlegOrHack(*machine)))
         return false;
     // Hide Incomplete Games: those Check ROMs found files missing of for
-    // every engine that knows them.
-    if (m_hideIncomplete && romsIncomplete(set))
+    // every engine that knows them, but a recomp engine that plays them
+    // (its own check passed).
+    if (m_hideIncomplete && romsIncomplete(set) && recompFor(set).isEmpty())
         return false;
     // Regions: a set of several ("(Japan / World)") goes once they all are
     // off, one whose name gives none never.
@@ -2287,7 +2298,8 @@ QString ArcadeBackend::romsDetail(const QString &set) const {
         return missing.isEmpty() ? QStringLiteral("Files") : missing.size() == 1 ? QStringLiteral("1 File")
                                                                                  : QStringLiteral("%1 Files").arg(missing.size());
     };
-    if (romsIncomplete(set)) {
+    // (a recomp engine's game: missing for MAME, which it doesn't need)
+    if (romsIncomplete(set) && recompFor(set).isEmpty()) {
         const QStringList missing = mame == -1 ? state->mameMissing : state->fbneoMissing;
         return files(missing) + QStringLiteral(" Missing");
     }
@@ -2846,9 +2858,11 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     // where MAME draws through KMS (mameVsync()).
     if (mameVsync())
         args << QStringLiteral("-waitvsync");
-    // A screen too big or too slow for a game: 1920x1080 at 60 Hz.
+    // A screen too big or too slow for a game: 1920x1080 at 60 Hz, which
+    // MAME switches the screen to in full screen only with -switchres (else
+    // it draws on the mode the screen is on).
     if (const std::optional<libretro::GameMode> mode = gameMode())
-        args << QStringLiteral("-resolution")
+        args << QStringLiteral("-switchres") << QStringLiteral("-resolution")
              << QStringLiteral("%1x%2@%3").arg(mode->size.width()).arg(mode->size.height()).arg(mode->refresh);
     // Emulator Video: the screen's shape, and the game's lines whole.
     const qsizetype screenAt = args.size();
@@ -3774,6 +3788,11 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
     entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    // Without a sound card that can play now, the game in silence, as MAME
+    // is given -sound none and RetroArch no sound: SDL's dummy driver,
+    // rather than its programs' SDL left to open a card that can't play.
+    if (!AudioOutput::hasPlaybackCard())
+        entry.environment << qMakePair(QStringLiteral("SDL_AUDIO_DRIVER"), QStringLiteral("dummy"));
     entry.nice = GameSystem::emulatorNice();
     // Emulator Video → Game's Own Mode: the screen on the board's lines and
     // rate (its program's, as its list of sets says: 224 at 59.637 Hz on a
@@ -3816,7 +3835,8 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     m_playingNetplay = libretro::Launch::Netplay::None;
     m_playingRecompNet = net.way;
     m_playClock.start();
-    m_gameSystem->started(false);
+    // (over the network: the Pi's Wi-Fi watched during it, as for RetroArch)
+    m_gameSystem->started(net.way.has_value());
     // Hosted on the local network: said there while it runs, for LAN Games
     // on the other machines, as its program says nothing of it. The game is
     // hosted all the same where it can't be (LanRooms::startAnnouncing()).
@@ -4096,16 +4116,23 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         // RetroArch would pause it ("Setting not allowed:
         // fbneo-allow-patched-romsets=enabled"). The core's options are given
         // the value hardcore wants, the rest kept, and written only when that
-        // changes them. (Over the network the options it reads have it.)
-        const QString options = libretro::coreOptionsPath(launch.configDir);
-        QFile file(options);
-        const QString before = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-        // Closed before it is replaced: Windows renames no file over one
-        // still open (QSaveFile's commit), and the game would not start.
-        file.close();
-        const QString after = libretro::withHardcoreOptions(before);
-        if (after != before)
-            written = QDir().mkpath(QFileInfo(options).path()) && writeFileAtomically(options, after.toUtf8(), kOwnerOnly);
+        // changes them: the core's, and the game's own and its folder's,
+        // which RetroArch reads over it, where the user saved some from its
+        // menu. (Over the network the options it reads have it.)
+        const QString core = libretro::coreOptionsPath(launch.configDir);
+        for (const QString &options : QStringList{core} + libretro::ownOptionsPaths(launch.configDir, launch.content)) {
+            QFile file(options);
+            if (options != core && !file.exists())
+                continue;
+            const QString before = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+            // Closed before it is replaced: Windows renames no file over one
+            // still open (QSaveFile's commit), and the game would not start.
+            file.close();
+            const QString after = libretro::withHardcoreOptions(before);
+            if (after != before)
+                written = written && QDir().mkpath(QFileInfo(options).path())
+                          && writeFileAtomically(options, after.toUtf8(), kOwnerOnly);
+        }
     }
     if (!written || !writeFileAnew(launch.config, libretro::configText(launch).toUtf8(), kOwnerOnly)) {
         m_lastError = QStringLiteral("RetroArch's settings could not be written");

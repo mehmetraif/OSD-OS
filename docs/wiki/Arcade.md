@@ -183,7 +183,7 @@ On a CRT, move each side to where the tube's edge cuts the picture off.
 Three settings hide games from every filter and list, on both screens. Favorites and Recently Played keep the hidden games.
 
 - **Hide Bootlegs** hides the sets marked as a bootleg or a hack, in the parentheses of the name (`Galaga (bootleg)`) or as the maker.
-- **Hide Incomplete Games** hides the games [Check ROMs](#check-roms) found files missing of for every engine that knows them.
+- **Hide Incomplete Games** hides the games [Check ROMs](#check-roms) found files missing of for every engine that knows them. A game a recomp engine plays, whose own check its set passed, stays.
 - **Regions** hides the sets of the regions turned off: World, USA, Europe, Asia, Japan, Korea, China, Hong Kong, Taiwan, Hispanic, Brazil, Oceania and Others.
 
 A set's region is the one in the parentheses of its name: `Street Fighter Alpha 3 (Euro 980904)`.

@@ -1023,6 +1023,12 @@ QString coreOptionsPath(const QString &configDir) {
     return configDir + QLatin1Char('/') + kCoreName + QLatin1Char('/') + kCoreName + QStringLiteral(".opt");
 }
 
+QStringList ownOptionsPaths(const QString &configDir, const QString &content) {
+    const QFileInfo info(content);
+    const QString dir = configDir + QLatin1Char('/') + kCoreName + QLatin1Char('/');
+    return {dir + info.completeBaseName() + QStringLiteral(".opt"), dir + info.dir().dirName() + QStringLiteral(".opt")};
+}
+
 QString withHardcoreOptions(const QString &text) {
     // Of the core options RetroArch's hardcore mode disallows for FinalBurn
     // Neo (cheevos.c), the one its defaults set: patched sets allowed. A

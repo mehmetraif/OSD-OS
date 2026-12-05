@@ -466,6 +466,7 @@ exit 0
 	echo "preload ${LD_PRELOAD:-}"
 	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
 	echo "sdl ${SDL3_DYNAMIC_API:-none} ${SDL_VIDEO_DRIVER:-none}"
+	echo "audio ${SDL_AUDIO_DRIVER:-none}"
 } >> "$RECOMP_LOG"
 case "$RECOMP_MODE" in
 refuse)
@@ -1724,19 +1725,30 @@ private slots:
         qputenv("RECOMP_LOG", log.toUtf8());
         qputenv("RECOMP_MODE", "");
         // A console: no display server. The package's prefix the test's,
-        // without OSD/OS's SDL 3 at first.
+        // without OSD/OS's SDL 3 at first. ALSA's cards the test's (none
+        // listed: a machine whose cards aren't known, which may play).
         const QByteArray display = qgetenv("DISPLAY");
         const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        const QByteArray pulse = qgetenv("PULSE_SERVER");
+        const QByteArray xdg = qgetenv("XDG_RUNTIME_DIR");
         qunsetenv("DISPLAY");
         qunsetenv("WAYLAND_DISPLAY");
+        qputenv("OSDOS_ASOUND_DIR", (setup.data.path() + QStringLiteral("/asound")).toUtf8());
         libretro::setPackagePrefix(setup.data.path() + QStringLiteral("/prefix"));
-        const auto unset = qScopeGuard([display, wayland] {
+        const auto unset = qScopeGuard([display, wayland, pulse, xdg] {
             qunsetenv("RECOMP_LOG");
             qunsetenv("RECOMP_MODE");
+            qunsetenv("OSDOS_ASOUND_DIR");
             if (!display.isEmpty())
                 qputenv("DISPLAY", display);
             if (!wayland.isEmpty())
                 qputenv("WAYLAND_DISPLAY", wayland);
+            if (!pulse.isNull())
+                qputenv("PULSE_SERVER", pulse);
+            if (xdg.isNull())
+                qunsetenv("XDG_RUNTIME_DIR");
+            else
+                qputenv("XDG_RUNTIME_DIR", xdg);
             libretro::setPackagePrefix(QString());
         });
         DisplayHandoff handoff;
@@ -1783,7 +1795,8 @@ private slots:
         QCOMPARE(lines.value(2), QStringLiteral("preload "));
         QCOMPARE(lines.value(3), QStringLiteral("labels 0"));
         QCOMPARE(lines.value(4), QStringLiteral("sdl none none"));   // no SDL 3 of OSD/OS's: its own
-        QCOMPARE(lines.value(5), QStringLiteral("end"));
+        QCOMPARE(lines.value(5), QStringLiteral("audio none"));
+        QCOMPARE(lines.value(6), QStringLiteral("end"));
         QVERIFY(!handoff.held());
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         QVERIFY(arcade.played());
@@ -1871,6 +1884,24 @@ private slots:
         QVERIFY(play(""));
         QCOMPARE(linesOf(log).value(0), filled);
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("game_picture"), QStringLiteral("Original"));
+        // No sound card that can play, nor a sound server: SDL's dummy
+        // driver, as MAME's -sound none.
+        {
+            QTemporaryDir runtime;
+            QVERIFY(runtime.isValid());
+            writeFile(setup.data.path() + QStringLiteral("/asound/cards"), "--- no soundcards ---\n");
+            qunsetenv("PULSE_SERVER");
+            qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+            QVERIFY(play(""));
+            QCOMPARE(linesOf(log).value(5), QStringLiteral("audio dummy"));
+            QFile::remove(setup.data.path() + QStringLiteral("/asound/cards"));
+            if (!pulse.isNull())
+                qputenv("PULSE_SERVER", pulse);
+            if (xdg.isNull())
+                qunsetenv("XDG_RUNTIME_DIR");
+            else
+                qputenv("XDG_RUNTIME_DIR", xdg);
+        }
     }
 
     // Two recomp projects installed side by side (a second row of the

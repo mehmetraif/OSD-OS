@@ -1146,6 +1146,9 @@ private slots:
             QFile::remove(m_log);
             played(arcade, QStringLiteral("galaga"));
             const QString line = logLines(QStringLiteral("play")).value(0);
+            // (MAME changes the mode with -switchres alone)
+            if (line.contains(QStringLiteral(" -resolution ")) != line.contains(QStringLiteral(" -switchres -resolution ")))
+                return QStringLiteral("without -switchres: ") + line;
             return line.section(QStringLiteral(" -resolution "), 1).section(QLatin1Char(' '), 0, 0);
         };
         {
@@ -3948,9 +3951,24 @@ private slots:
         const QString home = data.path() + QStringLiteral("/arcade/retroarch");
         const QString options = home + QStringLiteral("/config/FinalBurn Neo/FinalBurn Neo.opt");
         writeFile(options, "fbneo-cpu-speed-adjust = \"100\"\nfbneo-allow-patched-romsets = \"enabled\"\n");
+        // The game's own and its folder's, saved from RetroArch's menu, which
+        // it reads over the core's: the same, each.
+        const QString gameOptions = home + QStringLiteral("/config/FinalBurn Neo/sf2.opt");
+        const QString folderOptions = home + QStringLiteral("/config/FinalBurn Neo/Arcade.opt");
+        writeFile(gameOptions, "fbneo-allow-patched-romsets = \"enabled\"\nfbneo-frameskip = \"0\"\n");
+        writeFile(folderOptions, "fbneo-frameskip = \"1\"\n");
+        // Another game's own is not this one's.
+        const QString otherOptions = home + QStringLiteral("/config/FinalBurn Neo/sf2ce.opt");
+        writeFile(otherOptions, "fbneo-allow-patched-romsets = \"enabled\"\n");
         QVariantList end = played(arcade, QStringLiteral("sf2"));
         QCOMPARE(end.value(1).toString(), QStringLiteral("ok"));
         QCOMPARE(contents(options), QByteArray("fbneo-cpu-speed-adjust = \"100\"\nfbneo-allow-patched-romsets = \"disabled\"\n"));
+        QCOMPARE(contents(gameOptions), QByteArray("fbneo-allow-patched-romsets = \"disabled\"\nfbneo-frameskip = \"0\"\n"));
+        QCOMPARE(contents(folderOptions), QByteArray("fbneo-frameskip = \"1\"\nfbneo-allow-patched-romsets = \"disabled\"\n"));
+        QCOMPARE(contents(otherOptions), QByteArray("fbneo-allow-patched-romsets = \"enabled\"\n"));
+        QFile::remove(gameOptions);
+        QFile::remove(folderOptions);
+        QFile::remove(otherOptions);
         const QString line = logLines(QStringLiteral("retroarch ")).value(0);
         QCOMPARE(line, QStringLiteral("retroarch -L %1 --config %2/retroarch.cfg --verbose --log-file=%2/last.log %3/sf2.zip")
                            .arg(libretro::downloadedCore(data.path()), home, games));
@@ -10291,6 +10309,15 @@ private slots:
         QCOMPARE(sets("all"), all);
         QCOMPARE(sets("favorites"), QStringList({ QStringLiteral("sf2j") }));
         QCOMPARE(treeSets("recent"), QStringList({ QStringLiteral("s1945") }));
+
+        // One region by its dotted key, as a pasted OSD/OS Setup tells it:
+        // the whole map read again.
+        core.save_setting(module, QStringLiteral("regions.japan"), false);
+        QCOMPARE(changed.size(), 4);
+        QCOMPARE(sets("all"), QStringList({ QStringLiteral("galaga"), QStringLiteral("sf2"), QStringLiteral("sf2ua"),
+                                            QStringLiteral("s1945") }));
+        core.save_setting(module, QStringLiteral("regions.japan"), true);
+        QCOMPARE(sets("all"), all);
     }
 
     // Settings → Arcade → Menu Filters: its page, the lists and the places
