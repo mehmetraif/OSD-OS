@@ -15,7 +15,11 @@ local osd = dofile((debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "") .. 
 -- Raw script-opts key (same convention as mpv-osc.lua's transcode-offset);
 -- mp.options.read_options would instead expect a "screensaver-" prefix.
 local timeout_sec = tonumber(mp.get_opt("screensaver_timeout") or "60") or 60
-local SPEED = 2
+-- The logo's speed, in screen heights a second, across as down (a quarter:
+-- two pixels a 60th of a second on 480 lines). It moves by the time each
+-- step took, so it goes as fast on a slower machine, or one whose timer
+-- fires less often, as on a faster one, and at any number of lines.
+local SPEED = 0.25
 
 -- ─── logo ─────────────────────────────────────────────────────────────────────
 -- Vector copy of assets/images/logo.svg (44x24 units, straight segments only,
@@ -54,7 +58,9 @@ end
 local ss_active   = false
 local paused_sec  = 0
 local x, y   = 20, 20
-local vx, vy = SPEED, SPEED
+local vx, vy = 0, 0
+-- When the last step was taken (mp.get_time()), nil before the first.
+local last_step = nil
 -- Set at activation: logo sized to a tenth of the OSD's width, drawing
 -- pre-scaled to pixels.
 local logo_w, logo_h = 0, 0
@@ -134,8 +140,11 @@ activate = function()
 
     x = math.floor(math.random() * math.max(1, ww - logo_w))
     y = math.floor(math.random() * math.max(1, wh - logo_h))
-    vx = SPEED
-    vy = SPEED
+    -- In pixels a second: as many lines down, and par times as many
+    -- pixels across, so that it goes as fast either way on the glass.
+    vx = SPEED * wh * par
+    vy = SPEED * wh
+    last_step = nil
 
     for _, k in ipairs(DISMISS_KEYS) do
         mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
@@ -180,15 +189,19 @@ local pause_monitor = mp.add_periodic_timer(1.0, function()
     end
 end)
 
--- ─── ~60 fps animation ───────────────────────────────────────────────────────
+-- ─── ~60 steps a second, each as long as the time since the last ──────────────
 anim_timer = mp.add_periodic_timer(0.016, function()
     if not ss_active then return end
 
     local ww, wh = mp.get_osd_size()
     if ww == 0 or wh == 0 then return end
 
-    x = x + vx
-    y = y + vy
+    -- (a long one, after a stall, counted as a tenth of a second)
+    local now = mp.get_time()
+    local dt = last_step and math.min(now - last_step, 0.1) or 0
+    last_step = now
+    x = x + vx * dt
+    y = y + vy * dt
 
     if x + logo_w > ww then
         x = ww - logo_w
