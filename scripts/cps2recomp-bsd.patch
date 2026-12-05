@@ -2,7 +2,7 @@
 # 09a16718e9a7f46e3ebec4f644a325d9fde8b564), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
-# it is, but for one header on FreeBSD and the link; the rest is what it gets
+# it is, but for one header and the link; the rest is what it gets
 # wrong there at run time.
 # Each part, and why:
 #
@@ -13,7 +13,7 @@
 #    library has the threads in it and OpenBSD's compiler links them anyway.
 #    And recomp-common is first among its folders for headers: the ROM
 #    sets' reader's archive.h is looked for there after the libraries'
-#    folders, and FreeBSD's /usr/local/include (SDL3's) has libarchive's
+#    folders, and the BSDs' /usr/local/include (SDL3's) has libarchive's
 #    archive.h, which the program would take in its place and not build.
 # 2. third_party/minih264e.h (minih264, the video recording's H.264
 #    encoder): on the BSDs, where <sys/endian.h> gives the byte order as
@@ -62,7 +62,7 @@
  foreach (target ${GAME} ${GAME}-check)
 -    target_include_directories(${target} PRIVATE runtime port machine fight beat model shmup "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
 -    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB recomp_archive video_encoders)
-+    # (recomp-common first, for its archive.h: the libraries' folders come after the target's own, and FreeBSD's
++    # (recomp-common first, for its archive.h: the libraries' folders come after the target's own, and the BSDs'
 +    # /usr/local/include, SDL3's, has libarchive's archive.h, which would be taken for it)
 +    target_include_directories(${target} PRIVATE recomp-common runtime port machine fight beat model shmup "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
 +    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB recomp_archive video_encoders Threads::Threads)
