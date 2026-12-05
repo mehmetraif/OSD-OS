@@ -46,13 +46,15 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
 
 - **Arcade games** from a folder of ROM sets, for up to six players, in five engines; each game plays in the one that suits it (Auto), or the one you choose for it:
 
-  | Engine | What it plays | Where it comes from |
-  |---|---|---|
-  | [MAME](https://www.mamedev.org/) | Nearly every arcade game | On the OSD/OS image; Debian's and the BSDs' packages, Homebrew on a Mac; downloaded from Settings on Windows |
-  | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) | Arcade games, and the ones played online and on the LAN | OSD/OS's own build of its cores, in every OSD/OS download |
-  | [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) | 33 Capcom CPS-2 and CPS-1 games as native programs, not emulated: training mode, rollback online play | Downloaded from Settings on Linux, Windows and macOS; on FreeBSD and OpenBSD, OSD/OS's own build of it |
-  | [SF3comp](https://github.com/tmcleroy/sf3comp) | Capcom's three Street Fighter III games (CPS-3) as native programs: training mode, widescreen | Downloaded from Settings on Linux on a PC, Windows and macOS |
-  | [Spelunkomp](https://github.com/tmcleroy/spelunkomp) | 26 Cave shooting games (CV1000, Cave's 68000 board, PGM) as native programs | Downloaded from Settings on Linux, Windows and macOS |
+  | Engine | What it plays | Online Play | LAN Play | RetroAchievements | Where it comes from |
+  |---|---|:---:|:---:|:---:|---|
+  | [MAME](https://www.mamedev.org/) | Nearly every arcade game | — | — | — | On the OSD/OS image; Debian's and the BSDs' packages, Homebrew on a Mac; downloaded from Settings on Windows |
+  | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) | Arcade games, and the ones played online and on the LAN | ✓ RetroArch's lobby | ✓ | ✓ hardcore | OSD/OS's own build of its cores, in every OSD/OS download |
+  | [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) | 33 Capcom CPS-2 and CPS-1 games as native programs, not emulated: training mode | ✓ its own lobby, rollback, Join by Code, watching | ✓ with watching | — | Downloaded from Settings on Linux, Windows and macOS; on FreeBSD and OpenBSD, OSD/OS's own build of it |
+  | [SF3comp](https://github.com/tmcleroy/sf3comp) | Capcom's three Street Fighter III games (CPS-3) as native programs: training mode, widescreen | ✓ its own lobby, Join by Code | ✓ | — | Downloaded from Settings on Linux on a PC, Windows and macOS |
+  | [Spelunkomp](https://github.com/tmcleroy/spelunkomp) | 26 Cave shooting games (CV1000, Cave's 68000 board, PGM) as native programs | ✓ its own lobby, Join by Code | ✓ | — | Downloaded from Settings on Linux, Windows and macOS |
+
+  MAME's games play online, on the LAN and with RetroAchievements in FinalBurn Neo, where it has them: Auto picks FinalBurn Neo while Online Play, LAN Play or Online High Scores' RetroAchievements is on. A recomp engine's game earns achievements in FinalBurn Neo, where it has the game, chosen as its Engine in its options.
 - **A cabinet's selection screen**: a list, an arc or a 3D wheel, with pictures, high scores, filters, search and an attract mode.
 - **JAMMA cabinets**: 15, 25 and 31 kHz modes, the cabinet's sticks and buttons, Cabinet Lock, and monitors on their side (TATE).
 - **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs and Macs, and online play, with one Online Games list for RetroArch's lobby and the recomp engines' own lobbies (and Join by Code for a recomp match out of its lobby), and one LAN Games list for both on your network, each game marked with its engine and hosted from the same options ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
