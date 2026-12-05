@@ -422,8 +422,8 @@ test("Arcade's emulator and network rows in their groups, with the backend's def
     assert.deepEqual([row("show_ping").type, row("show_ping").default], ["toggle", false]);
     assert.deepEqual(row("show_ping").shown_with, [{ key: "online_play", value: "On" }, { key: "lan_play", value: "On" }]);
     assert.deepEqual([row("cpu_full_speed").type, row("cpu_full_speed").default], ["toggle", true]);
-    // Game's Own Mode: off until it is turned on, on the page as on the device.
-    assert.deepEqual([row("own_video_mode").type, row("own_video_mode").default], ["toggle", false]);
+    // Game's Own Mode: on unless it is turned off, on the page as on the device.
+    assert.deepEqual([row("own_video_mode").type, row("own_video_mode").default], ["toggle", true]);
     assert.equal(row("own_video_mode").label, "Game's Own Mode");
     assert.deepEqual(valuesOf(row("mame_vsync")), ["Auto", "On", "Off"]);
     assert.deepEqual(valuesOf(row("frame_buffers")), ["Auto", "Two", "Three"]);

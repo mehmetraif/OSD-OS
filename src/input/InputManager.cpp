@@ -2319,16 +2319,18 @@ void InputManager::publishArcade() {
         }
         if (gc && layout != QLatin1String("default")) {
             const controllers::PadShape shape = padShape(gc);
-            const auto bind = [&shape](const QStringList &row, QStringList &mame, QStringList &retroarch) {
+            const auto bind = [&shape](const QStringList &row, QStringList &mame, QStringList &retroarch,
+                                       QStringList &sdl) {
                 for (const QString &token : controllers::arcadeActing(row, shape)) {
                     mame << controllers::mameInput(shape, token);
                     retroarch << (shape.has(token) ? controllers::retroarchBind(token) : QString());
+                    sdl << (shape.has(token) ? token : QString());
                 }
             };
-            bind(arcadeRowOf(key), binds.mame, binds.retroarch);
+            bind(arcadeRowOf(key), binds.mame, binds.retroarch, binds.sdl);
             if (layout == QLatin1String("auto")) {
                 binds.automatic = true;
-                bind(arcadeRowOf(key, true), binds.mameMany, binds.retroarchMany);
+                bind(arcadeRowOf(key, true), binds.mameMany, binds.retroarchMany, binds.sdlMany);
             }
         }
         players << binds;

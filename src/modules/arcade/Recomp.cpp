@@ -1,4 +1,5 @@
 #include "Recomp.h"
+#include "../../util/AtomicFile.h"
 #include "../../util/FileText.h"
 #include "../../util/SevenZip.h"
 #include "../../util/ZipFiles.h"
@@ -55,6 +56,81 @@ bool relativeInside(const QString &path) {
             return false;
     }
     return true;
+}
+
+// Button 1 to 8, Coin and Start (controllers::kArcadeInputs).
+constexpr int kArcadeInputs = 10;
+
+// settings.ini's lines, as recomp-common reads them: "[section]", and
+// "key = value" under it, both trimmed of spaces, tabs and "\r".
+QString iniTrimmed(const QString &line) {
+    qsizetype first = 0, last = line.size();
+    const auto space = [](QChar c) { return c == QLatin1Char(' ') || c == QLatin1Char('\t') || c == QLatin1Char('\r'); };
+    while (first < last && space(line.at(first)))
+        ++first;
+    while (last > first && space(line.at(last - 1)))
+        --last;
+    return line.mid(first, last - first);
+}
+bool isIniSection(const QString &line) {
+    return iniTrimmed(line).startsWith(QLatin1Char('['));
+}
+QString iniSection(const QString &line) {
+    const QString trimmed = iniTrimmed(line);
+    const qsizetype end = trimmed.indexOf(QLatin1Char(']'));
+    return trimmed.mid(1, end < 0 ? -1 : end - 1);
+}
+// The line of `key` under [section] (its first) and its value, -1 for none.
+qsizetype iniFind(const QStringList &lines, const QString &section, const QString &key, QString *value = nullptr) {
+    QString in;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const QString &line = lines.at(i);
+        if (isIniSection(line)) {
+            in = iniSection(line);
+            continue;
+        }
+        const qsizetype equals = line.indexOf(QLatin1Char('='));
+        if (in == section && equals >= 0 && iniTrimmed(line.left(equals)) == key) {
+            if (value)
+                *value = iniTrimmed(line.mid(equals + 1));
+            return i;
+        }
+    }
+    return -1;
+}
+// `key = value` under [section]: its line changed, else one added after
+// the section's last line that isn't blank, else the section added at the
+// file's end.
+void iniSet(QStringList &lines, const QString &section, const QString &key, const QString &value) {
+    const QString line = key + QStringLiteral(" = ") + value;
+    if (const qsizetype at = iniFind(lines, section, key); at >= 0) {
+        lines[at] = line;
+        return;
+    }
+    qsizetype end = -1;
+    QString in;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (isIniSection(lines.at(i))) {
+            in = iniSection(lines.at(i));
+            if (in == section)
+                end = i + 1;
+        } else if (in == section && !iniTrimmed(lines.at(i)).isEmpty()) {
+            end = i + 1;
+        }
+    }
+    if (end >= 0) {
+        lines.insert(end, line);
+        return;
+    }
+    // (a file that ends with its line break has "" for its last line)
+    const bool ended = lines.isEmpty() || lines.constLast().isEmpty();
+    if (!lines.isEmpty() && lines.constLast().isEmpty())
+        lines.removeLast();
+    if (!lines.isEmpty() && !iniTrimmed(lines.constLast()).isEmpty())
+        lines << QString();
+    lines << QStringLiteral("[%1]").arg(section) << line;
+    if (ended)
+        lines << QString();
 }
 
 } // namespace
@@ -132,6 +208,22 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject shape = o.value(QLatin1String("shape")).toObject();
         p.shapeCabinet = stringsOf(shape.value(QLatin1String("cabinet")));
         p.shapeFill = stringsOf(shape.value(QLatin1String("fill")));
+        const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
+        p.padSettings = pad.value(QLatin1String("settings")).toString();
+        p.padActions = stringsOf(pad.value(QLatin1String("actions")));
+        // A file in the game's folder, and each action a word of the
+        // programs' own: else no buttons written.
+        static const QRegularExpression actionWord(QStringLiteral("^[a-z0-9_]*$"));
+        if (!p.padSettings.isEmpty()
+            && (!relativeInside(p.padSettings) || p.padActions.size() > kArcadeInputs
+                || !std::all_of(p.padActions.cbegin(), p.padActions.cend(),
+                                [](const QString &a) { return actionWord.match(a).hasMatch(); }))) {
+            qWarning("[Arcade] %s: its row's pad isn't one, so the players' buttons aren't written for it",
+                     qPrintable(p.id));
+            p.padSettings.clear();
+        }
+        if (p.padSettings.isEmpty())
+            p.padActions.clear();
         const bool formatsKnown = !p.romFormats.isEmpty()
                                   && std::all_of(p.romFormats.cbegin(), p.romFormats.cend(),
                                                  [](const QString &f) { return kFormats.contains(f); });
@@ -346,6 +438,103 @@ QStringList shapeArguments(const Project &project, double game, double screen, c
     const double cabinet = std::abs(std::log(pixel));
     const double whole = std::abs(std::log(screen / game));
     return whole < cabinet ? project.shapeFill : project.shapeCabinet;
+}
+
+QString padInputName(const QString &token) {
+    if (token.isEmpty())
+        return QStringLiteral("none");
+    if (token == QLatin1String("lefttrigger+") || token == QLatin1String("righttrigger+"))
+        return token.chopped(1);
+    if (token.endsWith(QLatin1Char('+')) || token.endsWith(QLatin1Char('-')))
+        return QStringLiteral("none");
+    return token;
+}
+
+QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
+                       const PadWritten &before, PadWritten *after) {
+    PadWritten written;
+    if (project.padActions.isEmpty()) {
+        if (after)
+            *after = written;
+        return ini;
+    }
+    // Its line breaks kept as they are (Windows' "\r\n" too).
+    const QString eol = ini.contains(QLatin1String("\r\n")) ? QStringLiteral("\r\n") : QStringLiteral("\n");
+    QStringList lines = ini.isEmpty() ? QStringList() : ini.split(QLatin1Char('\n'));
+    for (QString &line : lines) {
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+    }
+    for (int p = 0; p < kPadPlayers; ++p) {
+        const QString section = QStringLiteral("gamepad%1").arg(p + 1);
+        const QStringList inputs = players.value(p);
+        QMap<QString, QString> now;
+        if (!inputs.isEmpty()) {
+            for (qsizetype i = 0; i < project.padActions.size(); ++i) {
+                if (!project.padActions.at(i).isEmpty())
+                    now.insert(project.padActions.at(i), padInputName(inputs.value(i)));
+            }
+        }
+        for (auto it = now.cbegin(); it != now.cend(); ++it)
+            iniSet(lines, section, it.key(), it.value());
+        const QMap<QString, QString> was = before.value(section);
+        for (auto it = was.cbegin(); it != was.cend(); ++it) {
+            QString value;
+            const qsizetype at = now.contains(it.key()) ? -1 : iniFind(lines, section, it.key(), &value);
+            if (at >= 0 && value == it.value())
+                lines.removeAt(at);
+        }
+        if (!now.isEmpty())
+            written.insert(section, now);
+    }
+    if (after)
+        *after = written;
+    return lines.join(eol);
+}
+
+QString padWrittenPath(const QString &folder) {
+    return folder + QStringLiteral("/osdos-buttons.json");
+}
+
+bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
+                     QString *error) {
+    if (project.padSettings.isEmpty())
+        return true;
+    const QString path = folder + QLatin1Char('/') + project.padSettings;
+    const QString keptPath = padWrittenPath(folder);
+    PadWritten before;
+    QJsonObject kept;
+    filetext::readJsonObject(keptPath, &kept);
+    for (auto s = kept.constBegin(); s != kept.constEnd(); ++s) {
+        const QJsonObject actions = s.value().toObject();
+        for (auto a = actions.constBegin(); a != actions.constEnd(); ++a)
+            before[s.key()].insert(a.key(), a.value().toString());
+    }
+    const QString ini = QString::fromUtf8(filetext::readText(path));
+    PadWritten after;
+    const QString text = withPadButtons(ini, project, players, before, &after);
+    if (text != ini && !writeFileAtomically(path, text.toUtf8())) {
+        if (error)
+            *error = QStringLiteral("%1 couldn't be written").arg(path);
+        return false;
+    }
+    if (after != before) {
+        QJsonObject out;
+        for (auto s = after.cbegin(); s != after.cend(); ++s) {
+            QJsonObject actions;
+            for (auto a = s.value().cbegin(); a != s.value().cend(); ++a)
+                actions.insert(a.key(), a.value());
+            out.insert(s.key(), actions);
+        }
+        const bool saved = after.isEmpty() ? (!QFileInfo::exists(keptPath) || QFile::remove(keptPath))
+                                           : writeFileAtomically(keptPath, QJsonDocument(out).toJson());
+        if (!saved) {
+            if (error)
+                *error = QStringLiteral("%1 couldn't be written").arg(keptPath);
+            return false;
+        }
+    }
+    return true;
 }
 
 QString packagedFolder(const Project &project, const QString &libraryFolder) {

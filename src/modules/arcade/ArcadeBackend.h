@@ -1539,7 +1539,7 @@ private:
     // Emulator Video → Game's Own Mode, off unless turned on; the monitor's
     // ranges it makes each mode within (setMonitor()), and a test's
     // osdos_keepmode.so (setKeepModeLibrary()).
-    bool    m_ownMode = false;
+    bool    m_ownMode = true;
     QString m_monitor;
     QString m_keepModeLibrary;
     board::Family m_board = board::family();   // setBoard()

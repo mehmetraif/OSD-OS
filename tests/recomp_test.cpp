@@ -934,6 +934,88 @@ private slots:
         QCOMPARE(recomp::dataFolders(none, folder), QStringList({ folder }));
     }
 
+    // The players' Game Buttons in a game's settings (the row's "pad"):
+    // under [gamepad<n>], each of Button 1 to 8, Coin and Start the row's
+    // action names, its input as SDL names it; the rest of the file as it
+    // was, its line breaks too. Engine's: what OSD/OS wrote before taken
+    // back where it is still as written, the program's own layout back.
+    void padButtons() {
+        const QStringList fighter{ "lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start" };
+        QCOMPARE(cps2().padSettings, QStringLiteral("settings.ini"));
+        QCOMPARE(cps2().padActions, fighter);
+        QCOMPARE(projectOf(QStringLiteral("sf3comp")).padActions, fighter);
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        QCOMPARE(cave.padSettings, QStringLiteral("settings.ini"));
+        QCOMPARE(cave.padActions, QStringList({ "b1", "b2", "b3", "b4", "", "", "", "", "coin", "start" }));
+
+        QCOMPARE(recomp::padInputName(QStringLiteral("x")), QStringLiteral("x"));
+        QCOMPARE(recomp::padInputName(QStringLiteral("rightshoulder")), QStringLiteral("rightshoulder"));
+        QCOMPARE(recomp::padInputName(QStringLiteral("righttrigger+")), QStringLiteral("righttrigger"));
+        QCOMPARE(recomp::padInputName(QStringLiteral("lefttrigger+")), QStringLiteral("lefttrigger"));
+        QCOMPARE(recomp::padInputName(QStringLiteral("rightx-")), QStringLiteral("none"));
+        QCOMPARE(recomp::padInputName(QString()), QStringLiteral("none"));
+
+        // Fighting 6's row (X Y RB over A B RT), its 7 and 8 the left
+        // shoulder and trigger, for player 1; player 2 on Engine's.
+        const QStringList six{ "x", "y", "rightshoulder", "a", "b", "righttrigger+", "leftshoulder", "lefttrigger+",
+                               "back", "start" };
+        const QString ini = QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = a\nppp = leftshoulder\n\n"
+                                           "[gamepad2]\nlp = y\n");
+        recomp::PadWritten written;
+        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, &written);
+        QCOMPARE(text, QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = x\nppp = leftshoulder\n"
+                                      "coin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nmk = b\nmp = y\n"
+                                      "start = start\n\n[gamepad2]\nlp = y\n"));
+        QCOMPARE(written.keys(), QStringList({ "gamepad1" }));
+        QCOMPARE(written.value("gamepad1").value("hk"), QStringLiteral("righttrigger"));
+        QCOMPARE(written.value("gamepad1").size(), 8);
+        // Again as it is: nothing changes.
+        recomp::PadWritten again;
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, written, &again), text);
+        QCOMPARE(again, written);
+        // Engine's since, Medium kick changed in the game's menu: OSD/OS's
+        // lines go, the player's stays.
+        text.replace(QStringLiteral("mk = b"), QStringLiteral("mk = rightstick"));
+        recomp::PadWritten none;
+        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, written, &none),
+                 QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nppp = leftshoulder\nmk = rightstick\n\n"
+                                "[gamepad2]\nlp = y\n"));
+        QVERIFY(none.isEmpty());
+
+        // A file without the section, or none at all; Windows' line breaks.
+        const QStringList neogeo{ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "", "", "back", "start" };
+        QCOMPARE(recomp::withPadButtons(QString(), cave, { {}, neogeo }, {}, nullptr),
+                 QStringLiteral("[gamepad2]\nb1 = a\nb2 = b\nb3 = x\nb4 = y\ncoin = back\nstart = start\n"));
+        QCOMPARE(recomp::withPadButtons(QStringLiteral("[features]\r\nscaling = 1\r\n"), cave, { neogeo }, {}, nullptr),
+                 QStringLiteral("[features]\r\nscaling = 1\r\n\r\n[gamepad1]\r\nb1 = a\r\nb2 = b\r\nb3 = x\r\n"
+                                "b4 = y\r\ncoin = back\r\nstart = start\r\n"));
+        // A pad without one of them: none.
+        QStringList missing = six;
+        missing[5].clear();
+        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, nullptr).contains(QStringLiteral("hk = none\n")));
+        // A row without "pad": the file as it was.
+        recomp::Project bare = cps2();
+        bare.padSettings.clear();
+        bare.padActions.clear();
+        QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, &written), ini);
+        QVERIFY(written.isEmpty());
+
+        // Written into the game's folder, with what was written beside it;
+        // Engine's: taken back, and the note gone.
+        QTemporaryDir folder;
+        const QString settings = folder.path() + QStringLiteral("/settings.ini");
+        writeFile(settings, "[features]\nwidescreen = 1\n");
+        QString error;
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, &error));
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(contents(settings).startsWith("[features]\nwidescreen = 1\n\n[gamepad1]\ncoin = back\n"));
+        QVERIFY(contents(settings).contains("\nlp = x\n"));
+        QVERIFY(QFileInfo::exists(recomp::padWrittenPath(folder.path())));
+        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, &error));
+        QCOMPARE(contents(settings), QByteArray("[features]\nwidescreen = 1\n\n[gamepad1]\n"));
+        QVERIFY(!QFileInfo::exists(recomp::padWrittenPath(folder.path())));
+    }
+
     // The picture's shape for a run (the row's "shape"): nothing where the
     // screen's pixels are square, the menu's choice standing; where they
     // aren't, the cabinet's or the whole screen's, the one the glass shows
@@ -1684,6 +1766,23 @@ private slots:
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+
+        // Player 1's Game Buttons in the game's settings (Fighting 6's
+        // row, the game a fighter of six), as the program reads them.
+        controllers::ArcadeBinds fighting;
+        fighting.mame = QStringList(controllers::kArcadeInputs, QStringLiteral("BUTTON1"));
+        fighting.sdl = QStringList({ "x", "y", "rightshoulder", "a", "b", "righttrigger+", "", "", "back", "start" });
+        controllers::setPlayerArcade({ fighting });
+        const auto noArcade = qScopeGuard([] { controllers::setPlayerArcade({}); });
+        QVERIFY(play(""));
+        QVERIFY2(contents(kept + QStringLiteral("/settings.ini"))
+                     .contains("[gamepad1]\ncoin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nlp = x\n"
+                               "mk = b\nmp = y\nstart = start\n"),
+                 contents(kept + QStringLiteral("/settings.ini")).constData());
+        // Engine's: the program's own again.
+        controllers::setPlayerArcade({});
+        QVERIFY(play(""));
+        QVERIFY(!contents(kept + QStringLiteral("/settings.ini")).contains("lp ="));
 
         // A TV's tube at 720 x 480, whose pixels aren't square: the picture
         // over the whole screen, which the glass shows 4:3. Square pixels:
