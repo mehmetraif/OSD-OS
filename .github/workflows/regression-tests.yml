@@ -81,7 +81,7 @@ jobs:
       # leave that part out ("note: ..."). Here it must not be left out.
       - name: Check the image's nftables rules
         run: |
-          for t in "netplay_priority_test.sh src/modules/arcade/Libretro.h" \
+          for t in "netplay_priority_test.sh src/modules/arcade/Libretro.h modules/arcade/recomp-projects.json" \
                    "firewall_test.sh src/modules/arcade/LanRooms.cpp modules/arcade/recomp-projects.json"; do
             set -- $t
             test=$1
