@@ -381,6 +381,25 @@ exit 0
     static void writeProjects(const QString &appRoot, const QByteArray &json = projectsJson()) {
         writeFile(appRoot + QStringLiteral("/modules/arcade/recomp-projects.json"), json);
     }
+    // The projects with one row's romFormats as given: a version of it that
+    // reads only those kinds of set.
+    static QByteArray projectsReading(const QString &id, const QStringList &formats) {
+        QJsonObject top = QJsonDocument::fromJson(projectsJson()).object();
+        QJsonArray rows = top.value(QStringLiteral("projects")).toArray();
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            QJsonObject row = rows.at(i).toObject();
+            if (row.value(QStringLiteral("id")).toString() == id) {
+                row.insert(QStringLiteral("romFormats"), QJsonArray::fromStringList(formats));
+                rows.replace(i, row);
+            }
+        }
+        top.insert(QStringLiteral("projects"), rows);
+        return QJsonDocument(top).toJson();
+    }
+    // The version of CPS-2 Recomp engines.env pins, which an installed
+    // engine says it is where its files say none: the matches and hosts the
+    // tests make up are of it, so that they hold as that version rises.
+    static QString cps2Pinned() { return recomp::pin(QStringLiteral("CPS2RECOMP_VERSION")); }
     // An engine's page as recompInfo() has it.
     static bool downloading(const ArcadeBackend &arcade, const QString &id = kCps2) {
         return arcade.recompInfo(id).value(QStringLiteral("downloading")).toBool();
@@ -583,12 +602,11 @@ private slots:
         QCOMPARE(p.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(p.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
         QVERIFY(!p.prereleases);
-        // Its programs read a set's zip or folder, never a 7z (2.1.0's
-        // machine/romset.cpp: "is not a zip file", in a box a pad can't
-        // close), and keep their settings and the game's EEPROM where they
-        // are told to (its launcher's options).
-        QCOMPARE(p.romFormats, QStringList({ "zip", "folder" }));
-        QVERIFY(!p.readsEveryFormat());
+        // Its programs read a set's zip, 7z or folder (2.2.0's
+        // machine/romset.cpp, through recomp-common's archive.h), and keep
+        // their settings and the game's EEPROM where they are told to (its
+        // launcher's options).
+        QVERIFY(p.readsEveryFormat());
         QCOMPARE(p.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(p.dataFolders, QStringList({ "saves" }));
         // Rows that aren't one: an id another engine's or a list's, a sets
@@ -757,10 +775,9 @@ private slots:
         QCOMPARE(sf3.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
         QCOMPARE(sf3.lanWatch, QStringList());
         QVERIFY(sf3.prereleases);
-        // 0.2.0-beta.2 reads a set's zip or folder, never a 7z; its options
-        // for what it keeps CPS-2 Recomp's.
-        QCOMPARE(sf3.romFormats, QStringList({ "zip", "folder" }));
-        QVERIFY(!sf3.readsEveryFormat());
+        // 0.3.0-beta.1 reads a set's zip, 7z or folder as CPS-2 Recomp does;
+        // its options for what it keeps CPS-2 Recomp's.
+        QVERIFY(sf3.readsEveryFormat());
         QCOMPARE(sf3.dataArgs, QStringList({ "--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini" }));
         QCOMPARE(sf3.dataFolders, QStringList({ "saves" }));
 
@@ -2090,6 +2107,9 @@ private slots:
     // Spelunkomp's programs read a 7z: its own played as it is, with no copy.
     void sevenZipPlay() {
         Setup setup(true);
+        // An SF3comp that reads a set's zip or folder only (0.2.0-beta.2
+        // did), so a .7z set plays from a copy.
+        writeProjects(setup.data.path(), projectsReading(QStringLiteral("sf3comp"), { "zip", "folder" }));
         writeSiblingCatalogs(setup.data.path());
         const QString set = setup.games + QStringLiteral("/tstreet3.7z");
         writeSet7z(set, streetFiles());
@@ -2556,13 +2576,14 @@ private slots:
         // another version, one of a game the folder hasn't, one whose code
         // isn't one, none of them listed.
         m_served.insert("/list", contents(QStringLiteral(TESTS_DIR "/data/arcade/lobby.json")));
-        const QByteArray matches = R"({"matches":[
+        const QByteArray matches = QByteArray(R"({"matches":[
             {"game":"brawler","title":"Test Brawler","version":"v2.1.0","code":"h4j-r9t","name":"Bo","waiting":30,
              "watching":true},
             {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"K7QM2X","name":"Ann","waiting":125},
             {"game":"fighter","title":"Test Fighter","version":"2.0.0","code":"MNPQRS","name":"Old"},
             {"game":"vampire","title":"Test Vampire","version":"2.1.0","code":"ABCDEF","name":"Cy"},
-            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"OOOOOO","name":"Bad"}]})";
+            {"game":"fighter","title":"Test Fighter","version":"2.1.0","code":"OOOOOO","name":"Bad"}]})")
+                                       .replace("2.1.0", cps2Pinned().toLatin1());
         m_served.insert("/cps2/v1/lobby", matches);
         m_requests.clear();
         const auto unserve = qScopeGuard([this] {
@@ -2663,8 +2684,8 @@ private slots:
             QCOMPARE(page.value(QStringLiteral("title")).toString(), QStringLiteral("Test Fighter"));
             QCOMPARE(page.value(QStringLiteral("file")).toString(), QStringLiteral("tfightu.zip"));
             QCOMPARE(page.value(QStringLiteral("code")).toString(), QStringLiteral("K7Q-M2X"));
-            QCOMPARE(page.value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
-            QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), QStringLiteral("2.1.0"));
+            QCOMPARE(page.value(QStringLiteral("version")).toString(), cps2Pinned());
+            QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), cps2Pinned());
             QCOMPARE(page.value(QStringLiteral("minutes")).toInt(), 2);
             QCOMPARE(page.value(QStringLiteral("action")).toString(), QStringLiteral("join"));
             QCOMPARE(page.value(QStringLiteral("players")).toInt(), 2);
@@ -2841,7 +2862,7 @@ private slots:
                                                                                { "protocol", protocol }, { "players", 2 } })
                                                          .toJson() };
         };
-        const QString version = QStringLiteral("2.1.0");
+        const QString version = cps2Pinned();
 
         // The code's requests, whole and by their first line.
         const auto codeRequests = [this] {
@@ -2991,18 +3012,19 @@ private slots:
             m_answered.insert("/cps2/v1/code/MNPQRS", said("fighter", QStringLiteral("2.0.0"), 21));
             answer = lookUp(QStringLiteral("MNP-QRS"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match is on CPS-2 Recomp 2.0.0, and you have 2.1.0: the two can't "
-                                                  "play together"));
+            QCOMPARE(text(answer), QStringLiteral("The match is on CPS-2 Recomp 2.0.0, and you have %1: the two can't "
+                                                  "play together").arg(version));
             QVERIFY(!arcade.joinCode(kCps2, QStringLiteral("MNPQRS")));
-            m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v2.1.0"), 21));
+            m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v") + version, 21));
             answer = lookUp(QStringLiteral("MNPQRT"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v2.1.0 speaks protocol 21, and yours 22: the "
-                                                  "two can't play together"));
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 22: the "
+                                                  "two can't play together").arg(version));
 
             // A game not in the folder, named.
             m_answered.insert("/cps2/v1/code/HJKMNP",
-                              { 200, R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})" });
+                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})")
+                                             .replace("2.1.0", version.toLatin1()) });
             answer = lookUp(QStringLiteral("hjk-mnp"));
             QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
             QCOMPARE(text(answer), QStringLiteral("The match is of Test Vampire, which isn't in your games folder or "
@@ -3209,7 +3231,7 @@ private slots:
         QCOMPARE(said->engine, kCps2);
         QCOMPARE(said->game, QStringLiteral("fighter"));
         QCOMPARE(said->set, QStringLiteral("tfightu"));
-        QCOMPARE(said->version, QStringLiteral("2.1.0"));
+        QCOMPARE(said->version, cps2Pinned());
         QCOMPARE(said->name, QStringLiteral("Ann"));
         QCOMPARE(said->port, 7845);
         QCOMPARE(said->players, 2);
@@ -3230,7 +3252,8 @@ private slots:
         QCOMPARE(row.value(QStringLiteral("host")).toString(), QStringLiteral("Ann"));
         QVERIFY(!row.value(QStringLiteral("watch")).toBool());
         QCOMPARE(row.value(QStringLiteral("detail")).toString(),
-                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightu.zip • CPS-2 Recomp 2.1.0, the same as yours"));
+                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightu.zip • CPS-2 Recomp %1, the same as yours")
+                     .arg(cps2Pinned()));
         QCOMPARE(ids(joining.filterGames(QStringLiteral("lan"), 0, 10), "name"), QStringList({ "[CPS2R] Test Fighter (Ann)" }));
         QVariantMap page = joining.recompRoom(id, true);
         QCOMPARE(page.value(QStringLiteral("address")).toString(), QStringLiteral("127.0.0.1"));

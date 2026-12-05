@@ -12,7 +12,6 @@
       "app": "CPS-2 Recomp",
       "launcher": "cps2recomp-launcher",
       "romOption": "--rom",
-      "romFormats": ["zip", "folder"],
       "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
       "dataFolders": ["saves"],
       "shape": {
@@ -58,7 +57,6 @@
       "app": "SF3comp",
       "launcher": "sf3comp-launcher",
       "romOption": "--rom",
-      "romFormats": ["zip", "folder"],
       "dataArgs": ["--eeprom", "{data}/saves/eeprom.bin", "--settings", "{data}/settings.ini"],
       "dataFolders": ["saves"],
       "shape": {
