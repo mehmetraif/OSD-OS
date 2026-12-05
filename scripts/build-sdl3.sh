@@ -34,9 +34,11 @@
 # linked in, so that the library reaches them through the dynamic linker,
 # where osdos_keepmode.so (src/modetest/KeepMode.c), preloaded into a game
 # OSD/OS has set its own mode for, comes between and shows SDL that mode as
-# the connector's only one. Opened by SDL itself, libdrm would answer SDL
-# directly, with the connector's own list, and SDL would set the preferred
-# mode of it at the game's first frame. So the library needs the C
+# the connector's only one (the game's own SDL opens this library with
+# dlopen(), RTLD_LOCAL, through its dynamic API: the preload then finds
+# libdrm as the one already loaded). Opened by SDL itself, libdrm would
+# answer SDL directly, with the connector's own list, and SDL would set the
+# preferred mode of it at the game's first frame. So the library needs the C
 # library's, libdrm's and GBM's at start, and the build is held to that list.
 #
 # The licences file is SDL's (the zlib License), then those of the code built

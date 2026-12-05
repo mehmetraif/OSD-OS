@@ -20,9 +20,10 @@
  * libdrm through the dynamic linker for it to come between, as Debian's
  * SDL2 does (libSDL2 names libdrm.so.2 among the libraries it needs),
  * RetroArch does, and OSD/OS's own SDL 3 for the recomp engines' games does
- * (scripts/build-sdl3.sh links libdrm in for it); an SDL that opens libdrm
- * itself at run time would pass it by, and take the connector's own mode as
- * before.
+ * (scripts/build-sdl3.sh links libdrm in for it, and the game's own SDL
+ * opens that library with dlopen(): next() below finds its libdrm); an SDL
+ * that opens libdrm itself at run time would pass it by, and take the
+ * connector's own mode as before.
  *
  * Nothing here sets a mode or keeps one from being set, and a connector
  * whose CRTC shows nothing is passed on as it is. OSD/OS loads it only for a
@@ -43,9 +44,22 @@
 #define EXPORT __attribute__((visibility("default")))
 
 /* libdrm's own, found after this library in the order the linker looks
- * things up; NULL where there is no libdrm to find them in. */
+ * things up, else in the libdrm.so.2 already loaded. The second is for a
+ * libdrm that came in with a library opened with dlopen()'s RTLD_LOCAL,
+ * which RTLD_NEXT doesn't look in: OSD/OS's SDL 3, which a recomp engine's
+ * game opens so through SDL's dynamic API (SDL3_DYNAMIC_API). Its calls
+ * still come here first, but the connectors would be none, and SDL would
+ * find no screen. NULL where no libdrm is loaded. */
 static void *next(const char *name) {
-    return dlsym(RTLD_NEXT, name);
+    static void *loaded;
+    void *found = dlsym(RTLD_NEXT, name);
+    if (!found) {
+        if (!loaded)
+            loaded = dlopen("libdrm.so.2", RTLD_LAZY | RTLD_NOLOAD);
+        if (loaded)
+            found = dlsym(loaded, name);
+    }
+    return found;
 }
 
 static void said(const drmModeConnector *connector, const drmModeModeInfo *mode) {
