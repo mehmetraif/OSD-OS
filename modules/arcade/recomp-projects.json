@@ -19,6 +19,10 @@
         "cabinet": ["--features", "display_shape=0"],
         "fill": ["--features", "display_shape=2"]
       },
+      "pad": {
+        "settings": "settings.ini",
+        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
+      },
       "sets": "recomp-sets.json",
       "tag": "CPS2R",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
@@ -61,6 +65,10 @@
         "cabinet": ["--features", "display_shape=0"],
         "fill": ["--features", "display_shape=2"]
       },
+      "pad": {
+        "settings": "settings.ini",
+        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
+      },
       "sets": "sf3comp-sets.json",
       "tag": "SF3C",
       "online": "https://sf3comp-online.tmcleroy.workers.dev",
@@ -94,6 +102,10 @@
       "romOption": "--roms",
       "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
       "dataFolders": ["saves"],
+      "pad": {
+        "settings": "settings.ini",
+        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]
+      },
       "sets": "spelunkomp-sets.json",
       "tag": "SPLK",
       "online": "https://spelunkomp-online.tmcleroy.workers.dev",

@@ -97,7 +97,8 @@ bool looksLikeUsbAudioHid(const QString &name);
 
 // Settings → Controls → a pad → Game Buttons: which of its inputs is each
 // of a cabinet's, Button 1 to 8, Coin and Start (kArcadeInputs, in that
-// order), the same in MAME and FinalBurn Neo. An input is input.cfg's token:
+// order), the same in MAME, FinalBurn Neo and the recomp engines' programs.
+// An input is input.cfg's token:
 // a button ("x", "rightshoulder"), a trigger pressed ("righttrigger+"), or
 // the right stick pushed ("rightx-", an N64 pad's C buttons); "" for none.
 // The D-pad and the left stick are the joystick, never one of them.
@@ -273,7 +274,10 @@ QString mappingWithoutCrc(const QString &mapping);
 // kPlayers entries.
 // key, name and layout: the player's pad's key and name, and the layout in
 // force for it (arcadeLayouts()' name, "default" for Engine's), for the log
-// line a game starts with (playersLogLine()).
+// line a game starts with (playersLogLine()). sdl and sdlMany: the same as
+// the pad's own inputs (input.cfg's tokens, as they act on it:
+// arcadeActing()), "" for one it hasn't, for the recomp engines' programs,
+// which bind a gamepad's inputs by SDL's names for them.
 struct ArcadeBinds {
     QStringList mame;
     QStringList retroarch;
@@ -283,10 +287,13 @@ struct ArcadeBinds {
     QString key;
     QString name;
     QString layout;
+    QStringList sdl;
+    QStringList sdlMany;
     bool isEmpty() const { return mame.isEmpty(); }
     QStringList mameFor(bool manyButtons) const { return automatic && manyButtons ? mameMany : mame; }
     QStringList retroarchFor(bool manyButtons) const { return automatic && manyButtons ? retroarchMany : retroarch; }
     QStringList retroarchOnline() const { return automatic ? QStringList() : retroarch; }
+    QStringList sdlFor(bool manyButtons) const { return automatic && manyButtons ? sdlMany : sdl; }
 };
 void setPlayerArcade(const QList<ArcadeBinds> &players);
 QList<ArcadeBinds> playerArcade();

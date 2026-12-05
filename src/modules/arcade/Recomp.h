@@ -1,6 +1,7 @@
 #pragma once
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QPair>
 #include <QSet>
 #include <QSize>
@@ -95,6 +96,14 @@ struct Project {
     // "--features display_shape=0" and "=2"). None (Spelunkomp's, whose
     // programs have no picture over the whole screen): its programs' own.
     QStringList shapeCabinet, shapeFill;
+    // Where its programs read which gamepad input does what (the row's
+    // "pad"): the file in the game's folder ("settings.ini", recomp-common's
+    // [gamepad1] lp = x), and its programs' names for Button 1 to 8, Coin
+    // and Start in that order (controllers::kArcadeInputs: CPS-2 Recomp's
+    // "lp" ... "hk", "", "", "coin", "start"; "" for one they haven't).
+    // None, and the players' Game Buttons don't reach its programs.
+    QString padSettings;
+    QStringList padActions;
     // Whether its programs read a set of every kind (romFormats).
     bool readsEveryFormat() const;
     // From engines.env: the version OSD/OS downloads, and each system's
@@ -202,6 +211,39 @@ QStringList shapeArguments(const Project &project, double game, double screen, c
 // missing, the ROM not found), else its last line but ALSA's own; "" for
 // none.
 QString lastError(const QString &output, const QString &gameName);
+
+// --- The players' Game Buttons (the row's "pad") ---
+
+// The players the programs bind a gamepad's inputs for ([gamepad1] to
+// [gamepad4]).
+constexpr int kPadPlayers = 4;
+// What OSD/OS last wrote of the players' buttons, by section and action
+// ("gamepad1" → "lp" → "x"), kept beside the file (padWrittenPath()) to
+// tell its lines from those the player changed in the game's menu since.
+using PadWritten = QMap<QString, QMap<QString, QString>>;
+// An input.cfg token as the programs name the input (SDL's names): a button
+// as it is ("x", "rightshoulder"), a trigger without its sign
+// ("righttrigger"), and "none" for nothing and for a stick pushed, which
+// they don't bind.
+QString padInputName(const QString &token);
+// settings.ini's text with each player's Game Buttons (players: for each
+// player, controllers::kArcadeInputs tokens, as ArcadeBinds::sdlFor() has
+// them; none for a player without a pad or on Engine's): under
+// [gamepad<n>], the row's action for each = its input, the rest of the file
+// as it was. A line OSD/OS wrote before (before) that it writes no more,
+// still as written, is taken away, the programs' own layout back for it
+// (Engine's chosen since); one the player changed is left. *after: what it
+// wrote now.
+QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
+                       const PadWritten &before, PadWritten *after);
+// The file beside the game's settings that says what OSD/OS last wrote of
+// its buttons: <folder>/osdos-buttons.json.
+QString padWrittenPath(const QString &folder);
+// The players' Game Buttons written into the game's settings in `folder`
+// (withPadButtons()), each file written whole and only where it changes;
+// nothing for a row without "pad". False, with why, where one couldn't be.
+bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
+                     QString *error = nullptr);
 
 // --- The sets it plays (modules/arcade/recomp-sets.json, made by
 // scripts/make-recomp-sets.py from the release's game.cfg files) ---

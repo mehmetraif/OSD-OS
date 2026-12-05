@@ -3684,6 +3684,21 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
             qWarning("[Arcade] %s could not be made: %s keeps nothing of the game", qPrintable(folder),
                      qPrintable(project.name));
     }
+    // Each player's Game Buttons, as MAME and FinalBurn Neo are given them,
+    // in the game's settings (its row's "pad": [gamepad1] lp = x): Auto's
+    // row by the buttons the list says the game has (a fighter's six where
+    // it names none); Engine's leaves the program's own layout, and what
+    // OSD/OS wrote before is taken back for it (recomp::writePadButtons()).
+    const bool many = game->buttons.isEmpty() || game->buttons.size() >= 5;
+    QList<QStringList> pads;
+    for (const controllers::ArcadeBinds &binds : controllers::playerArcade())
+        pads << binds.sdlFor(many);
+    QString padError;
+    if (!recomp::writePadButtons(project, data, pads, &padError))
+        qWarning("[Arcade] %s: the players' buttons aren't the game's: %s", qPrintable(project.name),
+                 qPrintable(padError));
+    if (!project.padSettings.isEmpty())
+        qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(project.name, QStringLiteral("SDL 3"), many, pads)));
     // The picture's shape on the screen, as MAME and RetroArch are given it
     // (Emulator Video → Screen Shape and Game Picture): on a TV's tube, at
     // 720 x 480, its program would draw the cabinet's 4:3 narrower than the

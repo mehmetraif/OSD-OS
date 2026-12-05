@@ -714,6 +714,10 @@ private slots:
         QCOMPARE(binds.mame, QStringList({ "BUTTON3", "BUTTON4", "BUTTON6", "BUTTON1", "BUTTON2", "SLIDER2_NEG_SWITCH",
                                            "BUTTON5", "SLIDER1_NEG_SWITCH", "SELECT", "START" }));
         QCOMPARE(binds.retroarch, QStringList({ "2", "3", "10", "0", "1", "+5", "9", "+4", "4", "6" }));
+        // And the recomp engines' programs, by SDL's names.
+        QCOMPARE(binds.sdl, QStringList({ "x", "y", "rightshoulder", "a", "b", "righttrigger+", "leftshoulder",
+                                          "lefttrigger+", "back", "start" }));
+        QCOMPARE(binds.sdlFor(true), binds.sdl);
 
         // Set by hand: Custom, an input another had swapped with it.
         QVariantMap result = im->setArcadeInput(key, "1", "a");
@@ -937,6 +941,12 @@ private slots:
         QCOMPARE(binds.mameFor(true), binds.mameMany);
         QCOMPARE(binds.retroarchFor(false), binds.retroarch);
         QCOMPARE(binds.retroarchFor(true), binds.retroarchMany);
+        QCOMPARE(binds.sdl, QStringList({ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "lefttrigger+",
+                                          "righttrigger+", "back", "start" }));
+        QCOMPARE(binds.sdlMany, QStringList({ "x", "y", "rightshoulder", "a", "b", "righttrigger+", "leftshoulder",
+                                              "lefttrigger+", "back", "start" }));
+        QCOMPARE(binds.sdlFor(false), binds.sdl);
+        QCOMPARE(binds.sdlFor(true), binds.sdlMany);
         QVERIFY(binds.retroarchOnline().isEmpty());
         // A layout chosen by hand plays online as it always did.
         QVERIFY(im->setArcadeLayout(key, "fighting6"));
