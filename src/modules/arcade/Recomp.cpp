@@ -581,6 +581,11 @@ QString packagedVersion(const Project &project, const QString &shareFolder) {
 }
 
 QString lastError(const QString &output, const QString &gameName) {
+    // What a program says of its sets as it starts, which is no reason:
+    // "the set <set> (<its name>)", "the set <set> too (...)" for a second
+    // game's set it reads, and "without <set> (...): why" for one it goes on
+    // without (Marvel Super Heroes vs. Street Fighter's Cyberbots).
+    static const QRegularExpression note(QStringLiteral("^(the set \\S+( too)? \\(.*\\)|without \\S+ \\(.*\\): .*)$"));
     const QStringList lines = output.split(QLatin1Char('\n'));
     QString last;
     const QString prefix = gameName.isEmpty() ? QString() : gameName + QStringLiteral(": ");
@@ -588,8 +593,11 @@ QString lastError(const QString &output, const QString &gameName) {
         const QString line = it->trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1String("ALSA lib")))
             continue;
-        if (!prefix.isEmpty() && line.startsWith(prefix))
+        if (!prefix.isEmpty() && line.startsWith(prefix)) {
+            if (note.match(line.mid(prefix.size())).hasMatch())
+                continue;
             return line.mid(prefix.size());
+        }
         if (last.isEmpty())
             last = line;
     }

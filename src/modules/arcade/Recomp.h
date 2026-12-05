@@ -230,7 +230,8 @@ std::optional<QStringList> turnArguments(const Project &project, int rotate, int
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file
 // missing, the ROM not found), else its last line but ALSA's own; "" for
-// none.
+// none. What it says of its sets as it starts ("<game's name>: the set
+// <set> (...)", "... without <set> (...): why") is never the reason.
 QString lastError(const QString &output, const QString &gameName);
 
 // --- The players' Game Buttons (the row's "pad") ---

@@ -1674,8 +1674,8 @@ private slots:
     }
 
     // Why a program stopped, from its output: its own line, "<game>: why",
-    // else its last but ALSA's; and a pad's Back and Start as PadHold reads
-    // them.
+    // else its last but ALSA's, never what it says of its sets as it starts;
+    // and a pad's Back and Start as PadHold reads them.
     void programOutput() {
         QCOMPARE(recomp::lastError(QStringLiteral("starting\nTest Fighter: the set has no tfu.03\nALSA lib x\n"),
                                    QStringLiteral("Test Fighter")),
@@ -1683,6 +1683,16 @@ private slots:
         QCOMPARE(recomp::lastError(QStringLiteral("one\nsdl: no video device\nALSA lib y\n\n"), QStringLiteral("Test Fighter")),
                  QStringLiteral("sdl: no video device"));
         QCOMPARE(recomp::lastError(QString(), QStringLiteral("Test Fighter")), QString());
+        // What it says of its sets as it starts is no reason: SDL's line
+        // after them is, and with nothing after them, none.
+        const QString notes = QStringLiteral("Test Fighter: the set tfight (Test Fighter (USA 950101))\n"
+                                             "Test Fighter: the set tguest too (Test Guest (Europe 950202))\n"
+                                             "Test Fighter: without tother (Test Other (Japan 950303)): there is no"
+                                             " /games/tother\n");
+        QCOMPARE(recomp::lastError(notes + QStringLiteral("SDL_Init: No connected displays found.\n"),
+                                   QStringLiteral("Test Fighter")),
+                 QStringLiteral("SDL_Init: No connected displays found."));
+        QCOMPARE(recomp::lastError(notes, QStringLiteral("Test Fighter")), QString());
         // A pad's Back and Start as OSD/OS's SDL maps it, by its GUID; the
         // kernel's BTN_SELECT and BTN_START without a mapping; none for a
         // node with neither.
