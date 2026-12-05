@@ -3773,6 +3773,8 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
     // show its middle alone).
     mame::Machine figures = ownModeFigures(name);
+    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
+    const bool turnKnown = game->rotate || figures.width > 0;
     figures.width = game->width;
     figures.height = game->height;
     figures.refresh = game->refresh;
@@ -3823,7 +3825,9 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // the screen gets a mode whose pixels are square (mame::squareColumns():
     // 320 across for 240 lines on a 4:3 glass), as its programs draw it
     // letterboxed on square pixels, and isn't told of the arcade monitor,
-    // where its programs show the board's picture as it is, on its side.
+    // where its programs show the board's picture as it is, on its side;
+    // nor is a game whose turn none of the lists knows (CPS-2 Recomp's
+    // list has none: Dimahoo's is MAME's), which may be such a game.
     const int across = standing ? mame::squareColumns(game->height, screen > 0 ? screen : 4.0 / 3.0)
                                 : mame::kOwnModeWidth;
     mame::Machine upright = figures;
@@ -3837,7 +3841,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
         // a screen's columns)
         entry.modeArgv = recomp::joinFeatures(
             start + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay), m_fitScreen)
-            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (standing ? QStringList() : project.crt)
+            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (standing || !turnKnown ? QStringList() : project.crt)
             + turned + net.args);
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
