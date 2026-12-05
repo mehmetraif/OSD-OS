@@ -46,8 +46,8 @@ name: Engines
 
 on:
   schedule:
-    # Mondays at 04:23 UTC.
-    - cron: '23 4 * * 1'
+    # Every day at 04:23 UTC.
+    - cron: '23 4 * * *'
   workflow_dispatch:
 
 permissions:
