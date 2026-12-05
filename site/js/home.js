@@ -1,7 +1,9 @@
 // OSD/OS's landing page: the tour and the theme previews (a still in the
 // HTML, the recording swapped in once it is loaded, unless the visitor asked
 // for less motion: a GIF, or an MP4 where a GIF would blur a 3D look), the
-// tabs, and the terminal commands' Copy buttons. The themes come from
+// tabs, and the terminal commands' Copy buttons. Where js/live.mjs draws the
+// themes live, the theme buttons and Pause drive it instead of the
+// recordings ("osdos:live"). The themes come from
 // themes.json, which scripts/build-site.py writes from the app's own themes:
 // each with its name, its two colours and its pictures.
 
@@ -25,6 +27,9 @@ const tour = document.querySelector("#tour-image");
 let themes = [];
 let current = null;
 let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// The live screens, once they draw, and the themes' among them.
+const live = [];
+let liveThemes = null;
 
 // A picture's turn comes as it nears the screen: the recordings are below
 // the fold, and up to a megabyte each.
@@ -112,12 +117,41 @@ function updateTheme() {
     nameLabel.textContent = current.name;
 }
 
-function selectTheme(theme) {
+// A theme's button marked, and its name under the screen.
+function markTheme(theme) {
     current = theme;
     for (const b of buttons.querySelectorAll("button"))
         b.setAttribute("aria-pressed", String(b.dataset.theme === theme.id));
-    updateTheme();
+    nameLabel.textContent = theme.name;
 }
+
+function selectTheme(theme) {
+    markTheme(theme);
+    if (liveThemes)
+        liveThemes.theme(theme.id);
+    else
+        updateTheme();
+}
+
+document.addEventListener("osdos:live", event => {
+    const screen = event.detail;
+    live.push(screen);
+    screen.pause(paused);
+    if (screen.kind !== "themes")
+        return;
+    liveThemes = screen;
+    stopVideo(image);
+    image.dataset.wanted = "";
+    document.querySelector("#theme-source").textContent = "LIVE, AS OSD/OS DRAWS IT";
+    // The next theme in turn: its button marked.
+    screen.onTheme = id => {
+        const theme = themes.find(t => t.id === id);
+        if (theme)
+            markTheme(theme);
+    };
+    if (current)
+        screen.sync(current.id);
+});
 
 function updateTour() {
     if (!tour)
@@ -143,7 +177,10 @@ motion.addEventListener("click", () => {
     paused = !paused;
     updateMotionButton();
     updateStill();
-    updateTheme();
+    for (const screen of live)
+        screen.pause(paused);
+    if (!liveThemes)
+        updateTheme();
     updateTour();
 });
 
@@ -163,7 +200,13 @@ fetch("themes.json")
             b.addEventListener("click", () => selectTheme(theme));
             buttons.append(b);
         }
-        selectTheme(themes.find(t => t.id === "trinitron") || themes[0]);
+        const first = themes.find(t => t.id === "trinitron") || themes[0];
+        if (liveThemes) {
+            markTheme(first);
+            liveThemes.sync(first.id);
+        } else {
+            selectTheme(first);
+        }
         updateTour();
     })
     .catch(() => {

@@ -145,7 +145,19 @@ h1, h2, h3 { font-family: var(--deck); font-weight: 400; letter-spacing: 0; marg
     backdrop-filter: blur(14px) saturate(1.4);
     border-bottom: 1px solid var(--card-line);
 }
-.wordmark img { height: 44px; width: 129px; object-fit: contain; }
+/* The wordmark, its line under it in the deck's letters at a size that
+   reads: the logo's own line would be 5 px high here. */
+.wordmark { display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; line-height: 1; }
+.wordmark img { width: 140px; height: auto; }
+.wordmark-line {
+    font-family: var(--deck);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-align: center;
+    white-space: nowrap;
+    padding-top: 5px;
+    border-top: 2px solid var(--ink);
+}
 .header nav {
     display: flex;
     flex-wrap: wrap;
@@ -246,6 +258,8 @@ h1 em { font-style: normal; }
 .button:hover { transform: translateY(-2px); box-shadow: 0 16px 38px var(--drop); }
 .primary { background: var(--ink); color: var(--bg); }
 .primary:hover { background: #e3e7ff; }
+.secondary { background: rgba(255, 255, 255, 0.06); color: var(--ink); }
+.secondary:hover { background: rgba(255, 255, 255, 0.16); }
 .text-link {
     display: inline-block;
     font-family: var(--deck);
@@ -473,7 +487,29 @@ h3 { font-size: 23px; line-height: 1.2; text-transform: uppercase; }
 .deck-label { border-bottom: 2px solid var(--ink); padding-bottom: 11px; margin-bottom: 10px; }
 .deck-footer { padding-top: 12px; }
 .deck-footer .pixel-icon { width: 12px; height: 12px; }
-.screen-demo img, .screen-demo video, .theme-monitor img, .theme-monitor video {
+/* A screen drawn live (js/live.mjs): Setup's preview, as the app draws it,
+   which takes the keys once clicked. */
+.preview.bare { margin: 0; }
+.preview.bare canvas { display: block; cursor: pointer; }
+.preview.bare canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.deck-footer [data-live-name] { min-width: 0; overflow-wrap: anywhere; }
+.deck-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    font: inherit;
+    text-transform: uppercase;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid var(--card-line);
+    border-radius: 6px;
+    padding: 5px 9px;
+    cursor: pointer;
+}
+.deck-button:hover { background: rgba(255, 255, 255, 0.14); }
+.screen-demo img, .screen-demo video, .theme-monitor img, .theme-monitor video,
+.screen-demo canvas, .theme-monitor canvas {
     width: 100%;
     height: auto;
     aspect-ratio: 4 / 3;
@@ -943,6 +979,9 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 @media (max-width: 720px) {
     :root { --gutter: 16px; }
     .nav-setup { font-size: 13px; padding: 10px 12px; }
+    /* The sections' links in one row that scrolls sideways, not in two. */
+    .header nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+    .header nav::-webkit-scrollbar { display: none; }
     .hero { padding-block: 33px; gap: 30px; }
     .eyebrow { font-size: 12px; }
     h1 { font-size: clamp(36px, 9.6vw, 60px); line-height: 1.1; margin-block: 24px; }
