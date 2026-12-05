@@ -268,8 +268,16 @@ h1 em { font-style: normal; }
     border: 1px solid var(--card-line);
     border-radius: 12px;
     overflow: hidden;
+    display: grid;
 }
 .install-tabs { display: flex; flex-wrap: wrap; }
+/* Every panel in the same place under the tabs, the closed ones only unseen:
+   the box keeps the tallest panel's height whichever tab is open, so the
+   page and the photo beside it stay as they are. A shorter panel's note
+   takes up the rest. */
+.install-panel { grid-area: 2 / 1; display: flex; flex-direction: column; }
+.install-panel[hidden] { display: flex !important; visibility: hidden; }
+.install-panel .install-note { flex: 1; }
 .install-tabs button {
     padding: 10px 14px;
     background: none;
