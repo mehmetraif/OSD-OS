@@ -18,9 +18,11 @@
  * as listing one mode: the one its CRTC is on. Whatever they look up or
  * choose is then that mode, and they set it again as it is. Both must reach
  * libdrm through the dynamic linker for it to come between, as Debian's
- * SDL2 does (libSDL2 names libdrm.so.2 among the libraries it needs) and
- * RetroArch does; an SDL2 that opens libdrm itself at run time would pass
- * it by, and take the connector's own mode as before.
+ * SDL2 does (libSDL2 names libdrm.so.2 among the libraries it needs),
+ * RetroArch does, and OSD/OS's own SDL 3 for the recomp engines' games does
+ * (scripts/build-sdl3.sh links libdrm in for it); an SDL that opens libdrm
+ * itself at run time would pass it by, and take the connector's own mode as
+ * before.
  *
  * Nothing here sets a mode or keeps one from being set, and a connector
  * whose CRTC shows nothing is passed on as it is. OSD/OS loads it only for a
