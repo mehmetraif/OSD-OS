@@ -1128,6 +1128,41 @@ private slots:
         QVERIFY(!recomp::turnArguments(sf3, 270, left));
     }
 
+    // A picture of more lines than the screen's (the row's "fit"):
+    // Spelunkomp's Fill the window, none where it fits, with the screen's
+    // lines unknown, or for a row with none (CPS-2 Recomp's and SF3comp's
+    // programs fit it themselves). Each row's arcade monitor ("crt"). And
+    // every --features of a program's arguments as one, at the first's
+    // place, Spelunkomp's programs reading the last alone.
+    void pictureFit() {
+        const recomp::Project cps = cps2();
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const QStringList fill{ "--features", "scaling=1" };
+        QCOMPARE(cave.fit, fill);
+        QVERIFY(cps.fit.isEmpty() && sf3.fit.isEmpty());
+        const QStringList crt{ "--features", "crt_output=2" };
+        QCOMPARE(cps.crt, crt);
+        QCOMPARE(sf3.crt, crt);
+        QCOMPARE(cave.crt, crt);
+        QCOMPARE(recomp::fitArguments(cave, 320, 240), fill);
+        QCOMPARE(recomp::fitArguments(cave, 448, 224), fill);
+        QCOMPARE(recomp::fitArguments(cave, 240, 240), QStringList());
+        QCOMPARE(recomp::fitArguments(cave, 320, 480), QStringList());
+        QCOMPARE(recomp::fitArguments(cave, 320, 0), QStringList());
+        QCOMPARE(recomp::fitArguments(cps, 384, 224), QStringList());
+
+        QCOMPARE(recomp::joinFeatures({ "--roms", "a.zip", "--features", "scaling=1", "--fullscreen", "--features",
+                                        "crt_output=2", "--features", "screen=1", "--host" }),
+                 QStringList({ "--roms", "a.zip", "--features", "scaling=1,crt_output=2,screen=1", "--fullscreen",
+                               "--host" }));
+        QCOMPARE(recomp::joinFeatures({ "--rom", "a.zip", "--features", "display_shape=0" }),
+                 QStringList({ "--rom", "a.zip", "--features", "display_shape=0" }));
+        QCOMPARE(recomp::joinFeatures({ "--rom", "a.zip" }), QStringList({ "--rom", "a.zip" }));
+        // (a --features last, with no list after it, is left as it is)
+        QCOMPARE(recomp::joinFeatures({ "--features", "a=1", "--features" }), QStringList({ "--features", "a=1", "--features" }));
+    }
+
 #ifdef OSDOS_MINIZIP
     // A .tar.gz read and unpacked (TarGz): its folders and files, a long
     // name's ././@LongLink, an executable kept so, a link and a name that
@@ -1304,6 +1339,64 @@ private slots:
         QVERIFY(!arcade.recompInstalled(kCps2));
         QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("installed")).toBool(), false);
         QVERIFY(changed.size() >= 2);
+    }
+
+    // One engine's download at a time: another asked for meanwhile waits,
+    // says for which, can't be asked for again nor removed, and starts as
+    // the first ends, whether that one passed or failed.
+    void downloadsOneAtATime() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeSiblingCatalogs(data.path());
+        AppCore core(data.path(), data.path());
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString cave = QStringLiteral("spelunkomp");
+        const recomp::Project spelunkomp = projectOf(cave);
+        const QByteArray cps2Path = "/release/" + recomp::archiveName(cps2(), system).toLatin1();
+        const QByteArray cavePath = "/release/" + recomp::archiveName(spelunkomp, system).toLatin1();
+        m_served.insert(cps2Path, gzip(tar(release(QStringLiteral("CPS2Recomp"), QString()))));
+        m_served.insert(cavePath, gzip(tar({ { QStringLiteral("Spelunkomp/"), {}, 0755, '5' },
+                                             { QStringLiteral("Spelunkomp/spelunkomp-launcher"), "a stand-in launcher\n", 0755 },
+                                             { QStringLiteral("Spelunkomp/SOURCE.txt"),
+                                               "Source: https://example.invalid/spelunkomp/tree/v0.8.0-beta.1\n" } })));
+        const auto served = [&](const QString &id, const QByteArray &path, bool right) {
+            arcade.setRecompArchive(id, QUrl(base() + QString::fromLatin1(path)),
+                                    right ? sha256(m_served.value(path)) : QString(64, QLatin1Char('0')));
+        };
+        const auto waiting = [&](const QString &id) {
+            return arcade.recompInfo(id).value(QStringLiteral("waiting")).toBool();
+        };
+
+        served(kCps2, cps2Path, true);
+        served(cave, cavePath, true);
+        arcade.downloadRecomp(kCps2);
+        arcade.downloadRecomp(cave);
+        QVERIFY(downloading(arcade, kCps2));
+        QVERIFY(!downloading(arcade, cave));
+        QVERIFY(waiting(cave));
+        QCOMPARE(arcade.recompInfo(cave).value(QStringLiteral("waitingFor")).toString(), cps2().name);
+        arcade.downloadRecomp(cave);
+        arcade.removeRecomp(cave);
+        QVERIFY(waiting(cave) && !removing(arcade, cave));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, kCps2) && !downloading(arcade, cave) && !waiting(cave), 10000);
+        QCOMPARE(message(arcade, kCps2), QString());
+        QCOMPARE(message(arcade, cave), QString());
+        QVERIFY(arcade.recompInstalled(kCps2));
+        QVERIFY(arcade.recompInstalled(cave));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // The first failing: the next starts all the same.
+        served(kCps2, cps2Path, false);
+        arcade.downloadRecomp(kCps2);
+        arcade.downloadRecomp(cave);
+        QVERIFY(waiting(cave));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, kCps2) && !downloading(arcade, cave) && !waiting(cave), 10000);
+        QVERIFY2(message(arcade, kCps2).contains(QStringLiteral("not the file expected")), qPrintable(message(arcade, kCps2)));
+        QCOMPARE(message(arcade, cave), QString());
+        QCOMPARE(leftovers(data.path()), QStringList());
     }
 #endif
 
@@ -1674,8 +1767,8 @@ private slots:
     }
 
     // Why a program stopped, from its output: its own line, "<game>: why",
-    // else its last but ALSA's; and a pad's Back and Start as PadHold reads
-    // them.
+    // else its last but ALSA's, never what it says of its sets as it starts;
+    // and a pad's Back and Start as PadHold reads them.
     void programOutput() {
         QCOMPARE(recomp::lastError(QStringLiteral("starting\nTest Fighter: the set has no tfu.03\nALSA lib x\n"),
                                    QStringLiteral("Test Fighter")),
@@ -1683,6 +1776,16 @@ private slots:
         QCOMPARE(recomp::lastError(QStringLiteral("one\nsdl: no video device\nALSA lib y\n\n"), QStringLiteral("Test Fighter")),
                  QStringLiteral("sdl: no video device"));
         QCOMPARE(recomp::lastError(QString(), QStringLiteral("Test Fighter")), QString());
+        // What it says of its sets as it starts is no reason: SDL's line
+        // after them is, and with nothing after them, none.
+        const QString notes = QStringLiteral("Test Fighter: the set tfight (Test Fighter (USA 950101))\n"
+                                             "Test Fighter: the set tguest too (Test Guest (Europe 950202))\n"
+                                             "Test Fighter: without tother (Test Other (Japan 950303)): there is no"
+                                             " /games/tother\n");
+        QCOMPARE(recomp::lastError(notes + QStringLiteral("SDL_Init: No connected displays found.\n"),
+                                   QStringLiteral("Test Fighter")),
+                 QStringLiteral("SDL_Init: No connected displays found."));
+        QCOMPARE(recomp::lastError(notes, QStringLiteral("Test Fighter")), QString());
         // A pad's Back and Start as OSD/OS's SDL maps it, by its GUID; the
         // kernel's BTN_SELECT and BTN_START without a mapping; none for a
         // node with neither.
@@ -1831,9 +1934,10 @@ private slots:
 
         // Game's Own Mode on a Pi 5's 15 kHz output: the board's 224 lines
         // at its 59.637 Hz, set before the program starts, which is
-        // preloaded with what keeps it; its arguments the same. And OSD/OS's
-        // SDL 3 in the package's library folder: the program's SDL pointed
-        // at it, on KMS/DRM.
+        // preloaded with what keeps it; its arguments the same, and the
+        // arcade monitor's CRT output (the board's lines one for one, its
+        // compact menu). And OSD/OS's SDL 3 in the package's library
+        // folder: the program's SDL pointed at it, on KMS/DRM.
         const QString sdl = setup.data.path() + QStringLiteral("/prefix/lib/osdos/libSDL3.so.0");
         writeFile(sdl, "a stand-in library\n");
         arcade.setBoard(board::Family::Pi5);
@@ -1847,7 +1951,7 @@ private slots:
         QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.64 Hz")),
                  qPrintable(asked.first()));
         lines = linesOf(log);
-        QCOMPARE(lines.value(0), args);
+        QCOMPARE(lines.value(0), args + QStringLiteral(" --features crt_output=2"));
         QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
@@ -2161,8 +2265,28 @@ private slots:
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(sf3)));
         QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
 
+        // Spelunkomp's vertical game stood up on a screen of 240 lines:
+        // its picture's 320 lines fitted to them (Fill the window), where
+        // its programs' Whole pixels would show its middle alone; nothing
+        // on a screen of 480.
+        arcade.setScreen(true, QSize(1920, 240), 59.94);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen "
+                                "--features scaling=1")
+                     .arg(setup.games, shooterData));
+        arcade.setScreen(true, QSize(720, 480), 59.94);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        arcade.setScreen(false, QSize(), 0);
+
         // Game's Own Mode on a Pi 5's 15 kHz output: the CPS-3's frame for
-        // SF3comp's game; none for Spelunkomp's, a vertical game.
+        // SF3comp's game, told of the arcade monitor; for Spelunkomp's
+        // vertical game, stood up, the board's lines and rate on square
+        // pixels, 320 across, its picture fitted to them and not told of
+        // the arcade monitor (its programs would show it on its side).
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
@@ -2173,12 +2297,19 @@ private slots:
         QCOMPARE(asked.size(), 1);
         QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.60 Hz")),
                  qPrintable(asked.first()));
-        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
-            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: none, a vertical game$")));
-        QVERIFY(play(QStringLiteral("tshoot")));
-        QCOMPARE(asked.size(), 1);
         QCOMPARE(linesOf(log).value(0),
-                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen --features crt_output=2")
+                     .arg(setup.games, streetData));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: 320x240 .* asked for, from its 320x240 at 60\\.018379 Hz$")));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(asked.size(), 2);
+        QVERIFY2(asked.last().startsWith(QStringLiteral("320x240 ")) && asked.last().contains(QStringLiteral("60.02 Hz")),
+                 qPrintable(asked.last()));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen "
+                                "--features scaling=1")
                      .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
 
@@ -2360,6 +2491,71 @@ private slots:
         arcade.removeRecomp(sf3);
         QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade, sf3), 10000);
         QVERIFY(!QFileInfo::exists(sf3Folder));
+    }
+
+    // A download older than the version this OSD/OS pins (its SOURCE.txt's
+    // tag), whose programs may read no .7z (SF3comp before 0.3.0, CPS-2
+    // Recomp before 2.2.0), until its page's Update: a .7z set plays from a
+    // copy all the same, the check kept with the kinds it read. Updated, the
+    // set plays as it is, checked again for what the programs read now.
+    void sevenZipOlderDownload() {
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        const QString sf3 = QStringLiteral("sf3comp");
+        const recomp::Project project = projectOf(sf3);
+        QVERIFY(project.readsEveryFormat());
+        const QString set = setup.games + QStringLiteral("/tstreet3.7z");
+        writeSet7z(set, streetFiles());
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(project, setup.data.path());
+        writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+        const QString program = recomp::programPath(project, folder, system, QStringLiteral("street"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString source = folder + QStringLiteral("/SOURCE.txt");
+        writeFile(source, "Source for this version (GPL-3.0): https://example.invalid/sf3comp/tree/v0.2.0-beta.2\n");
+        const QString copy = folder + QStringLiteral("/sets/tstreet3");
+        const QString data = folder + QStringLiteral("/user/Test Street III");
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        readAll(arcade);
+        QVERIFY(arcade.recompPlays(sf3, QStringLiteral("tstreet3")));
+        const QString checkFile = setup.data.path() + QStringLiteral("/arcade/recomp-sf3comp-check.json");
+        QJsonObject checked = QJsonDocument::fromJson(contents(checkFile)).object();
+        QCOMPARE(checked.value(QStringLiteral("reads")).toString(), QStringLiteral("zip,folder"));
+        QVERIFY(arcade.recompVerdict(sf3, QStringLiteral("tstreet3"))->copy);
+
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        const auto play = [&] {
+            QFile::remove(log);
+            finished.clear();
+            if (!arcade.play(QStringLiteral("tstreet3")))
+                return false;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000); }();
+            return finished.first().at(1).toString() == QLatin1String("ok");
+        };
+        const QString args = QStringLiteral("args --rom %1 --eeprom %2/saves/eeprom.bin --settings %2/settings.ini --fullscreen");
+        QVERIFY(play());
+        QCOMPARE(linesOf(log).value(0), args.arg(copy, data));
+        QVERIFY(QFileInfo(copy).isDir());
+
+        // Updated to the version pinned: the .7z as it is, its copy gone.
+        writeFile(source, "Source for this version (GPL-3.0): https://example.invalid/sf3comp/tree/v" + project.version.toUtf8()
+                              + "\n");
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.recompVerdict(sf3, QStringLiteral("tstreet3"))->copy, 10000);
+        checked = QJsonDocument::fromJson(contents(checkFile)).object();
+        QVERIFY(!checked.contains(QStringLiteral("reads")));
+        QVERIFY(!QFileInfo::exists(copy));
+        QVERIFY(play());
+        QCOMPARE(linesOf(log).value(0), args.arg(set, data));
     }
 
     // The way back from it: Coin and Start held on a pad (a stand-in node of

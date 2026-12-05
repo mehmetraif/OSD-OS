@@ -211,6 +211,8 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject turn = o.value(QLatin1String("turn")).toObject();
         p.turnBoard = stringsOf(turn.value(QLatin1String("board")));
         p.turnHalf = stringsOf(turn.value(QLatin1String("half")));
+        p.fit = stringsOf(o.value(QLatin1String("fit")));
+        p.crt = stringsOf(o.value(QLatin1String("crt")));
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
@@ -454,6 +456,33 @@ std::optional<QStringList> turnArguments(const Project &project, int rotate, int
     return args;
 }
 
+QStringList fitArguments(const Project &project, int pictureLines, int screenLines) {
+    if (screenLines <= 0 || pictureLines <= screenLines)
+        return {};
+    return project.fit;
+}
+
+QStringList joinFeatures(const QStringList &arguments) {
+    static const QString option = QStringLiteral("--features");
+    QStringList out;
+    QStringList lists;
+    qsizetype at = -1;
+    for (qsizetype i = 0; i < arguments.size(); ++i) {
+        if (arguments.at(i) != option || i + 1 >= arguments.size()) {
+            out << arguments.at(i);
+            continue;
+        }
+        if (at < 0) {
+            at = out.size();
+            out << option << QString();
+        }
+        lists << arguments.at(++i);
+    }
+    if (at >= 0)
+        out[at + 1] = lists.join(QLatin1Char(','));
+    return out;
+}
+
 QString padInputName(const QString &token) {
     if (token.isEmpty())
         return QStringLiteral("none");
@@ -581,6 +610,11 @@ QString packagedVersion(const Project &project, const QString &shareFolder) {
 }
 
 QString lastError(const QString &output, const QString &gameName) {
+    // What a program says of its sets as it starts, which is no reason:
+    // "the set <set> (<its name>)", "the set <set> too (...)" for a second
+    // game's set it reads, and "without <set> (...): why" for one it goes on
+    // without (Marvel Super Heroes vs. Street Fighter's Cyberbots).
+    static const QRegularExpression note(QStringLiteral("^(the set \\S+( too)? \\(.*\\)|without \\S+ \\(.*\\): .*)$"));
     const QStringList lines = output.split(QLatin1Char('\n'));
     QString last;
     const QString prefix = gameName.isEmpty() ? QString() : gameName + QStringLiteral(": ");
@@ -588,8 +622,11 @@ QString lastError(const QString &output, const QString &gameName) {
         const QString line = it->trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1String("ALSA lib")))
             continue;
-        if (!prefix.isEmpty() && line.startsWith(prefix))
+        if (!prefix.isEmpty() && line.startsWith(prefix)) {
+            if (note.match(line.mid(prefix.size())).hasMatch())
+                continue;
             return line.mid(prefix.size());
+        }
         if (last.isEmpty())
             last = line;
     }

@@ -36,14 +36,21 @@ Item {
     visible: shown
     focus: visible
 
+    // How fast the logo goes at its slowest, in its pixels a second: an
+    // eighth of the screen's height, whatever its lines (the logo's
+    // speed is 1 to 2.5 times that). Its moves go by the time each frame
+    // took, so it goes as fast on a slower machine, or one that draws fewer
+    // frames, as on a faster one.
+    readonly property real speed: height / 8
+
     onShownChanged: {
         if (shown) {
             var usableW = width - bounceLogo.width
             var usableH = height - bounceLogo.height
             bounceLogo.x = Math.random() * (usableW > 0 ? usableW : 1)
             bounceLogo.y = Math.random() * (usableH > 0 ? usableH : 1)
-            bounceLogo.vx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
-            bounceLogo.vy = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
+            bounceLogo.vx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5) * speed
+            bounceLogo.vy = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5) * speed
             forceActiveFocus()
         } else {
             giveKeysBack()
@@ -81,17 +88,18 @@ Item {
         fillMode: Image.PreserveAspectFit
         antialiasing: true
 
+        // Its speed across and down, in pixels a second.
         property real vx: 0
         property real vy: 0
 
-        // Physics tick at ~60 fps while the overlay is visible
-        Timer {
-            interval: 16
-            repeat: true
+        // A step each frame drawn, by the time since the last (a long one,
+        // after a stall, counted as a tenth of a second).
+        FrameAnimation {
             running: saver.shown
             onTriggered: {
-                bounceLogo.x += bounceLogo.vx
-                bounceLogo.y += bounceLogo.vy
+                const dt = Math.min(frameTime, 0.1)
+                bounceLogo.x += bounceLogo.vx * dt
+                bounceLogo.y += bounceLogo.vy * dt
 
                 if (bounceLogo.x + bounceLogo.width > saver.width) {
                     bounceLogo.x = saver.width - bounceLogo.width

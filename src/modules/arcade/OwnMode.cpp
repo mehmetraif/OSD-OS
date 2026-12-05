@@ -3,7 +3,11 @@
 
 namespace mame {
 
-OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned) {
+int squareColumns(int lines, double glass) {
+    return 8 * qRound(lines * glass / 8);
+}
+
+OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across) {
     OwnMode out;
     modetest::MonitorRange range;
     std::string why;
@@ -36,7 +40,7 @@ OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned) 
         return out;
     }
     modetest::ModeLine mode;
-    if (!modetest::modeFor(kOwnModeWidth, machine.height, machine.refresh, range, &mode, &why)) {
+    if (!modetest::modeFor(across, machine.height, machine.refresh, range, &mode, &why)) {
         out.why = QString::fromStdString(why);
         return out;
     }

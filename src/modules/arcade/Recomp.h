@@ -107,6 +107,22 @@ struct Project {
     // and its programs stand such a game's picture up on the screen as it
     // is, whichever way the monitor is turned (turnArguments()).
     QStringList turnBoard, turnHalf;
+    // The arguments that fit the picture to a screen of fewer lines than it
+    // has, at any size (the row's "fit"): Spelunkomp's "--features
+    // scaling=1" (its Scaling: Fill the window). Its programs' own Whole
+    // pixels draws a picture taller than the screen at its own size, its
+    // top and its foot off the screen: a game stood up on 240 lines, 320
+    // tall. None: its programs fit it themselves (fitArguments()).
+    QStringList fit;
+    // The arguments that have its programs draw for a 15 kHz arcade monitor
+    // on Game's Own Mode (the row's "crt"): recomp-common's "--features
+    // crt_output=2" (its CRT output: Arcade monitor). Full screen on the
+    // mode the screen is on, the board's lines one for one, the frames
+    // paced by its refreshes, and the in-game menu in its compact letters
+    // on the board's own pixels; else the menu is drawn on the mode's
+    // columns as though they were square, a sixth as wide as its letters
+    // should be on 1920 of them.
+    QStringList crt;
     // Where its programs read which gamepad input does what (the row's
     // "pad"): the file in the game's folder ("settings.ini", recomp-common's
     // [gamepad1] lp = x), and its programs' names for Button 1 to 8, Coin
@@ -226,11 +242,21 @@ QStringList shapeArguments(const Project &project, double game, double screen, c
 // where its programs can't: a game of an ordinary monitor on a turned one,
 // or a turn the row has no arguments for.
 std::optional<QStringList> turnArguments(const Project &project, int rotate, int monitor);
+// The row's "fit" for a picture of `pictureLines` lines on a screen of
+// `screenLines`, where it has more; nothing where it fits, or with the
+// screen's lines unknown (0).
+QStringList fitArguments(const Project &project, int pictureLines, int screenLines);
+// Every "--features <list>" of a program's arguments as one, at the first
+// one's place, their lists joined with commas in their order: Spelunkomp's
+// programs read the last --features alone (CPS-2 Recomp's and SF3comp's
+// join them so themselves).
+QStringList joinFeatures(const QStringList &arguments);
 
 // Why a program said it stopped, from its output: its last line of
 // "<game's name>: why" (how it says it couldn't start: a set's file
 // missing, the ROM not found), else its last line but ALSA's own; "" for
-// none.
+// none. What it says of its sets as it starts ("<game's name>: the set
+// <set> (...)", "... without <set> (...): why") is never the reason.
 QString lastError(const QString &output, const QString &gameName);
 
 // --- The players' Game Buttons (the row's "pad") ---

@@ -1165,12 +1165,14 @@ private:
     // in that engine ("MAME", "FinalBurn Neo", a recomp project's name), made
     // from its lines and refresh rate within the monitor's ranges
     // (mame::ownModeFor()), figures' where given (a recomp engine's, its
-    // program's own picture and rate), else ownModeFigures()'s; none with the setting off, where it
+    // program's own picture and rate), else ownModeFigures()'s, `across`
+    // pixels across; none with the setting off, where it
     // can do nothing (ownModeUnavailable()), and for a game that gets none.
     // With the setting on, the log has one line for each game started: the
     // mode asked for and what it was made from, or why there is none.
     std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
-                                              const std::optional<mame::Machine> &figures = std::nullopt) const;
+                                              const std::optional<mame::Machine> &figures = std::nullopt,
+                                              int across = mame::kOwnModeWidth) const;
     // A game started in a recomp engine (play() hands it here): its
     // program (recompProgram(), by the game's id) with its project's
     // ROM option (--rom) and the set's file, its options for what it keeps
@@ -1387,6 +1389,16 @@ private:
     // The version of an engine installed here, as its SOURCE.txt names its
     // tag, else the one pinned: what a room's must be for the two to play.
     QString recompVersion(const RecompEngine &engine) const;
+    // What the engine's installed programs read a set as: the row's kinds
+    // (recomp::Project::romFormats) for the version this OSD/OS pins; for any
+    // other download, which its page offers to update, the same without
+    // "7z", a .7z set unpacked aside for it as before CPS-2 Recomp 2.2.0 and
+    // SF3comp 0.3.0, which read none.
+    QStringList recompFormats(const RecompEngine &engine) const;
+    // The engine whose download is under way, if one is: one at a time.
+    const RecompEngine *recompDownloading() const;
+    // The first engine waiting for its download, started.
+    void startWaitingRecomp();
     // The folder's set an engine plays as its game of that id (a program's,
     // "sfa2"), its check passed: the one named (preferred, a host's) where
     // it is one, else the first; "" for none.
@@ -1583,10 +1595,15 @@ private:
         QUrl archive;
         QString sha256;
         bool removing = false;
+        // Its download asked for while another engine's was under way: it
+        // starts as that one ends (startWaitingRecomp()).
+        bool waiting = false;
         QString message;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
         bool verdictsLoaded = false;
+        // The kinds of set the verdicts were made for (recompFormats()).
+        QStringList verdictsFormats;
         bool checking = false;
         bool checkAgain = false;
         // Online Play: its service (its project's, or setRecompService()'s),

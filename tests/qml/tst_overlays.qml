@@ -820,6 +820,34 @@ StandInRoot {
                    "the logo's width: " + logo.sourceSize.width + " of " + root.sw)
         }
 
+        // Its speed goes by time, not by the frames drawn: at its slowest an
+        // eighth of the screen's height a second, at its fastest two and a
+        // half times that, so it covers as much ground in a second on any
+        // machine and at any number of lines.
+        function test_theLogoGoesByTime() {
+            root.saverUp = true
+            var logo = findChild(saver, "bounceLogo")
+            var slowest = saver.height / 8
+            verify(slowest > 0)
+            for (var v of [logo.vx, logo.vy])
+                verify(Math.abs(v) >= slowest - 0.001 && Math.abs(v) <= slowest * 2.5 + 0.001,
+                       "a speed of " + v + " pixels a second, on " + saver.height + " lines")
+            // From the middle, so that it meets no edge meanwhile.
+            logo.x = (saver.width - logo.width) / 2
+            logo.y = (saver.height - logo.height) / 2
+            var x0 = logo.x
+            var y0 = logo.y
+            var t0 = Date.now()
+            wait(400)
+            var t = (Date.now() - t0) / 1000
+            var across = Math.abs(logo.x - x0)
+            var down = Math.abs(logo.y - y0)
+            verify(across > Math.abs(logo.vx) * t * 0.6 && across < Math.abs(logo.vx) * t * 1.2,
+                   across + " across in " + t + " s at " + logo.vx)
+            verify(down > Math.abs(logo.vy) * t * 0.6 && down < Math.abs(logo.vy) * t * 1.2,
+                   down + " down in " + t + " s at " + logo.vy)
+        }
+
         // A question the view asks while the saver is up (the update's, as
         // its download ends) opens under it without the keys: the saver
         // keeps them, the key that wakes it answers nothing, and the

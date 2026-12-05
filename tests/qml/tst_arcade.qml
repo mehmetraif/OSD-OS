@@ -1673,6 +1673,24 @@ StandInRoot {
             compare(findText(page, "'s programs, from its project's releases"), null)
         }
 
+        // A download asked for while another engine's is under way: the page
+        // says it waits, and for which, and takes no download or removal
+        // meanwhile.
+        function test_recompWaiting() {
+            arcadeBackend.recompSiblings = Object.assign({}, arcadeBackend.recompSiblings, {
+                spelunkomp: Object.assign({}, arcadeBackend.recompSiblings.spelunkomp,
+                                          { waiting: true, waitingFor: "CPS-2 Recomp" }) })
+            var page = open("Recomp.qml", { project: "spelunkomp" })
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "download")
+            verify(findText(page, "Waiting", true) !== null)
+            verify(findText(page, "Starts once CPS-2 Recomp's download has ended: one engine downloads at a time")
+                   !== null)
+            var asked = arcadeBackend.recompAsked.length
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.recompAsked.length, asked)
+        }
+
         // SF3comp's and Spelunkomp's lists on the Arcade screen, beside CPS-2
         // Recomp's, each named for its project with its game, ◄ ► going
         // round to them as to any list.

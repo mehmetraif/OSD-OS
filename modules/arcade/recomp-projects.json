@@ -21,6 +21,7 @@
       "turn": {
         "board": ["--features", "display_turn=1"]
       },
+      "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
@@ -66,6 +67,7 @@
         "cabinet": ["--features", "display_shape=0"],
         "fill": ["--features", "display_shape=2"]
       },
+      "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
@@ -107,6 +109,8 @@
         "board": ["--features", "screen=1"],
         "half": ["--features", "screen=2"]
       },
+      "fit": ["--features", "scaling=1"],
+      "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
         "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]

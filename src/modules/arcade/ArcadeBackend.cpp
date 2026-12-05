@@ -567,6 +567,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                     emit gamesChanged();
                 }
                 emit recompChanged();
+                // The next engine's, which waited for this one.
+                startWaitingRecomp();
             });
             m_recomps.push_back(std::move(engine));
         }
@@ -3040,13 +3042,13 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
 }
 
 std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
-                                                         const std::optional<mame::Machine> &figures) const {
+                                                         const std::optional<mame::Machine> &figures, int across) const {
     if (!m_ownMode)
         return std::nullopt;
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty());
+        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),
@@ -3664,9 +3666,9 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine, 
     // said, or, before the check has said, where the set's own file is of a
     // kind they don't read.
     const recomp::Verdict *verdict = recompVerdict(project.id, name);
+    const QStringList formats = recompFormats(engine);
     const bool copy = verdict ? verdict->copy
-                              : !project.romFormats.contains(recomp::formatOf(setPath))
-                                    && project.romFormats.contains(QLatin1String("folder"));
+                              : !formats.contains(recomp::formatOf(setPath)) && formats.contains(QLatin1String("folder"));
     if (!copy)
         return startRecomp(name, engine, program, setPath, net);
     const QString copyPath = recomp::copyPath(project, m_dataRoot, name);
@@ -3764,10 +3766,29 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
     if (!turned.isEmpty())
         shown = 1.0 / shown;
+    // The game's turn as its list says it, else as MAME knows it: a
+    // vertical game on a monitor as it is stands up on the screen, its
+    // picture as many lines tall as the board's are wide, which its
+    // programs fit to a screen of fewer lines where they don't do so
+    // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
+    // show its middle alone).
+    mame::Machine figures = ownModeFigures(name);
+    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
+    const bool turnKnown = game->rotate || figures.width > 0;
+    figures.width = game->width;
+    figures.height = game->height;
+    figures.refresh = game->refresh;
+    if (game->rotate)
+        figures.rotate = game->rotate;
+    figures.screens = 1;
+    const bool standing = figures.rotate % 180 != 0 && turn && turn->isEmpty();
+    const int pictureLines = standing ? game->width : game->height;
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
                               + QStringList{ QStringLiteral("--fullscreen") };
-    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + turned
-                             + net.args;
+    // (one --features of them all: Spelunkomp's programs read the last alone)
+    const QStringList args = recomp::joinFeatures(
+        start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
+        + recomp::fitArguments(project, pictureLines, m_screenSize.height()) + turned + net.args);
 
     ScriptEntry entry;
     entry.path = program;
@@ -3796,25 +3817,32 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     entry.nice = GameSystem::emulatorNice();
     // Emulator Video → Game's Own Mode: the screen on the board's lines and
     // rate (its program's, as its list of sets says: 224 at 59.637 Hz on a
-    // CPS-1 or CPS-2), the game's turn as its list says it, else as MAME
-    // knows it, with what keeps the mode found, as for MAME. Its program
-    // draws full screen on the mode the screen is on.
-    mame::Machine figures = ownModeFigures(name);
-    figures.width = game->width;
-    figures.height = game->height;
-    figures.refresh = game->refresh;
-    if (game->rotate)
-        figures.rotate = game->rotate;
-    figures.screens = 1;
+    // CPS-1 or CPS-2), with what keeps the mode found, as for MAME. Its
+    // program draws full screen on the mode the screen is on, told it is an
+    // arcade monitor's (the row's "crt"): the board's lines one for one and
+    // its menu on the board's own pixels, where on the mode's 1920 columns
+    // it would be a sixth as wide as it should. A vertical game stood up on
+    // the screen gets a mode whose pixels are square (mame::squareColumns():
+    // 320 across for 240 lines on a 4:3 glass), as its programs draw it
+    // letterboxed on square pixels, and isn't told of the arcade monitor,
+    // where its programs show the board's picture as it is, on its side;
+    // nor is a game whose turn none of the lists knows (CPS-2 Recomp's
+    // list has none: Dimahoo's is MAME's), which may be such a game.
+    const int across = standing ? mame::squareColumns(game->height, screen > 0 ? screen : 4.0 / 3.0)
+                                : mame::kOwnModeWidth;
+    mame::Machine upright = figures;
+    if (standing)
+        upright.rotate = 0;
     // (none for a picture its programs don't turn for the monitor)
-    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, figures) : std::nullopt) {
+    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, upright, across)
+                                                            : std::nullopt) {
         entry.mode = mode;
         // (the picture's shape in the mode's pixels: a board's lines across
         // a screen's columns)
-        entry.modeArgv = start
-                         + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay),
-                                                  m_fitScreen)
-                         + turned + net.args;
+        entry.modeArgv = recomp::joinFeatures(
+            start + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay), m_fitScreen)
+            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (standing || !turnKnown ? QStringList() : project.crt)
+            + turned + net.args);
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
     qInfo("[Arcade] %s in %s: %s %s", qPrintable(name), qPrintable(project.name),
@@ -4464,6 +4492,13 @@ QString ArcadeBackend::recompVersion(const RecompEngine &engine) const {
                                 ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
                                 : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
     return version.isEmpty() ? engine.project.version : version;
+}
+
+QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
+    QStringList formats = engine.project.romFormats;
+    if (recompVersion(engine) != engine.project.version)
+        formats.removeAll(QStringLiteral("7z"));
+    return formats;
 }
 
 QString ArcadeBackend::recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred) const {
@@ -6111,19 +6146,50 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("failed"), installed ? int(failed) : 0 },
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
+             { QStringLiteral("waiting"), engine->waiting },
+             { QStringLiteral("waitingFor"), engine->waiting && recompDownloading()
+                                                 ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
              { QStringLiteral("message"), engine->message },
              { QStringLiteral("removing"), engine->removing } };
+}
+
+const ArcadeBackend::RecompEngine *ArcadeBackend::recompDownloading() const {
+    for (const auto &engine : m_recomps) {
+        if (engine->installer->running())
+            return engine.get();
+    }
+    return nullptr;
+}
+
+void ArcadeBackend::startWaitingRecomp() {
+    for (const auto &engine : m_recomps) {
+        if (!std::exchange(engine->waiting, false))
+            continue;
+        downloadRecomp(engine->project.id);
+        if (engine->installer->running())
+            return;
+    }
+    emit recompChanged();
 }
 
 void ArcadeBackend::downloadRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
     // Not over the programs of a game playing, nor while they are taken
     // away.
-    if (!engine || engine->installer->running() || engine->removing
+    if (!engine || engine->installer->running() || engine->waiting || engine->removing
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->message.clear();
+    // One engine's download at a time: each needs room for its archive, its
+    // files unpacked and the version before at once (some 1.5 GB for CPS-2
+    // Recomp on a Pi), and two at once could fail where each alone passes.
+    // This one waits, and starts as the one under way ends.
+    if (recompDownloading()) {
+        engine->waiting = true;
+        emit recompChanged();
+        return;
+    }
     ProgramInstaller::Source source = ProgramInstaller::recomp(engine->project, m_dataRoot, recompSystem());
     if (!engine->archive.isEmpty()) {
         source.archive = engine->archive;
@@ -6135,7 +6201,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
 
 void ArcadeBackend::removeRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
-    if (!engine || engine->installer->running() || engine->removing
+    if (!engine || engine->installer->running() || engine->waiting || engine->removing
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->removing = true;
@@ -6210,8 +6276,12 @@ namespace {
 
 // What the engine's programs read a set as, for its check's file: "" for
 // every kind, which a file without the key says.
-QString recompReads(const recomp::Project &project) {
-    return project.readsEveryFormat() ? QString() : project.romFormats.join(QLatin1Char(','));
+QString recompReads(const QStringList &formats) {
+    for (const QLatin1String kind : { QLatin1String("zip"), QLatin1String("7z"), QLatin1String("folder") }) {
+        if (!formats.contains(kind))
+            return formats.join(QLatin1Char(','));
+    }
+    return QString();
 }
 
 // A check made for the same list and the same kinds read holds.
@@ -6290,10 +6360,15 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
             sets.append({ it.key(), m_gamesFolder + QLatin1Char('/') + it.value() });
     }
     const bool load = !std::exchange(engine.verdictsLoaded, true);
+    // What its programs read as they are installed now: the verdicts made
+    // for other kinds (an engine updated since, which reads .7z sets itself)
+    // don't hold.
+    const QStringList formats = recompFormats(engine);
+    const bool sameFormats = std::exchange(engine.verdictsFormats, formats) == formats;
     engine.checking = true;
     emit recompChanged();
-    QtConcurrent::run([catalog, sets, load, before = engine.verdicts, file = recompCheckFile(engine),
-                       formats = engine.project.romFormats, reads = recompReads(engine.project)]() {
+    QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
+                       file = recompCheckFile(engine), formats, reads = recompReads(formats)]() {
         QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version, reads) : before;
         QHash<QString, recomp::Verdict> verdicts;
         for (const auto &[set, path] : sets) {

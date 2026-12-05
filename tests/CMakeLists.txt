@@ -443,6 +443,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         FAIL_REGULAR_EXPRESSION "FAIL:;cannot be preloaded")
     add_test(NAME keepmode_without COMMAND keepmode_test as-is)
     set_tests_properties(keepmode_without PROPERTIES PASS_REGULAR_EXPRESSION "as-is: every connector as expected")
+    # The same, libdrm asked through a library that needs it, opened with
+    # dlopen()'s RTLD_LOCAL as a recomp engine's game opens OSD/OS's SDL 3
+    # through SDL's dynamic API (keepmode_through.c, a stand-in for it).
+    add_library(keepmode_through MODULE keepmode_through.c)
+    set_target_properties(keepmode_through PROPERTIES PREFIX "" AUTOMOC OFF)
+    target_include_directories(keepmode_through PRIVATE ${Libdrm_INCLUDE_DIRS})
+    target_link_libraries(keepmode_through PRIVATE keepmode_fake_drm)
+    add_executable(keepmode_through_test keepmode_test.c)
+    set_target_properties(keepmode_through_test PROPERTIES AUTOMOC OFF)
+    target_include_directories(keepmode_through_test PRIVATE ${Libdrm_INCLUDE_DIRS})
+    target_compile_definitions(keepmode_through_test PRIVATE KEEPMODE_THROUGH="$<TARGET_FILE:keepmode_through>")
+    target_link_libraries(keepmode_through_test PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(keepmode_through_test osdos_keepmode keepmode_through)
+    add_test(NAME keepmode_through COMMAND keepmode_through_test kept)
+    set_tests_properties(keepmode_through PROPERTIES
+        ENVIRONMENT "LD_PRELOAD=$<TARGET_FILE:osdos_keepmode>;OSDOS_KEEPMODE_VERBOSE=1"
+        PASS_REGULAR_EXPRESSION "kept: every connector as expected"
+        FAIL_REGULAR_EXPRESSION "FAIL:;cannot be preloaded")
+    add_test(NAME keepmode_through_without COMMAND keepmode_through_test as-is)
+    set_tests_properties(keepmode_through_without PROPERTIES
+        PASS_REGULAR_EXPRESSION "as-is: every connector as expected"
+        FAIL_REGULAR_EXPRESSION "FAIL:")
 
     # A release's notes (scripts/release-notes.sh) on a made-up history: the
     # commits since the previous tag under What's New, Changelog and Bug Fixes.
