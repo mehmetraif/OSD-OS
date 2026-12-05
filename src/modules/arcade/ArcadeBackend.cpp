@@ -567,6 +567,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                     emit gamesChanged();
                 }
                 emit recompChanged();
+                // The next engine's, which waited for this one.
+                startWaitingRecomp();
             });
             m_recomps.push_back(std::move(engine));
         }
@@ -6118,19 +6120,50 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("failed"), installed ? int(failed) : 0 },
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
+             { QStringLiteral("waiting"), engine->waiting },
+             { QStringLiteral("waitingFor"), engine->waiting && recompDownloading()
+                                                 ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
              { QStringLiteral("message"), engine->message },
              { QStringLiteral("removing"), engine->removing } };
+}
+
+const ArcadeBackend::RecompEngine *ArcadeBackend::recompDownloading() const {
+    for (const auto &engine : m_recomps) {
+        if (engine->installer->running())
+            return engine.get();
+    }
+    return nullptr;
+}
+
+void ArcadeBackend::startWaitingRecomp() {
+    for (const auto &engine : m_recomps) {
+        if (!std::exchange(engine->waiting, false))
+            continue;
+        downloadRecomp(engine->project.id);
+        if (engine->installer->running())
+            return;
+    }
+    emit recompChanged();
 }
 
 void ArcadeBackend::downloadRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
     // Not over the programs of a game playing, nor while they are taken
     // away.
-    if (!engine || engine->installer->running() || engine->removing
+    if (!engine || engine->installer->running() || engine->waiting || engine->removing
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->message.clear();
+    // One engine's download at a time: each needs room for its archive, its
+    // files unpacked and the version before at once (some 1.5 GB for CPS-2
+    // Recomp on a Pi), and two at once could fail where each alone passes.
+    // This one waits, and starts as the one under way ends.
+    if (recompDownloading()) {
+        engine->waiting = true;
+        emit recompChanged();
+        return;
+    }
     ProgramInstaller::Source source = ProgramInstaller::recomp(engine->project, m_dataRoot, recompSystem());
     if (!engine->archive.isEmpty()) {
         source.archive = engine->archive;
@@ -6142,7 +6175,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
 
 void ArcadeBackend::removeRecomp(const QString &id) {
     RecompEngine *engine = recompOf(id);
-    if (!engine || engine->installer->running() || engine->removing
+    if (!engine || engine->installer->running() || engine->waiting || engine->removing
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->removing = true;

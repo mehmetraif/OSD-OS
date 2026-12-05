@@ -1305,6 +1305,64 @@ private slots:
         QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("installed")).toBool(), false);
         QVERIFY(changed.size() >= 2);
     }
+
+    // One engine's download at a time: another asked for meanwhile waits,
+    // says for which, can't be asked for again nor removed, and starts as
+    // the first ends, whether that one passed or failed.
+    void downloadsOneAtATime() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeSiblingCatalogs(data.path());
+        AppCore core(data.path(), data.path());
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString cave = QStringLiteral("spelunkomp");
+        const recomp::Project spelunkomp = projectOf(cave);
+        const QByteArray cps2Path = "/release/" + recomp::archiveName(cps2(), system).toLatin1();
+        const QByteArray cavePath = "/release/" + recomp::archiveName(spelunkomp, system).toLatin1();
+        m_served.insert(cps2Path, gzip(tar(release(QStringLiteral("CPS2Recomp"), QString()))));
+        m_served.insert(cavePath, gzip(tar({ { QStringLiteral("Spelunkomp/"), {}, 0755, '5' },
+                                             { QStringLiteral("Spelunkomp/spelunkomp-launcher"), "a stand-in launcher\n", 0755 },
+                                             { QStringLiteral("Spelunkomp/SOURCE.txt"),
+                                               "Source: https://example.invalid/spelunkomp/tree/v0.8.0-beta.1\n" } })));
+        const auto served = [&](const QString &id, const QByteArray &path, bool right) {
+            arcade.setRecompArchive(id, QUrl(base() + QString::fromLatin1(path)),
+                                    right ? sha256(m_served.value(path)) : QString(64, QLatin1Char('0')));
+        };
+        const auto waiting = [&](const QString &id) {
+            return arcade.recompInfo(id).value(QStringLiteral("waiting")).toBool();
+        };
+
+        served(kCps2, cps2Path, true);
+        served(cave, cavePath, true);
+        arcade.downloadRecomp(kCps2);
+        arcade.downloadRecomp(cave);
+        QVERIFY(downloading(arcade, kCps2));
+        QVERIFY(!downloading(arcade, cave));
+        QVERIFY(waiting(cave));
+        QCOMPARE(arcade.recompInfo(cave).value(QStringLiteral("waitingFor")).toString(), cps2().name);
+        arcade.downloadRecomp(cave);
+        arcade.removeRecomp(cave);
+        QVERIFY(waiting(cave) && !removing(arcade, cave));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, kCps2) && !downloading(arcade, cave) && !waiting(cave), 10000);
+        QCOMPARE(message(arcade, kCps2), QString());
+        QCOMPARE(message(arcade, cave), QString());
+        QVERIFY(arcade.recompInstalled(kCps2));
+        QVERIFY(arcade.recompInstalled(cave));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // The first failing: the next starts all the same.
+        served(kCps2, cps2Path, false);
+        arcade.downloadRecomp(kCps2);
+        arcade.downloadRecomp(cave);
+        QVERIFY(waiting(cave));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, kCps2) && !downloading(arcade, cave) && !waiting(cave), 10000);
+        QVERIFY2(message(arcade, kCps2).contains(QStringLiteral("not the file expected")), qPrintable(message(arcade, kCps2)));
+        QCOMPARE(message(arcade, cave), QString());
+        QCOMPARE(leftovers(data.path()), QStringList());
+    }
 #endif
 
     // A set checked as its program looks for its files (recomp::checkSet()):

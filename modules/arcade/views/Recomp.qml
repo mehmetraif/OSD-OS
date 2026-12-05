@@ -32,7 +32,9 @@ KeyedPage {
     readonly property int progress: info.progress || 0
     readonly property string failure: info.message || ""
     readonly property bool removing: !!info.removing
-    readonly property bool busy: downloading || removing
+    // Its download waiting for another engine's to end: one at a time.
+    readonly property bool waiting: !!info.waiting
+    readonly property bool busy: downloading || removing || waiting
     readonly property string name: info.name || ""
     // A newer version pinned than the one installed: the download updates.
     readonly property bool outdated: !!info.installed && !!info.version && info.version !== info.pinned
@@ -65,7 +67,7 @@ KeyedPage {
     function valueOf(key) {
         switch (key) {
         case "recomp": return removing ? "Removing" : !info.installed ? "Not Installed" : info.version || "Installed"
-        case "download": return downloading ? progress + "%" : (failure !== "" ? "Failed" : "")
+        case "download": return waiting ? "Waiting" : downloading ? progress + "%" : (failure !== "" ? "Failed" : "")
         case "games": return info.checking ? "Checking" : String(info.games || 0)
         }
         return ""
@@ -79,7 +81,9 @@ KeyedPage {
                  : info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
                  : (info.about || name) + " • Free software under " + info.license + ": github.com/" + info.repo
         case "download":
-            return failure !== "" ? failure
+            return waiting ? "Starts once " + (info.waitingFor || "the other engine") + "'s download has ended: one"
+                             + " engine downloads at a time"
+                 : failure !== "" ? failure
                  : name + " " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"
                    + " games' translated code: " + info.archive + (info.size ? ", " + info.size : "")
                    + ", into OSD/OS's own folder" + (info.installed ? ", its settings and saves kept" : "")
@@ -96,7 +100,8 @@ KeyedPage {
         return ""
     }
     function offOf(key) {
-        return busy && (key === "download" || key === "remove") ? (downloading ? "Downloading" : "Removing") : ""
+        return busy && (key === "download" || key === "remove")
+               ? (waiting ? "Waiting" : downloading ? "Downloading" : "Removing") : ""
     }
 
     Connections {

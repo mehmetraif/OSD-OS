@@ -547,6 +547,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 - On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
 - The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its games' settings and saves, in `user/` in its folder, stay.
+- One engine downloads at a time: asked while SF3comp's or Spelunkomp's goes on, the row reads **Waiting** and its download starts once the other's has ended.
 - **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
 - On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
 

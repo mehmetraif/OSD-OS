@@ -1393,6 +1393,10 @@ private:
     // "7z", a .7z set unpacked aside for it as before CPS-2 Recomp 2.2.0 and
     // SF3comp 0.3.0, which read none.
     QStringList recompFormats(const RecompEngine &engine) const;
+    // The engine whose download is under way, if one is: one at a time.
+    const RecompEngine *recompDownloading() const;
+    // The first engine waiting for its download, started.
+    void startWaitingRecomp();
     // The folder's set an engine plays as its game of that id (a program's,
     // "sfa2"), its check passed: the one named (preferred, a host's) where
     // it is one, else the first; "" for none.
@@ -1589,6 +1593,9 @@ private:
         QUrl archive;
         QString sha256;
         bool removing = false;
+        // Its download asked for while another engine's was under way: it
+        // starts as that one ends (startWaitingRecomp()).
+        bool waiting = false;
         QString message;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
