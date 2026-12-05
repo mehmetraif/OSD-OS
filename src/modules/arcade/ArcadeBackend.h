@@ -1165,12 +1165,14 @@ private:
     // in that engine ("MAME", "FinalBurn Neo", a recomp project's name), made
     // from its lines and refresh rate within the monitor's ranges
     // (mame::ownModeFor()), figures' where given (a recomp engine's, its
-    // program's own picture and rate), else ownModeFigures()'s; none with the setting off, where it
+    // program's own picture and rate), else ownModeFigures()'s, `across`
+    // pixels across; none with the setting off, where it
     // can do nothing (ownModeUnavailable()), and for a game that gets none.
     // With the setting on, the log has one line for each game started: the
     // mode asked for and what it was made from, or why there is none.
     std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
-                                              const std::optional<mame::Machine> &figures = std::nullopt) const;
+                                              const std::optional<mame::Machine> &figures = std::nullopt,
+                                              int across = mame::kOwnModeWidth) const;
     // A game started in a recomp engine (play() hands it here): its
     // program (recompProgram(), by the game's id) with its project's
     // ROM option (--rom) and the set's file, its options for what it keeps

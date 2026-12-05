@@ -1128,6 +1128,41 @@ private slots:
         QVERIFY(!recomp::turnArguments(sf3, 270, left));
     }
 
+    // A picture of more lines than the screen's (the row's "fit"):
+    // Spelunkomp's Fill the window, none where it fits, with the screen's
+    // lines unknown, or for a row with none (CPS-2 Recomp's and SF3comp's
+    // programs fit it themselves). Each row's arcade monitor ("crt"). And
+    // every --features of a program's arguments as one, at the first's
+    // place, Spelunkomp's programs reading the last alone.
+    void pictureFit() {
+        const recomp::Project cps = cps2();
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        const recomp::Project sf3 = projectOf(QStringLiteral("sf3comp"));
+        const QStringList fill{ "--features", "scaling=1" };
+        QCOMPARE(cave.fit, fill);
+        QVERIFY(cps.fit.isEmpty() && sf3.fit.isEmpty());
+        const QStringList crt{ "--features", "crt_output=2" };
+        QCOMPARE(cps.crt, crt);
+        QCOMPARE(sf3.crt, crt);
+        QCOMPARE(cave.crt, crt);
+        QCOMPARE(recomp::fitArguments(cave, 320, 240), fill);
+        QCOMPARE(recomp::fitArguments(cave, 448, 224), fill);
+        QCOMPARE(recomp::fitArguments(cave, 240, 240), QStringList());
+        QCOMPARE(recomp::fitArguments(cave, 320, 480), QStringList());
+        QCOMPARE(recomp::fitArguments(cave, 320, 0), QStringList());
+        QCOMPARE(recomp::fitArguments(cps, 384, 224), QStringList());
+
+        QCOMPARE(recomp::joinFeatures({ "--roms", "a.zip", "--features", "scaling=1", "--fullscreen", "--features",
+                                        "crt_output=2", "--features", "screen=1", "--host" }),
+                 QStringList({ "--roms", "a.zip", "--features", "scaling=1,crt_output=2,screen=1", "--fullscreen",
+                               "--host" }));
+        QCOMPARE(recomp::joinFeatures({ "--rom", "a.zip", "--features", "display_shape=0" }),
+                 QStringList({ "--rom", "a.zip", "--features", "display_shape=0" }));
+        QCOMPARE(recomp::joinFeatures({ "--rom", "a.zip" }), QStringList({ "--rom", "a.zip" }));
+        // (a --features last, with no list after it, is left as it is)
+        QCOMPARE(recomp::joinFeatures({ "--features", "a=1", "--features" }), QStringList({ "--features", "a=1", "--features" }));
+    }
+
 #ifdef OSDOS_MINIZIP
     // A .tar.gz read and unpacked (TarGz): its folders and files, a long
     // name's ././@LongLink, an executable kept so, a link and a name that
@@ -1899,9 +1934,10 @@ private slots:
 
         // Game's Own Mode on a Pi 5's 15 kHz output: the board's 224 lines
         // at its 59.637 Hz, set before the program starts, which is
-        // preloaded with what keeps it; its arguments the same. And OSD/OS's
-        // SDL 3 in the package's library folder: the program's SDL pointed
-        // at it, on KMS/DRM.
+        // preloaded with what keeps it; its arguments the same, and the
+        // arcade monitor's CRT output (the board's lines one for one, its
+        // compact menu). And OSD/OS's SDL 3 in the package's library
+        // folder: the program's SDL pointed at it, on KMS/DRM.
         const QString sdl = setup.data.path() + QStringLiteral("/prefix/lib/osdos/libSDL3.so.0");
         writeFile(sdl, "a stand-in library\n");
         arcade.setBoard(board::Family::Pi5);
@@ -1915,7 +1951,7 @@ private slots:
         QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.64 Hz")),
                  qPrintable(asked.first()));
         lines = linesOf(log);
-        QCOMPARE(lines.value(0), args);
+        QCOMPARE(lines.value(0), args + QStringLiteral(" --features crt_output=2"));
         QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
@@ -2229,8 +2265,28 @@ private slots:
         QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folders.value(sf3)));
         QVERIFY(QFileInfo(streetData + QStringLiteral("/saves")).isDir());
 
+        // Spelunkomp's vertical game stood up on a screen of 240 lines:
+        // its picture's 320 lines fitted to them (Fill the window), where
+        // its programs' Whole pixels would show its middle alone; nothing
+        // on a screen of 480.
+        arcade.setScreen(true, QSize(1920, 240), 59.94);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen "
+                                "--features scaling=1")
+                     .arg(setup.games, shooterData));
+        arcade.setScreen(true, QSize(720, 480), 59.94);
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, shooterData));
+        arcade.setScreen(false, QSize(), 0);
+
         // Game's Own Mode on a Pi 5's 15 kHz output: the CPS-3's frame for
-        // SF3comp's game; none for Spelunkomp's, a vertical game.
+        // SF3comp's game, told of the arcade monitor; for Spelunkomp's
+        // vertical game, stood up, the board's lines and rate on square
+        // pixels, 320 across, its picture fitted to them and not told of
+        // the arcade monitor (its programs would show it on its side).
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(QString::fromLatin1(modetest::kArcade15));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
@@ -2241,12 +2297,19 @@ private slots:
         QCOMPARE(asked.size(), 1);
         QVERIFY2(asked.first().startsWith(QStringLiteral("1920x224 ")) && asked.first().contains(QStringLiteral("59.60 Hz")),
                  qPrintable(asked.first()));
-        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
-            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: none, a vertical game$")));
-        QVERIFY(play(QStringLiteral("tshoot")));
-        QCOMPARE(asked.size(), 1);
         QCOMPARE(linesOf(log).value(0),
-                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen --features crt_output=2")
+                     .arg(setup.games, streetData));
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral(
+            "^\\[Arcade\\] Game's own mode for tshoot in Spelunkomp: 320x240 .* asked for, from its 320x240 at 60\\.018379 Hz$")));
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(asked.size(), 2);
+        QVERIFY2(asked.last().startsWith(QStringLiteral("320x240 ")) && asked.last().contains(QStringLiteral("60.02 Hz")),
+                 qPrintable(asked.last()));
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen "
+                                "--features scaling=1")
                      .arg(setup.games, shooterData));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
 

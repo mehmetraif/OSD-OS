@@ -1266,6 +1266,18 @@ private slots:
         // Its width changes nothing: the mode is 1920 across for all.
         QCOMPARE(mode(machine(256, 224, 59.185606)).section(QLatin1Char('|'), 0, 0),
                  mode(machine(512, 224, 59.185606)).section(QLatin1Char('|'), 0, 0));
+        // Fewer columns for a picture drawn on square pixels: as many as
+        // the lines are wide on a 4:3 or a 16:9 glass, to the nearest 8;
+        // the same line rate and refresh rate.
+        QCOMPARE(mame::squareColumns(240, 4.0 / 3.0), 320);
+        QCOMPARE(mame::squareColumns(224, 4.0 / 3.0), 296);
+        QCOMPARE(mame::squareColumns(240, 16.0 / 9.0), 424);
+        {
+            const mame::OwnMode square = mame::ownModeFor(machine(320, 240, 57.55), arcade15, false, 320);
+            QVERIFY(square.mode);
+            QCOMPARE(QString::fromStdString(modetest::describe(*square.mode)).section(QLatin1String("  "), 0, 2),
+                     QStringLiteral("320x240  15.654 kHz  57.55 Hz"));
+        }
         // A game flipped (rotate 180) is horizontal still; PAL's 288 lines
         // at 50 Hz fit.
         QVERIFY(mode(machine(320, 224, 59.185606, 180)).startsWith(QStringLiteral("1920x224 ")));

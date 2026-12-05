@@ -24,6 +24,14 @@ namespace mame {
 // porches are times, not pixels.
 inline constexpr int kOwnModeWidth = 1920;
 
+// How many pixels across a mode of `lines` is whose pixels are square on a
+// glass `glass` wide to its height, to the nearest 8, as video hardware
+// takes a line's pixels (4:3: 320 for 240 lines, 296 for 224, its pixels
+// within 1% of square): for a program that draws its picture in the mode's
+// pixels as though they were square, a vertical game stood up on the screen
+// (a recomp engine's: its picture and its menu keep their shape).
+int squareColumns(int lines, double glass);
+
 struct OwnMode {
     std::optional<modetest::ModeLine> mode;
     // For a mode, what it was made from ("its 320x224 at 59.185606 Hz"); for
@@ -42,7 +50,9 @@ struct OwnMode {
 // lines, as an interlaced or a 25 or 31 kHz game has, a refresh rate outside
 // it, or the two needing a line rate above its highest) get none, and stay
 // on the mode the screen is on. Never a mode outside the monitor's range.
-OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned);
+// `across` pixels across (kOwnModeWidth; squareColumns() for a picture
+// drawn on square pixels).
+OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across = kOwnModeWidth);
 
 // What MAME is told of the screen on such a mode, in place of
 // screenArguments(): the same for a screen of the mode's lines, whose shape

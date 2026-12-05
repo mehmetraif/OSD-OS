@@ -211,6 +211,8 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject turn = o.value(QLatin1String("turn")).toObject();
         p.turnBoard = stringsOf(turn.value(QLatin1String("board")));
         p.turnHalf = stringsOf(turn.value(QLatin1String("half")));
+        p.fit = stringsOf(o.value(QLatin1String("fit")));
+        p.crt = stringsOf(o.value(QLatin1String("crt")));
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
@@ -452,6 +454,33 @@ std::optional<QStringList> turnArguments(const Project &project, int rotate, int
     if (args.isEmpty())
         return std::nullopt;
     return args;
+}
+
+QStringList fitArguments(const Project &project, int pictureLines, int screenLines) {
+    if (screenLines <= 0 || pictureLines <= screenLines)
+        return {};
+    return project.fit;
+}
+
+QStringList joinFeatures(const QStringList &arguments) {
+    static const QString option = QStringLiteral("--features");
+    QStringList out;
+    QStringList lists;
+    qsizetype at = -1;
+    for (qsizetype i = 0; i < arguments.size(); ++i) {
+        if (arguments.at(i) != option || i + 1 >= arguments.size()) {
+            out << arguments.at(i);
+            continue;
+        }
+        if (at < 0) {
+            at = out.size();
+            out << option << QString();
+        }
+        lists << arguments.at(++i);
+    }
+    if (at >= 0)
+        out[at + 1] = lists.join(QLatin1Char(','));
+    return out;
 }
 
 QString padInputName(const QString &token) {
