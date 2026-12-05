@@ -1361,14 +1361,17 @@ private slots:
         const QString arcade15 = QString::fromLatin1(modetest::kArcade15);
         const QByteArray line = "[Arcade] Game's own mode for mslug in MAME: ";
 
-        // Nothing saved: off, even where it could work. No mode is asked
-        // for, and MAME starts as ever.
+        // Nothing saved: on, where it can work. Metal Slug's mode is asked
+        // for, as with the setting on.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
+        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
+                                                "at 59.185606 Hz").constData());
         const QString unset = run("mslug");
-        QVERIFY2(unset.endsWith(QStringLiteral(" -waitvsync -aspect 4:3 -nounevenstretch -unevenstretchx\npreload ")),
+        QVERIFY2(unset.endsWith(QStringLiteral(" -unevenstretchx -nofilter\npreload ") + QStringLiteral(KEEPMODE_LIBRARY)),
                  qPrintable(unset));
-        QVERIFY(asked.isEmpty());
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
+        asked.clear();
 
         // Where it can do nothing: any machine but a Pi 5, a display output
         // that names no monitor, and no osdos_keepmode.so. The row's
@@ -1591,6 +1594,7 @@ private slots:
                                      .arg(libretro::downloadedCore(data.path()), home, games);
 
         // Off: as ever, and nothing written beside the config.
+        arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
         const Run off = run("mslug");
         QCOMPARE(off.line, plainLine + QStringLiteral("mslug.zip"));
         QCOMPARE(off.preload, QStringLiteral("rapreload "));
@@ -10132,7 +10136,7 @@ private slots:
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
         QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("toggle"));
-        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("OFF"));
+        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("ON"));
         const QJsonObject need = ownMode.value(QLatin1String("requires_capability")).toObject();
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));

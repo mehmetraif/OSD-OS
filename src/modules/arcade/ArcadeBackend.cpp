@@ -835,8 +835,8 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("mame_vsync")) {
         m_mameVsync = value.toString();
     } else if (key == QLatin1String("own_video_mode")) {
-        // Off unless it says on: unset too.
-        m_ownMode = isOn(value, false);
+        // On unless it says off: unset too.
+        m_ownMode = isOn(value, true);
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
