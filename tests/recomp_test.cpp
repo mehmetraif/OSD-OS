@@ -934,6 +934,44 @@ private slots:
         QCOMPARE(recomp::dataFolders(none, folder), QStringList({ folder }));
     }
 
+    // The picture's shape for a run (the row's "shape"): nothing where the
+    // screen's pixels are square, the menu's choice standing; where they
+    // aren't, the cabinet's or the whole screen's, the one the glass shows
+    // nearer the game's shape; Fit to Screen, the whole screen's anywhere.
+    void pictureShape() {
+        const recomp::Project cps = cps2();
+        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        const QStringList cabinet{ "--features", "display_shape=0" };
+        const QStringList fill{ "--features", "display_shape=2" };
+        QCOMPARE(cps.shapeCabinet, cabinet);
+        QCOMPARE(cps.shapeFill, fill);
+        QCOMPARE(projectOf(QStringLiteral("sf3comp")).shapeCabinet, cabinet);
+        QCOMPARE(projectOf(QStringLiteral("sf3comp")).shapeFill, fill);
+        // (Spelunkomp's Aspect has no fill: its own, always)
+        QVERIFY(cave.shapeCabinet.isEmpty() && cave.shapeFill.isEmpty());
+        const double across = 4.0 / 3.0, upright = 3.0 / 4.0, tube = 4.0 / 3.0, wide = 16.0 / 9.0;
+
+        QCOMPARE(recomp::shapeArguments(cps, across, wide, QSize(1920, 1080), false), QStringList());
+        QCOMPARE(recomp::shapeArguments(cps, across, tube, QSize(640, 480), false), QStringList());
+        QCOMPARE(recomp::shapeArguments(cps, across, 0, QSize(720, 480), false), QStringList());
+        QCOMPARE(recomp::shapeArguments(cps, across, tube, QSize(), false), QStringList());
+        // A TV's tube at 720 x 480 or 576: a game across fills it, which
+        // the glass shows 4:3; one stood up keeps the cabinet's.
+        QCOMPARE(recomp::shapeArguments(cps, across, tube, QSize(720, 480), false), fill);
+        QCOMPARE(recomp::shapeArguments(cps, across, tube, QSize(720, 576), false), fill);
+        QCOMPARE(recomp::shapeArguments(cps, upright, tube, QSize(720, 480), false), cabinet);
+        // Game's Own Mode: the board's lines across the screen's columns.
+        QCOMPARE(recomp::shapeArguments(cps, across, tube, QSize(1920, 224), false), fill);
+        // 16:9 glass at 720 x 480: the cabinet's the nearer.
+        QCOMPARE(recomp::shapeArguments(cps, across, wide, QSize(720, 480), false), cabinet);
+        // Fit to Screen: the whole screen's anywhere.
+        QCOMPARE(recomp::shapeArguments(cps, across, wide, QSize(1920, 1080), true), fill);
+        QCOMPARE(recomp::shapeArguments(cps, upright, 0, QSize(), true), fill);
+        // A row without one: nothing.
+        QCOMPARE(recomp::shapeArguments(cave, across, tube, QSize(720, 480), false), QStringList());
+        QCOMPARE(recomp::shapeArguments(cave, across, wide, QSize(1920, 1080), true), QStringList());
+    }
+
 #ifdef OSDOS_MINIZIP
     // A .tar.gz read and unpacked (TarGz): its folders and files, a long
     // name's ././@LongLink, an executable kept so, a link and a name that
@@ -1646,6 +1684,21 @@ private slots:
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+
+        // A TV's tube at 720 x 480, whose pixels aren't square: the picture
+        // over the whole screen, which the glass shows 4:3. Square pixels:
+        // the menu's own choice; Fit to Screen: the whole screen there too.
+        const QString filled = args + QStringLiteral(" --features display_shape=2");
+        arcade.setScreen(true, QSize(720, 480), 59.94);
+        QVERIFY(play(""));
+        QCOMPARE(linesOf(log).value(0), filled);
+        arcade.setScreen(false, QSize(1920, 1080), 60);
+        QVERIFY(play(""));
+        QCOMPARE(linesOf(log).value(0), args);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("game_picture"), QStringLiteral("Fit to Screen"));
+        QVERIFY(play(""));
+        QCOMPARE(linesOf(log).value(0), filled);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("game_picture"), QStringLiteral("Original"));
     }
 
     // Two recomp projects installed side by side (a second row of the

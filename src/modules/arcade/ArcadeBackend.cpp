@@ -3684,10 +3684,18 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
             qWarning("[Arcade] %s could not be made: %s keeps nothing of the game", qPrintable(folder),
                      qPrintable(project.name));
     }
-    // Over the network, how it is played after the rest (recompnet::
-    // arguments()): the name it goes by there, a code, an address.
-    const QStringList args = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
-                             + QStringList{ QStringLiteral("--fullscreen") } + net.args;
+    // The picture's shape on the screen, as MAME and RetroArch are given it
+    // (Emulator Video → Screen Shape and Game Picture): on a TV's tube, at
+    // 720 x 480, its program would draw the cabinet's 4:3 narrower than the
+    // glass, black at its sides (recomp::shapeArguments()). Over the
+    // network, how it is played after the rest (recompnet::arguments()):
+    // the name it goes by there, a code, an address.
+    const QString glass = screenShape();
+    const double screen = glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
+    const double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
+    const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
+                              + QStringList{ QStringLiteral("--fullscreen") };
+    const QStringList args = start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen) + net.args;
 
     ScriptEntry entry;
     entry.path = program;
@@ -3723,7 +3731,12 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     figures.screens = 1;
     if (const std::optional<modetest::ModeLine> mode = ownMode(name, project.name, figures)) {
         entry.mode = mode;
-        entry.modeArgv = args;
+        // (the picture's shape in the mode's pixels: a board's lines across
+        // a screen's columns)
+        entry.modeArgv = start
+                         + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay),
+                                                  m_fitScreen)
+                         + net.args;
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
     qInfo("[Arcade] %s in %s: %s %s", qPrintable(name), qPrintable(project.name),

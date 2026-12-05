@@ -15,6 +15,7 @@
 #include <QSet>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 
 namespace recomp {
@@ -128,6 +129,9 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.romFormats = formats.isUndefined() ? kFormats : stringsOf(formats);
         p.dataArgs = stringsOf(o.value(QLatin1String("dataArgs")));
         p.dataFolders = stringsOf(o.value(QLatin1String("dataFolders")));
+        const QJsonObject shape = o.value(QLatin1String("shape")).toObject();
+        p.shapeCabinet = stringsOf(shape.value(QLatin1String("cabinet")));
+        p.shapeFill = stringsOf(shape.value(QLatin1String("fill")));
         const bool formatsKnown = !p.romFormats.isEmpty()
                                   && std::all_of(p.romFormats.cbegin(), p.romFormats.cend(),
                                                  [](const QString &f) { return kFormats.contains(f); });
@@ -324,6 +328,24 @@ QStringList dataFolders(const Project &project, const QString &folder) {
     for (const QString &inside : project.dataFolders)
         folders << folder + QLatin1Char('/') + inside;
     return folders;
+}
+
+QStringList shapeArguments(const Project &project, double game, double screen, const QSize &mode, bool fill) {
+    if (project.shapeCabinet.isEmpty() || project.shapeFill.isEmpty())
+        return {};
+    if (fill)
+        return project.shapeFill;
+    if (game <= 0 || screen <= 0 || mode.width() <= 0 || mode.height() <= 0)
+        return {};
+    // A pixel's width to its height on the glass.
+    const double pixel = screen * mode.height() / mode.width();
+    if (std::abs(pixel - 1.0) < 0.01)
+        return {};
+    // How far each is from the game's shape on the glass: the cabinet's by
+    // the pixel's own, the whole screen's by the glass's.
+    const double cabinet = std::abs(std::log(pixel));
+    const double whole = std::abs(std::log(screen / game));
+    return whole < cabinet ? project.shapeFill : project.shapeCabinet;
 }
 
 QString packagedFolder(const Project &project, const QString &libraryFolder) {
