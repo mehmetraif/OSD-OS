@@ -570,7 +570,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 
 ### On FreeBSD and OpenBSD
 
-CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, more slowly than the release programs do elsewhere, and without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
+CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
 
 ## SF3comp
 

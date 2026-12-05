@@ -75,7 +75,7 @@ KeyedPage {
         case "recomp":
             return info.packaged ? (info.version ? "Version " + info.version + ", p" : "P") + "art of OSD/OS's package,"
                                    + " in " + info.folder + ": built by OSD/OS from its source with none of a game's"
-                                   + " code, its programs play the sets more slowly than its releases"
+                                   + " code"
                  : info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
                  : (info.about || name) + " • Free software under " + info.license + ": github.com/" + info.repo
         case "download":

@@ -164,7 +164,7 @@ QString installedVersion(const Project &project, const QString &installFolder, c
 // for the system: FreeBSD's and OpenBSD's packages carry CPS-2 Recomp's,
 // built by OSD/OS from its source at the version engines.env pins with none
 // of a game's code in them (scripts/build-cps2recomp.sh), which play the
-// sets in its interpreters, more slowly than its releases. A program per
+// sets in its interpreters. A program per
 // game, by the game's id, in <prefix>/lib/osdos/<its id> (libraryFolder is
 // <prefix>/lib/osdos), without the launcher; their licences and the
 // SOURCE.txt naming their tag in <prefix>/share/osdos/<its id> (shareFolder

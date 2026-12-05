@@ -6,7 +6,7 @@
 # which OSD/OS may never build or ship. Its source has a build with no game
 # code instead, the one its own CI makes (NO_GAME_CODE=1 in its
 # tools/release/lib.sh): each game's program runs the player's ROM set in the
-# port's interpreters, more slowly than the release's, and holds nothing of
+# port's interpreters, and holds nothing of
 # any game. That is the build made here, one program per game, without the
 # launcher (OSD/OS starts each game's program itself) and without librashader
 # (Rust) or the shader presets: a shader chosen on the program's Display page

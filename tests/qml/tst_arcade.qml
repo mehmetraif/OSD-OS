@@ -1626,8 +1626,7 @@ StandInRoot {
             compare(page.keys, ["recomp", "games"])
             verify(findText(page, "2.1.0", true) !== null)
             verify(findText(page, "Version 2.1.0, part of OSD/OS's package, in /usr/local/lib/osdos/cps2recomp: built"
-                                  + " by OSD/OS from its source with none of a game's code, its programs play the sets"
-                                  + " more slowly than its releases") !== null)
+                                  + " by OSD/OS from its source with none of a game's code") !== null)
             page.currentIndex = page.keys.indexOf("games")
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.recompDownloads, downloads)

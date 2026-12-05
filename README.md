@@ -50,7 +50,7 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
   |---|---|---|
   | [MAME](https://www.mamedev.org/) | Nearly every arcade game | On the OSD/OS image; Debian's and the BSDs' packages, Homebrew on a Mac; downloaded from Settings on Windows |
   | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) | Arcade games, and the ones played online and on the LAN | OSD/OS's own build of its cores, in every OSD/OS download |
-  | [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) | 33 Capcom CPS-2 and CPS-1 games as native programs, not emulated: training mode, rollback online play | Downloaded from Settings on Linux, Windows and macOS; on FreeBSD and OpenBSD, OSD/OS's own build of it, which plays the sets more slowly |
+  | [CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp) | 33 Capcom CPS-2 and CPS-1 games as native programs, not emulated: training mode, rollback online play | Downloaded from Settings on Linux, Windows and macOS; on FreeBSD and OpenBSD, OSD/OS's own build of it |
   | [SF3comp](https://github.com/tmcleroy/sf3comp) | Capcom's three Street Fighter III games (CPS-3) as native programs: training mode, widescreen | Downloaded from Settings on Linux on a PC, Windows and macOS |
   | [Spelunkomp](https://github.com/tmcleroy/spelunkomp) | 26 Cave shooting games (CV1000, Cave's 68000 board, PGM) as native programs | Downloaded from Settings on Linux, Windows and macOS |
 - **A cabinet's selection screen**: a list, an arc or a 3D wheel, with pictures, high scores, filters, search and an attract mode.
