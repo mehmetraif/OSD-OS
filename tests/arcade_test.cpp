@@ -1183,9 +1183,13 @@ private slots:
             arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("Auto"));
         });
 
-        // JAMMA 240p: Metal Slug's 224 lines once each, Pac-Man's 288
-        // (a vertical game's width) spread over the screen's 240.
+        // JAMMA 240p with nothing saved, Integer Scale off: Metal Slug's
+        // 224 lines spread over the screen's 240.
         arcade.setScreen(true, QSize(720, 240));
+        QVERIFY(args("mslug").endsWith(QStringLiteral(" -aspect 4:3")));
+        // Auto, on a tube: Metal Slug's 224 lines once each, Pac-Man's 288
+        // (a vertical game's width) spread over the screen's 240.
+        arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("Auto"));
         QVERIFY(args("mslug").endsWith(QStringLiteral(" -aspect 4:3 -nounevenstretch -unevenstretchx")));
         QVERIFY(args("pacman").endsWith(QStringLiteral(" -aspect 4:3")));
         // A game MAME gives no size of: the shape only.
@@ -1520,7 +1524,11 @@ private slots:
         const auto restore = qScopeGuard([&arcade, module] {
             arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
             arcade.onSettingChanged(module, QStringLiteral("game_picture"), QStringLiteral("Original"));
+            arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("Off"));
         });
+        // Integer Scale's Auto, on a tube: the lines whole off the game's
+        // own mode too, as they are on it whatever Integer Scale says.
+        arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("Auto"));
         // What MAME was started with, and what was preloaded into it.
         const auto run = [this, &arcade](const char *set) {
             QFile::remove(m_log);
@@ -1538,17 +1546,14 @@ private slots:
         const QString arcade15 = QString::fromLatin1(modetest::kArcade15);
         const QByteArray line = "[Arcade] Game's own mode for mslug in MAME: ";
 
-        // Nothing saved: on, where it can work. Metal Slug's mode is asked
-        // for, as with the setting on.
+        // Nothing saved: off, even where it can work. No mode is asked for
+        // and nothing is preloaded, as with the setting off.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
-        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
-                                                "at 59.185606 Hz").constData());
         const QString unset = run("mslug");
-        QVERIFY2(unset.endsWith(QStringLiteral(" -unevenstretchx -nofilter\npreload ") + QStringLiteral(KEEPMODE_LIBRARY)),
+        QVERIFY2(unset.endsWith(QStringLiteral(" -waitvsync -aspect 4:3 -nounevenstretch -unevenstretchx\npreload ")),
                  qPrintable(unset));
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
-        asked.clear();
+        QVERIFY(asked.isEmpty());
 
         // Where it can do nothing: any machine but a Pi 5, a display output
         // that names no monitor, and no osdos_keepmode.so. The row's
@@ -4164,7 +4169,9 @@ private slots:
         QVERIFY(config.contains(QStringLiteral("system_directory = \"%1/system\"").arg(home)));
         QVERIFY(config.contains(QStringLiteral("aspect_ratio_index = \"20\"")));
         QVERIFY(config.contains(QStringLiteral("video_aspect_ratio = \"3.000000\"")));
-        QVERIFY(config.contains(QStringLiteral("video_scale_integer = \"true\"")));
+        // Integer Scale off unless it is set: the picture fills the
+        // screen's height.
+        QVERIFY(config.contains(QStringLiteral("video_scale_integer = \"false\"")));
         // The token RetroArch saved taken, the password gone with the
         // config it saved.
         QCOMPARE(arcade.achievementsState(), QStringLiteral("signedIn"));
@@ -10328,7 +10335,7 @@ private slots:
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
         QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("toggle"));
-        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("ON"));
+        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("OFF"));
         const QJsonObject need = ownMode.value(QLatin1String("requires_capability")).toObject();
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));

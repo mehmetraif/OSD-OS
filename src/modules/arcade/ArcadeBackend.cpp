@@ -775,8 +775,9 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         m_screenShape = shape == QLatin1String("4:3") || shape == QLatin1String("16:9")
                                 || shape == QLatin1String("Square Pixels") ? shape : QString();
     } else if (key == QLatin1String("integer_scale")) {
+        // Off unless it says On or Auto: unset too.
         const QString scale = value.toString();
-        m_integerScale = scale == QLatin1String("On") || scale == QLatin1String("Off") ? scale : QString();
+        m_integerScale = scale == QLatin1String("On") || scale == QLatin1String("Auto") ? scale : QStringLiteral("Off");
     } else if (key == QLatin1String("game_picture")) {
         m_fitScreen = value.toString() == QLatin1String("Fit to Screen");
     } else if (key == QLatin1String("vertical_monitor")) {
@@ -847,8 +848,8 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("mame_vsync")) {
         m_mameVsync = value.toString();
     } else if (key == QLatin1String("own_video_mode")) {
-        // On unless it says off: unset too.
-        m_ownMode = isOn(value, true);
+        // Off unless it says on: unset too.
+        m_ownMode = isOn(value, false);
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
@@ -3123,9 +3124,9 @@ QString ArcadeBackend::monitorFor(const QString &set) const {
 }
 
 bool ArcadeBackend::integerScale() const {
-    if (!m_integerScale.isEmpty())
-        return m_integerScale == QLatin1String("On");
-    return m_tube;
+    if (m_integerScale == QLatin1String("Auto"))
+        return m_tube;
+    return m_integerScale == QLatin1String("On");
 }
 
 double ArcadeBackend::gameAspect(const QString &set) const {
