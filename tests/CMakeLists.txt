@@ -90,6 +90,11 @@ add_test(NAME osc_controls COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}
 # a playlist.
 add_test(NAME media_keys COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/media_keys_test.lua
                                 ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/mpv-media-keys.lua)
+# OSD/OS's channel logo as mpv draws it: in a corner of the picture, and
+# bouncing over a paused video as the screen saver.
+add_test(NAME channel_logo COMMAND ${LUA_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/logo_test.lua
+                                  ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/mpv-logo.lua
+                                  ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/mpv-screensaver.lua)
 osdos_cpp_test(storage_search
     SOURCES ../src/modules/local_files/LocalFilesBackend.cpp ../src/modules/local_files/RemovableDrives.cpp
     LIBRARIES osdos_test_core Qt6::Concurrent Qt6::Network Qt6::Qml)

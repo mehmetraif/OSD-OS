@@ -1,7 +1,7 @@
 import QtQuick
 
-// The screen saver: black over everything, with OSD/OS's logo bouncing round
-// it as on a DVD player, to spare a tube left on a menu. Main.qml shows it
+// The screen saver: black over everything, with OSD/OS's channel logo
+// bouncing round it as on a DVD player, to spare a tube left on a menu. Main.qml shows it
 // (shown) once no key has been pressed for Settings' time (idleTracker), and
 // puts it away at the next key, which is spent on that alone (woken), as the
 // mouse moves, or when something else takes the screen.
@@ -76,15 +76,16 @@ Item {
         color: "#000000"
     }
 
-    // Bouncing logo — classic DVD player screen saver. A tenth of the
-    // screen's width, as the one over a paused video
-    // (scripts/mpv-screensaver.lua).
+    // Bouncing logo — classic DVD player screen saver: OSD/OS's channel
+    // logo, the one in a corner of a video (Settings → TV / Movie → Channel
+    // Logo), the slash in its three colours and OSD over OS, as tall as it
+    // stands there, 7% of the screen's height; as the one over a paused
+    // video is (scripts/mpv-screensaver.lua).
     Image {
         id: bounceLogo
         objectName: "bounceLogo"
-        source: "../../assets/images/logo.svg"
-        sourceSize.width: root.sw * 0.1
-        sourceSize.height: root.sw * 0.1
+        source: "../../assets/images/logo-bug.svg"
+        sourceSize.height: Math.round(saver.height * 0.07)
         fillMode: Image.PreserveAspectFit
         antialiasing: true
 

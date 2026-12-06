@@ -810,14 +810,20 @@ StandInRoot {
             compare(root.viewKeys, 1)
         }
 
-        // The logo is a tenth of the screen's width, the size of the one
-        // over a paused video.
-        function test_theLogoIsATenthAcross() {
+        // The logo is the channel logo, as tall as it stands in a corner of
+        // a video and as the one over a paused video is: 7% of the screen's
+        // height, in its own shape.
+        function test_theLogoIsTheChannelLogo() {
             root.saverUp = true
             var logo = findChild(saver, "bounceLogo")
             verify(logo !== null)
-            verify(Math.abs(logo.sourceSize.width - root.sw * 0.1) <= 1,
-                   "the logo's width: " + logo.sourceSize.width + " of " + root.sw)
+            verify(String(logo.source).endsWith("/assets/images/logo-bug.svg"), String(logo.source))
+            tryCompare(logo, "status", Image.Ready)
+            verify(Math.abs(logo.height - saver.height * 0.07) <= 1,
+                   "the logo's height: " + logo.height + " of " + saver.height)
+            // The artwork's shape, 275.82 by 129.114.
+            verify(Math.abs(logo.width / logo.height - 275.82 / 129.114) < 0.05,
+                   logo.width + " by " + logo.height)
         }
 
         // Its speed goes by time, not by the frames drawn: at its slowest an

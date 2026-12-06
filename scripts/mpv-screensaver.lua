@@ -1,5 +1,6 @@
--- Screen saver for OSD/OS: bounces the OSD/OS logo across a solid black
--- background when the video has been paused longer than the configured timeout.
+-- Screen saver for OSD/OS: bounces OSD/OS's channel logo across a solid
+-- black background when the video has been paused longer than the
+-- configured timeout.
 --
 -- Loaded by --script= only when screensaver_timeout is a number of seconds,
 -- not "OFF".
@@ -22,37 +23,11 @@ local timeout_sec = tonumber(mp.get_opt("screensaver_timeout") or "60") or 60
 local SPEED = 0.25
 
 -- ─── logo ─────────────────────────────────────────────────────────────────────
--- Vector copy of assets/images/logo.svg (44x24 units, straight segments only,
--- filled white) so the mpv screen saver bounces the same mark as the QML one.
--- Subpath windings alternate, so the mask cutout and the shape inside it render
--- as hole / fill under both the even-odd and nonzero fill rules.
-local LOGO_UNITS_W, LOGO_UNITS_H = 44, 24
-local LOGO_SUBPATHS = {
-    { 44,0, 44,24, 0,24, 0,0 },
-    { 8,15.5, 8,17.5, 10,17.5, 10,19.5, 34,19.5, 34,17.5, 36,17.5, 36,15.5,
-      38,15.5, 38,8.5, 36,8.5, 36,6.5, 34,6.5, 34,4.5, 28,4.5, 28,6.5,
-      26,6.5, 26,8.5, 24,8.5, 24,15.5, 26,15.5, 26,17.5, 18,17.5, 18,15.5,
-      20,15.5, 20,8.5, 18,8.5, 18,6.5, 16,6.5, 16,4.5, 10,4.5, 10,6.5,
-      8,6.5, 8,8.5, 6,8.5, 6,15.5 },
-    { 27,13.535, 26,13.535, 26,10.035, 27,10.035, 27,9.035, 28,9.035,
-      28,8.035, 29,8.035, 29,7.035, 33,7.035, 33,8.035, 34,8.035,
-      34,9.035, 35,9.035, 35,10.035, 36,10.035, 36,13.535, 35,13.535,
-      35,14.536, 34,14.536, 34,15.535, 33,15.535, 33,16.535, 29,16.535,
-      29,15.535, 28,15.535, 28,14.536, 27,14.536 },
-}
-
--- Build the ASS drawing string at a pixel scale across and down, origin 0,0
--- (\pos moves it)
-local function logo_drawing(sx, sy)
-    local parts = {}
-    for _, sp in ipairs(LOGO_SUBPATHS) do
-        for i = 1, #sp, 2 do
-            parts[#parts + 1] = string.format("%s%.1f %.1f",
-                i == 1 and "m " or "l ", sp[i] * sx, sp[i + 1] * sy)
-        end
-    end
-    return table.concat(parts, " ")
-end
+-- OSD/OS's channel logo, the one in a corner of a video (osdos-logo.lua,
+-- from this file's own folder): the same mark the QML screen saver bounces,
+-- in its own colours, as tall as it stands there, 7% of the screen's height.
+local logo = dofile((debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "") .. "osdos-logo.lua")
+local LOGO_HEIGHT = 0.07
 
 -- ─── state ───────────────────────────────────────────────────────────────────
 local ss_active   = false
@@ -61,10 +36,10 @@ local x, y   = 20, 20
 local vx, vy = 0, 0
 -- When the last step was taken (mp.get_time()), nil before the first.
 local last_step = nil
--- Set at activation: logo sized to a tenth of the OSD's width, drawing
--- pre-scaled to pixels.
+-- Set at activation: the logo's size on the OSD, and an art unit of it in
+-- the OSD's pixels across and down.
 local logo_w, logo_h = 0, 0
-local logo_path = ""
+local logo_sx, logo_sy = 1, 1
 
 -- ─── forward declarations ─────────────────────────────────────────────────────
 local activate, dismiss, anim_timer
@@ -83,11 +58,7 @@ local function draw_frame(w, h, tx, ty)
         w, w, h, h
     ))
     -- Bouncing logo on top
-    a:new_event()
-    a:append(string.format(
-        "{\\an7\\pos(%.2f,%.2f)\\bord0\\shad0\\1c&HFFFFFF&\\p1}%s{\\p0}",
-        math.floor(tx), math.floor(ty), logo_path
-    ))
+    logo.draw(a, math.floor(tx), math.floor(ty), logo_sx, logo_sy)
     overlay.res_x = w
     overlay.res_y = h
     overlay.data  = a.text
@@ -129,14 +100,14 @@ activate = function()
 
     -- A tube's pixels aren't square (720×240 shown 4:3): mpv gives the
     -- output's pixel aspect (osd-dimensions' par, how many of its pixels
-    -- across make one down), and the logo is that many times fewer pixels
-    -- tall for its shape.
+    -- across make one down), and the logo is that many times more pixels
+    -- wide for its shape, as the channel logo is.
     local dims = mp.get_property_native("osd-dimensions") or {}
     local par = (dims.par and dims.par > 0) and dims.par or 1
-    local scale = (ww * 0.1) / LOGO_UNITS_W
-    logo_w = LOGO_UNITS_W * scale
-    logo_h = LOGO_UNITS_H * scale / par
-    logo_path = logo_drawing(scale, scale / par)
+    logo_h = wh * LOGO_HEIGHT
+    logo_sy = logo_h / logo.ART.h
+    logo_sx = logo_sy * par
+    logo_w = logo.ART.w * logo_sx
 
     x = math.floor(math.random() * math.max(1, ww - logo_w))
     y = math.floor(math.random() * math.max(1, wh - logo_h))
