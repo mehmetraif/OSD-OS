@@ -26,9 +26,11 @@
  * connector's own mode as before.
  *
  * Nothing here sets a mode or keeps one from being set, and a connector
- * whose CRTC shows nothing is passed on as it is. OSD/OS loads it only for a
- * game whose mode it has set (ArcadeBackend), and osdos-modetest for the
- * command of its --run. OSDOS_KEEPMODE_VERBOSE=1 has it say on stderr, once
+ * whose CRTC shows nothing is passed on as it is. OSD/OS loads it for a
+ * game whose mode it has set (ArcadeBackend), for every recomp engine's
+ * game on a console, whose Vulkan surface would take the first of the
+ * connector's modes that fits its window, not the one the screen is on, and
+ * osdos-modetest for the command of its --run. OSDOS_KEEPMODE_VERBOSE=1 has it say on stderr, once
  * for each connector, which mode it kept.
  */
 #define _GNU_SOURCE

@@ -36,4 +36,22 @@ QList<QPair<QString, QString>> consoleEnvironment(
     const QString &libraryFolder,
     const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
 
+// Where the Vulkan loader finds its drivers' manifests on Linux, the first
+// before the rest.
+QStringList vulkanDriverFolders();
+
+// The Vulkan loader limited to one driver (a Pi's, Mesa's v3dv: "broadcom"):
+// VK_DRIVER_FILES, and VK_ICD_FILENAMES, its name before the loader's
+// 1.3.207, naming each <stem>_icd*.json in `folders` by its path, joined by
+// ':' (a name found in an earlier folder only from there). Otherwise the
+// loader opens every driver it has a manifest of as a game's Vulkan starts,
+// each with the libraries it needs (lavapipe's and others' LLVM, a hundred
+// megabytes read from the card at a first game), while the screen is black.
+// Nothing where no manifest of the driver is there, or where `environment`
+// names the drivers already (a user's own VK_DRIVER_FILES or
+// VK_ICD_FILENAMES, which the game has from there).
+QList<QPair<QString, QString>> vulkanDriverEnvironment(
+    const QString &stem, const QStringList &folders = vulkanDriverFolders(),
+    const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
+
 } // namespace recompsdl

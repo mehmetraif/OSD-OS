@@ -1810,7 +1810,8 @@ private slots:
     // the set's file and full screen and nothing of RetroArch's netplay, in
     // its folder, with the pads' variables; the screen handed over as for
     // MAME, Game's Own Mode on a Pi 5's 15 kHz output putting it on the
-    // board's 224 lines at 59.637 Hz with osdos_keepmode.so preloaded; the
+    // board's 224 lines at 59.637 Hz with osdos_keepmode.so preloaded, as it
+    // is on a console with OSD/OS's SDL 3 without it; the
     // time it played counted, a set it refused saying why with no time
     // counted, a crash and a program that never started saying so, and
     // one whose program is gone refused before anything starts.
@@ -1956,6 +1957,14 @@ private slots:
         QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
         QVERIFY(!handoff.held() && !handoff.modeSet());
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
+        // Without it, on the console with OSD/OS's SDL 3: the mode the screen
+        // is on kept all the same, none set, the library preloaded once.
+        QVERIFY(play(""));
+        QCOMPARE(asked.size(), 1);
+        lines = linesOf(log);
+        QCOMPARE(lines.value(0), args);
+        QCOMPARE(lines.value(2), QStringLiteral("preload ") + QStringLiteral(KEEPMODE_LIBRARY));
+        QCOMPARE(lines.value(4), QStringLiteral("sdl %1 kmsdrm").arg(QFileInfo(sdl).canonicalFilePath()));
 
         // Player 1's Game Buttons in the game's settings (Fighting 6's
         // row, the game a fighter of six), as the program reads them.

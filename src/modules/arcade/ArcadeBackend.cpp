@@ -3808,7 +3808,22 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // SDL_VIDEO_DRIVER=kmsdrm); nothing on a desktop or elsewhere, where
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
-    entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    const QList<QPair<QString, QString>> console = recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    entry.environment << console;
+    if (!console.isEmpty()) {
+        // There, the mode the screen is on kept, whatever the game's SDL
+        // would choose (osdos_keepmode.so, as for Game's Own Mode): its
+        // Vulkan surface takes the first of the connector's modes that fits
+        // the window, which may be another rate or size than the menus'
+        // (59.94 Hz's 720x480 for 60 Hz's), and a screen whose mode changes
+        // goes black while it locks on, as the game starts and again as the
+        // menus come back.
+        if (const QString keep = keepModeLibrary(); !keep.isEmpty())
+            entry.environment << qMakePair(QStringLiteral("LD_PRELOAD"), keep);
+        // On a Pi, Vulkan's loader opening only the board's own driver.
+        if (m_board == board::Family::Pi4 || m_board == board::Family::Pi5)
+            entry.environment << recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"));
+    }
     // Without a sound card that can play now, the game in silence, as MAME
     // is given -sound none and RetroArch no sound: SDL's dummy driver,
     // rather than its programs' SDL left to open a card that can't play.

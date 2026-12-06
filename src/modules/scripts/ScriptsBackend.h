@@ -37,7 +37,8 @@ struct ScriptEntry {
     // For a program a module starts rather than a user's script (the Arcade
     // module's MAME): arguments passed as they are, after meta.args, the
     // folder it runs in ("" for the one it is in), and variables added to its
-    // environment, over the rest.
+    // environment, over the rest (LD_PRELOAD's library after any the session
+    // preloads, once).
     QStringList argv;
     QString     workingDirectory;
     QList<QPair<QString, QString>> environment;

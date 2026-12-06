@@ -243,6 +243,18 @@ private slots:
         QVERIFY(finished.wait(10000));
         QVERIFY(!alone.modeSet());
         QCOMPARE(said(alone, "args"), QStringLiteral("as ever"));
+
+        // A library its own environment preloads (a recomp game's keeping
+        // the screen's mode on any): after the session's, and once though
+        // its mode asks for it again.
+        e = entry();
+        e.environment << qMakePair(QStringLiteral("LD_PRELOAD"), QStringLiteral("libdl.so.2"));
+        QCOMPARE(run(e, launcher), QStringLiteral("ok no mode"));
+        QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
+        e.mode = gameMode();
+        QCOMPARE(run(e, launcher), QStringLiteral("ok mode"));
+        QCOMPARE(said(launcher, "args"), QStringLiteral("on its mode"));
+        QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
     }
 };
 

@@ -385,17 +385,21 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     // Settings → Controls' players, for a game or an emulator it starts:
     // OSDOS_PLAYER1_NAME, _GUID and _DEVICE, and the same for players 2 to 6.
     controllers::applyPlayersTo(env);
-    for (const auto &variable : std::as_const(entry.environment))
-        env.insert(variable.first, variable.second);
-    // On a mode of its own: what keeps the program on it. A library to
-    // preload goes after any the session preloads already.
-    if (m_modeSet) {
-        for (const auto &variable : std::as_const(entry.modeEnvironment)) {
+    // The entry's variables over the rest. A library to preload goes after
+    // any the session preloads already, once.
+    const auto apply = [&env](const QList<QPair<QString, QString>> &variables) {
+        for (const auto &variable : variables) {
             const QString before = env.value(variable.first);
-            const bool list = variable.first == QLatin1String("LD_PRELOAD") && !before.isEmpty();
-            env.insert(variable.first, list ? before + QLatin1Char(':') + variable.second : variable.second);
+            if (variable.first != QLatin1String("LD_PRELOAD") || before.isEmpty())
+                env.insert(variable.first, variable.second);
+            else if (!before.split(QLatin1Char(':')).contains(variable.second))
+                env.insert(variable.first, before + QLatin1Char(':') + variable.second);
         }
-    }
+    };
+    apply(entry.environment);
+    // On a mode of its own: what keeps the program on it.
+    if (m_modeSet)
+        apply(entry.modeEnvironment);
 #ifdef Q_OS_LINUX
     // Strip the wrong-word-size Steam overlay hook the Gaming Mode session hands
     // down, so ld.so's "wrong ELF class ... ignored" warning stops appearing in
