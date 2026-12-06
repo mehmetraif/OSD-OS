@@ -23,7 +23,9 @@ import QtQuick
 // title bar, hint bar and help line (AppBar, HintBar, HelpLine) tell the
 // frame what they would have shown (shown()), and the frame writes it the
 // layout's way, the title as a path from the top level (basePath, then the
-// bar's own), the hint line as the layout's key guide. The parts of whatever
+// bar's own), the hint line as the layout's key guide. The background
+// effect plays on its ground (BackgroundFx), as on the scheme's in the other
+// layouts. The parts of whatever
 // is in front speak: a question's (an OsdGround laid `inLayout`, a layer)
 // before the view's under it.
 //
@@ -288,6 +290,17 @@ Item {
                   (root.hintBar ? (broadcast ? root.sh * 0.7625 : root.sh * 0.8395833) : screen.y + screen.height)
                   - root.sh * 0.1666667) //366 : 403
 
+    // Where the background effect plays in the frame (Settings → Look →
+    // Effects → Background Effect, BackgroundFx), of `rect`: all of it, or in
+    // Studio Monitor's round-cornered inside all but its top and its foot, a
+    // corner deep, so that the frame's blue shows in the corners. The
+    // frame's (all the ground the layout has) and a question's laid over the
+    // view in it (OsdGround's pane, `cover`).
+    function fxArea(rect) {
+        return coverCorner > 0 ? Qt.rect(rect.x, rect.y + coverCorner, rect.width, rect.height - 2 * coverCorner)
+                               : rect
+    }
+
     // Flat Panel: the page the list's cursor is on, scrolled to its top.
     // A list's rows are each as high as the next (rowHeight in the monitor
     // layouts, MonitorRow's; a list that draws its own, as high as the
@@ -380,6 +393,19 @@ Item {
         height: chrome.cover.height
         radius: chrome.coverCorner
         color: chrome.pal.ground
+    }
+    // The background effect on the layout's ground, in its two colours, as
+    // on the scheme's in the other layouts: Broadcast's and Flat Panel's
+    // whole screen, Studio Monitor's inside.
+    BackgroundFx {
+        objectName: "frameFx"
+        area: chrome.fxArea(chrome.studio ? chrome.cover : chrome.screen)
+        x: area.x
+        y: area.y
+        width: area.width
+        height: area.height
+        ink: chrome.pal.ink
+        paper: chrome.pal.ground
     }
     // The icons, each a cell, in the middle of the frame's side; as many as
     // there are fit it.

@@ -98,7 +98,8 @@ A shader is a small program the GPU runs once for every pixel it draws, each tim
 | `time` | `float` | Seconds, counting up while `animate` is `true`, or while another effect moves |
 | `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette` | `float` | The effect's numbers, 0 when left out |
 | `rainbow`, `shimmer`, `flicker`, `inkGlow` | `float` | The text effect's numbers (`inkGlow` is its `glow`) |
-| `ink`, `paper` | `vec4` | The colors, `primary` and `surface` |
+| `ink`, `paper` | `vec4` | The colors, `primary` and `surface` (a monitor Menu Layout's own in its frame) |
+| `frameInk`, `framePaper` | `vec4` | Studio Monitor's frame colors, its lettering on its blue; elsewhere `ink` and `paper` again |
 
 **A background effect's** (`plasma.frag`) draws only itself, at an art pixel a pixel, scaled up without smoothing; what it leaves clear shows the window's ground. Its color is premultiplied: `vec4(color * alpha, alpha)`.
 

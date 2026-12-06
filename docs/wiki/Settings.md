@@ -140,6 +140,7 @@ Every layout has the same pages and rows, and changes at once. A layout is kept 
 - **Key Protect**, the last row of the first screen in Broadcast and Flat Panel, is Cabinet Lock.
 - **The main menu** in Camcorder and Studio Monitor groups the modules: **TV / Movie**, **Arcade**, **More** (Scripts), then **Settings**. Broadcast's ends with a row for Settings.
 - Studio Monitor, Broadcast and Flat Panel use colours of their own, whatever the theme. A row that can't be used is paler, not checkered.
+- The theme's [effects](#effects) play in every layout: the background effect on the layout's ground (inside Studio Monitor's window), the selector effect round the selected row, the text effect on the letters, in the layout's own colours in those three.
 - A module's page is laid out as in Standard in those three. The Arcade screen keeps its own layout.
 
 ### Color schemes
