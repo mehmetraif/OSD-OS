@@ -69,8 +69,10 @@ FocusScope {
 
     Component.onCompleted: {
         reload()
+        // Back to the page: the cursor at its place, never on the heading
+        // (the last playlist taken off on its own page puts it there).
         if (navListState.currentIndex !== undefined)
-            list.currentIndex = Math.min(navListState.currentIndex, rows.length - 1)
+            list.currentIndex = list.selectableFrom(Math.min(navListState.currentIndex, rows.length - 1), 1)
         // The list left playing behind the menus (the main menu's row for
         // it): its page, which goes on to its player. Only as the view first
         // opens: coming back to it brings navListState instead.

@@ -1978,6 +1978,25 @@ StandInRoot {
             compare(adder.choiceIndex, 2)
         }
 
+        // Back to the first page from the last playlist's, which was taken
+        // off there: the cursor on the line now in its place that it stops
+        // on, NEW ONLINE PLAYLIST, not on the heading, and select there
+        // names a new one.
+        function test_playlistsPageBackAfterTheLastTakenOff() {
+            playlistsBackend.lists = [{ id: "p1", name: "Night", kind: "online", count: 2, ready: 0 }]
+            var page = open("playlists", "Playlists.qml", { navListState: { currentIndex: 1 } })
+            compare(page.rows[1].type, "section")
+            var list = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].currentIndex !== undefined && typeof page.children[i].step === "function")
+                    list = page.children[i]
+            }
+            compare(list.currentIndex, 2)
+            compare(page.rows[list.currentIndex].label, "New Online Playlist")
+            keyClick(Qt.Key_Return)
+            verify(keyboardOf(page).visible)
+        }
+
         // Weather's setup screen: with no place, or one it can't use, select
         // opens Weather's settings on Location (SET LOCATION); with no
         // network, it looks again (TRY AGAIN). The file is named as a way
