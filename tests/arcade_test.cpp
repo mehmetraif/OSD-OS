@@ -927,6 +927,60 @@ private slots:
         QFile::remove(m_games + QStringLiteral("/1942.zip"));
     }
 
+    // games.json is written as MAME answers (every so often in a long
+    // scan) and as it has answered for every set, each time with every
+    // machine it has answered for: those of the batches before, and those
+    // read from games.json as OSD/OS started. Read the Games Again writes
+    // it anew.
+    void cacheSavedWhole() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        // More sets than a batch: acefruit in the first, sf2 in the second.
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/acefruit.zip"));
+        for (int i = 0; i < 299; ++i)
+            writeFile(games + QStringLiteral("/g%1.zip").arg(i, 3, 10, QLatin1Char('0')));
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard(
+            [this] { qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8()); });
+        const QString cache = data.path() + QStringLiteral("/arcade/games.json");
+        const auto machines = [&cache] {
+            return QJsonDocument::fromJson(contents(cache)).object().value(QStringLiteral("machines")).toObject().keys();
+        };
+        QFile::remove(m_log);
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+        }
+        QCOMPARE(logLines(QStringLiteral("listxml")).size(), 2);
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("sf2") }));
+
+        // A set new to the folder, MAME asked about it alone.
+        writeFile(games + QStringLiteral("/pacman.zip"));
+        QFile::remove(m_log);
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+        }
+        QCOMPARE(logLines(QStringLiteral("listxml")), QStringList({ QStringLiteral("listxml pacman") }));
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("pacman"), QStringLiteral("sf2") }));
+
+        // Read the Games Again, pacman gone from the folder meanwhile.
+        QFile::remove(games + QStringLiteral("/pacman.zip"));
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+            arcade.rescan();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading() && !arcade.scanning(), 10000);
+        }
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("sf2") }));
+    }
+
     // The folder is read off the GUI thread: refresh() returns at once, the
     // list waiting for the read (scanning meanwhile); a refresh while it
     // reads reads again, and another folder chosen meanwhile is the one

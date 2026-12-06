@@ -978,6 +978,9 @@ private:
         QString identity;
         QString build;
         QHash<QString, mame::Machine> machines;
+        // The same machines, a copy of their own for the saves to games.json
+        // (m_savedMachines), made on the reading thread.
+        QHash<QString, mame::Machine> savedMachines;
         QSet<QString> unknown;
         QSet<QString> unknownBefore;
         // catver.ini, when it wasn't the one read before (genresRead).
@@ -1778,6 +1781,14 @@ private:
     QSet<QString> m_unknown;      // sets MAME has no machine of
     QSet<QString> m_unknownBefore;   // and had none of before it was asked again, till it has answered
     QElapsedTimer m_cacheSaved;   // since games.json was last written (saveCache())
+    // The machines games.json holds, as read or last written, for the next
+    // save: a copy of their own, touched only in m_pictureSaves' tasks, so
+    // that no save shares m_machines (an insert would then copy it whole on
+    // this thread). What MAME has answered since, which the next save adds
+    // to it, and whether that save empties it first (forget()).
+    std::shared_ptr<QHash<QString, mame::Machine>> m_savedMachines = std::make_shared<QHash<QString, mame::Machine>>();
+    QList<mame::Machine> m_unsaved;
+    bool    m_unsavedAfresh = false;
     QString m_identity;           // mameIdentity() the cache was made with
     QString m_build;              // MAME's build, as it says
     bool    m_cacheLoaded = false;

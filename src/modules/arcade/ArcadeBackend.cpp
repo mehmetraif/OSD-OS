@@ -1123,6 +1123,9 @@ ArcadeBackend::Read ArcadeBackend::read(const QString &folder, const QString &ho
             const QJsonObject machines = cache.value(QStringLiteral("machines")).toObject();
             for (auto m = machines.constBegin(); m != machines.constEnd(); ++m)
                 read.machines.insert(m.key(), mame::Machine::fromVariant(m.key(), m.value().toObject().toVariantMap()));
+            // Copied here, off the GUI thread (their text is shared).
+            read.savedMachines = read.machines;
+            read.savedMachines.detach();
             const QJsonArray unknown = cache.value(QStringLiteral("unknown")).toArray();
             for (const QJsonValue &name : unknown)
                 read.unknown.insert(name.toString());
@@ -1183,7 +1186,10 @@ void ArcadeBackend::startRead() {
 }
 
 void ArcadeBackend::onRead() {
-    Read read = m_watcher->result();
+    // Taken out of the future rather than copied: a copy would share
+    // m_machines with it until the next read, and MAME's first answer would
+    // then copy the machines whole on this thread.
+    Read read = m_watcher->future().takeResult();
     m_namesRead = read.names;
     m_programsRead = programsStamp();
     m_dirty = false;
@@ -1193,6 +1199,12 @@ void ArcadeBackend::onRead() {
         m_identity = read.identity;
         m_build = read.build;
         m_machines = std::move(read.machines);
+        // The saves' copy of them, before any save.
+        m_unsaved.clear();
+        m_unsavedAfresh = false;
+        m_pictureSaves.start([saved = m_savedMachines, machines = std::move(read.savedMachines)]() mutable {
+            *saved = std::move(machines);
+        });
         m_unknown = std::move(read.unknown);
         m_unknownBefore = std::move(read.unknownBefore);
         // Unless a check has ended meanwhile.
@@ -1413,6 +1425,8 @@ void ArcadeBackend::forget() {
         m_unknownBefore.remove(it.key());
     m_unknownBefore.unite(m_unknown);
     m_machines.clear();
+    m_unsaved.clear();
+    m_unsavedAfresh = true;
     m_unknown.clear();
     m_build.clear();
     invalidate();
@@ -1423,21 +1437,33 @@ void ArcadeBackend::forget() {
 // folder, read()).
 
 void ArcadeBackend::saveCache() {
-    // Off the app's thread, from a snapshot (the containers are implicitly
-    // shared): tens of thousands of machines made into JSON and flushed to
-    // the card take seconds on a Pi. The machines go in by name in order,
-    // so that each insert into the JSON object appends: in hash order each
-    // one moved every key after it, which was quadratic. One save at a time,
-    // in order (m_pictureSaves is one thread), so the last written is the
-    // newest; the pool waits for the last as the backend goes.
+    // Off the app's thread: tens of thousands of machines made into JSON and
+    // flushed to the card take seconds on a Pi. Not from a snapshot of
+    // m_machines (the containers are implicitly shared): MAME answers on
+    // while a save made during the scan runs, and its first answer then
+    // copied all the machines on this thread, at every save. The saves keep
+    // a copy of their own (m_savedMachines), sent what MAME has answered
+    // since the last; the sets' names, few, go as a snapshot. The machines
+    // go in by name in order, so that each insert into the JSON object
+    // appends: in hash order each one moved every key after it, which was
+    // quadratic. One save at a time, in order (m_pictureSaves is one
+    // thread), so the last written is the newest; the pool waits for the
+    // last as the backend goes.
     m_cacheSaved.start();
-    const QHash<QString, mame::Machine> machines = m_machines;
+    QList<mame::Machine> answered = std::exchange(m_unsaved, {});
+    const bool afresh = std::exchange(m_unsavedAfresh, false);
     const QSet<QString> unknown = m_unknown;
     const QSet<QString> unknownBefore = m_unknownBefore;
     const QString identity = m_identity;
     const QString build = m_build;
     const QString home = m_home;
-    m_pictureSaves.start([machines, unknown, unknownBefore, identity, build, home] {
+    m_pictureSaves.start([saved = m_savedMachines, added = std::move(answered), afresh, unknown, unknownBefore,
+                          identity, build, home] {
+        if (afresh)
+            saved->clear();
+        for (const mame::Machine &machine : added)
+            saved->insert(machine.name, machine);
+        const QHash<QString, mame::Machine> &machines = *saved;
         QStringList names = machines.keys();
         names.sort();
         QJsonObject object;
@@ -1542,6 +1568,7 @@ void ArcadeBackend::takeMachines() {
         // Only what was asked: the devices the games are made of come too.
         if (m_asked.contains(machine.name)) {
             m_machines.insert(machine.name, machine);
+            m_unsaved.append(machine);   // for the next save (saveCache())
             invalidate();
         }
     }
