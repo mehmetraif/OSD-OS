@@ -3048,8 +3048,7 @@ std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, con
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across,
-                               m_screenSize.height());
+        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),

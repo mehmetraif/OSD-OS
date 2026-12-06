@@ -1278,29 +1278,6 @@ private slots:
             QCOMPARE(QString::fromStdString(modetest::describe(*square.mode)).section(QLatin1String("  "), 0, 2),
                      QStringLiteral("320x240  15.654 kHz  57.55 Hz"));
         }
-        // On a screen whose height is set up for more lines than the game
-        // has (the mode the screen is on, the menus': 240 lines, an
-        // interlaced mode's field of 240, 288), the picture made as much
-        // narrower, the line rate, the refresh rate and the lines as they
-        // were; on one of as many lines (or fewer: a taller game), or none
-        // given, the whole width.
-        const auto on = [&arcade15](const mame::Machine &m, int screenLines) {
-            const mame::OwnMode own = mame::ownModeFor(m, arcade15, false, mame::kOwnModeWidth, screenLines);
-            return own.mode ? QString::fromStdString(modetest::describe(*own.mode)) + QStringLiteral(" | ") + own.why
-                            : QStringLiteral("none: ") + own.why;
-        };
-        QCOMPARE(on(machine(320, 224, 59.185606), 240),
-                 QStringLiteral("1920x224  15.684 kHz  59.19 Hz  41.924 MHz | its 320x224 at 59.185606 Hz, 224 of the 240 "
-                                "lines the screen is set up for, as much narrower"));
-        QCOMPARE(on(machine(320, 224, 59.185606), 480), on(machine(320, 224, 59.185606), 240));
-        QCOMPARE(on(machine(320, 224, 59.185606), 288),
-                 QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz | its 320x224 at 59.185606 Hz, 224 of the 288 "
-                                "lines the screen is set up for, as much narrower"));
-        QCOMPARE(on(machine(320, 224, 59.185606), 576), on(machine(320, 224, 59.185606), 288));
-        QCOMPARE(on(machine(320, 240, 57.55), 240), mode(machine(320, 240, 57.55)));
-        QCOMPARE(on(machine(384, 256, 55.017606), 240), mode(machine(384, 256, 55.017606)));
-        QCOMPARE(on(machine(320, 224, 59.185606), 0), mode(machine(320, 224, 59.185606)));
-        QCOMPARE(on(machine(288, 224, 60.606061, 90), 240), QStringLiteral("none: a vertical game"));
         // A game flipped (rotate 180) is horizontal still; PAL's 288 lines
         // at 50 Hz fit.
         QVERIFY(mode(machine(320, 224, 59.185606, 180)).startsWith(QStringLiteral("1920x224 ")));
@@ -1375,9 +1352,7 @@ private slots:
         });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, &handoff);
         refreshed(arcade);
-        // JAMMA 720x288, the preset the tool was run on: the monitor's
-        // height set up for 288 lines, a game of 224 is made as much
-        // narrower.
+        // JAMMA 720x288, the preset the tool was run on.
         arcade.setScreen(true, QSize(720, 288), 50);
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
         const auto restore = qScopeGuard([&arcade, module] {
@@ -1405,13 +1380,12 @@ private slots:
         // for, as with the setting on.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
-        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  50.315 MHz asked for, from its 320x224 "
-                                                "at 59.185606 Hz, 224 of the 288 lines the screen is set up for, as much "
-                                                "narrower").constData());
+        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
+                                                "at 59.185606 Hz").constData());
         const QString unset = run("mslug");
         QVERIFY2(unset.endsWith(QStringLiteral(" -unevenstretchx -nofilter\npreload ") + QStringLiteral(KEEPMODE_LIBRARY)),
                  qPrintable(unset));
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         asked.clear();
 
         // Where it can do nothing: any machine but a Pi 5, a display output
@@ -1456,11 +1430,10 @@ private slots:
 
         // On: Metal Slug's 224 lines at 59.19 Hz.
         setting(true);
-        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  50.315 MHz asked for, from its 320x224 "
-                                                "at 59.185606 Hz, 224 of the 288 lines the screen is set up for, as much "
-                                                "narrower").constData());
+        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
+                                                "at 59.185606 Hz").constData());
         const QString on = run("mslug");
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         QCOMPARE(on, off.section(QLatin1Char('\n'), 0, 0) + QStringLiteral(" -nofilter\npreload ")
                          + QStringLiteral(KEEPMODE_LIBRARY));
         for (const char *never : { "-syncrefresh", "-switchres", "-resolution" })
@@ -1649,21 +1622,13 @@ private slots:
         // mode's is laid over it.
         arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), QStringLiteral("ON"));
         QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for mslug in FinalBurn Neo: 1920x224  15.684 kHz  59.19 Hz  "
-                                        "50.315 MHz asked for, from its 320x224 at 59.185606 Hz, 224 of the 288 lines "
-                                        "the screen is set up for, as much narrower");
+                                        "39.132 MHz asked for, from its 320x224 at 59.185606 Hz");
         const Run on = run("mslug");
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         QCOMPARE(on.line, modeLine + QStringLiteral("mslug.zip"));
         QCOMPARE(on.preload, QStringLiteral("rapreload ") + QStringLiteral(KEEPMODE_LIBRARY));
         QCOMPARE(on.config, off.config);
-        // (the mode's refresh rate, on a screen of 288 lines: 224 of them, a
-        // narrower picture, its clock and the rate the kernel makes of it
-        // apart from the mode above's)
-        modetest::ModeLine narrower;
-        QVERIFY(modetest::modeFor(1920, 224, 59.185606, range, &narrower, &why, 224.0 / 288));
-        QCOMPARE(QString::fromUtf8(contents(ownConfig)),
-                 libretro::ownModeConfigText(libretro::kernelRefresh(narrower),
-                                             libretro::viewportAspect(4.0 / 3.0, QSize(1920, 224), 4.0 / 3.0), false));
+        QCOMPARE(QString::fromUtf8(contents(ownConfig)), laidOver);
         QCOMPARE(QFile::permissions(ownConfig) & (QFile::ReadGroup | QFile::ReadOther), QFileDevice::Permissions());
         QVERIFY(!handoff.held() && !handoff.modeSet());
 
@@ -1680,8 +1645,7 @@ private slots:
         // A hack MAME doesn't know, of a game it does, at the same size:
         // its parent's refresh rate.
         QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for mslughb in FinalBurn Neo: 1920x224  15.684 kHz  59.19 Hz  "
-                                        "50.315 MHz asked for, from its 320x224 at 59.185606 Hz, 224 of the 288 lines "
-                                        "the screen is set up for, as much narrower");
+                                        "39.132 MHz asked for, from its 320x224 at 59.185606 Hz");
         QCOMPARE(run("mslughb").line, modeLine + QStringLiteral("mslughb.zip"));
         QCOMPARE(asked.size(), 1);
         // Games MAME gives no screen of (its stand-in's sf2 and galaga),

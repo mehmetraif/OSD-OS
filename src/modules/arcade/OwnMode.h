@@ -52,17 +52,7 @@ struct OwnMode {
 // on the mode the screen is on. Never a mode outside the monitor's range.
 // `across` pixels across (kOwnModeWidth; squareColumns() for a picture
 // drawn on square pixels).
-//
-// screenLines: the lines of the mode the screen is on, the menus', which the
-// monitor's height is set up for (an interlaced mode's, more than the range's
-// progressive lines, half: a field's). A game of fewer lines fills that much
-// less of the height at the same line rate, and its mode's picture is made
-// as much narrower (modetest::modeFor()'s share, at least a half), so that
-// the mode is the glass's shape, a tube's, smaller: what an emulator draws
-// in it keeps its shape. 0, or a game of as many lines or more, the whole
-// width (a taller game's lines run past the height as before).
-OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across = kOwnModeWidth,
-                   int screenLines = 0);
+OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across = kOwnModeWidth);
 
 // What MAME is told of the screen on such a mode, in place of
 // screenArguments(): the same for a screen of the mode's lines, whose shape

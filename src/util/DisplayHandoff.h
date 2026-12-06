@@ -202,7 +202,10 @@ public:
     // A video mode of the child's own (a game's lines and refresh rate), for
     // the owner that holds the screen, after acquire() and before it starts
     // its child: the CRTC set to it on a black frame of its size (see the
-    // top of this file). False, with why, and the screen as it was, where it
+    // top of this file), its picture shaped like the one of the mode the
+    // screen was on (modetest::shapedLike(): the monitor is set up for that
+    // one, so what is drawn in the mode keeps its shape on the glass; the
+    // log's line says so). False, with why, and the screen as it was, where it
     // can't be: no console was handed over (a desktop, any other system, a
     // hand-off whose state couldn't be saved), the mode's line rate isn't
     // the one the screen is on (modetest::safeFor()), or the kernel refused

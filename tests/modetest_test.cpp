@@ -9,7 +9,6 @@
 
 #include <QtTest>
 
-#include <cmath>
 #include <vector>
 
 using namespace modetest;
@@ -272,64 +271,6 @@ private slots:
         QCOMPARE(QString::fromStdString(mode.name), QStringLiteral("untouched"));
     }
 
-    // A picture narrowed to a share of its line (a game of fewer lines than
-    // the monitor's height is set up for): as many pixels across, so much
-    // less of the line's time within a pixel, its middle as far from the
-    // sync and the sync as long as they were, the line rate and the refresh
-    // rate the same; a share of 1, or one outside a half to 1, nothing
-    // changed.
-    void aNarrowerPictureKeepsItsPlace() {
-        MonitorRange range;
-        std::string why;
-        QVERIFY(parseMonitorRange(kArcade15, &range, &why));
-        int checked = 0;
-        for (int width : { 296, 320, 1920 }) {
-            for (int lines : { 192, 224, 240, 256 }) {
-                for (double refresh : { 54.0, 57.55, 59.185606, 59.637405, 60.0 }) {
-                    ModeLine whole;
-                    if (!modeFor(width, lines, refresh, range, &whole, &why))
-                        continue;
-                    for (double share : { 0.5, 0.667, 0.8, 0.9333, 0.99 }) {
-                        ModeLine narrow;
-                        QVERIFY2(modeFor(width, lines, refresh, range, &narrow, &why, share), why.c_str());
-                        const QByteArray name = QByteArray::fromStdString(narrow.name) + ' ' + QByteArray::number(share);
-                        QCOMPARE(narrow.name, whole.name);
-                        QCOMPARE(narrow.hdisplay, whole.hdisplay);
-                        QVERIFY2(narrow.htotal > whole.htotal || share > 0.99, name.constData());
-                        QCOMPARE(narrow.vdisplay, whole.vdisplay);
-                        QCOMPARE(narrow.vsyncStart, whole.vsyncStart);
-                        QCOMPARE(narrow.vsyncEnd, whole.vsyncEnd);
-                        QCOMPARE(narrow.vtotal, whole.vtotal);
-                        QVERIFY2(qAbs(narrow.lineRateHz() - whole.lineRateHz()) < 0.01, name.constData());
-                        QVERIFY2(qAbs(narrow.refreshHz() - whole.refreshHz()) < 0.0001, name.constData());
-                        QVERIFY2(narrow.hdisplay < narrow.hsyncStart && narrow.hsyncStart < narrow.hsyncEnd
-                                 && narrow.hsyncEnd < narrow.htotal, name.constData());
-                        // (in microseconds)
-                        const double was = 1 / whole.clockMHz, pixel = 1 / narrow.clockMHz;
-                        QVERIFY2(qAbs(narrow.hdisplay * pixel - share * whole.hdisplay * was) < pixel, name.constData());
-                        QVERIFY2(qAbs((narrow.hsyncEnd - narrow.hsyncStart) * pixel - (whole.hsyncEnd - whole.hsyncStart) * was)
-                                     < pixel, name.constData());
-                        const auto middle = [](const ModeLine &m, double each) {
-                            return (m.htotal - m.hsyncStart + m.hdisplay / 2.0) * each;
-                        };
-                        QVERIFY2(qAbs(middle(narrow, pixel) - middle(whole, was)) < pixel, name.constData());
-                        // A screen on a JAMMA preset may be given it.
-                        QVERIFY2(safeFor(narrow, 15660.0, &why), why.c_str());
-                        checked++;
-                    }
-                    for (double share : { 1.0, 1.2, 0.49, 0.0, -1.0, std::nan("") }) {
-                        ModeLine same;
-                        QVERIFY2(modeFor(width, lines, refresh, range, &same, &why, share), why.c_str());
-                        QCOMPARE(modetest::describe(same), modetest::describe(whole));
-                        QCOMPARE(same.htotal, whole.htotal);
-                        QCOMPARE(same.hsyncStart, whole.hsyncStart);
-                    }
-                }
-            }
-        }
-        QVERIFY(checked > 200);
-    }
-
     // Every mode modeFor() makes for an arcade monitor, over all its lines
     // and rates and at the widths games have: inside the monitor's range,
     // the game's lines and rate, a picture with its sync in its blanking and
@@ -385,6 +326,132 @@ private slots:
         }
         QVERIFY(made > 30000);
         QVERIFY(none > 1000);
+    }
+
+    // A game's mode shaped like the one the screen is on (shapedLike()): the
+    // JAMMA presets' modes, which the monitor is set up for, against games
+    // of fewer lines, as many and more. The picture takes the screen mode's
+    // share of its line times its lines over the screen mode's (an
+    // interlaced mode's a field's), or as much as the porches leave it; its
+    // middle where the screen mode's is in its line; no porch shorter than
+    // the shorter of the two modes'; the sync, the lines, the line rate and
+    // the refresh rate as they were. Two by the figure: a Neo Geo game's on
+    // the 1920 and the 720 across 240-line modes.
+    void aGamesPictureIsShapedLikeTheScreens() {
+        const auto preset = [](double clock, int w, int front, int sync, int back, int h, int vfront, int vsync,
+                               int vback, bool interlace) {
+            ModeLine mode;
+            mode.clockMHz = clock;
+            mode.hdisplay = w;
+            mode.hsyncStart = w + front;
+            mode.hsyncEnd = w + front + sync;
+            mode.htotal = w + front + sync + back;
+            mode.vdisplay = h;
+            mode.vsyncStart = h + vfront;
+            mode.vsyncEnd = h + vfront + vsync;
+            mode.vtotal = h + vfront + vsync + vback;
+            mode.interlace = interlace;
+            return mode;
+        };
+        // os/stage-osdos/03-boot/files/osdos-display-jamma-*.txt's dpi_timings.
+        const std::vector<ModeLine> screens = {
+            preset(39.08736, 1920, 80, 184, 312, 240, 2, 3, 16, false), // 240p-super
+            preset(13.5, 720, 16, 62, 60, 240, 4, 3, 15, false),        // 240p
+            preset(6.63984, 320, 20, 32, 52, 240, 2, 3, 16, false),     // 240p-native
+            preset(39.0624, 1920, 80, 184, 312, 288, 4, 3, 18, false),  // 288p-super
+            preset(13.5, 720, 12, 64, 68, 288, 3, 3, 18, false),        // 288p
+            preset(13.5, 720, 16, 62, 60, 480, 9, 6, 30, true),         // 480i, a field's 240
+        };
+        MonitorRange range;
+        std::string why;
+        QVERIFY(parseMonitorRange(kArcade15, &range, &why));
+        int shaped = 0, capped = 0;
+        for (const ModeLine &screen : screens) {
+            const double screenLines = screen.interlace ? screen.vdisplay / 2.0 : screen.vdisplay;
+            const double screenShare = double(screen.hdisplay) / screen.htotal;
+            const double screenMiddle = (screen.htotal - screen.hsyncEnd + screen.hdisplay / 2.0) / screen.htotal;
+            const double screenFront = (screen.hsyncStart - screen.hdisplay) / screen.clockMHz;
+            const double screenBack = (screen.htotal - screen.hsyncEnd) / screen.clockMHz;
+            for (int width : { 256, 320, 384, 1920 }) {
+                for (const auto &[lines, refresh] : std::vector<std::pair<int, double>>{
+                         { 224, 59.185606 }, { 224, 59.637405 }, { 232, 60.0 }, { 240, 60.0 }, { 240, 57.55 },
+                         { 256, 55.017606 }, { 264, 50.0 }, { 288, 50.0 } }) {
+                    ModeLine mode;
+                    if (!modeFor(width, lines, refresh, range, &mode, &why))
+                        continue;
+                    const ModeLine out = shapedLike(mode, screen);
+                    const QByteArray name = QByteArray::fromStdString(mode.name + " like " + describe(screen));
+                    // As it was but across.
+                    QCOMPARE(out.hdisplay, mode.hdisplay);
+                    QCOMPARE(out.vdisplay, mode.vdisplay);
+                    QCOMPARE(out.vsyncStart, mode.vsyncStart);
+                    QCOMPARE(out.vsyncEnd, mode.vsyncEnd);
+                    QCOMPARE(out.vtotal, mode.vtotal);
+                    QVERIFY2(qAbs(out.lineRateHz() - mode.lineRateHz()) < 0.01, name.constData());
+                    QVERIFY2(qAbs(out.refreshHz() - mode.refreshHz()) < 0.0001, name.constData());
+                    QVERIFY2(out.hdisplay < out.hsyncStart && out.hsyncStart < out.hsyncEnd && out.hsyncEnd < out.htotal,
+                             name.constData());
+                    const double pixel = 1 / out.clockMHz;
+                    QVERIFY2(qAbs((out.hsyncEnd - out.hsyncStart) * pixel - (mode.hsyncEnd - mode.hsyncStart) / mode.clockMHz)
+                                 <= pixel / 2 + 1e-9, name.constData());
+                    // No porch shorter than both modes'.
+                    const double front = qMin((mode.hsyncStart - mode.hdisplay) / mode.clockMHz, screenFront);
+                    const double back = qMin((mode.htotal - mode.hsyncEnd) / mode.clockMHz, screenBack);
+                    QVERIFY2((out.hsyncStart - out.hdisplay) * pixel >= front - 1e-6, name.constData());
+                    QVERIFY2((out.htotal - out.hsyncEnd) * pixel >= back - 1e-6, name.constData());
+                    // Its share of the line, a pixel either way; or as wide
+                    // as the porches let it be, which are then their least.
+                    const double wanted = screenShare * lines / screenLines;
+                    const double share = double(out.hdisplay) / out.htotal;
+                    const double onePixel = double(out.hdisplay) / (out.htotal - 1) - share;
+                    if (share < wanted - onePixel) {
+                        capped++;
+                        QVERIFY2(out.htotal - out.hdisplay - (out.hsyncEnd - out.hsyncStart)
+                                     <= int(std::ceil(front / pixel - 1e-6)) + int(std::ceil(back / pixel - 1e-6)) + 1,
+                                 name.constData());
+                        QVERIFY2(lines >= screenLines, name.constData());
+                    } else {
+                        shaped++;
+                        QVERIFY2(qAbs(share - wanted) <= onePixel, name.constData());
+                        // Its middle where the screen mode's is, a pixel or so.
+                        const double middle = (out.htotal - out.hsyncEnd + out.hdisplay / 2.0) / out.htotal;
+                        QVERIFY2(qAbs(middle - screenMiddle) <= 1.0 / out.htotal + 1e-9, name.constData());
+                    }
+                    // And still one the screen may be given.
+                    QVERIFY2(safeFor(out, screen.lineRateHz(), &why) || !safeFor(mode, screen.lineRateHz(), &why),
+                             name.constData());
+                }
+            }
+        }
+        QVERIFY(shaped > 100);
+        QVERIFY(capped > 5);
+
+        // A Neo Geo game: on the 1920 across 240-line mode as much narrower
+        // as its 224 lines are shorter; on the 720 across one, whose picture
+        // takes more of its line than Switchres's porches leave it, that
+        // share less as much.
+        ModeLine neoGeo;
+        QVERIFY(modeFor(1920, 224, 59.185606, range, &neoGeo, &why));
+        ModeLine out = shapedLike(neoGeo, screens[0]);
+        QCOMPARE(out.htotal, 2674);
+        QCOMPARE(out.hsyncStart, 2074);
+        QCOMPARE(out.hsyncEnd, 2271);
+        QCOMPARE(out.clockMHz, 41.93951);
+        out = shapedLike(neoGeo, screens[1]);
+        QCOMPARE(out.htotal, 2451);
+        QCOMPARE(out.hsyncStart, 2030);
+        QCOMPARE(out.hsyncEnd, 2211);
+        QCOMPARE(out.clockMHz, 38.441936);
+        // A 240-line game on the 1920 across mode: the preset's own line.
+        ModeLine sixty;
+        QVERIFY(modeFor(1920, 240, 60.0, range, &sixty, &why));
+        out = shapedLike(sixty, screens[0]);
+        QCOMPARE(out.htotal, 2496);
+        QCOMPARE(out.htotal - out.hsyncEnd, 312);
+        // Nothing to shape it like: as it was.
+        out = shapedLike(neoGeo, ModeLine());
+        QCOMPARE(out.htotal, neoGeo.htotal);
+        QCOMPARE(out.clockMHz, neoGeo.clockMHz);
     }
 
     // The picture: inside its buffer whatever the stride, the edge white on
