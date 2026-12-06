@@ -40,12 +40,17 @@
 #include <QtEndian>
 #include <QtTest>
 
+#include <csignal>
 #include <cstring>
 
 #include <functional>
 
 #include <sys/inotify.h>
+#include <sys/resource.h>
 #include <unistd.h>
+#ifdef OSDOS_MINIZIP
+#include <minizip/zip.h>
+#endif
 
 // What happens to a folder's files from here on, as the kernel tells it
 // (inotify): the names that come into the folder, and those written to while
@@ -5564,8 +5569,9 @@ private slots:
 
     // Settings → Arcade → FinalBurn Neo's download from a stand-in server:
     // the core out of its zip, the list of games and the licence put in
-    // place once all three are whole; a file the server hasn't, or a list
-    // that isn't FinalBurn Neo's, leaves what was there.
+    // place once all three are whole; a file the server hasn't, a list that
+    // isn't FinalBurn Neo's, or a core that can't be written (said so, not a
+    // damaged zip) leaves what was there.
     void fbneoDownload() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -5668,6 +5674,44 @@ private slots:
         QCOMPARE(finished.last().at(1).toString(), QStringLiteral("The core's download isn't a zip"));
         QCOMPARE(contents(core), QByteArray("the core before"));
         QCOMPARE(contents(libretro::downloadedDat(data.path())), dat);
+        QVERIFY(noParts());
+
+        // A core that can't be written whole, the size a file may have
+        // lowered under it as a full card would stop it part way: said so,
+        // not taken for a damaged zip, and the core before stays. Its zip
+        // deflated, some kilobytes for a megabyte.
+        {
+            const QString made = data.path() + QStringLiteral("/big.zip");
+            zipFile zip = zipOpen64(QFile::encodeName(made).constData(), 0);
+            QVERIFY(zip);
+            zip_fileinfo info{};
+            const QByteArray big(1024 * 1024, 'F');
+            QCOMPARE(zipOpenNewFileInZip64(zip, QFileInfo(core).fileName().toUtf8().constData(), &info, nullptr, 0,
+                                           nullptr, 0, nullptr, Z_DEFLATED, 6, 0),
+                     ZIP_OK);
+            QCOMPARE(zipWriteInFileInZip(zip, big.constData(), unsigned(big.size())), ZIP_OK);
+            zipCloseFileInZip(zip);
+            zipClose(zip, nullptr);
+            files.insert("/big.zip", contents(made));
+            QVERIFY(QFile::remove(made));
+            QVERIFY(files.value("/big.zip").size() < 64 * 1024);
+            struct rlimit was {};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            struct rlimit lowered = was;
+            lowered.rlim_cur = 512 * 1024;
+            const auto signalWas = std::signal(SIGXFSZ, SIG_IGN);
+            const auto restore = qScopeGuard([&] {
+                setrlimit(RLIMIT_FSIZE, &was);
+                std::signal(SIGXFSZ, signalWas);
+            });
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &lowered), 0);
+            installer.start(source("/big.zip", "/fbneo.dat"));
+            QVERIFY(finished.wait(10000));
+            QCOMPARE(finished.last().at(0).toBool(), false);
+            QVERIFY2(finished.last().at(1).toString().startsWith(QStringLiteral("The core could not be written: ")),
+                     qPrintable(finished.last().at(1).toString()));
+        }
+        QCOMPARE(contents(core), QByteArray("the core before"));
         QVERIFY(noParts());
 #else
         QCOMPARE(finished.first().at(0).toBool(), false);
