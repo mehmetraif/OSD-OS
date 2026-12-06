@@ -1529,7 +1529,8 @@ private slots:
     }
 
     // All Keyboards & Remotes' page and a keyboard's own: each action's own
-    // key by name, then the extra keys; several to an action; Replace puts a
+    // key by name, then the extra keys; several to an action; a key moved
+    // saved in one write; Replace puts a
     // new key in the place of the action's others at once; kept in
     // config.json as a number for one key, as every version wrote it, and a
     // list for more.
@@ -1573,8 +1574,14 @@ private slots:
         QCOMPARE(stored("left").toList().size(), 2);
         QCOMPARE(outcome(im.bindControllerInput(all, id(Qt::Key_F9), "play_pause")), QString("set"));
         QCOMPARE(row(all, "play_pause").value("value").toString(), QString("Space + F9"));
-        // One key, one action: given to another, it moves.
+        // One key, one action: given to another, it moves, both actions
+        // saved in one write of config.json, read back and told once.
+        QSignalSpy told(&core, &AppCore::appSettingChanged);
+        changed.clear();
         QCOMPARE(outcome(im.bindControllerInput(all, id(Qt::Key_F6), "right")), QString("set"));
+        QCOMPARE(told.count(), 1);
+        QCOMPARE(told.first().at(0).toString(), QString("remote_keymap"));
+        QCOMPARE(changed.count(), 1);
         QCOMPARE(row(all, "left").value("value").toString(), QString("Arrow key + F5"));
         QCOMPARE(row(all, "right").value("value").toString(), QString("Arrow key + F6"));
         QCOMPARE(stored("left").toInt(), int(Qt::Key_F5));

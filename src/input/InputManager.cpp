@@ -1084,8 +1084,12 @@ void InputManager::loadKeyRemap() {
 }
 
 // The shared extra keys as they are now, to config.json: each action's that
-// differs from what is there. All of them are worked out first: a save reads
-// them back (onAppSettingChanged()).
+// differs from what is there. All of them are worked out first, then saved
+// in one write of the whole set ("remote_keymap", as a pasted OSD/OS Setup's
+// is told): one write synced to the card rather than one for each action,
+// none of them saved where the file can't be written (a key moved from one
+// action to another is never left with neither), and the save read back
+// once (onAppSettingChanged()).
 bool InputManager::saveKeyRemap() {
     if (!m_appCore)
         return true;
@@ -1096,15 +1100,18 @@ bool InputManager::saveKeyRemap() {
         for (const int id : ids)
             list << id;
         const QVariant wanted = list.isEmpty() ? QVariant(0) : list.size() == 1 ? list.first() : QVariant(list);
-        const QString setting = QStringLiteral("remote_keymap.") + name;
-        const QVariant stored = m_appCore->get_setting(QString(), setting);
+        const QVariant stored = m_appCore->get_setting(QString(), QStringLiteral("remote_keymap.") + name);
         const bool none = !stored.isValid() || stored.isNull() || (stored.typeId() != QMetaType::QVariantList && stored.toInt() == 0);
         if (list.isEmpty() ? !none : stored != wanted)
-            changed << qMakePair(setting, wanted);
+            changed << qMakePair(name, wanted);
     }
-    bool saved = true;
+    if (changed.isEmpty())
+        return true;
+    // The actions not changed are written back as they are stored.
+    QVariantMap keymap = m_appCore->get_setting(QString(), QStringLiteral("remote_keymap")).toMap();
     for (const auto &change : std::as_const(changed))
-        saved = m_appCore->save_setting(QString(), change.first, change.second) && saved;
+        keymap.insert(change.first, change.second);
+    const bool saved = m_appCore->save_setting(QString(), QStringLiteral("remote_keymap"), keymap);
     if (!saved)
         loadKeyRemap();
     return saved;
