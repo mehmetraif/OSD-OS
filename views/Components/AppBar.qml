@@ -17,7 +17,8 @@ Item {
     property string title: "OSD/OS"
     property string subtitle: ""
     // A note at the bar's right end, before the status icons: Settings'
-    // address on the network.
+    // address on the network. It has the room the title and the subtitle
+    // leave whole, and scrolls through when it is longer (noteClip).
     property string note: ""
     // Where the view is, from the top level down to it, for a layout that
     // writes the way (Flat Panel's ">Settings >Network >Wi-Fi"): the steps
@@ -44,6 +45,9 @@ Item {
     // No room for the subtitle beside a title that fills the bar.
     readonly property bool subtitleShown: subtitle !== "" && !titleClip.clip
                                           && titleClip.width + 2 * content.spacing + root.px < content.width
+    // What the title and its subtitle take whole, before the note.
+    readonly property real headWidth: titleClip.implicitWidth
+                                      + (subtitle !== "" ? 2 * content.spacing + root.px + subtitleText.implicitWidth : 0)
     // A fifth taller than the bar, in whole art pixels.
     readonly property real logoHeight: Math.round(height * 1.2 / root.px) * root.px
 
@@ -110,18 +114,33 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: root.surfaceColor
         }
-        Text {
-            id: noteText
-            visible: appBar.note !== ""
+        // The note in the room the title and the subtitle leave it, cut on
+        // the font's character grid, scrolled through when it is longer,
+        // as the title is; none where there is no room for a few of its
+        // letters. Still under the screen saver, or while the monitor
+        // layout's frame writes the bar.
+        ScrolledText {
+            id: noteClip
+            readonly property real cell: Math.max(1, noteCell.advanceWidth)
+            readonly property real room: bar.width - 2 * content.x
+                                         - (statusRow.visible ? statusRow.width + content.spacing : 0)
+                                         - appBar.headWidth - content.spacing
+            visible: appBar.note !== "" && room >= 4 * cell
+            width: Math.max(0, Math.min(implicitWidth, Math.floor(room / cell) * cell))
             anchors.right: statusRow.visible ? statusRow.left : parent.right
             anchors.rightMargin: statusRow.visible ? content.spacing : content.x
             anchors.verticalCenter: parent.verticalCenter
+            on: true
+            resting: appBar.handed || root.screenSaverActive === true
             text: appBar.note
-            textFormat: Text.PlainText
             color: root.surfaceColor
-            font.family: root.globalFont
-            font.capitalization: Font.AllUppercase
             font.pixelSize: root.sh * 0.0291667 //14
+
+            TextMetrics {
+                id: noteCell
+                font: noteClip.font
+                text: "M"
+            }
         }
 
         Row {
@@ -130,7 +149,7 @@ Item {
             // The bar but for the note and the status icons, a spacing short
             // of them.
             width: bar.width - 2 * x - (statusRow.visible ? statusRow.width + spacing : 0)
-                   - (noteText.visible ? noteText.width + spacing : 0)
+                   - (noteClip.visible ? noteClip.width + spacing : 0)
             // A line of title text, subtitle or not.
             height: Math.max(implicitHeight, root.sh * 0.05) //24
             anchors.verticalCenter: parent.verticalCenter
@@ -170,6 +189,7 @@ Item {
             }
 
             Text {
+                id: subtitleText
                 visible: appBar.subtitleShown
                 textFormat: Text.PlainText
                 text: appBar.subtitle

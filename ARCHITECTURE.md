@@ -1063,7 +1063,7 @@ Shared QML components live in `views/Components/` (registered via `qmldir`, impo
 | `iconSource` | `url` | Module icon — use `moduleRoot.moduleIcon` |
 | `title` | `string` | Module name — use `moduleRoot.moduleName` |
 | `subtitle` | `string` | Optional context label (hidden when empty) |
-| `note` | `string` | Optional, at the bar's right end before the status icons: Settings' address on the network (hidden when empty) |
+| `note` | `string` | Optional, at the bar's right end before the status icons: Settings' address on the network (hidden when empty). It has the room the title and the subtitle leave whole, cut on the font's character grid and scrolled through when it is longer, as a long title is (none with no room for four letters) |
 | `path` | `var` | Optional: the view's own steps of the way a monitor layout's frame writes as its title (`["Wi-Fi"]`). Unless set, the title and then the subtitle's parts (`Look / Effects`); a view whose subtitle is no step of the way (an address, a version) sets it |
 | `frameTitle` | `string` | Optional: what a monitor layout's frame writes as it is in the title's place (a question, the main menu's name) |
 
