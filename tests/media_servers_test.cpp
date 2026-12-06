@@ -40,7 +40,10 @@
 // URLs mpv is handed, Emby's Dolby Vision transcoded. A Plex sign-in left
 // with a token and no account asks plex.tv for it again. An NFC card's
 // lookup left for another card's answers no one. Plex's shuffle asks for a
-// show's episodes once for each bag it makes of them. Plex's extras, a
+// show's episodes once for each bag it makes of them. A Plex list short of
+// a season that couldn't be had is shown but not kept, a season turned away
+// with a 498 is asked for again after the refresh, and a card with such a
+// season fails rather than playing without it. Plex's extras, a
 // library's menu and a show's episode in progress answer the page that
 // asked last. Signing out of Jellyfin or Emby forgets the tracks chosen
 // last.
@@ -2076,6 +2079,103 @@ private slots:
         // The bag run out: made again of the show's episodes as they are now.
         QCOMPARE(draw(), 4);
         QCOMPARE(next.count(), 4);
+    }
+
+    // A collection of two seasons whose second's episodes can't be had (a
+    // server error): shown short of them, but not kept, so going back to it
+    // asks again; whole, it is kept. A season turned away with a 498 is
+    // asked for again once the token is refreshed, and the list shown whole.
+    // A card for a show, or for a set, with a season that can't be had fails
+    // rather than playing an episode picked without it.
+    void plexListShortOfASeasonIsNotKept() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        backend.generateAndSaveKeyPair(QStringLiteral("kid"));
+        QJsonObject auth = backend.loadAuth();
+        auth["jwt_key_id"] = QStringLiteral("kid");
+        backend.saveAuth(auth);
+        QSignalSpy items(&backend, &PlexBackend::itemsLoaded);
+        const QByteArray seasons = plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "s1" }, { "title", "s1" }, { "type", "season" } },
+            QJsonObject{ { "ratingKey", "s2" }, { "title", "s2" }, { "type", "season" } } } } });
+        const QByteArray firstEpisodes = plexContainer({ { "Metadata", plexFilms({ "101", "102" }) } });
+
+        backend.load_collection_items(QStringLiteral("c"));
+        qsizetype asked = network->replies.size();
+        network->last()->complete(seasons);
+        QTRY_COMPARE(network->replies.size(), asked + 2);
+        QVERIFY(network->replies.at(asked)->url().path().endsWith(QLatin1String("/s1/children")));
+        QVERIFY(network->replies.at(asked + 1)->url().path().endsWith(QLatin1String("/s2/children")));
+        network->replies.at(asked)->complete(firstEpisodes);
+        network->replies.at(asked + 1)->fail(500);
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(titles(items, 0), QStringList({ "101", "102" }));
+
+        // Not kept: asked for again, and whole this time, kept.
+        backend.load_collection_items(QStringLiteral("c"));
+        QCOMPARE(network->replies.size(), asked + 3);
+        asked = network->replies.size();
+        network->last()->complete(seasons);
+        QTRY_COMPARE(network->replies.size(), asked + 2);
+        network->replies.at(asked)->complete(firstEpisodes);
+        network->replies.at(asked + 1)->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
+        QCOMPARE(items.count(), 2);
+        QCOMPARE(titles(items, 1), QStringList({ "101", "102", "201" }));
+        const qsizetype whole = network->replies.size();
+        backend.load_collection_items(QStringLiteral("c"));
+        QTRY_COMPARE(items.count(), 3);
+        QCOMPARE(network->replies.size(), whole);
+
+        // Another collection, its second season turned away with a 498:
+        // nothing shown until the token is refreshed and the season asked
+        // for again.
+        backend.load_collection_items(QStringLiteral("d"));
+        asked = network->replies.size();
+        network->last()->complete(seasons);
+        QTRY_COMPARE(network->replies.size(), asked + 2);
+        network->replies.at(asked)->complete(firstEpisodes);
+        network->replies.at(asked + 1)->fail(498);
+        QCOMPARE(items.count(), 3);
+        Reply *nonce = network->last();
+        QVERIFY(nonce->url().path().endsWith(QLatin1String("/api/v2/auth/nonce")));
+        nonce->complete(QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson());
+        network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        Reply *again = network->last();
+        QVERIFY(again->url().path().endsWith(QLatin1String("/s2/children")));
+        again->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
+        QCOMPARE(items.count(), 4);
+        QCOMPARE(titles(items, 3), QStringList({ "101", "102", "201" }));
+
+        // The show's card, on deck: its first season, the one in progress,
+        // can't be had, so no episode of the second is played in its place.
+        QSignalSpy cardItem(&backend, &PlexBackend::cardItemReady);
+        QSignalSpy cardRows(&backend, &PlexBackend::cardQueueReady);
+        QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
+        backend.resolve_card(QStringLiteral("plex://show/x"), QString());
+        network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/show/children")));
+        asked = network->replies.size();
+        network->last()->complete(seasons);
+        QCOMPARE(network->replies.size(), asked + 2);
+        network->replies.at(asked)->fail(500);
+        network->replies.at(asked + 1)->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
+        QCOMPARE(network->replies.size(), asked + 2);
+        QCOMPARE(cardItem.count(), 0);
+        QCOMPARE(cardErrors.count(), 1);
+
+        // The set's card the same: no rows short of a season.
+        backend.resolve_card_queue(QStringLiteral("plex://collection/c"));
+        asked = network->replies.size();
+        network->last()->complete(seasons);
+        QCOMPARE(network->replies.size(), asked + 2);
+        network->replies.at(asked)->complete(firstEpisodes);
+        network->replies.at(asked + 1)->fail(500);
+        QCOMPARE(cardRows.count(), 0);
+        QCOMPARE(cardErrors.count(), 2);
+        QCOMPARE(cardErrors.last().at(0).toString(), QStringLiteral("PLEX SERVER UNREACHABLE"));
     }
 
     // A show's page left for one of its seasons before its extras came: the

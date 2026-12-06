@@ -10,6 +10,7 @@
 #include <QUrlQuery>
 #include <QHash>
 #include <functional>
+#include <memory>
 #include <openssl/evp.h>
 #include "../../util/KeptLists.h"
 
@@ -272,7 +273,16 @@ private:
 
     // Expands any season-type items in rawItems into their child episodes, then calls callback.
     // Order is preserved. callback is called synchronously if no seasons are present.
-    void flattenSeasons(const QVariantList &rawItems, std::function<void(const QVariantList &)> callback);
+    // complete is false when a season's episodes could not be had: the rows
+    // are then short of that season, and are not to be kept or played as
+    // the whole show. A season turned away with a 498 is asked for again
+    // after the token is refreshed (handle498), as every request is.
+    void flattenSeasons(const QVariantList &rawItems,
+                        std::function<void(const QVariantList &rows, bool complete)> callback);
+    // The seasons of one flattenSeasons call, each one's episodes in its
+    // item's slot, and one season's request (flattenSeason).
+    struct Flattening;
+    void flattenSeason(const std::shared_ptr<Flattening> &flattening, int slot, const QString &ratingKey);
 
     // A list the list view asked for (Items.qml), told by answer: a library,
     // a hub's or a collection's items, a folder, the hubs, collections,
@@ -284,7 +294,8 @@ private:
     // (498). A list given a keep key is kept a while (KeptLists), so going
     // back to it (from a film's detail screen) shows it without asking the
     // server again; a playback ending forgets them all, its watched state
-    // having changed.
+    // having changed. One short of a season whose episodes could not be had
+    // is shown but not kept, so the next visit asks for it again.
     void loadList(void (PlexBackend::*answer)(const QVariant &), const QString &keep,
                   const QUrl &url, const QString &failure, std::function<void()> retry,
                   std::function<QVariantList(const QByteArray &)> read, bool flatten);
@@ -335,6 +346,8 @@ private:
                        std::function<void(const QVariantList &)> callback);
     // Every episode under a show or season, in season/episode order. Works for
     // both: flattenSeasons is a no-op when the children are already episodes.
+    // Empty, as for a show that could not be fetched, when any of its
+    // seasons could not be.
     void fetchEpisodePool(const QString &scopeRatingKey,
                           std::function<void(const QVariantList &)> callback);
     // Chooses the episode a show/season card plays in on-deck mode: first
