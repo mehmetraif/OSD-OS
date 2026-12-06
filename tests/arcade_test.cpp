@@ -8879,7 +8879,7 @@ private slots:
     // with that, and a game hosted online with it. Without OSD/OS's core, a
     // game hosted with FinalBurn Neo's, but a CV1000 game (FinalBurn Neo's
     // cave/d_cv1k.cpp) neither offered for hosting, hosted nor joined,
-    // saying why.
+    // saying why, its join running only while it waits for its ports.
     void lanPlayCv1000() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -9059,7 +9059,17 @@ private slots:
         QVERIFY(!info.value(QStringLiteral("coreHere")).toBool());
         QVERIFY(!info.value(QStringLiteral("joinable")).toBool());
         QCOMPARE(info.value(QStringLiteral("why")).toString(), noCore);
-        QCOMPARE(ended([&arcade, akatana] { return arcade.joinLanRoom(akatana); }).value(2).toString(), noCore);
+        // Its join running while it waits for the host's ports, and saying
+        // so; not started after all, running no more, and saying that too.
+        QSignalSpy running(&arcade, &ArcadeBackend::runningChanged);
+        QSignalSpy joinEnded(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.joinLanRoom(akatana));
+        QVERIFY(arcade.running());
+        QCOMPARE(running.size(), 1);
+        QVERIFY(joinEnded.wait(10000));
+        QCOMPARE(joinEnded.first().value(2).toString(), noCore);
+        QVERIFY(!arcade.running());
+        QCOMPARE(running.size(), 2);
         QFile::remove(m_log);
         QCOMPARE(ended([&arcade] { return arcade.hostLanGame(QStringLiteral("sf2")); }).value(1).toString(),
                  QStringLiteral("ok"));

@@ -4626,8 +4626,12 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         const bool lanCore = room.core == libretro::kLanCoreName;
         m_pendingJoin = PendingJoin{ room.game, room.joinAddress, room.joinAddress.section(QLatin1Char('|'), 0, 0),
                                      lanCore, password };
-        if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1))
+        if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1)) {
+            // Running from now (running()), as a recomp game waiting on its
+            // set's copy is: the menus rest, downloads wait.
+            emit runningChanged();
             return true;
+        }
         const PendingJoin join = *std::exchange(m_pendingJoin, std::nullopt);
         return playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, -1, 0,
                          libretro::Launch::Layout::Classic, join.lanCore, 0, join.password);
@@ -4652,8 +4656,9 @@ void ArcadeBackend::startPendingJoin(const std::optional<libretro::PortRange> &p
     if (first > 0)
         m_lan->releaseClaim(join.host);
     // Not started after all, said so as a game that ended: the last game's
-    // output isn't this one's.
+    // output isn't this one's, and nothing runs any more.
     m_launcher->clearOutput();
+    emit runningChanged();
     emit finished(1, QStringLiteral("failed_to_start"), m_lastError);
     // What MAME was held back from while it waited (mameMayRun()), as after
     // a game.
