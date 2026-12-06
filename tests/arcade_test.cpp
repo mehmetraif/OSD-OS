@@ -8878,7 +8878,8 @@ private slots:
     // here on a port of its own; a room hosted with FinalBurn Neo's joined
     // with that, and a game hosted online with it. Without OSD/OS's core, a
     // game hosted with FinalBurn Neo's, but a CV1000 game (FinalBurn Neo's
-    // cave/d_cv1k.cpp) neither hosted nor joined, saying why.
+    // cave/d_cv1k.cpp) neither offered for hosting, hosted nor joined,
+    // saying why.
     void lanPlayCv1000() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -9043,10 +9044,13 @@ private slots:
         QCOMPARE(ended([&arcade, sf2] { return arcade.joinLanRoom(sf2); }).value(1).toString(), QStringLiteral("ok"));
         QCOMPARE(startedWith(), core);
 
-        // Without OSD/OS's core: Akai Katana neither hosted on the network
-        // nor its room joined, saying why; Street Fighter II hosted on
-        // FinalBurn Neo's.
+        // Without OSD/OS's core: Akai Katana neither offered for hosting on
+        // the network, nor hosted, nor its room joined, saying why; Street
+        // Fighter II offered and hosted on FinalBurn Neo's.
+        QVERIFY(arcade.canHostLan(QStringLiteral("akatana")));
         QVERIFY(QFile::remove(lanCore));
+        QVERIFY(!arcade.canHostLan(QStringLiteral("akatana")));
+        QVERIFY(arcade.canHostLan(QStringLiteral("sf2")));
         const QString noCore = QStringLiteral("This OSD/OS has no core of its own for the local network: "
                                               "OSD/OS's packages bring it");
         QVERIFY(!arcade.hostLanGame(QStringLiteral("akatana")));

@@ -622,7 +622,8 @@ public:
     // its match is on (recompnet::matchUnderWay()): no password there.
     Q_INVOKABLE bool joinLanRoom(int id, const QString &password = QString());
     Q_INVOKABLE bool hostLanGame(const QString &set, const QString &password = QString());
-    // canHost() for LAN Play.
+    // canHost() for LAN Play; a CV1000 game only where OSD/OS's LAN core is
+    // (playsOnLanCore()).
     Q_INVOKABLE bool canHostLan(const QString &set) const;
     // LanRooms' announcement of the recomp game hosted here, for tests.
     bool announcingLan() const;

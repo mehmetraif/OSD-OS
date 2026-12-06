@@ -4558,7 +4558,12 @@ bool ArcadeBackend::canHostLan(const QString &set) const {
         return false;
     if (netRecomp(set, true))
         return true;
-    return netplayRefusal(set, playsOnLanCore(set), true).isEmpty();
+    // A CV1000 game is hosted on OSD/OS's LAN core alone: without it, not
+    // offered, as hosting it would only fail (playFbneo()).
+    const bool lanCore = playsOnLanCore(set);
+    if (lanCore && libretro::lanCorePath(m_dataRoot).isEmpty())
+        return false;
+    return netplayRefusal(set, lanCore, true).isEmpty();
 }
 
 QString ArcadeBackend::hostAdvice() const {
