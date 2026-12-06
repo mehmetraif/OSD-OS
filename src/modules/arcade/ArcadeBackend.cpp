@@ -1351,8 +1351,8 @@ void ArcadeBackend::lookAtNames() {
         return;
     m_looking = true;
     const QString folder = m_gamesFolder;
-    QtConcurrent::run(&ArcadeBackend::namesOf, folder, m_home, libretro::datPath(m_dataRoot))
-        .then(this, [this, folder](const QByteArray &names) {
+    whenDone(QtConcurrent::run(&ArcadeBackend::namesOf, folder, m_home, libretro::datPath(m_dataRoot)),
+             [this, folder](const QByteArray &names) {
         m_looking = false;
         // Another MAME, RetroArch or core (an update, a drop-in), or one
         // gone, knows or plays the sets differently.
@@ -3684,8 +3684,8 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine, 
     m_preparing = QStringLiteral("Unpacking the set for %1, the first time only").arg(project.name);
     emit runningChanged();
     emit preparingChanged();
-    QtConcurrent::run([game, name, setPath, copyPath] { return recomp::makeCopy(game, name, setPath, copyPath); })
-        .then(this, [this, copyPath](const QString &why) {
+    whenDone(QtConcurrent::run([game, name, setPath, copyPath] { return recomp::makeCopy(game, name, setPath, copyPath); }),
+             [this, copyPath](const QString &why) {
             m_preparing.clear();
             emit preparingChanged();
             // The loading screen drawn again without its line before the
@@ -6382,7 +6382,7 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
     const bool sameFormats = std::exchange(engine.verdictsFormats, formats) == formats;
     engine.checking = true;
     emit recompChanged();
-    QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
+    whenDone(QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
                        file = recompCheckFile(engine), formats, reads = recompReads(formats)]() {
         QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version, reads) : before;
         QHash<QString, recomp::Verdict> verdicts;
@@ -6404,7 +6404,7 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
                 qWarning("[Arcade] %s could not be written", qPrintable(file));
         }
         return verdicts;
-    }).then(this, [this, id](const QHash<QString, recomp::Verdict> &verdicts) {
+    }), [this, id](const QHash<QString, recomp::Verdict> &verdicts) {
         RecompEngine *engine = recompOf(id);
         engine->checking = false;
         // Taken away meanwhile: nothing of it holds.
