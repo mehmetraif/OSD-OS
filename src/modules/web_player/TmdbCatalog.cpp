@@ -468,6 +468,14 @@ void TmdbCatalog::loadDetails(const QVariantMap &title) {
                 && m_language != QLatin1String("en-US")) {
                 get(endpoint, { { QStringLiteral("language"), QStringLiteral("en-US") } },
                     [this, path, details](const QVariantMap &english) mutable {
+                        // The English one not had (no network, the key turned
+                        // down): told without it, but not kept, as a first
+                        // request that fails isn't, so the next time asks
+                        // again rather than keeping the story empty.
+                        if (english.isEmpty()) {
+                            emit detailsReady(path, details);
+                            return;
+                        }
                         details[QStringLiteral("summary")] = english.value(QStringLiteral("overview"));
                         m_details.insert(path, details);
                         emit detailsReady(path, details);

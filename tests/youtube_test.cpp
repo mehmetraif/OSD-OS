@@ -431,6 +431,71 @@ private slots:
         QCOMPARE(opened(QString()), search);
     }
 
+    // A title's details in a language TMDB has no story in, against a
+    // stand-in for TMDB: the story asked for in English. That request
+    // failing, the details are told without it and not kept, so the next
+    // look asks again and is told the English story, which is kept.
+    void webDetailsWithoutTheEnglishStoryAreNotKept() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        int translated = 0, english = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&translated, &english, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                QByteArray status = "200 OK", body;
+                if (!request.contains("language=en-US")) {
+                    ++translated;
+                    body = R"({"title":"Dune","overview":""})";
+                } else if (++english == 1) {
+                    status = "500 Internal Server Error";
+                } else {
+                    body = R"({"title":"Dune","overview":"A story."})";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName = QStringLiteral("Stand-in");
+        service.homeLabel    = QStringLiteral("Home");
+        TmdbCatalog catalog(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        catalog.setLanguage(QStringLiteral("de-DE"));
+        QSignalSpy ready(&catalog, &TmdbCatalog::detailsReady);
+        const QVariantMap title{ { QStringLiteral("path"), QStringLiteral("title/movie/7") },
+                                 { QStringLiteral("mediaType"), QStringLiteral("movie") },
+                                 { QStringLiteral("tmdbId"), 7 } };
+        const auto summary = [&ready](int at) {
+            return ready.at(at).at(1).toMap().value(QStringLiteral("summary")).toString();
+        };
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+        QCOMPARE(english, 1);
+        QCOMPARE(summary(0), QString());
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 2, 5000);
+        QCOMPARE(translated, 2);
+        QCOMPARE(english, 2);
+        QCOMPARE(summary(1), QStringLiteral("A story."));
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 3, 5000);
+        QCOMPARE(translated, 2);
+        QCOMPARE(summary(2), QStringLiteral("A story."));
+    }
+
     // A web player's catalogue with no TMDB key says so, and says that it
     // is the key (keyMissing), for the browser to offer the module's
     // settings; a visit starting again clears both.
