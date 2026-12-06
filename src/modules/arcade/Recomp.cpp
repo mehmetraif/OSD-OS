@@ -779,7 +779,8 @@ Catalog readCatalog(const QString &path, QString *error) {
         for (const QJsonValue &other : o.value(QLatin1String("others")).toArray()) {
             const QJsonObject x = other.toObject();
             game.others.append({ x.value(QLatin1String("set")).toString(), x.value(QLatin1String("name")).toString(),
-                                 filesOf(x.value(QLatin1String("program"))), filesOf(x.value(QLatin1String("key"))) });
+                                 filesOf(x.value(QLatin1String("program"))), filesOf(x.value(QLatin1String("key"))),
+                                 filesOf(x.value(QLatin1String("graphics"))) });
         }
         // A game without its id, set or program is no game of it.
         if (game.id.isEmpty() || game.own.set.isEmpty() || game.own.program.isEmpty())
@@ -908,8 +909,9 @@ Verdict checkAs(const Game &game, const QString &set, const QString &setPath, co
     }
     const QString parentArchive = (game.parent.isEmpty() ? game.own.set : game.parent) + QStringLiteral(".zip");
     QHash<QString, std::optional<quint32>> folderCrcs;
-    // The program and its key: the variant the set is named for first, then
-    // the game's own, then any other whose files are all there.
+    // The program, its key and its graphics (the game's, for a variant
+    // without its own): the variant the set is named for first, then the
+    // game's own, then any other whose files are all there.
     const auto programOf = [&](const Variant &variant) {
         for (const File &file : variant.program) {
             const QString why = find(file, places, parentArchive, &folderCrcs);
@@ -920,6 +922,11 @@ Verdict checkAs(const Game &game, const QString &set, const QString &setPath, co
         // sets.py lists none for a CPS-1 and refuses a CPS-2 game without).
         if (!variant.key.isEmpty()) {
             const QString why = find(variant.key.first(), places, parentArchive, &folderCrcs);
+            if (!why.isEmpty())
+                return why;
+        }
+        for (const File &file : variant.graphics.isEmpty() ? game.graphics : variant.graphics) {
+            const QString why = find(file, places, parentArchive, &folderCrcs);
             if (!why.isEmpty())
                 return why;
         }
@@ -943,7 +950,7 @@ Verdict checkAs(const Game &game, const QString &set, const QString &setPath, co
             return verdict;
         }
     }
-    for (const QList<File> *list : { &game.graphics, &game.soundProgram, &game.samples }) {
+    for (const QList<File> *list : { &game.soundProgram, &game.samples }) {
         for (const File &file : *list) {
             const QString why = find(file, places, parentArchive, &folderCrcs);
             if (!why.isEmpty()) {
@@ -1065,6 +1072,7 @@ QString makeCopy(const Game &game, const QString &set, const QString &setPath, c
     for (const Variant &other : game.others) {
         add(other.program);
         add(other.key);
+        add(other.graphics);
     }
     add(game.graphics);
     add(game.soundProgram);

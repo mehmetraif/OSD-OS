@@ -9,7 +9,9 @@ CPS2RECOMP_VERSION, SF3COMP_VERSION, SPELUNKOMP_VERSION).
 CPS-2 Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only) is a program per
 game, each translated from one exact ROM set: game.cfg names that set
 (rom_set), its parent (rom_parent, whose archive the program looks for
-beside it), the other regions' sets that also play (other_set), the set's
+beside it), the other regions' sets that also play (other_set: each one's
+program files, its key and, where they aren't the set's, its graphics, as
+Final Fight's Japanese set has since 2.3.0), the set's
 files with their CRC-32 (program, graphics, sound_program, samples and, on
 a CPS-2 board, key), the players, the game's buttons, its display features
 (display) and its board (board: a CPS-1 says so, a CPS-2 says nothing).
@@ -206,12 +208,18 @@ def game(folder, game_id):
     if board == "cps2" and not entry["files"]["key"]:
         raise SystemExit("%s: a CPS-2 game without its key" % path)
     for line in keys.get("other_set", []):
-        # set | name | program | key
+        # set | name | program | key, and its own graphics where it has them
         parts = [p.strip() for p in line.split("|")]
-        if len(parts) != 4 or not SET.match(parts[0]):
-            raise SystemExit("%s: other_set %r is not 'set | name | program | key'" % (path, line))
-        entry["others"].append({"set": parts[0], "name": parts[1], "program": files(parts[2], path),
-                                "key": [] if board == "cps1" else files(parts[3], path)})
+        if len(parts) not in (4, 5) or not SET.match(parts[0]):
+            raise SystemExit("%s: other_set %r is not 'set | name | program | key [| graphics]'" % (path, line))
+        other = {"set": parts[0], "name": parts[1], "program": files(parts[2], path),
+                 "key": [] if board == "cps1" else files(parts[3], path)}
+        # Said only where they aren't the set's: the list of a game without
+        # any is as it was.
+        graphics = files(parts[4], path) if len(parts) == 5 else []
+        if graphics:
+            other["graphics"] = graphics
+        entry["others"].append(other)
     return entry, None
 
 

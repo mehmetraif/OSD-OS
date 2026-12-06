@@ -318,12 +318,15 @@ struct File {
 };
 // A set a game's program plays: its own (the set it is translated from),
 // or another region's that also plays (game.cfg's other_set), whose
-// program and key it reads in place of the set's own.
+// program and key it reads in place of the set's own, and its graphics
+// where it has its own (Final Fight's Japanese set: none for the rest,
+// which read the game's).
 struct Variant {
     QString set;
     QString name;
     QList<File> program;
-    QList<File> key;   // none on a CPS-1
+    QList<File> key;        // none on a CPS-1
+    QList<File> graphics;   // none where they are the game's
 };
 struct Game {
     QString id;        // its program's name: "sfa2"

@@ -57,8 +57,13 @@ check "the other regions' sets" "['tfight', 'tfightj']" "$(say "[o['set'] for o 
 check "an other set's program, a word's /be left out, and its key" \
       "[['tfj.03', 'bbbb0001'], ['tfj.04', 'bbbb0002'], ['tf.05', '9abcdef0']] [['tfightj.key', 'bbbb0003']]" \
       "$(say "str($fighter['others'][1]['program']) + ' ' + str($fighter['others'][1]['key'])")"
-check "a CPS-1 board, no key, its players" "cps1 [] 3 []" \
-      "$(say "' '.join(str(x) for x in ($brawler['board'], $brawler['files']['key'], $brawler['players'], $brawler['others']))")"
+check "a CPS-1 board, no key, its players" "cps1 [] 3" \
+      "$(say "' '.join(str(x) for x in ($brawler['board'], $brawler['files']['key'], $brawler['players']))")"
+check "an other set with graphics of its own, its joined files each by itself, no key" \
+      "tbrawlj [['tbj_36.10f', 'd0d0d001'], ['tbj_42.10h', 'd0d0d002']] [] [['tbj_01.4a', 'd0d0d003'], ['tbj_02.5a', 'd0d0d004'], ['tbj_03.6a', 'd0d0d005']]" \
+      "$(say "' '.join(str($brawler['others'][0][k]) for k in ('set', 'program', 'key', 'graphics'))")"
+check "an other set without graphics of its own says none" "False" \
+      "$(say "'graphics' in $fighter['others'][1]")"
 
 # Refused: a set two games claim, a CRC that isn't one, no version; a
 # pre-release's version taken.
