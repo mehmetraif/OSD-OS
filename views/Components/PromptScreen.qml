@@ -252,9 +252,11 @@ Item {
                     // its top: the first that starts in it, to the last that
                     // ends in it, maxChoices answers at most. By the lines as
                     // the list has laid them out (those in and around the
-                    // window are always made).
+                    // window are always made). A line at the window's top can
+                    // lie a hair above it, its place a sum of fractional
+                    // heights: it is still the first.
                     function shownSpan() {
-                        var top = -1
+                        var top = null
                         var bottom = 0
                         var answered = 0
                         for (var i = 0; i < count; i++) {
@@ -262,9 +264,9 @@ Item {
                             if (!item)
                                 continue
                             var y = item.y - contentY
-                            if (top < 0 && y >= -0.5)
+                            if (top === null && y >= -0.5)
                                 top = y
-                            if (top < 0)
+                            if (top === null)
                                 continue
                             if (y + item.height > windowHeight + 0.5 || (!isRule(i) && answered === prompt.maxChoices))
                                 break
@@ -272,7 +274,7 @@ Item {
                                 answered++
                             bottom = y + item.height
                         }
-                        return top < 0 ? { top: 0, bottom: 0 } : { top: top, bottom: bottom }
+                        return top === null ? { top: 0, bottom: 0 } : { top: top, bottom: bottom }
                     }
 
                     // The cursor's answer in view, as the cursor moves and as

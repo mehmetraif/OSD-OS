@@ -676,8 +676,9 @@ StandInRoot {
         // and the NEW rows) costs no answer: with three playlists all five
         // answers are in the window, and no ▼; a longer list scrolls with
         // ▲ ▼, never more than five answers whole in the window and nothing
-        // of another cut at its edges, the cursor's always among them. In
-        // every Menu Layout.
+        // of another cut at its edges, the cursor's always among them,
+        // down and back up past the line (a game's options). In every Menu
+        // Layout.
         function test_dividerCostsNoAnswer_data() {
             return [{ tag: "Standard", layout: "Standard", framed: false },
                     { tag: "Camcorder", layout: "Camcorder", framed: true },
@@ -765,6 +766,27 @@ StandInRoot {
             compare(overlay.choiceIndex, 10)
             compare(shown().whole, ["Six", "Seven", "Eight", "New Online Playlist", "New Offline Playlist"])
             verify(!shown().cut)
+            keyClick(Qt.Key_Escape)
+
+            // A game's options: those that start it first, the line under
+            // them, the rest; from the foot back up, past the line.
+            var game = [{ label: "Play", action: "play", starts: true },
+                        { label: "Host Online Game", action: "host", starts: true },
+                        { divider: true, label: "", action: "" }]
+            var rest = ["Game Details", "Add to Favorites", "Play at Startup", "Vertical Games",
+                        "Difficulty", "Engine", "Host Password"]
+            overlay.choices = game.concat(rest.map(function(n) { return { label: n, action: n } }))
+            overlay.open()
+            keyClick(Qt.Key_Up)
+            compare(overlay.choiceIndex, 9)
+            for (var up = 0; up < 9; up++) {
+                var seen = shown()
+                verify(!seen.cut, "a line cut at " + overlay.choiceIndex)
+                verify(seen.whole.indexOf(overlay.choices[overlay.choiceIndex].label) >= 0,
+                       overlay.choices[overlay.choiceIndex].label + " in " + seen.whole.join(", "))
+                keyClick(Qt.Key_Up)
+            }
+            compare(overlay.choiceIndex, 9)
             keyClick(Qt.Key_Escape)
         }
     }
