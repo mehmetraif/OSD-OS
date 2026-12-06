@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <cmath>
 
 namespace mame {
 
@@ -516,6 +517,18 @@ QByteArray withDip(const QByteArray &cfg, const QString &system, const Dip &dip,
     if (ports == 1 ? had == wanted : (ports == 0 && atDefault))
         return cfg;
     return out;
+}
+
+QString screenShapeFor(const QString &setting, bool tube, const QSize &screen) {
+    if (setting == QLatin1String("Square Pixels"))
+        return QString();
+    if (setting.isEmpty())
+        return tube ? QStringLiteral("4:3") : QString();
+    const bool hdFrame = !tube && screen.height() >= 720
+                         && std::abs(double(screen.width()) / screen.height() - 16.0 / 9) < 0.02;
+    if (setting == QLatin1String("4:3") && hdFrame)
+        return QString();
+    return setting;
 }
 
 QStringList screenArguments(const Machine &machine, int screenLines, const QString &shape, bool integer, bool fill,

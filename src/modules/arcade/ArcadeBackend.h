@@ -1145,8 +1145,9 @@ private:
     QString ownFolder() const;
     QString noticeFor(int exitCode, const QString &reason) const;
     QString fbneoNotice(int exitCode, const QString &reason, const libretro::Run &run) const;
-    // Emulator Video → Screen Shape as it stands: "4:3" or "16:9", Auto a
-    // tube's 4:3; "" for square pixels, the screen's own. Integer Scale:
+    // Emulator Video → Screen Shape as it stands (mame::screenShapeFor()):
+    // "4:3" or "16:9", Auto a tube's 4:3, 4:3 on HDMI's HD frame its own
+    // 16:9; "" for square pixels, the screen's own. Integer Scale:
     // On, Off, Auto on a tube.
     QString screenShape() const;
     bool integerScale() const;

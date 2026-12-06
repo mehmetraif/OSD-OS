@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QPair>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -143,6 +144,16 @@ QByteArray withDip(const QByteArray &cfg, const QString &system, const Dip &dip,
 // game's width across them.
 QStringList screenArguments(const Machine &machine, int screenLines, const QString &shape, bool integer,
                             bool fill = false, const QString &monitor = QString());
+// The screen's shape a game's picture is drawn to (screenArguments()'s
+// shape, and every other engine's), from Emulator Video → Screen Shape
+// (setting: "4:3", "16:9", "Square Pixels", or "" for Auto) on a screen of
+// that many pixels, a tube's or not (DisplayOutput::isTube()): "" for the
+// screen's pixels taken as square. Auto is 4:3 on a tube and square pixels
+// elsewhere. 4:3 on a screen of HD's 16:9 frame that isn't a tube (HDMI's
+// 1280x720 and 1920x1080) is the frame's own: HDMI sends such a frame as
+// 16:9 to any set, which shows it so (a set of the old shape between bars),
+// and a picture drawn for 4:3 over it would come out a third too wide.
+QString screenShapeFor(const QString &setting, bool tube, const QSize &screen);
 // A monitor turned on its side, as Settings → Screen → Rotation, Vertical
 // Games and a game's own options name it; isTurned(): whether a value is
 // either (else Horizontal, or a game's Default).

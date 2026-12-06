@@ -3103,11 +3103,7 @@ void ArcadeBackend::setScreen(bool tube, const QSize &size, double refresh) {
 }
 
 QString ArcadeBackend::screenShape() const {
-    if (m_screenShape == QLatin1String("Square Pixels"))
-        return QString();
-    if (!m_screenShape.isEmpty())
-        return m_screenShape;
-    return m_tube ? QStringLiteral("4:3") : QString();
+    return mame::screenShapeFor(m_screenShape, m_tube, m_screenSize);
 }
 
 QString ArcadeBackend::screenMonitor() const {

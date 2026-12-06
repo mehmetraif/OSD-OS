@@ -387,7 +387,7 @@
           "type": "list_single",
           "options": ["Auto", "4:3", "16:9", "Square Pixels"],
           "default": "Auto",
-          "description": "Your screen's shape, which a game's picture is drawn to in its own shape\n[AUTO] 4:3 on a CRT's display output (a TV, a JAMMA cabinet), whatever its pixels are; Square Pixels on HDMI  [4:3] A TV or monitor of the old shape  [16:9] A widescreen TV  [SQUARE PIXELS] As the screen's pixels give it"
+          "description": "Your screen's shape, which a game's picture is drawn to in its own shape\n[AUTO] 4:3 on a CRT's display output (a TV, a JAMMA cabinet), whatever its pixels are, and on HDMI at 720x480 or 720x576; Square Pixels on any other HDMI mode  [4:3] A TV or monitor of the old shape (on HDMI in HD, which every set shows 16:9, the picture is drawn to that)  [16:9] A widescreen TV  [SQUARE PIXELS] As the screen's pixels give it"
         },
         {
           "key": "integer_scale",
