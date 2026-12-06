@@ -180,7 +180,8 @@ class RecompTest : public QObject {
     }
     // A list of the sets CPS-2 Recomp plays, as scripts/make-recomp-sets.py
     // writes one, of two made-up games: a CPS-2 one, tfightu (parent
-    // tfight, Japan's tfightj also playing), and a CPS-1 one, tbrawl.
+    // tfight, Japan's tfightj also playing), and a CPS-1 one, tbrawl
+    // (Japan's tbrawlj too, with graphics of its own).
     // file: its name beside the projects' file; withFighter and withBrawler:
     // which of the two it lists.
     static void writeCheckCatalog(const QString &appRoot, const QString &file = QStringLiteral("recomp-sets.json"),
@@ -203,7 +204,9 @@ class RecompTest : public QObject {
             { "files", QJsonObject{ { "program", romList({ "tb.11f" }) }, { "graphics", romList({ "tb.7a" }) },
                                     { "sound_program", romList({ "tb.12b" }) }, { "samples", romList({ "tb.11c" }) },
                                     { "key", QJsonArray{} } } },
-            { "others", QJsonArray{} } };
+            { "others", QJsonArray{ QJsonObject{ { "set", "tbrawlj" }, { "name", "Test Brawler (Japan 900101)" },
+                                                 { "program", romList({ "tbj.11f" }) }, { "key", QJsonArray{} },
+                                                 { "graphics", romList({ "tbj.7a" }) } } } } };
         QJsonArray games;
         if (withFighter)
             games << fighter;
@@ -1403,7 +1406,8 @@ private slots:
     // A set checked as its program looks for its files (recomp::checkSet()):
     // in its zip by their CRC-32 whatever their names, the parent's zip
     // beside it for what a clone takes from it, another region's program
-    // and key, a CPS-2 key needed and a CPS-1 needing none; in a folder by
+    // and key (and graphics where it has its own), a CPS-2 key needed and
+    // a CPS-1 needing none; in a folder by
     // their names, each read for its CRC-32; and what a failing set says.
     void checkSets() {
         QTemporaryDir dir;
@@ -1487,6 +1491,16 @@ private slots:
         QFile::remove(games + QStringLiteral("/tbrawl/tb.7a"));
         verdict = check(QStringLiteral("tbrawl"), QStringLiteral("tbrawl"));
         QCOMPARE(verdict.problem, QStringLiteral("Missing file: tb.7a"));
+        // Another region's set with graphics of its own: those, not the
+        // game's; and without them it names its own.
+        QCOMPARE(catalog.gameOf(QStringLiteral("tbrawlj")), brawler);
+        writeSetFolder(games + QStringLiteral("/tbrawlj"), { "tbj.11f", "tbj.7a", "tb.12b", "tb.11c" });
+        verdict = check(QStringLiteral("tbrawlj"), QStringLiteral("tbrawlj"));
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        QFile::remove(games + QStringLiteral("/tbrawlj/tbj.7a"));
+        writeSetFolder(games + QStringLiteral("/tbrawlj"), { "tb.7a" });
+        verdict = check(QStringLiteral("tbrawlj"), QStringLiteral("tbrawlj"));
+        QCOMPARE(verdict.problem, QStringLiteral("Missing file: tbj.7a"));
         // Not a zip at all.
         writeFile(games + QStringLiteral("/tfightu.zip"), "not a zip");
         verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));

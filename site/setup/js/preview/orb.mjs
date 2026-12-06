@@ -9,8 +9,9 @@
 // panels from past the screen's sides, fog drifts behind, and the whole sways
 // round the screen's middle; each of ▲ ▼ ◄ ► nudges it on a spring, and a
 // game started (launch()) swings the panels out on their hinges while the
-// orb comes to the middle and the camera goes into it, its picture opening
-// out to fill the screen, before the look fades out and back in, as it does
+// orb comes to the middle and the camera goes in until the orb is past every
+// edge of the screen, its picture kept inside it and opening out to fill the
+// screen only as it goes, before the look fades out and back in, as it does
 // back from a game. The keys at the foot lie in the hint bar's place;
 // screens.mjs draws what the look keeps in 2D (the help line, the status
 // icons, Search's keys).
@@ -61,7 +62,7 @@ export const MATERIALS = {
     fog: { vertex: "flat.vert", fragment: "fog.frag", properties: FOG },
     fogLive: { vertex: "flat.vert", fragment: "fogLive.frag", properties: FOG },
     screen: { vertex: "flat.vert", fragment: "screen.frag",
-              properties: { tint: "vec4", open: "float", fade: "float", picture: "sampler2D" } },
+              properties: { tint: "vec4", open: "float", reach: "float", fade: "float", picture: "sampler2D" } },
     sheet: { vertex: "flat.vert", properties: { opacity: "float", sheet: "sampler2D" }, source: `VARYING vec2 vUV;
 void MAIN()
 {
@@ -243,6 +244,26 @@ function projection(aspect, near = 20, far = 8000) {
 
 // --- Time.
 const clamp01 = x => Math.max(0, Math.min(1, x));
+// How large the orb and its picture look from the camera as it goes in, in
+// half the view's heights (OrbLook.qml's orbSeen(), pictureSeen(), inGlass()
+// and endAway): the orb's outline, and the picture's half height, as high as
+// the disc and the view's at most. Distances in the orb's units, from its
+// middle; the picture 2 behind it; the view's corner a 4:3 view's.
+const TAN_HALF_VIEW = Math.tan(FOV / 2 * Math.PI / 180);
+const PICTURE_HALF = ORB.r * 0.95, CORNER = 5 / 3;
+const orbSeen = away => ORB.r / Math.sqrt(Math.max(1, away * away - ORB.r * ORB.r)) / TAN_HALF_VIEW;
+const pictureRaw = away => PICTURE_HALF / ((away + 2) * TAN_HALF_VIEW);
+function pictureSeen(away) {
+    const x = pictureRaw(away);
+    return x <= 0.8 ? x : x >= 1.2 ? 1 : x - (x - 0.8) * (x - 0.8) / 0.8;
+}
+const inGlass = away => orbSeen(away) / pictureSeen(away);
+// Where the camera stops: the picture whole, the orb's outline well past the
+// corners.
+function endAway(restAway) {
+    const seen = 1.1 * Math.max(1.9 * inGlass(restAway), 1.15 * CORNER);
+    return ORB.r * Math.sqrt(1 + 1 / Math.pow(seen * TAN_HALF_VIEW, 2));
+}
 const smoothstep = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
 // Qt's easing curves of the rows' lifts: OutBack, a little past and back, and
 // InOutQuad.
@@ -563,7 +584,6 @@ export class OrbLook {
 
         const since = this.since, swing = this.swing, flung = Math.pow(swing, 2.2);
         const centred = smoothstep(since / 0.9), dolly = smoothstep((since - 0.25) / 1.5);
-        const open = smoothstep((since - 1.15) / 0.6);
         // The sway: slow waves of different lengths, calmed as a game starts.
         const calm = 1 - clamp01(since / 0.5);
         const tilt = n => calm * TILT_MOST * Math.tanh(n / 1.6);
@@ -604,6 +624,16 @@ export class OrbLook {
         const s = L.orbScale;
         const areaX = L.orbLeft - 480 + 360 * s, areaY = 360 - L.areaTop - 270 * s;
         const area = node(dash, { x: areaX, y: areaY, s: [s, s, s] });
+        // The camera going in until the orb is past the view's corners; the
+        // picture inside the glass all the while, opening out as its outline
+        // goes past (reach), whole once it has gone.
+        const restAway = REST / s - ORB.z;
+        const cameraZ = REST - (REST - s * (ORB.z + endAway(restAway))) * dolly;
+        const away = cameraZ / s - ORB.z;
+        const reach = Math.min(1.9, inGlass(away) / inGlass(restAway));
+        const open = clamp01((reach - 1) / 0.9);
+        const gone = clamp01((orbSeen(away) - CORNER) / (0.15 * CORNER));
+        const pictureScale = pictureSeen(away) / pictureRaw(away);
 
         // The orb: the game's picture inside, glass round it; it comes to the
         // middle as a game starts, and gives way to Search's keys.
@@ -611,11 +641,12 @@ export class OrbLook {
         const orb = node(area, { x: sx(ORB.x) + (-areaX / s - sx(ORB.x)) * centred,
                                  y: sy(ORB.y) + (-areaY / s - sy(ORB.y)) * centred, z: ORB.z });
         parts.push({ program: "screen", mesh: M.rectangle, depth: true,
-                     model: node(orb, { z: -2, s: [ORB.r * 1.9 * 4 / 3 / 100, ORB.r * 1.9 / 100, 1] }),
-                     uniforms: { tint: linear(sea), open, fade: orbFade },
+                     model: node(orb, { z: -2, s: [PICTURE_HALF * 2 * 4 / 3 / 100 * pictureScale,
+                                                   PICTURE_HALF * 2 / 100 * pictureScale, 1] }),
+                     uniforms: { tint: linear(sea), open, reach, fade: orbFade },
                      textures: { picture: this.screenPicture(current, onSearch, look, colors) } });
         glass(M.sphere, node(orb, { s: [ORB.r / 50, ORB.r / 50, ORB.r / 50] }),
-              { tint: sea, core: 0.03 * (1 - open), strength: 1.5 * (1 - open), power: 2.4, fade: orbFade });
+              { tint: sea, core: 0.03 * (1 - open), strength: 1.5 * (1 - gone), power: 2.4, fade: orbFade });
         // The credits bought, where COIN buys them, on the glass at its foot.
         const isGame = !!current && !current.search;
         if (isGame && !onSearch) {
@@ -784,7 +815,7 @@ export class OrbLook {
         // Drawn back to front, as Qt Quick 3D draws what is see-through: the
         // glass and the fog adding their light, the orb's screen over what is
         // behind it and hiding the orb's far side, the letters over the rest.
-        const camera = [0, 0, REST - (REST - s * (ORB.z + 800)) * dolly];
+        const camera = [0, 0, cameraZ];
         const view = translation(-camera[0], -camera[1], -camera[2]);
         const viewProjection = multiply(projection(SW / SH), view);
         for (const part of parts) {
