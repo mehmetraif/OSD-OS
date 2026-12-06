@@ -5078,6 +5078,50 @@ private slots:
         QVERIFY(verdicts.value(QStringLiteral("galaga")).good);
     }
 
+    // FinalBurn Neo's side of Check ROMs with a parent's archive that can't
+    // be read (cut short): the clone checked without it, the file it takes
+    // from the parent missing, and the parent unreadable, never missing
+    // every file, whether the clone is checked first (as pacman sorts
+    // before puckman) or not; each archive read once all the same.
+    void missingRomsUnreadableParent() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("minizip isn't in this build");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray cloneRom("PAC1");
+        const QByteArray parentRom("PUCK");
+        QHash<QString, romcheck::DatSet> dat;
+        dat.insert(QStringLiteral("puckman"),
+                   { QString(), { { QStringLiteral("pm1.6e"), 4, crc32Of(parentRom) } } });
+        dat.insert(QStringLiteral("pacman"),
+                   { QStringLiteral("puckman"), { { QStringLiteral("pacman.6e"), 4, crc32Of(cloneRom) },
+                                                  { QStringLiteral("pm1.6e"), 4, crc32Of(parentRom) } } });
+        writeFile(dir.path() + QStringLiteral("/pacman.zip"), zipOf({ { "pacman.6e", cloneRom } }));
+        writeFile(dir.path() + QStringLiteral("/puckman.zip"), zipOf({ { "pm1.6e", parentRom } }).left(20));
+        const auto archiveOf = [&dir](const QString &name) {
+            return dir.path() + QLatin1Char('/') + name + QStringLiteral(".zip");
+        };
+        for (const QStringList &order : { QStringList({ QStringLiteral("pacman"), QStringLiteral("puckman") }),
+                                          QStringList({ QStringLiteral("puckman"), QStringLiteral("pacman") }) }) {
+            QHash<QString, std::optional<romcheck::Contents>> cache;
+            for (const QString &set : order) {
+                bool unreadable = false;
+                const QStringList missing = romcheck::missingRoms(set, dat, archiveOf, &cache, &unreadable);
+                if (set == QLatin1String("puckman")) {
+                    QVERIFY2(unreadable, qPrintable(order.join(QLatin1Char(' '))));
+                    QCOMPARE(missing, QStringList());
+                } else {
+                    QVERIFY(!unreadable);
+                    QCOMPARE(missing, QStringList({ QStringLiteral("pm1.6e") }));
+                }
+            }
+            QCOMPARE(cache.size(), 2);
+            QVERIFY(cache.value(dir.path() + QStringLiteral("/pacman.zip")).has_value());
+            QVERIFY(!cache.value(dir.path() + QStringLiteral("/puckman.zip")).has_value());
+        }
+    }
+
     // A check held (a game starting) as MAME has answered for the last of
     // its sets and has only to exit, then let go: done, with what MAME said.
     // MAME isn't asked again with no set to check, which would have it check

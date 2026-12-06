@@ -118,7 +118,7 @@ Contents contentsOf(const QString &archive, bool *ok) {
 
 QStringList missingRoms(const QString &set, const QHash<QString, DatSet> &dat,
                         const std::function<QString(const QString &)> &archiveOf,
-                        QHash<QString, Contents> *cache, bool *unreadable) {
+                        QHash<QString, std::optional<Contents>> *cache, bool *unreadable) {
     *unreadable = false;
     const auto it = dat.constFind(set);
     if (it == dat.constEnd())
@@ -136,15 +136,19 @@ QStringList missingRoms(const QString &set, const QHash<QString, DatSet> &dat,
             if (read == cache->constEnd()) {
                 bool ok = false;
                 const Contents contents = contentsOf(path, &ok);
-                // Nothing said of a set whose own archive can't be read; a
-                // parent's that can't counts as none.
-                if (!ok && depth == 0) {
+                read = cache->insert(path, ok ? std::optional<Contents>(contents) : std::nullopt);
+            }
+            // Nothing said of a set whose own archive can't be read, though
+            // it was read before as a clone's parent (the clone sorting
+            // first); a parent's that can't counts as none.
+            if (!read.value()) {
+                if (depth == 0) {
                     *unreadable = true;
                     return {};
                 }
-                read = cache->insert(path, contents);
+            } else {
+                searched.append(*read.value());
             }
-            searched.append(read.value());
         }
         name = dat.value(name).romOf;
     }
@@ -279,7 +283,7 @@ void checkArchives(QPromise<QHash<QString, romcheck::State>> &promise, const Rom
     sets.removeDuplicates();
     promise.setProgressRange(0, int(sets.size()));
     const auto archiveOf = [&job](const QString &name) { return job.archives.value(name); };
-    QHash<QString, romcheck::Contents> cache;
+    QHash<QString, std::optional<romcheck::Contents>> cache;
     QHash<QString, romcheck::State> results;
     for (qsizetype i = 0; i < sets.size(); ++i) {
         if (promise.isCanceled())

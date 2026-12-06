@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <functional>
+#include <optional>
 
 struct ProcessEnd;
 
@@ -47,10 +48,12 @@ Contents contentsOf(const QString &archive, bool *ok);
 // takes ROMs from (archiveOf gives each one's path, "" for none in the
 // folder). unreadable is set when its own archive couldn't be read, and
 // then nothing is said of it. cache keeps the archives read, by path, for
-// the sets after it (a BIOS set is read once).
+// the sets after it (a BIOS set is read once): none for one that couldn't
+// be, which is unreadable as a set's own whether it was first read as
+// another's parent or not.
 QStringList missingRoms(const QString &set, const QHash<QString, DatSet> &dat,
                         const std::function<QString(const QString &)> &archiveOf,
-                        QHash<QString, Contents> *cache, bool *unreadable);
+                        QHash<QString, std::optional<Contents>> *cache, bool *unreadable);
 
 // MAME's -verifyroms, read as it comes: each set's verdict ("romset pacman
 // is good", "romset sf2ua [sf2] is best available", "romset mslug [neogeo]
