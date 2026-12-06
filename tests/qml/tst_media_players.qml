@@ -66,10 +66,35 @@ StandInRoot {
         function openSettings(key) { settingsOpened = settingsOpened.concat([key]) }
     }
 
-    // WeatherBackend as its setup screen reads it.
+    // WeatherBackend as its setup screen reads it, and its display
+    // (Weather.qml): the weather once it has come, and the other places
+    // (Other Locations) once theirs has.
     QtObject {
         id: weatherBackend
         function location_file_path() { return "/data/weather_location.txt" }
+        property bool hasData: false
+        property bool hasOtherLocations: false
+        property var current: ({ condition: "SUNNY", temperature: "20°C", humidity: "40%", dewPoint: "6°C",
+                                 pressure: "1015 hPa", wind: "N 5", visibility: "10 km" })
+        property string locationName: "Home"
+        property var forecast: []
+        property var almanac: ({})
+        property var otherLocations: []
+        property string tempUnitLabel: "°C"
+        property int utcOffsetSeconds: 0
+        signal dataChanged()
+        signal locationError(string reason)
+        function start() {}
+        function stop() {}
+        function startMusic() {}
+        function stopMusic() {}
+        function toggleMusic() {}
+    }
+    // The screen saver's clock, which Weather's display holds off.
+    QtObject {
+        id: idleTracker
+        property bool viewActive: false
+        function resetActivity() {}
     }
 
     // AppCore: the module's settings.
@@ -586,6 +611,8 @@ StandInRoot {
             youtubeBackend.saved = {}
             nfcReaderBackend.saved = {}
             nfcReaderBackend.saves = []
+            weatherBackend.hasData = false
+            weatherBackend.hasOtherLocations = false
             for (var backend of [jellyfinBackend, embyBackend]) {
                 backend.cancels = 0
                 backend.asks = 0
@@ -2031,6 +2058,56 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             root.hints = root.keyboardHints
+        }
+
+        // Weather's display: its screens go round in their order, Other
+        // Locations before the Almanac once the other places' weather has
+        // come. As it comes into the ring, or leaves it, the screen shown
+        // stays shown, as it was (the Almanac, not Other Locations in its
+        // place); the one that left, shown as it goes, gives way to the
+        // first.
+        function test_weatherScreenStaysAsOtherLocationsComeAndGo() {
+            moduleRoot.moduleId = "com.osdos.weather"
+            weatherBackend.hasData = true
+            var view = open("weather", "Weather.qml", {})
+            var screen = null
+            for (var i = 0; i < view.children.length; i++) {
+                if (view.children[i].sourceComponent !== undefined)
+                    screen = view.children[i]
+            }
+            var shown = function() {
+                var source = String(screen.source)
+                return source.substring(source.lastIndexOf("/") + 1)
+            }
+            compare(view.screens.length, 3)
+            compare(shown(), "CurrentConditions.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "Almanac.qml")
+            var almanac = screen.item
+            weatherBackend.hasOtherLocations = true
+            weatherBackend.dataChanged()
+            compare(view.screens.length, 4)
+            compare(shown(), "Almanac.qml")
+            // The same screen, not made again.
+            verify(screen.item === almanac)
+            keyClick(Qt.Key_Left)
+            compare(shown(), "OtherLocations.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "ExtendedForecast.qml")
+            weatherBackend.dataChanged()
+            compare(shown(), "ExtendedForecast.qml")
+            keyClick(Qt.Key_Right)
+            weatherBackend.hasOtherLocations = false
+            weatherBackend.dataChanged()
+            compare(view.screens.length, 3)
+            compare(shown(), "CurrentConditions.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "Almanac.qml")
+            weatherBackend.hasOtherLocations = true
+            weatherBackend.dataChanged()
+            weatherBackend.hasOtherLocations = false
+            weatherBackend.dataChanged()
+            compare(shown(), "Almanac.qml")
         }
 
         // A sign-in that failed offers TRY AGAIN on select, which asks
