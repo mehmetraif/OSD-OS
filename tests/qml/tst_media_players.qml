@@ -350,7 +350,9 @@ StandInRoot {
         }
         function ytdlFormatForResolution(resolution) { return "best" }
         function getSavedPosition(path) { return saved }
-        function savePosition(path, pos, plPos) {}
+        // The places saved: [pos, plPos].
+        property var saves: []
+        function savePosition(path, pos, plPos) { saves = saves.concat([[pos, plPos]]) }
         function clearPosition(path) {}
         function resetAfterPlayback() {}
     }
@@ -583,6 +585,7 @@ StandInRoot {
             playlistsBackend.unplayable = []
             youtubeBackend.saved = {}
             nfcReaderBackend.saved = {}
+            nfcReaderBackend.saves = []
             for (var backend of [jellyfinBackend, embyBackend]) {
                 backend.cancels = 0
                 backend.asks = 0
@@ -2730,6 +2733,35 @@ StandInRoot {
                 compare(player.lastKnownPositionMs, 0)
                 compare(player.lastKnownPlaylistPos, 3)
             }
+        }
+
+        // A card's playlist resumed at its third video at 12:00 (the NFC
+        // Reader's player, which has no menu): back before the first
+        // picture, mpv already saying it is at that video, saves that video
+        // and that point, not the video alone at nothing; so does RETRY's
+        // start after a failure.
+        function test_nfcReaderBackBeforeThePictureKeepsTheResumePoint() {
+            appCore.settings = { resume_playback: "yes" }
+            nfcReaderBackend.saved = { pos: 720000, plPos: 2 }
+            var player = open("nfc_reader", "Player.qml", { videoPath: "/films/list.m3u", title: "List" })
+            compare(mpvController.loads, 1)
+            compare(mpvController.starts[0], 720)
+            compare(mpvController.playlistStarts[0], 2)
+            mpvController.playlistPosChanged(2)
+            compare(player.lastKnownPositionMs, 720000)
+            mpvController.playbackEnded(0, 0, "quit")
+            compare(nfcReaderBackend.saves, [[720000, 2]])
+            compare(root.backs, 1)
+
+            player = open("nfc_reader", "Player.qml", { videoPath: "/films/list.m3u", title: "List" })
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(noticeOf(player).visible)
+            keyClick(Qt.Key_Return)   // RETRY
+            compare(mpvController.loads, 3)
+            compare(mpvController.starts[2], 720)
+            compare(mpvController.playlistStarts[2], 2)
+            mpvController.playbackEnded(0, 0, "quit")
+            compare(nfcReaderBackend.saves, [[720000, 2], [720000, 2]])
         }
 
         // A Local Files playlist played shuffled: its places are in an order
