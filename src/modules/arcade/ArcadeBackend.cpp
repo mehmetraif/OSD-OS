@@ -555,6 +555,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 RecompEngine *engine = recompOf(id);
                 forgetPrograms();
                 engine->message = message;
+                engine->notice = ok;
                 // In use at once: the games read again, their sets checked
                 // for it.
                 if (ok) {
@@ -6168,6 +6169,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
                                                  ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
              { QStringLiteral("message"), engine->message },
+             { QStringLiteral("notice"), engine->notice && !engine->message.isEmpty() },
              { QStringLiteral("removing"), engine->removing } };
 }
 
@@ -6237,6 +6239,7 @@ void ArcadeBackend::removeRecomp(const QString &id) {
             qInfo("[Arcade] %s removed from %s", qPrintable(engine->project.name), qPrintable(folder));
         } else {
             engine->message = QStringLiteral("%1 could not be removed whole").arg(folder);
+            engine->notice = false;
             qWarning("[Arcade] %s", qPrintable(engine->message));
         }
         forgetPrograms();

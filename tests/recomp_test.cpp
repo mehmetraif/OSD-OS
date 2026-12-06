@@ -1237,7 +1237,9 @@ private slots:
     // stand-in for the project's release: the archive checked against its
     // SHA-256, unpacked, the folder the launcher is in put in place with an
     // empty portable.txt; a wrong archive leaves nothing; a download again
-    // keeps the user's folder and portable.txt; Remove takes it all away.
+    // keeps the user's folder and portable.txt, and one that can't move the
+    // user's folder keeps the folder before, says so, and the next download
+    // carries it in; Remove takes it all away.
     void install_data() {
         QTest::addColumn<QString>("os");
         QTest::addColumn<QString>("arch");
@@ -1332,6 +1334,82 @@ private slots:
         QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
         QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
         QCOMPARE(leftovers(data.path()), QStringList());
+
+        // A folder an earlier download set aside and kept, as what of the
+        // user's it held could not be moved out of it: its user folder, which
+        // the folder in place hasn't, carried into the new one before the
+        // folder set aside goes; its portable.txt, which it has, not.
+        const QString before = folder + QStringLiteral(".old");
+        const auto serve = [&](const QByteArray &version) {
+            m_served.insert(path, made(version));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        };
+        QVERIFY(QDir(folder + QStringLiteral("/user")).removeRecursively());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        writeFile(before + QStringLiteral("/portable.txt"), "set aside\n");
+        serve("2.2.1");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.1"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // One it can't be carried out of (the folder in place has a link
+        // that leads nowhere where it would go, which rename() puts no
+        // folder over): nothing replaced, and the folder set aside kept
+        // whole, the message saying where.
+        QVERIFY(QDir(folder + QStringLiteral("/user")).removeRecursively());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        QVERIFY(QFile::link(folder + QStringLiteral("/nowhere"), folder + QStringLiteral("/user")));
+        serve("2.2.2");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+        QVERIFY(!arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.1"));
+        QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QVERIFY(QFile::remove(folder + QStringLiteral("/user")));
+        QCOMPARE(leftovers(data.path()), QStringList({ before }));
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.2"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // The user's folder that can't be moved into the new one (one who
+        // may not write in it can't move it to another folder; not so for
+        // root, which may): the new one in place all the same, the folder
+        // before kept with it, and the user told so and where, as a note;
+        // the next download moves it in.
+        const QFile::Permissions mode = QFile::permissions(folder + QStringLiteral("/user"));
+        QVERIFY(QFile::setPermissions(folder + QStringLiteral("/user"), QFile::ReadOwner | QFile::ExeOwner));
+        QFile probe(folder + QStringLiteral("/user/probe"));
+        if (probe.open(QIODevice::WriteOnly)) {
+            probe.close();
+            QVERIFY(probe.remove());
+            QVERIFY(QFile::setPermissions(folder + QStringLiteral("/user"), mode));
+            qInfo("The user's folder that can't be moved: not checked, as permissions don't hold here");
+        } else {
+            serve("2.2.3");
+            arcade.downloadRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QVERIFY2(message(arcade).contains(QStringLiteral("user could not be moved")), qPrintable(message(arcade)));
+            QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+            QVERIFY(arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.3"));
+            QVERIFY(!QFileInfo::exists(folder + QStringLiteral("/user")));
+            QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+            QVERIFY(QFile::setPermissions(before + QStringLiteral("/user"), mode));
+            arcade.downloadRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QCOMPARE(message(arcade), QString());
+            QVERIFY(!arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+            QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+            QCOMPARE(leftovers(data.path()), QStringList());
+        }
 
         // Removed: all of it, and nothing of the engine after.
         changed.clear();

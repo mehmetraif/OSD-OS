@@ -30,6 +30,9 @@ KeyedPage {
     readonly property var info: (revision, arcadeBackend && project !== "" ? arcadeBackend.recompInfo(project) : ({}))
     readonly property bool downloading: !!info.downloading
     readonly property int progress: info.progress || 0
+    // Why the download failed, or what the user should know of one that is
+    // in place (info.notice: the folder before kept, what of the user's it
+    // holds not moved into the new one).
     readonly property string failure: info.message || ""
     readonly property bool removing: !!info.removing
     // Its download waiting for another engine's to end: one at a time.
@@ -67,7 +70,8 @@ KeyedPage {
     function valueOf(key) {
         switch (key) {
         case "recomp": return removing ? "Removing" : !info.installed ? "Not Installed" : info.version || "Installed"
-        case "download": return waiting ? "Waiting" : downloading ? progress + "%" : (failure !== "" ? "Failed" : "")
+        case "download": return waiting ? "Waiting" : downloading ? progress + "%"
+                                : failure !== "" ? (info.notice ? "Note" : "Failed") : ""
         case "games": return info.checking ? "Checking" : String(info.games || 0)
         }
         return ""

@@ -1596,6 +1596,16 @@ StandInRoot {
             page.currentIndex = 0
             verify(findText(page, "Version 2.1.0, in /data/arcade/cps2recomp") !== null)
             verify(findText(page, "Download Again") !== null)
+            // In place, but what of the user's the folder before held not
+            // moved into it: a note, not a failure, and where it is kept.
+            arcadeBackend.recompMessage = "The new version is in place, but user could not be moved into it: the"
+                                          + " folder before, with it, is kept as /data/arcade/cps2recomp.old"
+            arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { notice: true })
+            page.currentIndex = page.keys.indexOf("download")
+            tryVerify(function() { return findText(page, "Note") !== null }, 1000)
+            verify(findText(page, "Failed") === null)
+            verify(findText(page, arcadeBackend.recompMessage) !== null)
+            arcadeBackend.recompMessage = ""
             arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.2.0", version: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
             tryVerify(function() { return findText(page, "Update to 2.2.0") !== null }, 1000)

@@ -12,7 +12,8 @@ struct Project;
 // What Settings → Arcade's downloads share (FbneoInstaller, ProgramInstaller):
 // one at a time (running()), its progress from 0 to 100, and finished() once
 // it is over. The last of the work, off the GUI thread, gives m_watcher ""
-// once all of it is in place, else why not; one that fails is logged, and
+// once all of it is in place, else why not, and after "" what the user
+// should know of it, where there is something; one that fails is logged, and
 // what it brought goes (removeParts()). What was installed stays as it was.
 class Installer : public QObject {
     Q_OBJECT
@@ -22,6 +23,9 @@ public:
 
 signals:
     void progressChanged();
+    // ok: in place, message what the user should know of it ("" nothing:
+    // ProgramInstaller's what of the user's could not be carried into it);
+    // else message says why not.
     void finished(bool ok, const QString &message);
 
 protected:

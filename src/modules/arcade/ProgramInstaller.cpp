@@ -150,14 +150,15 @@ Installer::Installer(QObject *parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)), m_watcher(new QFutureWatcher<QString>(this))
 {
     connect(m_watcher, &QFutureWatcherBase::finished, this, [this] {
-        const QString error = m_watcher->future().resultCount() > 0 ? m_watcher->result() : QString();
+        const QFuture<QString> future = m_watcher->future();
+        const QString error = future.resultCount() > 0 ? future.resultAt(0) : QString();
         if (!error.isEmpty()) {
             fail(error);
             return;
         }
         m_running = false;
         setProgress(100);
-        emit finished(true, QString());
+        emit finished(true, future.resultCount() > 1 ? future.resultAt(1) : QString());
     });
 }
 
@@ -266,9 +267,14 @@ void ProgramInstaller::unpack() {
             QDir(staging).removeRecursively();
             QFile::remove(part);
         };
-        const auto done = [&](const QString &error) {
+        // "" once it is in place, else why not; and for one in place, what
+        // the user should know of it, where there is something (a second
+        // result, Installer).
+        const auto done = [&](const QString &error, const QString &notice = QString()) {
             cleanUp();
             promise.addResult(error);
+            if (!notice.isEmpty())
+                promise.addResult(notice);
         };
         // The file that was meant, before anything of it is read as an
         // archive: HTTPS alone says only where it came from.
@@ -335,27 +341,50 @@ void ProgramInstaller::unpack() {
         // is in.
         const QString from = programDir.isEmpty() ? staging : staging + QLatin1Char('/') + programDir;
         const QString before = target + QStringLiteral(".old");
-        QDir(before).removeRecursively();
-        if (QFileInfo::exists(target) && !QDir().rename(target, before)) {
-            done(QStringLiteral("%1 could not be set aside for the new one").arg(target));
-            return;
+        const bool replacing = QFileInfo::exists(target);
+        // A folder an earlier download set aside and kept, as what of the
+        // user's it held could not be moved out of it (below): what of that
+        // the folder in place hasn't its own goes into it first, or nothing
+        // is replaced, as the folder set aside goes before this one is. With
+        // no folder in place (removed since), it is the one before, which
+        // the user's things are moved out of once the new one is in.
+        if (replacing && QFileInfo::exists(before)) {
+            for (const QString &name : keep) {
+                const QString was = before + QLatin1Char('/') + name;
+                const QString now = target + QLatin1Char('/') + name;
+                if (QFileInfo::exists(was) && !QFileInfo::exists(now) && !QDir().rename(was, now)) {
+                    done(QStringLiteral("%1 could not be moved from %2, which an earlier download kept, into %3:"
+                                        " nothing is replaced while it is there")
+                             .arg(name, before, target));
+                    return;
+                }
+            }
+        }
+        if (replacing) {
+            QDir(before).removeRecursively();
+            if (!QDir().rename(target, before)) {
+                done(QStringLiteral("%1 could not be set aside for the new one").arg(target));
+                return;
+            }
         }
         if (!QDir().rename(from, target)) {
-            QDir().rename(before, target);
+            if (replacing)
+                QDir().rename(before, target);
             done(QStringLiteral("%1 could not be put in place").arg(target));
             return;
         }
         // The user's own from the one before, where the new one hasn't its
         // own: moved, not copied (a game's saves may be gigabytes of
-        // recordings), and the one before kept where a move fails.
-        bool kept = true;
+        // recordings), and the one before kept where a move fails, which
+        // the user is told of: the new one is in place without it.
+        QStringList stayed;
         for (const QString &name : keep) {
             const QString was = before + QLatin1Char('/') + name;
             const QString now = target + QLatin1Char('/') + name;
             if (QFileInfo::exists(was) && !QFileInfo::exists(now) && !QDir().rename(was, now)) {
                 qWarning("[Arcade] %s could not be moved into the new %s: the one before is kept as %s",
                          qPrintable(name), qPrintable(target), qPrintable(before));
-                kept = false;
+                stayed << name;
             }
         }
         for (const QString &name : touch) {
@@ -363,8 +392,13 @@ void ProgramInstaller::unpack() {
             if (!file.exists() && !file.open(QIODevice::WriteOnly))
                 qWarning("[Arcade] %s could not be made: %s", qPrintable(file.fileName()), qPrintable(file.errorString()));
         }
-        if (kept)
-            QDir(before).removeRecursively();
+        if (!stayed.isEmpty()) {
+            done(QString(), QStringLiteral("The new version is in place, but %1 could not be moved into it: the folder"
+                                           " before, with it, is kept as %2")
+                                .arg(stayed.join(QStringLiteral(", ")), before));
+            return;
+        }
+        QDir(before).removeRecursively();
         done(QString());
     }));
 }

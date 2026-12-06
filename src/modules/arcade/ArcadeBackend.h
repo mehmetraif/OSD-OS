@@ -1614,7 +1614,10 @@ private:
         // Its download asked for while another engine's was under way: it
         // starts as that one ends (startWaitingRecomp()).
         bool waiting = false;
+        // Why its download or removal failed, or what the user should know
+        // of a download that is in place (notice).
         QString message;
+        bool notice = false;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
         bool verdictsLoaded = false;
