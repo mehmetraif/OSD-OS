@@ -375,12 +375,16 @@ private slots:
 
     // A tube, whose pixels aren't square: every preset but HDMI's, whatever
     // its mode, on a screen of a tube's lines (not the HDMI screen a Pi 5
-    // falls back to); without one, a TV's modes and not a small panel's.
+    // falls back to), and HDMI's on an SD TV's mode, which a set shows 4:3;
+    // without one, a TV's modes and not a small panel's.
     void tubes() {
         QVERIFY(DisplayOutput::isTube(QStringLiteral("jamma-240p"), QSize(720, 240)));
         QVERIFY(DisplayOutput::isTube(QStringLiteral("crt-pal"), QSize(720, 576)));
         QVERIFY(!DisplayOutput::isTube(QStringLiteral("crt-ntsc"), QSize(1920, 1080)));
-        QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(720, 480)));
+        QVERIFY(DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(720, 480)));
+        QVERIFY(DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(720, 576)));
+        QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(640, 480)));
+        QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(1280, 720)));
         QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(1920, 1080)));
         QVERIFY(DisplayOutput::isTube(QString(), QSize(720, 480)));
         QVERIFY(DisplayOutput::isTube(QString(), QSize(720, 576)));
