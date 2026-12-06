@@ -1233,6 +1233,42 @@ StandInRoot {
                 verify(plain.cells[c] <= 2)
         }
 
+        // The panel paints from the drawings it has laid out, as runs of
+        // ink: one for each inputs lit on a side, whatever order they are
+        // named in, laid out once (the page blinks the line's input, going
+        // between two), its ink exactly where Art.draw() puts it. The last
+        // few are kept, the one used last first.
+        Component {
+            id: arcadePanel
+            ArcadePanel {}
+        }
+        function test_arcadePanelKeepsItsDrawings() {
+            var panel = createTemporaryObject(arcadePanel, root)
+            var one = panel.runsOf(["1"], 2)
+            verify(panel.runsOf(["1"], 2) === one)
+            verify(panel.runsOf(["1"], 1) !== one)
+            verify(panel.runsOf([], 0) === panel.runsOf([], 1))
+            verify(panel.runsOf(["coin", "1"], 1) === panel.runsOf(["1", "coin"], 1))
+            for (var shown of [[[], 1], [["1"], 2], [["start", "3"], 1]]) {
+                var art = Art.draw(shown[0], shown[1])
+                var inked = new Array(art.cells.length).fill(0)
+                var runs = panel.runsOf(shown[0], shown[1])
+                for (var i = 0; i < runs.length; i += 3) {
+                    for (var x = runs[i]; x < runs[i] + runs[i + 2]; x++)
+                        inked[runs[i + 1] * art.width + x] = 1
+                }
+                var wrong = 0
+                for (var c = 0; c < inked.length; c++) {
+                    if (inked[c] !== (art.cells[c] === 1 ? 1 : 0))
+                        wrong++
+                }
+                compare(wrong, 0, JSON.stringify(shown))
+            }
+            compare(panel.drawings.length, panel.keptDrawings)
+            compare(panel.drawings[0].key, "1:3,start")
+            compare(panel.drawings[1].key, "2:1")
+        }
+
         // Settings → Startup → Cabinet Lock (views/CabinetLock.qml): turned on without
         // unlock buttons, they are waited for first, what is held shown as it
         // changes, too many said so; once they are kept, it asks before it

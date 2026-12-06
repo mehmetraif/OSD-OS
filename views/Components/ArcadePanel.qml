@@ -40,27 +40,52 @@ Canvas {
     // press meanwhile.
     onVisibleChanged: if (visible) requestPaint()
 
-    // The ink a row at a time, each run of it in one rectangle.
+    // The drawings laid out (Art.draw()), each as its runs of ink, by what
+    // it lights and on whose side, the one used last first: the page blinks
+    // the line's input, and each of the two pictures it goes between is
+    // laid out once (every cell of the cabinet tested against its shapes),
+    // not at every blink. A few kept, as the cursor goes from line to line.
+    property var drawings: []
+    readonly property int keptDrawings: 4
+    // The ink a row at a time, each run of it [x, y, length] in cells, one
+    // after another in one list.
+    function runsOf(lit, player) {
+        var side = player === 2 ? 2 : 1
+        var key = side + ":" + (lit || []).slice().sort().join(",")
+        var kept = drawings.filter(function(d) { return d.key === key })[0]
+        if (!kept) {
+            var art = Art.draw(lit || [], side)
+            var runs = []
+            for (var y = 0; y < art.height; y++) {
+                var x = 0
+                while (x < art.width) {
+                    if (art.cells[y * art.width + x] !== 1) {
+                        ++x
+                        continue
+                    }
+                    var end = x
+                    while (end < art.width && art.cells[y * art.width + end] === 1)
+                        ++end
+                    runs.push(x, y, end - x)
+                    x = end
+                }
+            }
+            kept = { key: key, runs: runs }
+        }
+        if (drawings[0] !== kept)
+            drawings = [kept].concat(drawings.filter(function(d) { return d !== kept })).slice(0, keptDrawings)
+        return kept.runs
+    }
+
+    // Each run of ink in one rectangle.
     onPaint: {
         if (!visible)
             return
         var ctx = getContext("2d")
         ctx.reset()
-        var art = Art.draw(lit || [], player)
+        var runs = runsOf(lit, player)
         ctx.fillStyle = panel.ink
-        for (var y = 0; y < art.height; y++) {
-            var x = 0
-            while (x < art.width) {
-                if (art.cells[y * art.width + x] !== 1) {
-                    ++x
-                    continue
-                }
-                var end = x
-                while (end < art.width && art.cells[y * art.width + end] === 1)
-                    ++end
-                ctx.fillRect(x * cell, y * cell, (end - x) * cell, cell)
-                x = end
-            }
-        }
+        for (var i = 0; i < runs.length; i += 3)
+            ctx.fillRect(runs[i] * cell, runs[i + 1] * cell, runs[i + 2] * cell, cell)
     }
 }
