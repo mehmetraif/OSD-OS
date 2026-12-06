@@ -951,6 +951,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.core = libretro::corePath(m_dataRoot);
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
+        m_programs.recompVersions.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
             // (FreeBSD's and OpenBSD's), else a download's.
@@ -4542,12 +4543,25 @@ bool ArcadeBackend::announcingLan() const {
 }
 
 QString ArcadeBackend::recompVersion(const RecompEngine &engine) const {
+    const QString version = recompSourceVersion(engine);
+    return version.isEmpty() ? engine.project.version : version;
+}
+
+QString ArcadeBackend::recompSourceVersion(const RecompEngine &engine) const {
+    // Read once while where the programs are is known (programs()): for a
+    // second, or until they are looked for anew, as an installer or a
+    // removal ends or the folder is read, so an engine installed, updated or
+    // removed is read again.
     const QString &id = engine.project.id;
-    const QString version = !recompInstalled(id) ? QString()
-                            : programs().recompPackaged.contains(id)
+    if (!recompInstalled(id))
+        return QString();
+    if (const auto known = m_programs.recompVersions.constFind(id); known != m_programs.recompVersions.cend())
+        return *known;
+    const QString version = m_programs.recompPackaged.contains(id)
                                 ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
                                 : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
-    return version.isEmpty() ? engine.project.version : version;
+    m_programs.recompVersions.insert(id, version);
+    return version;
 }
 
 QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
@@ -6186,9 +6200,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
     // The package's own programs: nothing to download or remove.
     const bool packaged = programs().recompPackaged.contains(id);
     const QString folder = packaged ? recompProgramsFolder(*engine) : recompFolder(*engine);
-    const QString version = !installed ? QString()
-                          : packaged   ? recomp::packagedVersion(project, libretro::packageShareFolder())
-                                       : recomp::installedVersion(project, folder, system);
+    const QString version = recompSourceVersion(*engine);
     const qsizetype failed = std::count_if(engine->verdicts.cbegin(), engine->verdicts.cend(),
                                            [](const recomp::Verdict &v) { return !v.ok; });
 #ifdef OSDOS_MINIZIP

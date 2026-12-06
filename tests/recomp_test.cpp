@@ -1335,6 +1335,25 @@ private slots:
         QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
         QCOMPARE(leftovers(data.path()), QStringList());
 
+        // Its version read once while where its programs are holds (a
+        // second, or until they are looked for anew: a setting, a download
+        // or a removal ending), not again for every row or page that asks.
+        const QString source = mac ? folder + QStringLiteral("/CPS-2 Recomp.app/Contents/Resources/SOURCE.txt")
+                                   : folder + QStringLiteral("/SOURCE.txt");
+        const QByteArray sourceText = contents(source);
+        QVERIFY(sourceText.contains("/tree/v2.2.0"));
+        arcade.setRecompSystem(os, arch);
+        QElapsedTimer looked;
+        looked.start();
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.0"));
+        writeFile(source, "Source: https://example.invalid/cps2recomp/tree/v9.9.9\n");
+        const QString kept = arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString();
+        if (looked.elapsed() < 900)
+            QCOMPARE(kept, QStringLiteral("2.2.0"));
+        arcade.setRecompSystem(os, arch);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("9.9.9"));
+        writeFile(source, sourceText);
+
         // A folder an earlier download set aside and kept, as what of the
         // user's it held could not be moved out of it: its user folder, which
         // the folder in place hasn't, carried into the new one before the
@@ -1419,6 +1438,7 @@ private slots:
         QVERIFY(!QFileInfo::exists(folder));
         QVERIFY(!arcade.recompInstalled(kCps2));
         QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("installed")).toBool(), false);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QString());
         QVERIFY(changed.size() >= 2);
     }
 
