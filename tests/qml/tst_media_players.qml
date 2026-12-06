@@ -1339,6 +1339,57 @@ StandInRoot {
             loader.sourceComponent = undefined
         }
 
+        // The rows dimmed while the letters have the keys (Dither): its
+        // checkerboard painted as they first take them and kept from then
+        // on, shown again at every turn to the letters without being
+        // painted again; changed meanwhile (its colour), painted again as it
+        // shows.
+        function test_letterListDimsWithoutPaintingAgain() {
+            var page = openLetters(films())
+            var list = page.list
+            // The rows' (the letters' own is the other way round).
+            var dither = null
+            for (var i = 0; i < list.children.length && !dither; i++) {
+                if (list.children[i].phase !== undefined && list.children[i].stale !== undefined)
+                    dither = list.children[i]
+            }
+            verify(!dither.visible)
+            dither.color = "#ff0000"
+            var paints = 0
+            var counted = function() { paints++ }
+            dither.paint.connect(counted)
+            // Its art pixels: the first and the one diagonally on in the
+            // colour, those beside them not.
+            var checkered = function(colour) {
+                var image = grabImage(dither)
+                var px = dither.pixel
+                var is = function(x, y) { return Qt.colorEqual(image.pixel(x, y), colour) }
+                return is(0, 0) && is(px, px) && !is(px, 0) && !is(0, px)
+            }
+            keyClick(Qt.Key_Right)
+            verify(dither.visible)
+            tryVerify(function() { return !dither.stale })
+            compare(paints, 1)
+            verify(checkered("#ff0000"))
+            for (i = 0; i < 3; i++) {
+                keyClick(Qt.Key_Left)
+                verify(!dither.visible)
+                keyClick(Qt.Key_Right)
+                verify(dither.visible)
+                waitForRendering(dither)
+            }
+            wait(50)
+            compare(paints, 1)
+            verify(checkered("#ff0000"))
+            keyClick(Qt.Key_Left)
+            dither.color = "#00ff00"
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return paints === 2 && !dither.stale })
+            verify(checkered("#00ff00"))
+            dither.paint.disconnect(counted)
+            loader.sourceComponent = undefined
+        }
+
         // In Flat Panel's frame, where the rows come a page at a time, a
         // letter turns to the page its first row is on: the page's rows from
         // its top, as the frame says, not that row at the top.
