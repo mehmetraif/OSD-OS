@@ -15,7 +15,8 @@ import "Rooms.js" as Rooms
 // and the whole sways round the screen's middle as if alive. Each of ▲ ▼ ◄ ►
 // nudges it on a spring (nudge()), and a game started (launch()) swings the
 // panels out on their hinges while the orb comes to the middle and the camera
-// goes into it, its picture opening out to fill the screen, before the
+// goes in until the orb is past every edge of the screen, its picture kept
+// inside it and opening out to fill the screen only as it goes, before the
 // loading screen. Laid out in the design's units in the Arcade screen's area
 // (Screen Adjustment's), above the help line, its keys in the hint bar's
 // place, and everything but the letters drawn in Qt Quick 3D. The
@@ -98,9 +99,11 @@ Item {
 
     // A game started: the panels swing out first, slow to start and then
     // flung; the orb comes to the middle meanwhile; the camera goes in a
-    // moment later, slow at both ends, and the picture opens as it gets
-    // there; then the look fades for the loading screen, and done() is
-    // called (ArcadeScreen's play()). False while one is already starting.
+    // moment later, slow at both ends, until the orb is past every edge of
+    // the screen; its picture, inside it all the while, opens out as its
+    // glass goes past (reach), and fills the screen once it has gone; then
+    // the look fades for the loading screen, and done() is called
+    // (ArcadeScreen's play()). False while one is already starting.
     property bool launching: false
     property real launchedAt: 0
     property var launchDone: null
@@ -109,7 +112,6 @@ Item {
     readonly property real flung: Math.pow(swing, 2.2)
     readonly property real centred: smoothstep(since / 0.9)
     readonly property real dolly: smoothstep((since - 0.25) / 1.5)
-    readonly property real open: smoothstep((since - 1.15) / 0.6)
     readonly property real launchFade: clamp01((since - 2.05) / 0.4)
     function launch(done) {
         if (launching)
@@ -201,6 +203,42 @@ Item {
     readonly property int orbY: 240
     readonly property int orbR: 150
     readonly property int orbZ: 30
+    // How large the orb and its picture look from the camera, as it goes in,
+    // in half the view's heights: the orb's outline (seen), and the picture's
+    // half height, as high as the disc, the view's at most (pictureSeen()),
+    // the picture made smaller to keep it so once the camera is nearer
+    // (pictureScale). Distances in the orb's units, from its middle; the
+    // picture 2 behind it.
+    readonly property real tanHalfView: Math.tan(10 * Math.PI / 180)
+    readonly property real pictureHalf: orbR * 0.95
+    function orbSeen(away) { return orbR / Math.sqrt(Math.max(1, away * away - orbR * orbR)) / tanHalfView }
+    function pictureRaw(away) { return pictureHalf / ((away + 2) * tanHalfView) }
+    // As it looks, smoothly to the view's height and no higher.
+    function pictureSeen(away) {
+        var x = pictureRaw(away)
+        return x <= 0.8 ? x : x >= 1.2 ? 1 : x - (x - 0.8) * (x - 0.8) / 0.8
+    }
+    readonly property real restAway: camera.rest / area.s - orbZ
+    readonly property real orbAway: camera.z / area.s - orbZ
+    readonly property real pictureScale: pictureSeen(orbAway) / pictureRaw(orbAway)
+    // The view's corner from its middle, in half its heights: a 4:3 view's,
+    // whatever the screen's shape, as the stage is stretched across it.
+    readonly property real corner: 5 / 3
+    // How far the picture shows round its middle, in its half heights: the
+    // disc inside the glass's outline at rest (1), as far beyond as the
+    // outline goes as the camera comes in, so never past the glass; the
+    // whole picture from 1.9 (its corners 1.67 out, and its edge's fade).
+    function inGlass(away) { return orbSeen(away) / pictureSeen(away) }
+    readonly property real reach: Math.min(1.9, inGlass(orbAway) / inGlass(restAway))
+    readonly property real open: clamp01((reach - 1) / 0.9)
+    // The orb's outline past the view's corners: the glass gone from it.
+    readonly property real gone: clamp01((orbSeen(orbAway) - corner) / (0.15 * corner))
+    // Where the camera stops: the picture whole, and the orb's outline well
+    // past the corners.
+    readonly property real endAway: {
+        var seen = 1.1 * Math.max(1.9 * inGlass(restAway), 1.15 * corner)
+        return orbR * Math.sqrt(1 + 1 / Math.pow(seen * tanHalfView, 2))
+    }
     readonly property int infoLeft: 120
     readonly property int infoRight: 436
     readonly property int infoTop: 398
@@ -342,11 +380,11 @@ Item {
         }
         PerspectiveCamera {
             id: camera
-            // 720 units high at z = 0 at rest; in to where the orb's
-            // picture, opened out, fills the view.
+            // 720 units high at z = 0 at rest; in to where the orb is past
+            // the view's corners and its picture, opened out, fills it.
             fieldOfView: 20
             readonly property real rest: 360 / Math.tan(10 * Math.PI / 180)
-            readonly property real near: area.s * (look.orbZ + 800)
+            readonly property real near: area.s * (look.orbZ + look.endAway)
             z: rest - (rest - near) * look.dolly
             clipNear: 20
             clipFar: 8000
@@ -562,7 +600,8 @@ Item {
 
                     // The orb: the game's pictures inside, glass round it. As
                     // the game starts it comes to the middle, and its picture
-                    // opens out as the camera gets there, the glass going.
+                    // opens out inside the glass as the camera goes in, the
+                    // whole of it once the glass is past the screen's edges.
                     // Search's keys lie over it while Search is shown.
                     Node {
                         id: orb
@@ -578,10 +617,12 @@ Item {
                             // glass, which then lights only its front over it.
                             source: "#Rectangle"
                             z: -2
-                            scale: Qt.vector3d(look.orbR * 1.9 * 4 / 3 / 100, look.orbR * 1.9 / 100, 1)
+                            scale: Qt.vector3d(look.pictureHalf * 2 * 4 / 3 / 100 * look.pictureScale,
+                                               look.pictureHalf * 2 / 100 * look.pictureScale, 1)
                             materials: CustomMaterial {
                                 property color tint: look.sea
                                 property real open: look.open
+                                property real reach: look.reach
                                 property real fade: orb.opacity
                                 property TextureInput picture: TextureInput {
                                     texture: Texture { sourceItem: look.screen }
@@ -600,7 +641,7 @@ Item {
                             materials: Glass {
                                 tint: look.sea
                                 core: 0.03 * (1 - look.open)
-                                strength: 1.5 * (1 - look.open)
+                                strength: 1.5 * (1 - look.gone)
                                 power: 2.4
                                 fade: orb.opacity
                             }
