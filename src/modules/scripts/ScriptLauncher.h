@@ -121,6 +121,10 @@ private:
     static constexpr int kLeftoverGraceMs = 1000;
     static constexpr int kGroupPollMs   = 250;
     static constexpr int kGroupWarnMs   = 5000;
+    // The drain's poll once it has lasted kGroupWarnMs: by then it is a
+    // session (the game a launcher script started), maybe hours of it, and
+    // each poll lists every process in /proc on the app's thread (Linux).
+    static constexpr int kGroupSlowPollMs = 1000;
     static constexpr int kStartWatchdogMs = 5000;
 
     QString         m_handoffOwner = QStringLiteral("scripts");

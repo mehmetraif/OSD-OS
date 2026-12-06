@@ -271,7 +271,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # A video mode of a child's own through the hand-off of the screen
     # (DisplayHandoff::setMode(), ScriptEntry::mode), without a screen: who
     # may ask for one, a mode refused, and what a program is started with on
-    # its mode and without it.
+    # its mode and without it; and the screen held for what a launcher
+    # script left running, its process group polled less often once it lasts.
     osdos_cpp_test(display_handoff LIBRARIES osdos_test_launch)
 
     # Settings → System's Time Zone and Keyboard (SystemSettings): what the
