@@ -9631,6 +9631,78 @@ private slots:
                                        QStringLiteral("verifyroms") }));
     }
 
+    // Nor is a FinalBurn Neo game started beside the download of its core
+    // (or of RetroArch, on Windows), which replaces what it plays from: it
+    // is refused, saying why, and plays once the download has ended; and
+    // neither download starts while a game plays.
+    void fbneoNotBesideItsDownload() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(libretro::downloadedCore(data.path()));
+        writeFile(libretro::downloadedDat(data.path()), fixture("fbneo-arcade.dat"));
+        writeFile(data.path() + QStringLiteral("/media/Games/Arcade/sf2.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        qputenv("RA_CONFIG_COPY", (data.path() + QStringLiteral("/ra.cfg")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qunsetenv("RA_CONFIG_COPY");
+            qunsetenv("RA_SECONDS");
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        // The core's zip from a stand-in that answers only once told to.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> asked;
+        connect(&server, &QTcpServer::newConnection, &server, [&server, &asked] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &asked] {
+                socket->readAll();
+                asked = socket;
+            });
+        });
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setFbneoCoreArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/core.zip").arg(server.serverPort())));
+        refreshed(arcade);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("sf2"), QStringLiteral("fbneo") } });
+        QCOMPARE(arcade.engineOf(QStringLiteral("sf2")), QStringLiteral("fbneo"));
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+
+        arcade.downloadFbneo();
+        QVERIFY(arcade.fbneoDownloading());
+        QTRY_VERIFY_WITH_TIMEOUT(asked, 5000);
+        QVERIFY(!arcade.play(QStringLiteral("sf2")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("FinalBurn Neo is still downloading"));
+        QVERIFY(!arcade.running());
+        QTest::qWait(200);
+        QVERIFY(finished.isEmpty());
+
+        // The download ends (failing, the core as it was): the game plays,
+        // and neither download is started meanwhile.
+        asked->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        asked->disconnectFromHost();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.fbneoDownloading(), 5000);
+        asked = nullptr;
+        qputenv("RA_SECONDS", "2");
+        QVERIFY2(arcade.play(QStringLiteral("sf2")), qPrintable(arcade.lastError()));
+        QVERIFY(arcade.running());
+        QSignalSpy changed(&arcade, &ArcadeBackend::fbneoChanged);
+        arcade.downloadFbneo();
+        arcade.downloadRetroArch();
+        QVERIFY(!arcade.fbneoDownloading());
+        QVERIFY(!arcade.retroarchDownloading());
+        QVERIFY(changed.isEmpty());
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QVERIFY(!asked);
+    }
+
     // A MAME with its own files beside it runs in its folder, to find them;
     // what it writes still goes to the module's.
     void ownFolder() {

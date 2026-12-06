@@ -3924,6 +3924,17 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         m_lastError = QStringLiteral("A game is still running");
         return false;
     }
+    // Not beside RetroArch's download, which sets aside and removes the
+    // folder this RetroArch may run from, nor the core's, which replaces
+    // the core and its list, as MAME's games aren't beside MAME's (play()).
+    if (m_retroarchInstaller->running()) {
+        m_lastError = QStringLiteral("RetroArch is still downloading");
+        return false;
+    }
+    if (m_installer->running()) {
+        m_lastError = QStringLiteral("FinalBurn Neo is still downloading");
+        return false;
+    }
     const QString passwordProblem = libretro::passwordProblem(password);
     if (!passwordProblem.isEmpty()) {
         m_lastError = passwordProblem;
@@ -5371,8 +5382,9 @@ void ArcadeBackend::downloadGenres() {
 void ArcadeBackend::raiseOwnDownloads() {
     // The floor rose with an update, and OSD/OS's own downloads rise with it;
     // a program installed otherwise is the system's or the user's. Not beside
-    // a game, which may be playing in one.
-    if (m_launcher->isBusy())
+    // a game, which may be playing in one, or about to (running(): a LAN
+    // join waiting for its ports, a recomp game for its set's copy).
+    if (running())
         return;
     const auto older = [](const QString &have, const QString &want) {
         const QVersionNumber version = QVersionNumber::fromString(have.section(QLatin1Char(' '), 0, 0));
@@ -5969,10 +5981,14 @@ void ArcadeBackend::useOwnFbneo() {
 }
 
 void ArcadeBackend::downloadFbneo() {
-    if (m_installer->running())
+    // Not beside a game, which may be playing the core to be replaced.
+    if (m_installer->running() || running())
         return;
     m_fbneoMessage.clear();
-    m_installer->start(FbneoInstaller::defaultSource());
+    FbneoInstaller::Source source = FbneoInstaller::defaultSource();
+    if (!m_fbneoCoreArchive.isEmpty())
+        source.core = m_fbneoCoreArchive;
+    m_installer->start(source);
     emit fbneoChanged();
 }
 
@@ -5985,7 +6001,9 @@ int ArcadeBackend::fbneoProgress() const {
 }
 
 void ArcadeBackend::downloadRetroArch() {
-    if (m_retroarchInstaller->running())
+    // Not beside a game, which may be playing in the RetroArch to be
+    // replaced.
+    if (m_retroarchInstaller->running() || running())
         return;
     m_retroarchMessage.clear();
     m_retroarchInstaller->start(ProgramInstaller::retroarch(m_dataRoot));

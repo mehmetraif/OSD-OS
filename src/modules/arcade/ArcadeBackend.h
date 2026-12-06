@@ -704,14 +704,19 @@ public:
     // fbneoProgressChanged() as it goes, fbneoChanged() as it starts and
     // ends, and the list read again once it is in. Over a package's core it
     // is libretro's newest, chosen over it (libretro::latestChosen()).
+    // Nothing while a game plays (running()); a FinalBurn Neo game is
+    // refused while it goes on, as while RetroArch's does.
     Q_INVOKABLE void downloadFbneo();
+    // Where downloadFbneo() takes the core's zip from: libretro's build
+    // server; or a stand-in's (a test's).
+    void setFbneoCoreArchive(const QUrl &url) { m_fbneoCoreArchive = url; }
     // Back to the package's core: the newest one downloaded is deleted with
     // its list and licence, and the games read again.
     Q_INVOKABLE void useOwnFbneo();
     // Downloads RetroArch itself, libretro's build for Windows, into
     // <data>/arcade/retroarch (ProgramInstaller), over one downloaded
     // before; the same signals, and the list read again once it is in, as
-    // FinalBurn Neo's games play now.
+    // FinalBurn Neo's games play now. Nothing while a game plays.
     Q_INVOKABLE void downloadRetroArch();
     // MAME's page (Settings → Arcade → MAME): { mame (its program, "" for
     // none), downloaded (it is the one downloadMame() put there),
@@ -1599,6 +1604,7 @@ private:
     ProgramInstaller *m_retroarchInstaller = nullptr;
     ProgramInstaller *m_mameInstaller = nullptr;
     QUrl m_mameArchive;   // setMameArchive()
+    QUrl m_fbneoCoreArchive;   // setFbneoCoreArchive()
     // A recomp engine: its project, its download, a test's archive
     // (setRecompArchive()), its removal under way and why either failed;
     // its list of sets (recompCatalog()), and its check of the folder's
