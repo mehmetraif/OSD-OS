@@ -77,6 +77,12 @@ Rectangle {
     readonly property real spacing: root.sw * 0.0625 //40
     readonly property real speed: root.sw * 0.09375 //60 px a second
     readonly property bool scrolls: first.implicitWidth > window.width
+    // Under a ground laid over its view (a dialog's, the on-screen
+    // keyboard's: Main.qml's underCover()): its ticker stands still there,
+    // as hidden, and starts again as the ground goes.
+    readonly property bool covered: scrolls && visible && root.underCover(help)
+    // The ticker is going.
+    readonly property alias ticking: ticker.running
     // How far the line has moved left, in whole pixels so it stays crisp.
     property real travel: 0
 
@@ -97,7 +103,7 @@ Rectangle {
     function restart() {
         ticker.stop()
         travel = 0
-        if (scrolls && visible && shown && !handed)
+        if (scrolls && visible && shown && !handed && !covered)
             ticker.start()
     }
     // Deferred, so the text has its new width before it is measured.
@@ -109,6 +115,7 @@ Rectangle {
     onShownChanged: Qt.callLater(restart)
     onHandedChanged: Qt.callLater(restart)
     onScrollsChanged: Qt.callLater(restart)
+    onCoveredChanged: Qt.callLater(restart)
 
     Item {
         id: window

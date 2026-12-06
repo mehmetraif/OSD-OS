@@ -681,7 +681,8 @@ osdos_qml_test(bluetooth_views tst_bluetooth.qml)
 # What comes over a view, each on its own: the on-screen keyboard
 # (views/Components/OnScreenKeyboard.qml), the choice window
 # (views/Components/ChoiceOverlay.qml) and the screen saver
-# (views/Components/ScreenSaver.qml).
+# (views/Components/ScreenSaver.qml); and what moves on a page under the
+# first two (HelpLine, ScrolledText), standing still.
 osdos_qml_test(overlays_views tst_overlays.qml)
 # The window and its changes (views/Components/WindowChange.qml), against a
 # stand-in for Main.qml: when a view changes at once and when with its

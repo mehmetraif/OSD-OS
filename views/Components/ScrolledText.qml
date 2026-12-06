@@ -40,9 +40,12 @@ Item {
     // edge instead (a list's rows).
     property bool elides: true
     readonly property alias textItem: letters
-    // Not while it is hidden (a list under a keyboard or a page): a scroll
-    // going on there would redraw the window every frame.
+    // Not while it is hidden (a list under a keyboard or a page), or under a
+    // ground laid over its view (a dialog's, Main.qml's underCover()): a
+    // scroll going on there would redraw the window every frame. It starts
+    // again as the dialog closes.
     readonly property bool scrolls: on && !resting && visible && letters.implicitWidth > width
+                                    && !root.underCover(scrolled)
     // How far the text goes: to its end at the room's.
     readonly property real scrollBy: width - letters.implicitWidth
     // Where it is now, 0 at its start, and whether it is cut short.

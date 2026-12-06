@@ -567,6 +567,26 @@ StandInRoot {
             compare(page.helpValue, "Broadcast")
         }
 
+        // The help line's ticker stands still while a question is asked
+        // over the page, which hides it, and starts again from its
+        // beginning as the question closes.
+        function test_helpLineRestsUnderAQuestion() {
+            var page = open({ group: "look" })
+            moveTo(page, "Menu Layout")
+            var help = helpOf(page)
+            verify(help.scrolls)
+            tryVerify(function() { return help.ticking })
+            var question = findChild(page, "pasteConfirm")
+            question.open()
+            verify(help.covered)
+            tryVerify(function() { return !help.ticking })
+            compare(help.travel, 0)
+            keyClick(Qt.Key_Escape)
+            verify(!question.visible)
+            verify(!help.covered)
+            tryVerify(function() { return help.ticking })
+        }
+
         // The hint bar says what the keys do on the row under the cursor:
         // OPEN on a row that opens, CHANGE on a list, ON/OFF for a slider
         // that can be off, a module's ON/OFF and SETTINGS, PASTE, and on a

@@ -118,6 +118,11 @@ Rectangle {
             list.push(ground)
         covers = list
     }
+    // Whether an item is hidden under the latest of them, as Main.qml says.
+    function underCover(item) {
+        var list = covers
+        return list.length > 0 && list[list.length - 1].hides(item)
+    }
 
     // --- THE KEYS ---
     // The hints as InputManager has them for a keyboard.
