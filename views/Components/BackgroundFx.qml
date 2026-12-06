@@ -13,19 +13,19 @@ import QtQuick
 // effects rest (a video playing or loading, root.effectsRest): nothing of it
 // ever lies over a video.
 //
-// OsdGround places it, in screen coordinates: `area` is where it draws.
+// OsdGround places it, in screen coordinates: `area` is where it draws; and
+// a monitor layout's frame on its own ground (MonitorChrome), in the
+// layout's colours.
 Item {
     id: fx
 
     // Where it draws, on the screen.
     property rect area
-    // Its two colours: the ground's (OsdGround).
+    // Its two colours: the ground's (OsdGround, MonitorChrome).
     property color ink: root.primaryColor
     property color paper: root.surfaceColor
-    // Not under a layer that leaves a layout's frame round it (OsdGround).
-    property bool wanted: true
 
-    visible: wanted && root.backgroundShader !== "" && !root.effectsRest && !root.screenSaverActive
+    visible: root.backgroundShader !== "" && !root.effectsRest && !root.screenSaverActive
 
     // Made only while it shows: a shader effect without its shader would
     // draw the default one, which wants a picture this has none of.

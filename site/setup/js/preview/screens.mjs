@@ -369,10 +369,14 @@ export function camcorderGroups(rows) {
 // hint bar. ui: { index, top } (the cursor's row, the first row shown). In
 // Camcorder, the groups' icons at the left (Components/IconColumn), the rows
 // of the cursor's row's group beside them, the keys in the rows.
-export function drawMainMenu(ctx, look, assets, ui, now) {
+//
+// In a monitor layout the frame's ground (Components/MonitorChrome's) goes on
+// `frameCtx`, under the background effect the frame has on it
+// (monitorFxArea()), and the rest on `ctx`.
+export function drawMainMenu(ctx, look, assets, ui, now, frameCtx = ctx) {
     moving = false;
     if (MENU_PALETTES[look.menuLayout])
-        return drawMonitorMenu(ctx, look, ui);
+        return drawMonitorMenu(ctx, look, ui, frameCtx);
     const camcorder = look.menuLayout === "Camcorder";
     let rows = look.menu;
     const listY = SH * 0.25;
@@ -456,19 +460,48 @@ export const MENU_PALETTES = {
                     soft: "#9A9A9A", mark: "#F6CF00", bar: "#4C4C4C" },
 };
 
+// Studio Monitor's window (MonitorChrome's): the black inside and the icons
+// before it, `inset` in; the blue frame round them, `edge` thick, its
+// corners `corner` round, the inside's `insideCorner`.
+function studioWindow(look) {
+    const inset = 3 * PX, edge = 4 * PX, corner = 5 * PX, insideCorner = 4 * PX;
+    const winX = SW * 0.103125, winY = SH * 0.1625, winW = SW * 0.79375;
+    const winBottom = look.hintBar ? SH * 0.8291667 : SH * 0.8958333;
+    const stripW = SW * 0.0625;
+    const frameX = winX + inset - edge, frameY = winY + inset - edge, frameW = winW - 2 * (inset - edge);
+    const frameBottom = look.hintBar ? SH * 0.8916667 : winBottom - inset + edge;
+    const insideX = winX + inset + stripW, insideY = winY + inset;
+    const insideW = winW - 2 * inset - stripW, insideH = winBottom - winY - 2 * inset;
+    return { inset, edge, corner, insideCorner, winX, winY, winW, winBottom, stripW,
+             frameX, frameY, frameW, frameBottom, insideX, insideY, insideW, insideH };
+}
+
+// Where the background effect plays on a monitor layout's ground
+// (MonitorChrome's fxArea()): Broadcast's and Flat Panel's whole screen,
+// Studio Monitor's inside but for its top and its foot, a corner deep, so
+// that the frame's blue shows in its round corners. null in the other
+// layouts.
+export function monitorFxArea(look) {
+    if (!MENU_PALETTES[look.menuLayout])
+        return null;
+    if (look.menuLayout !== "Studio Monitor")
+        return { x: 0, y: 0, w: SW, h: SH };
+    const w = studioWindow(look);
+    return { x: w.insideX, y: w.insideY + w.insideCorner, w: w.insideW, h: w.insideH - 2 * w.insideCorner };
+}
+
 // The main menu in a monitor layout, as views/ModuleList.qml lays it out
 // with Components/MonitorChrome and MonitorRow (the main menu has no help
 // line): Studio Monitor's blue window over the ground, all of a piece,
 // Camcorder's groups in its side; Broadcast's plain blue with a gap and Settings after the
-// modules; Flat Panel's black, a page of rows at a time. The rows'
-// selection is a mark, not a box: no selector effect plays round it.
-function drawMonitorMenu(ctx, look, ui) {
+// modules; Flat Panel's black, a page of rows at a time. The frame's ground
+// goes on `frameCtx`. The selected row's line is the selector's box, the
+// whole of it: what MonitorRow keeps for the selector effect.
+function drawMonitorMenu(ctx, look, ui, frameCtx) {
     const layout = look.menuLayout, pal = MENU_PALETTES[layout];
     const studio = layout === "Studio Monitor", broadcast = layout === "Broadcast";
-    const rowH = SH * 0.0583333, inset = 3 * PX;
-    const winX = SW * 0.103125, winY = SH * 0.1625, winW = SW * 0.79375;
-    const winBottom = look.hintBar ? SH * 0.8291667 : SH * 0.8958333;
-    const stripW = SW * 0.0625;
+    const rowH = SH * 0.0583333;
+    const { inset, winX, winY, winW, winBottom, stripW } = studioWindow(look);
     const listX = studio ? winX + inset + stripW + SW * 0.009375 : broadcast ? SW * 0.125 : SW * 0.11875;
     const listY = studio ? winY + SH * 0.025 : broadcast ? SH * 0.1916667 : SH * 0.2;
     const listW = studio ? winX + winW - SW * 0.028125 - listX : broadcast ? SW * 0.75 : SW * 0.7625;
@@ -479,7 +512,7 @@ function drawMonitorMenu(ctx, look, ui) {
     const status = look.statusIcons;
     let rows = look.menu, index = ui.index, title = "OSD/OS";
     if (!studio)
-        fillRect(ctx, 0, 0, SW, SH, pal.ground);
+        fillRect(frameCtx, 0, 0, SW, SH, pal.ground);
     if (studio) {
         const groups = camcorderGroups(rows);
         const at = Math.max(0, groups.findIndex(group => group.rows.includes(rows[ui.index])));
@@ -489,16 +522,13 @@ function drawMonitorMenu(ctx, look, ui) {
         // The window, one blue shape: the frame, the title's tab down into
         // it past its corner, the icons' side and the guide's foot; its black
         // inside is laid over it (MonitorChrome's edge, corner and cover).
-        const edge = 4 * PX, corner = 5 * PX;
-        const frameX = winX + inset - edge, frameY = winY + inset - edge, frameW = winW - 2 * (inset - edge);
-        const frameBottom = look.hintBar ? SH * 0.8916667 : winBottom - inset + edge;
-        const insideX = winX + inset + stripW, insideY = winY + inset;
-        const insideW = winW - 2 * inset - stripW, insideH = winBottom - winY - 2 * inset;
-        fillRound(ctx, frameX, frameY, frameW, frameBottom - frameY, corner, pal.accent);
+        const { edge, corner, insideCorner, frameX, frameY, frameW, frameBottom, insideX, insideY, insideW, insideH }
+            = studioWindow(look);
+        fillRound(frameCtx, frameX, frameY, frameW, frameBottom - frameY, corner, pal.accent);
         const tabSize = SH * 0.0375, tabY = SH * 0.1041667;
         const tabW = Math.round((measure(ctx, tabSize, title.toUpperCase()) + SW * 0.040625) / PX) * PX;
-        fillRound(ctx, frameX, tabY, tabW, frameY - tabY + 2 * corner, corner, pal.accent);
-        fillRound(ctx, insideX, insideY, insideW, insideH, 4 * PX, pal.ground);
+        fillRound(frameCtx, frameX, tabY, tabW, frameY - tabY + 2 * corner, corner, pal.accent);
+        fillRound(frameCtx, insideX, insideY, insideW, insideH, insideCorner, pal.ground);
         drawText(ctx, title.toUpperCase(), frameX + SW * 0.0203125,
                  tabY + Math.round((winY - tabY - lineHeight(tabSize)) / 2) + PX, tabSize, pal.soft);
         // The groups' icons in the middle of the frame's side, the one shown
@@ -564,12 +594,15 @@ function drawMonitorMenu(ctx, look, ui) {
     }
     const flat = layout === "Flat Panel";
     const size = flat ? SH * 0.0458333 : SH * 0.05, gutter = flat ? SW * 0.025 : SW * 0.03125;
+    let box = null;
     clipped(ctx, listX, listY, listW, listH, () => {
         rows.forEach((row, i) => {
             const rowY = listY + i * rowH - top;
             if (rowY + rowH < listY || rowY > listY + listH || row.gap)
                 return;
             const current = i === index;
+            if (current)
+                box = { x: listX, y: rowY, w: listW, h: rowH };
             if (flat && current)
                 fillRect(ctx, listX, rowY, listW, rowH, pal.bar);
             if (current && !flat) {
@@ -589,7 +622,7 @@ function drawMonitorMenu(ctx, look, ui) {
         if (top + listH < rows.length * rowH - 1)
             drawIcon(ctx, "down", listX + (listW - iconWidth("down")) / 2, listY + listH + gap, pal.ink);
     }
-    return null;
+    return box;
 }
 
 // The main menu's rows shown with the cursor on `index`, from `top` as it was

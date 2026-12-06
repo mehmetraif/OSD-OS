@@ -58,7 +58,8 @@ Settings can overrule either: Screen Effect or Background Effect set to a name r
 | `time` | `float` | Seconds. It counts with `"animate": true`, and otherwise only while a background effect, `noise` or a moving text effect runs. It starts over at 3600 |
 | `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette` | `float` | The theme's screen numbers, 0 to 1, 0 for one left out |
 | `rainbow`, `shimmer`, `flicker`, `inkGlow` | `float` | The text effect's numbers, Settings' or the theme's (`inkGlow` is the text's `glow`), 0 for none |
-| `ink`, `paper` | `vec4` | The scheme's colour (`primary`) and its background (`surface`). With OSD Background: Off, the lighter of the two and black |
+| `ink`, `paper` | `vec4` | The scheme's colour (`primary`) and its background (`surface`). With OSD Background: Off, the lighter of the two and black. In a monitor Menu Layout's frame, the layout's text and ground |
+| `frameInk`, `framePaper` | `vec4` | A second two colours the text effects play in: Studio Monitor's frame, its lettering on its blue. Elsewhere the same as `ink` and `paper` |
 
 - **The numbers are yours to use**, or to give meanings of their own.
 - **It runs** whenever the theme's screen effect has a shader, even with every number 0, where there is a GPU and the effects aren't resting.

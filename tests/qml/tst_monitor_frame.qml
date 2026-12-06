@@ -288,6 +288,15 @@ StandInRoot {
             return null
         }
 
+        // Where a child is among its parent's, in the order they are drawn.
+        function indexIn(parent, child) {
+            for (var i = 0; i < parent.children.length; i++) {
+                if (parent.children[i] === child)
+                    return i
+            }
+            return -1
+        }
+
         function layouts() {
             return monitorLayouts.map(function(layout) { return { tag: layout, layout: layout } })
         }
@@ -565,6 +574,78 @@ StandInRoot {
             verify(!guide.visible)
             fuzzyCompare(body.y + body.height - (inside.y + inside.height), edge, 0.01)
             root.chrome.icons = []
+        }
+
+        // The theme's effects in the frame as in every layout: the
+        // background effect on the layout's ground, in its colours (all of
+        // the screen, or Studio Monitor's inside clear of its round
+        // corners), and under a question asked in the frame; the selector
+        // effect round the selected line, the tree's cursor and a
+        // question's answer.
+        function test_effectsInTheFrame_data() { return layouts() }
+        function test_effectsInTheFrame(data) {
+            var page = open(menuPage, data.layout)
+            var chrome = root.chrome
+            var fx = find(chrome, function(item) { return item.objectName === "frameFx" })
+            verify(fx !== null)
+            verify(Qt.colorEqual(fx.ink, root.menuPalette.ink))
+            verify(Qt.colorEqual(fx.paper, root.menuPalette.ground))
+            if (data.layout === "Studio Monitor") {
+                var inside = find(chrome, function(item) { return item.objectName === "frameInside" })
+                compare(fx.area, Qt.rect(chrome.cover.x, chrome.cover.y + chrome.coverCorner,
+                                         chrome.cover.width, chrome.cover.height - 2 * chrome.coverCorner))
+                verify(chrome.coverCorner > 0)
+                // Over the black inside, drawn after it.
+                verify(indexIn(chrome, fx) > indexIn(chrome, inside))
+            } else {
+                compare(fx.area, chrome.screen)
+                // Over the ground, the frame's first part.
+                verify(indexIn(chrome, fx) > 0)
+                verify(Qt.colorEqual(chrome.children[0].color, root.menuPalette.ground))
+            }
+            compare(Qt.rect(fx.x, fx.y, fx.width, fx.height), fx.area)
+            verify(!fx.visible, "none while the effects rest, or with no background effect")
+
+            // The selected line is the selector, and it follows the cursor.
+            var row = find(page.list, function(item) { return item.label === "Row 1" && item.handed !== undefined })
+            verify(row !== null && row.handed)
+            verify(root.selector !== null)
+            var at = root.selector.mapToItem(row, 0, 0)
+            compare(at.x, 0)
+            compare(at.y, 0)
+            compare(root.selector.width, row.width)
+            compare(root.selector.height, row.height)
+            keyClick(Qt.Key_Down)
+            var second = find(page.list, function(item) { return item.label === "Row 2" && item.handed !== undefined })
+            compare(root.selector.mapToItem(second, 0, 0).y, 0)
+
+            // A question: its answer is the selector, and the frame's effect
+            // goes on over what it covers.
+            page.question.open()
+            wait(0)
+            var prompt = find(page.question, function(item) { return item.choices !== undefined && item.paned !== undefined })
+            var ground = find(prompt, function(item) { return item.frameRole === "layer" })
+            verify(ground !== null && ground.paned)
+            var asked = find(ground, function(item) { return item.area !== undefined && item.paned !== undefined })
+            verify(asked !== null)
+            compare(asked.area, chrome.fxArea(chrome.cover))
+            verify(Qt.colorEqual(asked.ink, root.menuPalette.ink))
+            verify(Qt.colorEqual(asked.paper, root.menuPalette.ground))
+            verify(root.selector !== null)
+            var within = false
+            for (var p = root.selector; p; p = p.parent)
+                within = within || p === page.question
+            verify(within, "the answer, not the line under the question")
+            keyClick(Qt.Key_Escape)
+            verify(!page.question.visible)
+
+            // A tree's cursor.
+            var tree = open(treePage, data.layout)
+            verify(root.selector !== null)
+            var inTree = false
+            for (var q = root.selector; q; q = q.parent)
+                inTree = inTree || q === tree.tree
+            verify(inTree, "the tree's cursor")
         }
 
         // A layer over the whole screen takes the view out of the frame

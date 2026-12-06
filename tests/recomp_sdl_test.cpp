@@ -4,6 +4,7 @@
 // SDL_VIDEO_DRIVER=kmsdrm; nothing on a desktop (Wayland or X11), without the
 // library, with a folder in its place or a comma in its path; a user's own
 // variable left out; the app's own environment by default. Off Linux, nothing.
+// And on a Pi, Vulkan's loader limited to the board's own driver.
 #include "util/RecompSdl.h"
 
 #include <QDir>
@@ -131,6 +132,45 @@ private slots:
         QCOMPARE(recompsdl::consoleEnvironment(folder), Entries());
         qunsetenv("WAYLAND_DISPLAY");
         QCOMPARE(recompsdl::consoleEnvironment(folder).size(), 2);
+    }
+
+    // A Pi's Vulkan loader limited to its own driver: every manifest of it
+    // by its path, a name an earlier folder has only from there, joined by
+    // ':' under both of the loader's names; other drivers' left out.
+    // Nothing without one, or with a user's own list of drivers.
+    void vulkanDriver_only() {
+        const QString first = m_dir.filePath(QStringLiteral("etc/vulkan/icd.d"));
+        const QString second = m_dir.filePath(QStringLiteral("share/vulkan/icd.d"));
+        QVERIFY(QDir().mkpath(first) && QDir().mkpath(second));
+        const auto manifest = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write("{}") == 2;
+        };
+        QVERIFY(manifest(second + QStringLiteral("/broadcom_icd.aarch64.json")));
+        QVERIFY(manifest(second + QStringLiteral("/broadcom_icd.armv7l.json")));
+        QVERIFY(manifest(second + QStringLiteral("/lvp_icd.aarch64.json")));
+        QVERIFY(manifest(second + QStringLiteral("/radeon_icd.aarch64.json")));
+        QVERIFY(manifest(first + QStringLiteral("/broadcom_icd.aarch64.json")));
+        const QString list = first + QStringLiteral("/broadcom_icd.aarch64.json:")
+                             + second + QStringLiteral("/broadcom_icd.armv7l.json");
+        const Entries expected { { QStringLiteral("VK_DRIVER_FILES"), list },
+                                 { QStringLiteral("VK_ICD_FILENAMES"), list } };
+        const QStringList folders { first, m_dir.filePath(QStringLiteral("none")), second };
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"), folders, console()), expected);
+        // None of it there, or none asked for: nothing.
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QStringLiteral("panfrost"), folders, console()), Entries());
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QString(), folders, console()), Entries());
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"), {}, console()), Entries());
+        // The user's own drivers, under either name.
+        QProcessEnvironment own = console();
+        own.insert(QStringLiteral("VK_DRIVER_FILES"), QStringLiteral("/home/pi/my_icd.json"));
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"), folders, own), Entries());
+        QProcessEnvironment older = console();
+        older.insert(QStringLiteral("VK_ICD_FILENAMES"), QStringLiteral("/home/pi/my_icd.json"));
+        QCOMPARE(recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"), folders, older), Entries());
+        // The loader's own folders, /etc's first.
+        QCOMPARE(recompsdl::vulkanDriverFolders().value(0), QStringLiteral("/etc/vulkan/icd.d"));
+        QVERIFY(recompsdl::vulkanDriverFolders().contains(QStringLiteral("/usr/share/vulkan/icd.d")));
     }
 #else
     // Off Linux: nothing, whatever there is.

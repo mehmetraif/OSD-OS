@@ -5,7 +5,7 @@ import Components
 // shared components they are made of read of it as root.*, each as Main.qml
 // has it on a 640×480 screen in the Standard layout with Settings'
 // defaults, but white on black, with nothing moving (the effects rest) and
-// no selector effect. A test declares one with `id: root`, which the views
+// no selector effect drawn. A test declares one with `id: root`, which the views
 // it loads find as they find Main.qml's root, sets in it what it has
 // otherwise (another layout, colours of its own) and adds its own
 // stand-ins beside it. The window's changes (WindowChange) are Main.qml's
@@ -99,9 +99,17 @@ Rectangle {
     property var backgroundEffect: ({})
     property string backgroundShader: ""
     property bool screenSaverActive: false
-    // No selector effect: the boxes that show are not kept.
-    property var selector: null
-    function selectorShown(box, shown) {}
+    // No selector effect, but the lines it would play round are kept, the
+    // latest last, as Main.qml keeps them (no ground laid over a view
+    // counted here): the latest is the selector.
+    property var selectors: []
+    readonly property var selector: selectors.length > 0 ? selectors[selectors.length - 1] : null
+    function selectorShown(box, shown) {
+        var list = selectors.filter(function(b) { return b !== box })
+        if (shown)
+            list.push(box)
+        selectors = list
+    }
     // The grounds laid over a view, the latest last.
     property var covers: []
     function coverShown(ground, shown) {

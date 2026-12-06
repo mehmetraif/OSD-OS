@@ -29,6 +29,11 @@ layout(std140, binding = 0) uniform buf {
     float inkGlow;    // a halo of the ink round it
     vec4 ink;         // the colour scheme's colour
     vec4 paper;       // its background
+    // Two more the text's effects play in, where the menus are drawn in more
+    // than two: Studio Monitor's frame, its lettering on its blue. Elsewhere
+    // the same as ink and paper.
+    vec4 frameInk;
+    vec4 framePaper;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -57,12 +62,55 @@ vec3 hue(float h)
     return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 }
 
-// How much of the ink a colour is, from 0 (the paper) to 1: the menus are drawn
-// in those two and what lies between them, a letter's soft edge.
-float inkOf(vec3 c)
+// How much of the ink `i` a colour is, from 0 (the paper `p`) to 1: the
+// menus are drawn in those two and what lies between them, a letter's soft
+// edge.
+float inkOf(vec3 c, vec3 i, vec3 p)
 {
-    vec3 axis = ink.rgb - paper.rgb;
-    return clamp(dot(c - paper.rgb, axis) / max(dot(axis, axis), 0.0001), 0.0, 1.0);
+    vec3 axis = i - p;
+    return clamp(dot(c - p, axis) / max(dot(axis, axis), 0.0001), 0.0, 1.0);
+}
+
+// What the text's effects make of `color`, drawn in the ink `i` on the paper
+// `p`; `drawn` says how much of it is in those two, 0 for what is in others
+// (a picture of its own, a flame, a spark), which is left as it is.
+vec3 inked(vec2 uv, vec2 art, vec3 color, vec3 i, vec3 p, out float drawn)
+{
+    float t = inkOf(color, i, p);
+    vec3 onLine = p + (i - p) * t;
+    drawn = 1.0 - smoothstep(0.06, 0.2, length(color - onLine));
+    vec3 newInk = i;
+    if (rainbow > 0.0) {
+        // On art pixels, slanting across the screen and moving.
+        vec2 cell = floor(uv / art);
+        vec3 bow = hue(fract(cell.x * 0.006 + cell.y * 0.003 - time * 0.15));
+        newInk = mix(newInk, mix(bow, vec3(1.0), 0.15), rainbow);
+    }
+    if (shimmer > 0.0) {
+        // Every three and a half seconds a glint sweeps across, slanted.
+        float at = fract(time / 3.5) * 1.8 - 0.4;
+        float d = uv.x + uv.y * 0.35 - at;
+        newInk = mix(newInk, vec3(1.0), (1.0 - smoothstep(0.0, 0.06, abs(d))) * shimmer * 0.85);
+    }
+    if (flicker > 0.0) {
+        // Dips now and then, a buzz all the time.
+        float f = grain(vec2(floor(time * 12.0), 7.31));
+        float dip = f > 0.9 ? 1.0 : (f > 0.82 ? 0.5 : 0.0);
+        float level = 1.0 - flicker * (0.75 * dip + 0.06 * (0.5 + 0.5 * sin(time * 45.0)));
+        newInk = mix(p, newInk, level);
+    }
+    float tGlow = t;
+    if (inkGlow > 0.0) {
+        // The ink round about, a pixel and a half away: where there is more
+        // of it than here, its light spills over.
+        vec2 g = art * 1.5;
+        float around = (inkOf(texture(source, uv + vec2(g.x, 0.0)).rgb, i, p)
+                      + inkOf(texture(source, uv - vec2(g.x, 0.0)).rgb, i, p)
+                      + inkOf(texture(source, uv + vec2(0.0, g.y)).rgb, i, p)
+                      + inkOf(texture(source, uv - vec2(0.0, g.y)).rgb, i, p)) * 0.25;
+        tGlow = max(t, t + (around - t) * inkGlow * 0.8);
+    }
+    return p + (newInk - p) * tGlow;
 }
 
 void main()
@@ -84,43 +132,19 @@ void main()
         color.b = texture(source, uv + vec2(d, 0.0)).b;
     }
     if (rainbow > 0.0 || shimmer > 0.0 || flicker > 0.0 || inkGlow > 0.0) {
-        // Only what is drawn in the two colours: a picture of another's, a
-        // flame, a spark, is left as it is.
-        float t = inkOf(color);
-        vec3 onLine = paper.rgb + (ink.rgb - paper.rgb) * t;
-        float drawn = 1.0 - smoothstep(0.06, 0.2, length(color - onLine));
-        vec3 newInk = ink.rgb;
-        if (rainbow > 0.0) {
-            // On art pixels, slanting across the screen and moving.
-            vec2 cell = floor(uv / art);
-            vec3 bow = hue(fract(cell.x * 0.006 + cell.y * 0.003 - time * 0.15));
-            newInk = mix(newInk, mix(bow, vec3(1.0), 0.15), rainbow);
+        // Only what is drawn in the two colours, or in the frame's two where
+        // a colour is more theirs.
+        float drawn;
+        vec3 inkedColor = inked(uv, art, color, ink.rgb, paper.rgb, drawn);
+        if (frameInk != ink || framePaper != paper) {
+            float frameDrawn;
+            vec3 frameColor = inked(uv, art, color, frameInk.rgb, framePaper.rgb, frameDrawn);
+            if (frameDrawn > drawn) {
+                inkedColor = frameColor;
+                drawn = frameDrawn;
+            }
         }
-        if (shimmer > 0.0) {
-            // Every three and a half seconds a glint sweeps across, slanted.
-            float at = fract(time / 3.5) * 1.8 - 0.4;
-            float d = uv.x + uv.y * 0.35 - at;
-            newInk = mix(newInk, vec3(1.0), (1.0 - smoothstep(0.0, 0.06, abs(d))) * shimmer * 0.85);
-        }
-        if (flicker > 0.0) {
-            // Dips now and then, a buzz all the time.
-            float f = grain(vec2(floor(time * 12.0), 7.31));
-            float dip = f > 0.9 ? 1.0 : (f > 0.82 ? 0.5 : 0.0);
-            float level = 1.0 - flicker * (0.75 * dip + 0.06 * (0.5 + 0.5 * sin(time * 45.0)));
-            newInk = mix(paper.rgb, newInk, level);
-        }
-        float tGlow = t;
-        if (inkGlow > 0.0) {
-            // The ink round about, a pixel and a half away: where there is more
-            // of it than here, its light spills over.
-            vec2 g = art * 1.5;
-            float around = (inkOf(texture(source, uv + vec2(g.x, 0.0)).rgb)
-                          + inkOf(texture(source, uv - vec2(g.x, 0.0)).rgb)
-                          + inkOf(texture(source, uv + vec2(0.0, g.y)).rgb)
-                          + inkOf(texture(source, uv - vec2(0.0, g.y)).rgb)) * 0.25;
-            tGlow = max(t, t + (around - t) * inkGlow * 0.8);
-        }
-        color = mix(color, paper.rgb + (newInk - paper.rgb) * tGlow, drawn);
+        color = mix(color, inkedColor, drawn);
     }
 
     if (glow > 0.0) {

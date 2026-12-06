@@ -76,6 +76,18 @@ Item {
                                             : Math.min(valueClip.implicitWidth,
                                                        Math.max(0, room - labelText.width - 2 * pad))
 
+    // The selected line, for the selector effect to play round (Settings →
+    // Look → Effects → Selector Effect), as a SelectionBox is in the other
+    // layouts: the whole line, the cursor's room with it.
+    Item {
+        id: selector
+        anchors.fill: parent
+        readonly property bool showing: line.selected && visible && width > 0 && height > 0
+        onShowingChanged: root.selectorShown(selector, showing)
+        Component.onCompleted: if (showing) root.selectorShown(selector, true)
+        Component.onDestruction: root.selectorShown(selector, false)
+    }
+
     // Flat Panel's bar under the selected line.
     Rectangle {
         anchors.fill: parent

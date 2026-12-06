@@ -1351,8 +1351,8 @@ void ArcadeBackend::lookAtNames() {
         return;
     m_looking = true;
     const QString folder = m_gamesFolder;
-    QtConcurrent::run(&ArcadeBackend::namesOf, folder, m_home, libretro::datPath(m_dataRoot))
-        .then(this, [this, folder](const QByteArray &names) {
+    whenDone(QtConcurrent::run(&ArcadeBackend::namesOf, folder, m_home, libretro::datPath(m_dataRoot)),
+             [this, folder](const QByteArray &names) {
         m_looking = false;
         // Another MAME, RetroArch or core (an update, a drop-in), or one
         // gone, knows or plays the sets differently.
@@ -3048,7 +3048,8 @@ std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, con
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
+        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across,
+                               m_screenSize.height());
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),
@@ -3684,8 +3685,8 @@ bool ArcadeBackend::playRecomp(const QString &name, const RecompEngine &engine, 
     m_preparing = QStringLiteral("Unpacking the set for %1, the first time only").arg(project.name);
     emit runningChanged();
     emit preparingChanged();
-    QtConcurrent::run([game, name, setPath, copyPath] { return recomp::makeCopy(game, name, setPath, copyPath); })
-        .then(this, [this, copyPath](const QString &why) {
+    whenDone(QtConcurrent::run([game, name, setPath, copyPath] { return recomp::makeCopy(game, name, setPath, copyPath); }),
+             [this, copyPath](const QString &why) {
             m_preparing.clear();
             emit preparingChanged();
             // The loading screen drawn again without its line before the
@@ -3783,8 +3784,14 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     figures.screens = 1;
     const bool standing = figures.rotate % 180 != 0 && turn && turn->isEmpty();
     const int pictureLines = standing ? game->width : game->height;
+    // On a Linux console with no display server, OSD/OS's own SDL 3 with
+    // KMS/DRM (recompsdl::consoleEnvironment(), below); on a Pi's, what its
+    // programs can't do there left out (the row's "piConsole").
+    const QList<QPair<QString, QString>> console = recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    const bool pi = m_board == board::Family::Pi4 || m_board == board::Family::Pi5;
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
-                              + QStringList{ QStringLiteral("--fullscreen") };
+                              + QStringList{ QStringLiteral("--fullscreen") }
+                              + (pi && !console.isEmpty() ? project.piConsole : QStringList());
     // (one --features of them all: Spelunkomp's programs read the last alone)
     const QStringList args = recomp::joinFeatures(
         start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
@@ -3808,7 +3815,21 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // SDL_VIDEO_DRIVER=kmsdrm); nothing on a desktop or elsewhere, where
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
-    entry.environment << recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    entry.environment << console;
+    if (!console.isEmpty()) {
+        // There, the mode the screen is on kept, whatever the game's SDL
+        // would choose (osdos_keepmode.so, as for Game's Own Mode): its
+        // Vulkan surface takes the first of the connector's modes that fits
+        // the window, which may be another rate or size than the menus'
+        // (59.94 Hz's 720x480 for 60 Hz's), and a screen whose mode changes
+        // goes black while it locks on, as the game starts and again as the
+        // menus come back.
+        if (const QString keep = keepModeLibrary(); !keep.isEmpty())
+            entry.environment << qMakePair(QStringLiteral("LD_PRELOAD"), keep);
+        // On a Pi, Vulkan's loader opening only the board's own driver.
+        if (pi)
+            entry.environment << recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"));
+    }
     // Without a sound card that can play now, the game in silence, as MAME
     // is given -sound none and RetroArch no sound: SDL's dummy driver,
     // rather than its programs' SDL left to open a card that can't play.
@@ -6367,7 +6388,7 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
     const bool sameFormats = std::exchange(engine.verdictsFormats, formats) == formats;
     engine.checking = true;
     emit recompChanged();
-    QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
+    whenDone(QtConcurrent::run([catalog, sets, load, before = sameFormats ? engine.verdicts : QHash<QString, recomp::Verdict>(),
                        file = recompCheckFile(engine), formats, reads = recompReads(formats)]() {
         QHash<QString, recomp::Verdict> kept = load ? readRecompVerdicts(file, catalog.version, reads) : before;
         QHash<QString, recomp::Verdict> verdicts;
@@ -6389,7 +6410,7 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
                 qWarning("[Arcade] %s could not be written", qPrintable(file));
         }
         return verdicts;
-    }).then(this, [this, id](const QHash<QString, recomp::Verdict> &verdicts) {
+    }), [this, id](const QHash<QString, recomp::Verdict> &verdicts) {
         RecompEngine *engine = recompOf(id);
         engine->checking = false;
         // Taken away meanwhile: nothing of it holds.

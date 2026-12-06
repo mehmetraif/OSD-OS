@@ -16,8 +16,8 @@ import { fileURLToPath } from "node:url";
 import { fromQt, fromQt3D, uniformsOf } from "../../site/setup/js/preview/glsl.mjs";
 import { lookOf, ARCADE } from "../../site/setup/js/preview/look.mjs";
 import { SelectorFx } from "../../site/setup/js/preview/selector.mjs";
-import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu }
-    from "../../site/setup/js/preview/screens.mjs";
+import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu,
+         monitorFxArea, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
 import { MATERIALS, SHADER_FILES, tube, slab, chamfered, bar, node, point, IDENTITY, linear }
     from "../../site/setup/js/preview/orb.mjs";
 
@@ -33,7 +33,7 @@ const SET = {
     background: ["size", "origin", "time", "ink", "paper"],
     transition: ["progress", "resolution", "px", "corner", "ink", "from", "to"],
     effects: ["resolution", "px", "time", "scanlines", "curvature", "glow", "bleed", "noise", "vignette",
-              "rainbow", "shimmer", "flicker", "inkGlow", "ink", "paper", "source"],
+              "rainbow", "shimmer", "flicker", "inkGlow", "ink", "paper", "frameInk", "framePaper", "source"],
 };
 
 test("each of the app's shaders, made WebGL's, takes what the preview sets it", () => {
@@ -197,7 +197,9 @@ test("the main menu in Menu Layout's Camcorder: its groups, as the app makes the
 
 // Menu Layout's monitor layouts: their colours as Main.qml's menuPalette has
 // them, and the main menu drawn in each, its rows' labels as the app writes
-// them (Broadcast's "..." and its Settings row, Flat Panel's mixed case).
+// them (Broadcast's "..." and its Settings row, Flat Panel's mixed case); the
+// frame's ground apart, under the background effect it has on it, and the
+// selected row's line the selector's box, as in the app.
 test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the rows as the app draws them", () => {
     const main = readFileSync(join(root, "Main.qml"), "utf8");
     const block = main.slice(main.indexOf("readonly property var menuPalette"), main.indexOf("})[menuLayout]"));
@@ -219,14 +221,34 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
             fillRect() { fills.add(this.fillStyle); },
             fillText(s) { texts.push(s); },
         };
-        assert.equal(drawMainMenu(ctx, look, { logo: () => null, skin: () => null }, { index: 0, top: 0, since: 0 }, 0), null);
+        const box = drawMainMenu(ctx, look, { logo: () => null, skin: () => null }, { index: 0, top: 0, since: 0 }, 0);
+        assert.ok(box && box.w > 0 && box.h === SH * 0.0583333, `${layout}: the selected line is the selector's box`);
         assert.ok(fills.has(MENU_PALETTES[layout].ground), layout);
+        // The frame's ground on its own, and none of it with the rest.
+        const frameFills = new Set(), ownFills = new Set();
+        const frameCtx = { ...ctx, fillRect() { frameFills.add(this.fillStyle); } };
+        const ownCtx = { ...ctx, fillRect() { ownFills.add(this.fillStyle); }, fillText() {} };
+        drawMainMenu(ownCtx, look, { logo: () => null, skin: () => null }, { index: 0, top: 0, since: 0 }, 0, frameCtx);
+        assert.ok(frameFills.has(MENU_PALETTES[layout].ground), `${layout}: the frame's ground apart`);
+        assert.ok(!ownFills.has(MENU_PALETTES[layout].ground), `${layout}: no ground over the effect`);
+        // The effect's area: the whole screen, or Studio Monitor's inside
+        // clear of its round corners.
+        const area = monitorFxArea(look);
+        if (layout === "Studio Monitor") {
+            assert.ok(area.x > 0 && area.y > SH * 0.1625 && area.y + area.h < SH * 0.8958333, `${layout}: ${JSON.stringify(area)}`);
+            assert.ok(box.x >= area.x && box.x + box.w <= area.x + area.w, layout);
+        } else {
+            assert.deepEqual(area, { x: 0, y: 0, w: SW, h: SH });
+        }
         // Studio Monitor opens on the first row's group, TV / Movie's.
         const rows = { "Studio Monitor": ["TV / MOVIE", "YOUTUBE"], "Broadcast": ["ARCADE...", "YOUTUBE...", "SETTINGS..."],
                        "Flat Panel": ["Arcade", "YouTube"] }[layout];
         for (const row of rows)
             assert.ok(texts.includes(row), `${layout}: ${row} in ${texts}`);
     }
+    // No frame, and no area of its own, in the two-colour layouts.
+    for (const layout of ["Standard", "Camcorder"])
+        assert.equal(monitorFxArea(lookOf(looks, settings({ menu_layout: layout }, modules))), null);
 });
 
 test("each selector effect, drawn the same from the same start, round the box", () => {

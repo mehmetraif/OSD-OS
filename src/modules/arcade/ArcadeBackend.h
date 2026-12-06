@@ -1505,6 +1505,21 @@ public:
     // the app started or pasted), added once the games have been read.
     void afterReadTakeSetupFavorites();
 private:
+    // What work off the app's thread found, handed to `then` on the app's
+    // thread while the backend lives. Not QFuture::then(this, …): on Qt 6.4
+    // a continuation whose object has gone by the time the work ends stops
+    // at an assertion (a check of the games still going as the backend is
+    // destroyed). The watcher is the backend's, and goes with it; the work
+    // ends on its own, keeping nothing of the backend's.
+    template<typename T, typename F>
+    void whenDone(QFuture<T> future, F then) {
+        auto *watcher = new QFutureWatcher<T>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [watcher, then]() mutable {
+            watcher->deleteLater();
+            then(watcher->result());
+        });
+        watcher->setFuture(std::move(future));
+    }
     // catver.ini into <data>/arcade, for the games' genres, and the folder
     // read again with it; once at a time, and an hour after one that failed.
     void downloadGenres();

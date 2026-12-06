@@ -37,4 +37,37 @@ QList<QPair<QString, QString>> consoleEnvironment(const QString &libraryFolder,
     return entries;
 }
 
+QStringList vulkanDriverFolders() {
+    return { QStringLiteral("/etc/vulkan/icd.d"), QStringLiteral("/usr/local/share/vulkan/icd.d"),
+             QStringLiteral("/usr/share/vulkan/icd.d") };
+}
+
+QList<QPair<QString, QString>> vulkanDriverEnvironment(const QString &stem, const QStringList &folders,
+                                                       const QProcessEnvironment &environment)
+{
+    QList<QPair<QString, QString>> entries;
+    if (stem.isEmpty() || !environment.value(QStringLiteral("VK_DRIVER_FILES")).isEmpty()
+        || !environment.value(QStringLiteral("VK_ICD_FILENAMES")).isEmpty())
+        return entries;
+    QStringList names;
+    QStringList files;
+    for (const QString &folder : folders) {
+        const QFileInfoList found = QDir(folder).entryInfoList({ stem + QStringLiteral("_icd*.json") },
+                                                               QDir::Files | QDir::Readable, QDir::Name);
+        for (const QFileInfo &manifest : found) {
+            // (a ':' in the path would split it)
+            if (names.contains(manifest.fileName()) || manifest.absoluteFilePath().contains(QLatin1Char(':')))
+                continue;
+            names << manifest.fileName();
+            files << manifest.absoluteFilePath();
+        }
+    }
+    if (files.isEmpty())
+        return entries;
+    const QString list = files.join(QLatin1Char(':'));
+    entries << qMakePair(QStringLiteral("VK_DRIVER_FILES"), list)
+            << qMakePair(QStringLiteral("VK_ICD_FILENAMES"), list);
+    return entries;
+}
+
 } // namespace recompsdl

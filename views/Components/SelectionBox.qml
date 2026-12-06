@@ -13,9 +13,10 @@ import QtQuick
 // In a monitor layout's frame (Settings → Look → Menu Layout) it is the
 // layout's cursor instead, as MonitorRow draws a row's: Studio Monitor's
 // yellow square and Broadcast's filled one before the line, Flat Panel's
-// grey bar under it; no skin, and nothing for the selector effect to play
-// round. What is written on it is in `ink`: the background colour on the
-// bar, the layout's text colour beside a mark or on Flat Panel's bar.
+// grey bar under it; no skin, and the selector effect playing round the
+// line as in every layout. What is written on it is in `ink`: the
+// background colour on the bar, the layout's text colour beside a mark or
+// on Flat Panel's bar.
 //
 //     SelectionBox { id: cursor; anchors.fill: label; visible: current }
 //     Text { id: label; color: current ? cursor.ink : root.primaryColor }
@@ -53,7 +54,7 @@ Item {
         antialiasing: false
     }
 
-    readonly property bool showing: visible && width > 0 && height > 0 && !monitor
+    readonly property bool showing: visible && width > 0 && height > 0
     onShowingChanged: root.selectorShown(box, showing)
     Component.onCompleted: if (showing) root.selectorShown(box, true)
     Component.onDestruction: root.selectorShown(box, false)

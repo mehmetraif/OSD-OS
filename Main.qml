@@ -349,8 +349,9 @@ Window {
     property var selectors: []
     // The grounds alone, the latest last: what frameCovered reads. Not the
     // boxes with them: a box comes and goes with the frame's ink itself (in
-    // a monitor layout's ink a line has no SelectionBox to show), so a list
-    // the boxes are in, read to say whether the frame is covered, would be
+    // a monitor layout's ink a MenuRow's line is a MonitorRow, which keeps
+    // its own selected line in its SelectionBox's place), so a list the
+    // boxes are in, read to say whether the frame is covered, would be
     // changed by its own answer (a binding loop, as Qt 6.8 says).
     property var covers: []
     function selectorShown(box, shown) { listShown(box, shown, false) }
@@ -498,6 +499,12 @@ Window {
     readonly property string schemePaper: osdOff ? "#000000" : scheme.surface
     property string primaryColor:   monitorInk ? menuPalette.ink : schemeInk
     property string surfaceColor:   monitorInk ? menuPalette.ground : schemePaper
+    // The text effect's second two colours (Settings → Look → Effects →
+    // Text Effect, shaders/effects.frag): Studio Monitor's frame, its
+    // lettering on its blue, so that its tab, its icons and its key guide
+    // take the effect as the rows do. Elsewhere the two again.
+    readonly property string frameInk: monitorInk && studioLayout ? menuPalette.soft : primaryColor
+    readonly property string framePaper: monitorInk && studioLayout ? menuPalette.accent : surfaceColor
     // A selected cell's box and what is written in it, where a view draws
     // its own (the letters beside a library's list): the two colours the
     // other way round, or in a monitor layout's frame its mark with the
@@ -1342,6 +1349,8 @@ Window {
             property real inkGlow: root.textEffect.glow || 0
             property color ink: root.primaryColor
             property color paper: root.surfaceColor
+            property color frameInk: root.frameInk
+            property color framePaper: root.framePaper
             onStatusChanged: {
                 if (status !== ShaderEffect.Error)
                     return
@@ -1395,10 +1404,11 @@ Window {
             // The selector's effect (Settings → Look → Effects → Selector Effect, or the
             // theme's): the rainbow runs down from under the selected line,
             // behind the lines below it (in front, in a dialog, whose ground
-            // would hide it); the rest play in front of everything.
+            // would hide it), over a monitor layout's frame, whose ground
+            // would hide it too; the rest play in front of everything.
             SelectorFx {
                 anchors.fill: parent
-                z: -0.5
+                z: root.monitorInk ? -0.1 : -0.5
                 target: root.selector
                 effect: root.selectorEffect === "Rainbow" && !root.selectorInLayer ? "Rainbow" : ""
                 ink: root.primaryColor

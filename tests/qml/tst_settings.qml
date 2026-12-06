@@ -2936,6 +2936,38 @@ StandInRoot {
             wait(2500)
             compare(title.x, 0)
         }
+
+        // Settings' first screen: the version whole beside the title, the
+        // address in the room left before the status icons, scrolling
+        // through it when it is longer, still where it fits.
+        function test_versionWholeNoteScrolls() {
+            var address = "fd12:3456:789a:1::10 • 5 GHz • fd12:3456:789a:1::11"
+            var bar = createTemporaryObject(appBar, root, { title: "Settings", subtitle: "v0.0.123", note: address })
+            var version = findText(bar, "v0.0.123")
+            verify(version !== null)
+            verify(version.visible)
+            compare(version.width, version.implicitWidth)
+            verify(!version.truncated)
+            var note = findText(bar, address)
+            verify(note !== null)
+            // Its line, in the room it scrolls through (a ScrolledText's).
+            note = note.textItem
+            var clip = note.parent
+            verify(clip.visible)
+            verify(note.implicitWidth > clip.width)
+            verify(clip.width > 0)
+            // Right of the version, inside the bar.
+            verify(clip.mapToItem(bar, 0, 0).x >= version.mapToItem(bar, version.width, 0).x)
+            verify(clip.mapToItem(bar, clip.width, 0).x <= bar.width)
+            compare(note.x, 0)
+            tryVerify(function() { return note.x < -1 }, 5000, "the address scrolls")
+            // One that fits stands still, whole.
+            bar.note = "10.0.0.2"
+            var fits = findText(bar, "10.0.0.2").textItem
+            compare(fits.parent.width, fits.implicitWidth)
+            wait(2000)
+            compare(fits.x, 0)
+        }
     }
 
     // Every symbol PixelIcon has, side by side on a ground of a colour no

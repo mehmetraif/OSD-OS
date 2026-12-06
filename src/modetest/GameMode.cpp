@@ -115,6 +115,19 @@ void lineParams(int width, double lineRate, const MonitorRange &range, ModeLine 
     mode->htotal = width + front + sync + back;
 }
 
+// The picture `share` of the time lineParams() gave it, as many pixels
+// across, each `share` of one before: the time it gives up added to the
+// porches either side, half to each, the sync as long as it was, and the line
+// as long as it was, so many more of the shorter pixels.
+void narrow(double share, ModeLine *mode) {
+    const int width = mode->hdisplay;
+    const double front = mode->hsyncStart - width + width * (1 - share) / 2;
+    const double sync = mode->hsyncEnd - mode->hsyncStart;
+    mode->hsyncStart = width + std::max(roundNear(front / share), 1);
+    mode->hsyncEnd = mode->hsyncStart + std::max(roundNear(sync / share), 1);
+    mode->htotal = roundNear(mode->htotal / share);
+}
+
 } // namespace
 
 bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::string *why) {
@@ -179,7 +192,8 @@ bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::strin
     return true;
 }
 
-bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why) {
+bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why,
+             double share) {
     char text[200];
     if (width < 64 || width > 4096)
         return fail(why, "a picture is 64 to 4096 pixels across");
@@ -217,6 +231,8 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
         return fail(why, text);
     }
     lineParams(width, lineRate, range, &out);
+    if (share >= 0.5 && share < 1)
+        narrow(share, &out);
     // In whole hertz, cut as Switchres cuts it.
     out.clockMHz = double(uint64_t(out.htotal * lineRate)) / 1000000.0;
 
@@ -237,6 +253,14 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
     out.name = text;
     *mode = out;
     return true;
+}
+
+int setUpLines(int screenLines, const MonitorRange &range) {
+    return screenLines > range.progressiveLinesMax ? screenLines / 2 : screenLines;
+}
+
+double shareOfLine(int lines, int setUpFor) {
+    return lines > 0 && lines < setUpFor ? std::max(0.5, double(lines) / setUpFor) : 1.0;
 }
 
 } // namespace modetest

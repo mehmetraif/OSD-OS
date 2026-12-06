@@ -22,6 +22,7 @@
         "board": ["--features", "display_turn=1"]
       },
       "crt": ["--features", "crt_output=2"],
+      "piConsole": ["--features", "-display_shader"],
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]

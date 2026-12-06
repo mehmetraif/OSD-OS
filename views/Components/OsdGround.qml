@@ -24,13 +24,15 @@ import QtQuick
 // line in front of it only (Main.qml's root.selector).
 //
 // A monitor layout's frame (Settings → Look → Menu Layout, Main.qml's
-// root.chrome) has its own ground, over this one, and this one stays in the
-// colour scheme's two colours under it. A layer that takes the whole screen
+// root.chrome) has its own ground, over this one, with the background
+// effect on it in the layout's colours, and this one stays in the colour
+// scheme's two colours under it. A layer that takes the whole screen
 // over a view in that frame takes it out of the frame while it is up (the
 // on-screen keyboard, an info screen): the frame's colours rest, and this is
 // its ground as in every layout. One laid `inLayout` is asked in the frame
 // instead (PromptScreen): it covers what the view shows, in the layout's
-// ground colour, and leaves the frame round it.
+// ground colour with the frame's effect going on over it, and leaves the
+// frame round it.
 //
 //     OsdGround { anchors.fill: parent }
 Item {
@@ -156,15 +158,17 @@ Item {
     // The background effect: in the window, inside its frame (the skin's
     // border, or the line's art pixel), or over the whole screen without
     // one; or, for a theme's along the foot ("area": "foot"), from the
-    // screen's foot up through the window.
+    // screen's foot up through the window. In a monitor layout's frame, the
+    // frame's over what is covered, in the layout's colours.
     BackgroundFx {
-        wanted: !ground.paned
-        ink: ground.ink
-        paper: ground.paper
+        readonly property bool paned: ground.paned && root.menuPalette !== null
+        ink: paned ? root.menuPalette.ink : ground.ink
+        paper: paned ? root.menuPalette.ground : ground.paper
         readonly property rect win: ground.windowed ? root.osdWindow : ground.wholeArea
         readonly property var border: ground.windowed && ground.framed
                                       ? (skinnedFrame.shown ? root.skin.window.border : [1, 1, 1, 1]) : [0, 0, 0, 0]
-        area: root.backgroundEffect.area === "foot"
+        area: paned ? root.chrome.fxArea(root.chrome.cover)
+              : root.backgroundEffect.area === "foot"
               ? Qt.rect(win.x, win.y, win.width, ground.wholeArea.y + ground.wholeArea.height - win.y)
               : Qt.rect(win.x + border[0] * root.px, win.y + border[1] * root.px,
                         win.width - (border[0] + border[2]) * root.px,

@@ -123,6 +123,16 @@ struct Project {
     // columns as though they were square, a sixth as wide as its letters
     // should be on 1920 of them.
     QStringList crt;
+    // The arguments that leave out what its programs can't do on a
+    // Raspberry Pi's console, where they draw through OSD/OS's SDL 3 on
+    // KMS/DRM (the row's "piConsole"): CPS-2 Recomp's "--features
+    // -display_shader", its Display page's Shader off whatever its settings
+    // say. A shader needs OpenGL 3.3, which a Pi's Mesa doesn't give; chosen
+    // in its menu, its program gave up the shader and then found no way to
+    // draw in the window it made again, and the game didn't start again
+    // until the setting was put back by hand ("SDL window: Couldn't find
+    // matching render driver").
+    QStringList piConsole;
     // Where its programs read which gamepad input does what (the row's
     // "pad"): the file in the game's folder ("settings.ini", recomp-common's
     // [gamepad1] lp = x), and its programs' names for Button 1 to 8, Coin

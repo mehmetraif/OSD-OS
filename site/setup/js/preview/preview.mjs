@@ -14,7 +14,7 @@ import { lookOf, rgbOf, bytesOf, ARCADE, SCREEN_KNOBS, TEXT_KNOBS } from "./look
 import { el } from "../dom.mjs";
 import { Assets } from "./assets.mjs";
 import { SelectorFx, FRAME } from "./selector.mjs";
-import { SW, SH, PX, drawGround, drawMainMenu, mainMenuTop, drawArcade, ARCADE_FILTERS, arcadeFilter, arcadeLayout,
+import { SW, SH, PX, drawGround, drawMainMenu, monitorFxArea, MENU_PALETTES, mainMenuTop, drawArcade, ARCADE_FILTERS, arcadeFilter, arcadeLayout,
          arcadeSelectedRow, screenMoves, KEY_ROWS, lastKeyOf, columnOf } from "./screens.mjs";
 import { Renderer } from "./renderer.mjs";
 import { OrbLook } from "./orb.mjs";
@@ -97,6 +97,9 @@ export class Preview {
         this.held = false;
 
         this.groundCanvas = el("canvas", { width: SW, height: SH });
+        // A monitor layout's frame's ground, under its own background effect
+        // and over the screen's.
+        this.frameCanvas = el("canvas", { width: SW, height: SH });
         this.contentCanvas = el("canvas", { width: SW, height: SH });
         this.assets = new Assets(base, () => this.redraw());
         // Everything with the deck's letters once they are in.
@@ -175,13 +178,12 @@ export class Preview {
         this.tabs.arcade.hidden = !arcadeScreen;
         this.main.index = Math.min(this.main.index, Math.max(0, this.look.menu.length - 1));
         this.main.top = mainMenuTop(this.look, this.main.index, this.main.top);
-        // As Main.qml has its two: the rainbow behind the view in the scheme's
-        // colour, the rest in front, over the box in its background's.
+        // As Main.qml has its two: the rainbow behind the view, the rest in
+        // front.
         const { back, front } = this.selectors;
         back.setEffect(this.look.selector === "Rainbow" ? "Rainbow" : "");
         front.setEffect(this.look.selector !== "Rainbow" ? this.look.selector : "");
-        back.ink = front.ink = bytesOf(this.look.primary);
-        front.paper = bytesOf(this.look.surface);
+        this.colourSelectors();
         const theme = this.looks.themes[settings.app.osd_theme];
         this.caption.textContent = `${theme ? theme.name : "No theme, OSD/OS's own look"}, live at 640×480`
             + (this.flat ? " without its effects: this browser has no WebGL 2" : " with OSD/OS's own effects")
@@ -193,6 +195,26 @@ export class Preview {
     redraw() {
         this.dirty = true;
         this.wake();
+    }
+
+    // The two colours the menus are drawn in (Main.qml's primaryColor and
+    // surfaceColor): the scheme's, or in a monitor layout's frame, which
+    // the main menu is in, the layout's text and ground; and the text
+    // effect's second two (frameInk, framePaper), Studio Monitor's
+    // lettering on its blue there, else the same two again.
+    menuColours() {
+        const look = this.look;
+        const pal = this.screen === "main" ? MENU_PALETTES[look.menuLayout] : null;
+        const ink = pal ? pal.ink : look.primary, paper = pal ? pal.ground : look.surface;
+        const studio = pal && look.menuLayout === "Studio Monitor";
+        return { ink, paper, frameInk: studio ? pal.soft : ink, framePaper: studio ? pal.accent : paper };
+    }
+    // The selectors' colours, the menus': the box's colour, and its
+    // background's for what passes over the box.
+    colourSelectors() {
+        const { ink, paper } = this.menuColours();
+        this.selectors.back.ink = this.selectors.front.ink = bytesOf(ink);
+        this.selectors.front.paper = bytesOf(paper);
     }
 
     // Held still, or let go: drawn once more either way.
@@ -212,6 +234,8 @@ export class Preview {
     show(screen) {
         this.screen = screen;
         this.change = null;
+        if (this.look)
+            this.colourSelectors();
         if (screen === "arcade")
             this.openArcade();
         this.markTabs();
@@ -515,9 +539,12 @@ export class Preview {
         if (redrawn) {
             const ctx = this.contentCanvas.getContext("2d");
             ctx.clearRect(0, 0, SW, SH);
+            const frameCtx = this.frameCanvas.getContext("2d");
+            frameCtx.clearRect(0, 0, SW, SH);
             this.drawnGoing = going;
-            const box = this.screen === "main" ? drawMainMenu(ctx, look, this.assets, this.main, now)
+            const box = this.screen === "main" ? drawMainMenu(ctx, look, this.assets, this.main, now, frameCtx)
                                                : drawArcade(ctx, look, this.assets, this.arcade, now, going);
+            this.frameArea = this.screen === "main" ? monitorFxArea(look) : null;
             this.screenMoving = screenMoves();
             this.box = box ? { x: box.x / PX, y: box.y / PX, w: box.w / PX, h: box.h / PX } : null;
         }
@@ -525,33 +552,50 @@ export class Preview {
         if (this.flat) {
             this.flat.clearRect(0, 0, SW, SH);
             this.flat.drawImage(this.groundCanvas, 0, 0);
+            this.flat.drawImage(this.frameCanvas, 0, 0);
             this.flat.drawImage(this.contentCanvas, 0, 0);
             return;
         }
         const r = this.renderer;
         const T = r.targets;
-        const ink = [...rgbOf(look.primary), 1], paper = [...rgbOf(look.surface), 1];
+        // The scheme's two, the screen's own ground's, and the two the menus
+        // are drawn in (the layout's in a monitor layout's frame).
+        const schemeInk = [...rgbOf(look.primary), 1], schemePaper = [...rgbOf(look.surface), 1];
+        const colours = this.menuColours();
+        const ink = [...rgbOf(colours.ink), 1], paper = [...rgbOf(colours.paper), 1];
+        const frameInk = [...rgbOf(colours.frameInk), 1], framePaper = [...rgbOf(colours.framePaper), 1];
         if (fresh)
             r.upload("ground", this.groundCanvas, SW, SH, r.gl.NEAREST);
         const content = redrawn ? r.upload("content", this.contentCanvas, SW, SH, r.gl.NEAREST) : r.textures.content;
+        const frame = !this.frameArea ? null
+                    : redrawn ? r.upload("frame", this.frameCanvas, SW, SH, r.gl.NEAREST) : r.textures.frame;
 
         // The window's face: its ground, the background effect over it in art
-        // pixels, the Orb look's scene, the rainbow behind the view, the view,
-        // the other selectors.
+        // pixels (and a monitor layout's frame's ground with its own), the Orb
+        // look's scene, the rainbow behind the view, the view, the other
+        // selectors.
         r.bindTarget(T.face);
         r.clear([0, 0, 0, 0]);
         r.copy(r.textures.ground, T.face);
         const bg = look.background && r.shader(look.background);
-        if (bg) {
-            const area = this.area;
+        // The background effect in `area` of the face, in two colours, drawn
+        // through `target` (T's by its name), at its art pixels.
+        const background = (name, area, fxInk, fxPaper) => {
             const cols = Math.ceil(area.w / PX), rows = Math.ceil(area.h / PX);
-            if (!T.bg || T.bg.width !== cols || T.bg.height !== rows)
-                T.bg = r.target(cols, rows, r.gl.NEAREST);
-            r.bindTarget(T.bg);
+            if (!T[name] || T[name].width !== cols || T[name].height !== rows)
+                T[name] = r.target(cols, rows, r.gl.NEAREST);
+            r.bindTarget(T[name]);
             r.clear([0, 0, 0, 0]);
-            r.draw(bg, T.bg, { blend: false, uniforms: { size: [cols, rows], origin: [Math.round(area.x / PX), Math.round(area.y / PX)],
-                                                          time: this.fxTime, ink, paper } });
-            r.copy(T.bg.texture, T.face, [area.x, area.y, cols * PX, rows * PX]);
+            r.draw(bg, T[name], { blend: false, uniforms: { size: [cols, rows], origin: [Math.round(area.x / PX), Math.round(area.y / PX)],
+                                                             time: this.fxTime, ink: fxInk, paper: fxPaper } });
+            r.copy(T[name].texture, T.face, [area.x, area.y, cols * PX, rows * PX]);
+        };
+        if (bg)
+            background("bg", this.area, schemeInk, schemePaper);
+        if (frame) {
+            r.copy(frame, T.face);
+            if (bg)
+                background("frameBg", this.frameArea, ink, paper);
         }
         if (scene)
             r.copy(orb.render(look, this.arcade, now), T.face, null, { opacity: orb.opacity(now) });
@@ -601,7 +645,7 @@ export class Preview {
             r.draw(effects, null, { blend: false, textures: { source: T.screen.texture }, uniforms: {
                 resolution: [SW, SH], px: PX, time: this.fxTime, ...look.screen,
                 rainbow: look.text.rainbow, shimmer: look.text.shimmer, flicker: look.text.flicker,
-                inkGlow: look.text.glow, ink, paper } });
+                inkGlow: look.text.glow, ink, paper, frameInk, framePaper } });
         } else {
             r.draw(r.blit, null, { blend: false, textures: { source: T.screen.texture } });
         }

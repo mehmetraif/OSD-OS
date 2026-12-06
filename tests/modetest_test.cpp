@@ -9,6 +9,7 @@
 
 #include <QtTest>
 
+#include <cmath>
 #include <vector>
 
 using namespace modetest;
@@ -269,6 +270,64 @@ private slots:
         // And none at all for a range that was never read.
         QVERIFY(!modeFor(1920, 224, 60.0, MonitorRange(), &mode, &why));
         QCOMPARE(QString::fromStdString(mode.name), QStringLiteral("untouched"));
+    }
+
+    // A picture narrowed to a share of its line (a game of fewer lines than
+    // the monitor's height is set up for): as many pixels across, so much
+    // less of the line's time within a pixel, its middle as far from the
+    // sync and the sync as long as they were, the line rate and the refresh
+    // rate the same; a share of 1, or one outside a half to 1, nothing
+    // changed.
+    void aNarrowerPictureKeepsItsPlace() {
+        MonitorRange range;
+        std::string why;
+        QVERIFY(parseMonitorRange(kArcade15, &range, &why));
+        int checked = 0;
+        for (int width : { 296, 320, 1920 }) {
+            for (int lines : { 192, 224, 240, 256 }) {
+                for (double refresh : { 54.0, 57.55, 59.185606, 59.637405, 60.0 }) {
+                    ModeLine whole;
+                    if (!modeFor(width, lines, refresh, range, &whole, &why))
+                        continue;
+                    for (double share : { 0.5, 0.667, 0.8, 0.9333, 0.99 }) {
+                        ModeLine narrow;
+                        QVERIFY2(modeFor(width, lines, refresh, range, &narrow, &why, share), why.c_str());
+                        const QByteArray name = QByteArray::fromStdString(narrow.name) + ' ' + QByteArray::number(share);
+                        QCOMPARE(narrow.name, whole.name);
+                        QCOMPARE(narrow.hdisplay, whole.hdisplay);
+                        QVERIFY2(narrow.htotal > whole.htotal || share > 0.99, name.constData());
+                        QCOMPARE(narrow.vdisplay, whole.vdisplay);
+                        QCOMPARE(narrow.vsyncStart, whole.vsyncStart);
+                        QCOMPARE(narrow.vsyncEnd, whole.vsyncEnd);
+                        QCOMPARE(narrow.vtotal, whole.vtotal);
+                        QVERIFY2(qAbs(narrow.lineRateHz() - whole.lineRateHz()) < 0.01, name.constData());
+                        QVERIFY2(qAbs(narrow.refreshHz() - whole.refreshHz()) < 0.0001, name.constData());
+                        QVERIFY2(narrow.hdisplay < narrow.hsyncStart && narrow.hsyncStart < narrow.hsyncEnd
+                                 && narrow.hsyncEnd < narrow.htotal, name.constData());
+                        // (in microseconds)
+                        const double was = 1 / whole.clockMHz, pixel = 1 / narrow.clockMHz;
+                        QVERIFY2(qAbs(narrow.hdisplay * pixel - share * whole.hdisplay * was) < pixel, name.constData());
+                        QVERIFY2(qAbs((narrow.hsyncEnd - narrow.hsyncStart) * pixel - (whole.hsyncEnd - whole.hsyncStart) * was)
+                                     < pixel, name.constData());
+                        const auto middle = [](const ModeLine &m, double each) {
+                            return (m.htotal - m.hsyncStart + m.hdisplay / 2.0) * each;
+                        };
+                        QVERIFY2(qAbs(middle(narrow, pixel) - middle(whole, was)) < pixel, name.constData());
+                        // A screen on a JAMMA preset may be given it.
+                        QVERIFY2(safeFor(narrow, 15660.0, &why), why.c_str());
+                        checked++;
+                    }
+                    for (double share : { 1.0, 1.2, 0.49, 0.0, -1.0, std::nan("") }) {
+                        ModeLine same;
+                        QVERIFY2(modeFor(width, lines, refresh, range, &same, &why, share), why.c_str());
+                        QCOMPARE(modetest::describe(same), modetest::describe(whole));
+                        QCOMPARE(same.htotal, whole.htotal);
+                        QCOMPARE(same.hsyncStart, whole.hsyncStart);
+                    }
+                }
+            }
+        }
+        QVERIFY(checked > 200);
     }
 
     // Every mode modeFor() makes for an arcade monitor, over all its lines

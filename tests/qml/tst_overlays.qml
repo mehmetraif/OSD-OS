@@ -676,8 +676,9 @@ StandInRoot {
         // and the NEW rows) costs no answer: with three playlists all five
         // answers are in the window, and no ▼; a longer list scrolls with
         // ▲ ▼, never more than five answers whole in the window and nothing
-        // of another cut at its edges, the cursor's always among them. In
-        // every Menu Layout.
+        // of another cut at its edges, the cursor's always among them,
+        // down and back up past the line (a game's options). In every Menu
+        // Layout.
         function test_dividerCostsNoAnswer_data() {
             return [{ tag: "Standard", layout: "Standard", framed: false },
                     { tag: "Camcorder", layout: "Camcorder", framed: true },
@@ -766,6 +767,27 @@ StandInRoot {
             compare(shown().whole, ["Six", "Seven", "Eight", "New Online Playlist", "New Offline Playlist"])
             verify(!shown().cut)
             keyClick(Qt.Key_Escape)
+
+            // A game's options: those that start it first, the line under
+            // them, the rest; from the foot back up, past the line.
+            var game = [{ label: "Play", action: "play", starts: true },
+                        { label: "Host Online Game", action: "host", starts: true },
+                        { divider: true, label: "", action: "" }]
+            var rest = ["Game Details", "Add to Favorites", "Play at Startup", "Vertical Games",
+                        "Difficulty", "Engine", "Host Password"]
+            overlay.choices = game.concat(rest.map(function(n) { return { label: n, action: n } }))
+            overlay.open()
+            keyClick(Qt.Key_Up)
+            compare(overlay.choiceIndex, 9)
+            for (var up = 0; up < 9; up++) {
+                var seen = shown()
+                verify(!seen.cut, "a line cut at " + overlay.choiceIndex)
+                verify(seen.whole.indexOf(overlay.choices[overlay.choiceIndex].label) >= 0,
+                       overlay.choices[overlay.choiceIndex].label + " in " + seen.whole.join(", "))
+                keyClick(Qt.Key_Up)
+            }
+            compare(overlay.choiceIndex, 9)
+            keyClick(Qt.Key_Escape)
         }
     }
 
@@ -810,14 +832,20 @@ StandInRoot {
             compare(root.viewKeys, 1)
         }
 
-        // The logo is a tenth of the screen's width, the size of the one
-        // over a paused video.
-        function test_theLogoIsATenthAcross() {
+        // The logo is the channel logo, as tall as it stands in a corner of
+        // a video and as the one over a paused video is: 7% of the screen's
+        // height, in its own shape.
+        function test_theLogoIsTheChannelLogo() {
             root.saverUp = true
             var logo = findChild(saver, "bounceLogo")
             verify(logo !== null)
-            verify(Math.abs(logo.sourceSize.width - root.sw * 0.1) <= 1,
-                   "the logo's width: " + logo.sourceSize.width + " of " + root.sw)
+            verify(String(logo.source).endsWith("/assets/images/logo-bug.svg"), String(logo.source))
+            tryCompare(logo, "status", Image.Ready)
+            verify(Math.abs(logo.height - saver.height * 0.07) <= 1,
+                   "the logo's height: " + logo.height + " of " + saver.height)
+            // The artwork's shape, 275.82 by 129.114.
+            verify(Math.abs(logo.width / logo.height - 275.82 / 129.114) < 0.05,
+                   logo.width + " by " + logo.height)
         }
 
         // Its speed goes by time, not by the frames drawn: at its slowest an

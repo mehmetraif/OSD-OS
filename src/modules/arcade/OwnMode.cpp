@@ -7,7 +7,7 @@ int squareColumns(int lines, double glass) {
     return 8 * qRound(lines * glass / 8);
 }
 
-OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across) {
+OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, int across, int screenLines) {
     OwnMode out;
     modetest::MonitorRange range;
     std::string why;
@@ -39,14 +39,21 @@ OwnMode ownModeFor(const Machine &machine, const QString &monitor, bool turned, 
         out.why = QStringLiteral("it has %1 screens").arg(machine.screens);
         return out;
     }
+    // A game of fewer lines than the monitor's height is set up for fills so
+    // much less of the height, and its picture as much less of the width.
+    const int setUpFor = modetest::setUpLines(screenLines, range);
+    const double share = modetest::shareOfLine(machine.height, setUpFor);
     modetest::ModeLine mode;
-    if (!modetest::modeFor(across, machine.height, machine.refresh, range, &mode, &why)) {
+    if (!modetest::modeFor(across, machine.height, machine.refresh, range, &mode, &why, share)) {
         out.why = QString::fromStdString(why);
         return out;
     }
     out.mode = mode;
     out.why = QStringLiteral("its %1x%2 at %3 Hz").arg(machine.width).arg(machine.height)
                   .arg(machine.refresh, 0, 'f', 6);
+    if (share < 1)
+        out.why += QStringLiteral(", %1 of the %2 lines the screen is set up for, as much narrower")
+                       .arg(machine.height).arg(setUpFor);
     return out;
 }
 
