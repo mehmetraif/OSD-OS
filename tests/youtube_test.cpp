@@ -362,6 +362,55 @@ private slots:
         QCOMPARE(ready.size(), 3);
     }
 
+    // MORE on a search, against a stand-in yt-dlp whose matches move down
+    // one place after the first page, as YouTube's order does between two
+    // searches: the video the page before ended on, given again, is listed
+    // once, and the page counts whole for whether there are more. A page
+    // short of a whole one is the last: no MORE after it.
+    void searchMoreListsEachVideoOnce() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        QFile script(data.path() + QStringLiteral("/bin/yt-dlp"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\n"
+                     "while [ $# -gt 0 ]; do [ \"$1\" = -I ] && range=$2; shift; done\n"
+                     "first=${range%%:*}; last=${range##*:}\n"
+                     "i=$first; end=$last\n"
+                     "if [ $first -gt 1 ]; then i=$((first - 1)); end=$((last - 1)); fi\n"
+                     "if [ $first -gt 40 ]; then end=$((first + 3)); fi\n"
+                     "while [ $i -le $end ]; do printf '{\"id\":\"v%s\",\"title\":\"V %s\"}\\n' $i $i; i=$((i + 1)); done\n");
+        script.close();
+        QVERIFY(script.setPermissions(script.permissions() | QFileDevice::ExeOwner));
+
+        const auto ids = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList()) {
+                const QString id = entry.toMap().value(QStringLiteral("videoId")).toString();
+                out << (id.isEmpty() ? entry.toMap().value(QStringLiteral("name")).toString() : id);
+            }
+            return out;
+        };
+        const auto videos = [](int from, int to) {
+            QStringList out;
+            for (int i = from; i <= to; ++i)
+                out << QStringLiteral("v%1").arg(i);
+            return out;
+        };
+        const QString cats = QStringLiteral("search/cats");
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        QVERIFY(!youtube.listing(cats).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("More…"));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 44));
+    }
+
     // Where a web player's title opens, against a stand-in for TMDB and
     // Wikidata: the service's page for the id Wikidata gives, but its
     // search for the title's name when that id isn't of the plain form a
