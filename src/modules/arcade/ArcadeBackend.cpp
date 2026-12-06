@@ -3784,8 +3784,14 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     figures.screens = 1;
     const bool standing = figures.rotate % 180 != 0 && turn && turn->isEmpty();
     const int pictureLines = standing ? game->width : game->height;
+    // On a Linux console with no display server, OSD/OS's own SDL 3 with
+    // KMS/DRM (recompsdl::consoleEnvironment(), below); on a Pi's, what its
+    // programs can't do there left out (the row's "piConsole").
+    const QList<QPair<QString, QString>> console = recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
+    const bool pi = m_board == board::Family::Pi4 || m_board == board::Family::Pi5;
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
-                              + QStringList{ QStringLiteral("--fullscreen") };
+                              + QStringList{ QStringLiteral("--fullscreen") }
+                              + (pi && !console.isEmpty() ? project.piConsole : QStringList());
     // (one --features of them all: Spelunkomp's programs read the last alone)
     const QStringList args = recomp::joinFeatures(
         start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
@@ -3809,7 +3815,6 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // SDL_VIDEO_DRIVER=kmsdrm); nothing on a desktop or elsewhere, where
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
-    const QList<QPair<QString, QString>> console = recompsdl::consoleEnvironment(libretro::packageLibraryFolder());
     entry.environment << console;
     if (!console.isEmpty()) {
         // There, the mode the screen is on kept, whatever the game's SDL
@@ -3822,7 +3827,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
         if (const QString keep = keepModeLibrary(); !keep.isEmpty())
             entry.environment << qMakePair(QStringLiteral("LD_PRELOAD"), keep);
         // On a Pi, Vulkan's loader opening only the board's own driver.
-        if (m_board == board::Family::Pi4 || m_board == board::Family::Pi5)
+        if (pi)
             entry.environment << recompsdl::vulkanDriverEnvironment(QStringLiteral("broadcom"));
     }
     // Without a sound card that can play now, the game in silence, as MAME

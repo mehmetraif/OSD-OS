@@ -213,6 +213,7 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.turnHalf = stringsOf(turn.value(QLatin1String("half")));
         p.fit = stringsOf(o.value(QLatin1String("fit")));
         p.crt = stringsOf(o.value(QLatin1String("crt")));
+        p.piConsole = stringsOf(o.value(QLatin1String("piConsole")));
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
