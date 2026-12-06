@@ -411,10 +411,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME modetest_tool_game COMMAND modetest_tool --game 224@59.185606 --game 384x224@59.637405 --modelines)
     set_tests_properties(modetest_tool_game PROPERTIES
         PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 39.132041 1920 1998 2182 2495 224 236 239 265 -hsync -vsync.*\n\"384x224_59.64\" 7.796875 384 400 437 499 224 234 237 262 -hsync -vsync")
-    # (on a monitor set up for 240 lines, a 224-line game's picture narrower; a 240-line one's whole)
-    add_test(NAME modetest_tool_game_narrower COMMAND modetest_tool --screen-lines 240 --game 224@59.185606 --game 240@57.55 --modelines)
-    set_tests_properties(modetest_tool_game_narrower PROPERTIES
-        PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 41.923826 1920 2072 2269 2673 224 236 239 265 -hsync -vsync.*\n\"1920x240_57.55\" 39.024424 1920 1998 2181 2493 240 247 250 272 -hsync -vsync")
+    # (each --game's picture shaped like the mode the screen is on, --like: a 224-line game's narrower
+    # on the 1920 across JAMMA mode, a 240-line one's that mode's line; on the 720 across one, whose
+    # picture takes more of its line, wider)
+    add_test(NAME modetest_tool_game_shaped COMMAND modetest_tool
+        --like "39.087360 1920 2000 2184 2496 240 242 245 261 -hsync -vsync" --game 224@59.185606 --game 240@60 --modelines)
+    set_tests_properties(modetest_tool_game_shaped PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 41.939510 1920 2074 2271 2674 224 236 239 265 -hsync -vsync.*\n\"1920x240_60.00\" 39.087360 1920 2001 2184 2496 240 242 245 261 -hsync -vsync")
+    add_test(NAME modetest_tool_game_shaped_720 COMMAND modetest_tool
+        --like "13.5 720 736 798 858 240 244 247 262 -hsync -vsync" --game 224@59.185606 --modelines)
+    set_tests_properties(modetest_tool_game_shaped_720 PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 38.441936 1920 2030 2211 2451 224 236 239 265 -hsync -vsync")
     add_test(NAME modetest_tool_game_refused COMMAND modetest_tool --game 480@60 --modelines)
     set_tests_properties(modetest_tool_game_refused PROPERTIES
         PASS_REGULAR_EXPRESSION "no mode for the game 480@60: its 480 lines are outside the monitor's 192 to 288")

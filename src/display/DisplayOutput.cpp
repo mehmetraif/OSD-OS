@@ -272,10 +272,12 @@ void DisplayOutput::dismissNotice() {
 bool DisplayOutput::isTube(const QString &preset, const QSize &size) {
     if (size.isEmpty() || size.height() > 576)
         return false;
+    // An SD TV's mode, a Pi's composite out's or an SD set's on HDMI
+    // (720x480, 720x576): 4:3 on the glass, whatever the output.
+    const bool sd = size.width() == 720 && (size.height() == 480 || size.height() == 576);
     if (!preset.isEmpty())
-        return preset != QLatin1String("hdmi");
-    return (size.height() <= 288 && size.width() >= 2 * size.height())
-        || (size.width() == 720 && (size.height() == 480 || size.height() == 576));
+        return preset != QLatin1String("hdmi") || sd;
+    return (size.height() <= 288 && size.width() >= 2 * size.height()) || sd;
 }
 
 QString DisplayOutput::monitorOf(const QString &preset) {

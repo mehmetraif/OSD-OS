@@ -8,6 +8,7 @@
 #include "modules/arcade/LanRooms.h"
 #include "modules/arcade/Libretro.h"
 #include "modules/arcade/ProgramInstaller.h"
+#include "modules/arcade/Recomp.h"
 #include "modules/arcade/RecordFile.h"
 #include "modules/arcade/Mame.h"
 #include "modules/arcade/OwnMode.h"
@@ -1200,6 +1201,18 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("On"));
         arcade.onSettingChanged(module, QStringLiteral("screen_shape"), QStringLiteral("16:9"));
         QVERIFY(args("pacman").endsWith(QStringLiteral(" -aspect 16:9 -nounevenstretch -unevenstretchx")));
+        // 4:3 on HD's frame, which HDMI sends any set as 16:9 (one of the
+        // old shape shows it between bars): the frame's own, square pixels.
+        // On a monitor's 4:3 mode, 4:3.
+        arcade.onSettingChanged(module, QStringLiteral("screen_shape"), QStringLiteral("4:3"));
+        line = args("pacman");
+        QVERIFY2(!line.contains(QStringLiteral("-aspect")), qPrintable(line));
+        arcade.setScreen(false, QSize(1280, 720));
+        line = args("pacman");
+        QVERIFY2(!line.contains(QStringLiteral("-aspect")), qPrintable(line));
+        arcade.setScreen(false, QSize(1024, 768));
+        QVERIFY(args("pacman").endsWith(QStringLiteral(" -aspect 4:3 -nounevenstretch -unevenstretchx")));
+        arcade.setScreen(false, QSize(1920, 1080));
 
         // Composite's tube, 480 lines, and Square Pixels saying otherwise.
         arcade.onSettingChanged(module, QStringLiteral("integer_scale"), QStringLiteral("Auto"));
@@ -1225,6 +1238,155 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("vertical_monitor"), QStringLiteral("Horizontal"));
         line = args("pacman");
         QVERIFY2(!line.contains(QStringLiteral("-rol")) && !line.contains(QStringLiteral("-ror")), qPrintable(line));
+    }
+
+    // A game's shape on the glass, every engine on every kind of screen
+    // OSD/OS drives, with Emulator Video → Screen Shape on Auto and on the
+    // set's own shape: a 4:3 game comes out 4:3 within 2%, a vertical game
+    // (3:4) 3:4. Each engine's arithmetic is the app's: MAME's -aspect
+    // (mame::screenArguments()), RetroArch's viewport (FinalBurn Neo,
+    // libretro::viewportAspect()), the recomp engines' Display
+    // (recomp::shapeArguments()). The glass is the set's: a tube's mode, and
+    // an SD TV's on HDMI, fill a 4:3 glass; HD's frame is 16:9 on any set (a
+    // set of the old shape shows it between bars); any other mode has square
+    // pixels. A game on its own mode is on a tube's 4:3 (modetest::
+    // shapedLike() makes its picture so), 1920 across, or a vertical game's
+    // square pixels' columns.
+    //
+    // The one shape no setting reaches: a recomp engine's vertical game on a
+    // tube whose pixels aren't square (720x480, 720x240, 1920x240 and the
+    // like), without its own mode. CPS-2 Recomp and SF3comp draw it the
+    // cabinet's shape in the window's pixels or over the whole window, and
+    // Spelunkomp (its games all vertical) the cabinet's only: the screen's
+    // pixels stretch it. Those are listed here, as the documentation lists
+    // them, and every other case is held to its shape.
+    void pictureShapeOnEveryScreen() {
+        struct Screen {
+            const char *name;
+            QSize size;
+            bool tube;
+            double glass;
+        };
+        const double fourThree = 4.0 / 3.0, wide = 16.0 / 9.0;
+        const std::vector<Screen> screens = {
+            { "HDMI 1920x1080", { 1920, 1080 }, false, wide },
+            { "HDMI 1280x720", { 1280, 720 }, false, wide },
+            { "HDMI 720x480", { 720, 480 }, true, fourThree },
+            { "HDMI 720x576", { 720, 576 }, true, fourThree },
+            { "HDMI 640x480", { 640, 480 }, false, fourThree },
+            { "HDMI 1280x1024", { 1280, 1024 }, false, 1.25 },
+            { "Composite NTSC", { 720, 480 }, true, fourThree },
+            { "Composite PAL", { 720, 576 }, true, fourThree },
+            { "SCART 240p", { 720, 240 }, true, fourThree },
+            { "SCART 288p", { 720, 288 }, true, fourThree },
+            { "JAMMA 240p", { 720, 240 }, true, fourThree },
+            { "JAMMA 240p super", { 1920, 240 }, true, fourThree },
+            { "JAMMA 240p native", { 320, 240 }, true, fourThree },
+            { "JAMMA 288p", { 720, 288 }, true, fourThree },
+            { "JAMMA 288p super", { 1920, 288 }, true, fourThree },
+            { "JAMMA 480i", { 720, 480 }, true, fourThree },
+            { "JAMMA 480i 640", { 640, 480 }, true, fourThree },
+            { "JAMMA 576i", { 720, 576 }, true, fourThree },
+            { "JAMMA 25 kHz", { 496, 384 }, true, fourThree },
+            { "JAMMA 31 kHz", { 640, 480 }, true, fourThree },
+            { "Own mode 224", { mame::kOwnModeWidth, 224 }, true, fourThree },
+            { "Own mode 240", { mame::kOwnModeWidth, 240 }, true, fourThree },
+        };
+        const recomp::Project cps2 =
+            recomp::readProjects(QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json")).value(0);
+        QCOMPARE(cps2.id, QStringLiteral("cps2recomp"));
+        QVERIFY(!cps2.shapeFill.isEmpty());
+        const auto aspectOf = [](const QString &shape) {
+            const QStringList parts = shape.split(QLatin1Char(':'));
+            return parts.size() == 2 ? parts[0].toDouble() / parts[1].toDouble() : 0.0;
+        };
+        QStringList off, beyondReach;
+        int held = 0;
+        for (const Screen &screen : screens) {
+            const double pixels = double(screen.size.width()) / screen.size.height();
+            // Auto, and the shape of the set: on HD's frame a widescreen
+            // set's 16:9 and an old one's 4:3 alike.
+            QStringList settings{ QString() };
+            if (screen.glass == wide)
+                settings << QStringLiteral("16:9") << QStringLiteral("4:3");
+            else if (screen.glass == fourThree)
+                settings << QStringLiteral("4:3");
+            else
+                settings << QStringLiteral("Square Pixels");
+            for (const QString &setting : settings) {
+                const QString shape = mame::screenShapeFor(setting, screen.tube, screen.size);
+                for (const double game : { fourThree, 3.0 / 4.0 }) {
+                    const bool vertical = game < 1;
+                    // A vertical game on its own mode: square pixels' columns.
+                    const QSize size = QString::fromLatin1(screen.name).startsWith(QLatin1String("Own mode")) && vertical
+                                           ? QSize(mame::squareColumns(screen.size.height(), fourThree),
+                                                   screen.size.height())
+                                           : screen.size;
+                    const double sizePixels = double(size.width()) / size.height();
+                    const QString where = QStringLiteral("%1, Screen Shape %2, a %3 game")
+                                              .arg(QLatin1String(screen.name),
+                                                   setting.isEmpty() ? QStringLiteral("Auto") : setting,
+                                                   vertical ? QStringLiteral("vertical") : QStringLiteral("4:3"));
+                    QMap<QString, double> shown;
+                    // MAME: the picture the game's shape against the shape
+                    // it is told, or the screen's pixels'.
+                    mame::Machine machine;
+                    machine.width = vertical ? 224 : 320;
+                    machine.height = vertical ? 288 : 224;
+                    const QStringList args = mame::screenArguments(machine, size.height(), shape, false);
+                    const int at = args.indexOf(QStringLiteral("-aspect"));
+                    const double told = at >= 0 ? aspectOf(args.value(at + 1)) : sizePixels;
+                    shown.insert(QStringLiteral("MAME"), game * screen.glass / told);
+                    // FinalBurn Neo: RetroArch's viewport in the screen's
+                    // pixels, the core's own shape without one.
+                    const double viewport = shape.isEmpty() ? game : libretro::viewportAspect(game, size, aspectOf(shape));
+                    shown.insert(QStringLiteral("FinalBurn Neo"), viewport * screen.glass / sizePixels);
+                    // The recomp engines: the whole window, or the cabinet's
+                    // shape in its pixels (Arcade, the menu's own without
+                    // a word).
+                    const QStringList recompArgs =
+                        recomp::shapeArguments(cps2, game, aspectOf(shape), size, false);
+                    shown.insert(QStringLiteral("CPS-2 Recomp"),
+                                 recompArgs == cps2.shapeFill ? screen.glass : game * screen.glass / sizePixels);
+                    if (vertical)
+                        shown.insert(QStringLiteral("Spelunkomp"), game * screen.glass / sizePixels);
+                    for (auto it = shown.cbegin(); it != shown.cend(); ++it) {
+                        const double error = std::abs(std::log(it.value() / game));
+                        const QString line = QStringLiteral("%1 on %2: %3% off")
+                                                 .arg(it.key(), where)
+                                                 .arg(qRound((it.value() / game - 1) * 100));
+                        if (error <= std::log(1.02)) {
+                            held++;
+                            continue;
+                        }
+                        // Beyond any setting: a recomp engine's vertical game
+                        // on a tube's pixels that aren't square, where none
+                        // of the shapes it draws in is the game's, and the
+                        // one taken the nearest.
+                        const double cabinet = game * screen.glass / sizePixels;
+                        QList<double> options{ cabinet };
+                        if (it.key() == QLatin1String("CPS-2 Recomp"))
+                            options << screen.glass;
+                        const auto errorOf = [game](double shape) { return std::abs(std::log(shape / game)); };
+                        bool nearest = options.contains(it.value());
+                        for (double option : options)
+                            nearest = nearest && errorOf(option) > std::log(1.02) && errorOf(option) >= error - 1e-9;
+                        const bool recompEngine = it.key() != QLatin1String("MAME")
+                                                  && it.key() != QLatin1String("FinalBurn Neo");
+                        if (recompEngine && vertical && screen.tube && nearest)
+                            beyondReach << line;
+                        else
+                            off << line;
+                    }
+                }
+            }
+        }
+        QVERIFY2(off.isEmpty(), qPrintable(off.join(QLatin1Char('\n'))));
+        QVERIFY(held > 200);
+        // The tubes of pixels that aren't square, 13 of them (every one but
+        // 320x240, 640x480 and a game's own mode), on Auto and on 4:3, for
+        // CPS-2 Recomp's vertical games and Spelunkomp's.
+        QCOMPARE(beyondReach.size(), 13 * 2 * 2);
     }
 
     // Emulator Video → Game's Own Mode, the choice: a horizontal game of
@@ -1278,29 +1440,6 @@ private slots:
             QCOMPARE(QString::fromStdString(modetest::describe(*square.mode)).section(QLatin1String("  "), 0, 2),
                      QStringLiteral("320x240  15.654 kHz  57.55 Hz"));
         }
-        // On a screen whose height is set up for more lines than the game
-        // has (the mode the screen is on, the menus': 240 lines, an
-        // interlaced mode's field of 240, 288), the picture made as much
-        // narrower, the line rate, the refresh rate and the lines as they
-        // were; on one of as many lines (or fewer: a taller game), or none
-        // given, the whole width.
-        const auto on = [&arcade15](const mame::Machine &m, int screenLines) {
-            const mame::OwnMode own = mame::ownModeFor(m, arcade15, false, mame::kOwnModeWidth, screenLines);
-            return own.mode ? QString::fromStdString(modetest::describe(*own.mode)) + QStringLiteral(" | ") + own.why
-                            : QStringLiteral("none: ") + own.why;
-        };
-        QCOMPARE(on(machine(320, 224, 59.185606), 240),
-                 QStringLiteral("1920x224  15.684 kHz  59.19 Hz  41.924 MHz | its 320x224 at 59.185606 Hz, 224 of the 240 "
-                                "lines the screen is set up for, as much narrower"));
-        QCOMPARE(on(machine(320, 224, 59.185606), 480), on(machine(320, 224, 59.185606), 240));
-        QCOMPARE(on(machine(320, 224, 59.185606), 288),
-                 QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz | its 320x224 at 59.185606 Hz, 224 of the 288 "
-                                "lines the screen is set up for, as much narrower"));
-        QCOMPARE(on(machine(320, 224, 59.185606), 576), on(machine(320, 224, 59.185606), 288));
-        QCOMPARE(on(machine(320, 240, 57.55), 240), mode(machine(320, 240, 57.55)));
-        QCOMPARE(on(machine(384, 256, 55.017606), 240), mode(machine(384, 256, 55.017606)));
-        QCOMPARE(on(machine(320, 224, 59.185606), 0), mode(machine(320, 224, 59.185606)));
-        QCOMPARE(on(machine(288, 224, 60.606061, 90), 240), QStringLiteral("none: a vertical game"));
         // A game flipped (rotate 180) is horizontal still; PAL's 288 lines
         // at 50 Hz fit.
         QVERIFY(mode(machine(320, 224, 59.185606, 180)).startsWith(QStringLiteral("1920x224 ")));
@@ -1375,9 +1514,7 @@ private slots:
         });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, &handoff);
         refreshed(arcade);
-        // JAMMA 720x288, the preset the tool was run on: the monitor's
-        // height set up for 288 lines, a game of 224 is made as much
-        // narrower.
+        // JAMMA 720x288, the preset the tool was run on.
         arcade.setScreen(true, QSize(720, 288), 50);
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
         const auto restore = qScopeGuard([&arcade, module] {
@@ -1405,13 +1542,12 @@ private slots:
         // for, as with the setting on.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
-        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  50.315 MHz asked for, from its 320x224 "
-                                                "at 59.185606 Hz, 224 of the 288 lines the screen is set up for, as much "
-                                                "narrower").constData());
+        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
+                                                "at 59.185606 Hz").constData());
         const QString unset = run("mslug");
         QVERIFY2(unset.endsWith(QStringLiteral(" -unevenstretchx -nofilter\npreload ") + QStringLiteral(KEEPMODE_LIBRARY)),
                  qPrintable(unset));
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         asked.clear();
 
         // Where it can do nothing: any machine but a Pi 5, a display output
@@ -1456,11 +1592,10 @@ private slots:
 
         // On: Metal Slug's 224 lines at 59.19 Hz.
         setting(true);
-        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  50.315 MHz asked for, from its 320x224 "
-                                                "at 59.185606 Hz, 224 of the 288 lines the screen is set up for, as much "
-                                                "narrower").constData());
+        QTest::ignoreMessage(QtInfoMsg, (line + "1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for, from its 320x224 "
+                                                "at 59.185606 Hz").constData());
         const QString on = run("mslug");
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         QCOMPARE(on, off.section(QLatin1Char('\n'), 0, 0) + QStringLiteral(" -nofilter\npreload ")
                          + QStringLiteral(KEEPMODE_LIBRARY));
         for (const char *never : { "-syncrefresh", "-switchres", "-resolution" })
@@ -1649,21 +1784,13 @@ private slots:
         // mode's is laid over it.
         arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), QStringLiteral("ON"));
         QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for mslug in FinalBurn Neo: 1920x224  15.684 kHz  59.19 Hz  "
-                                        "50.315 MHz asked for, from its 320x224 at 59.185606 Hz, 224 of the 288 lines "
-                                        "the screen is set up for, as much narrower");
+                                        "39.132 MHz asked for, from its 320x224 at 59.185606 Hz");
         const Run on = run("mslug");
-        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  50.315 MHz") }));
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
         QCOMPARE(on.line, modeLine + QStringLiteral("mslug.zip"));
         QCOMPARE(on.preload, QStringLiteral("rapreload ") + QStringLiteral(KEEPMODE_LIBRARY));
         QCOMPARE(on.config, off.config);
-        // (the mode's refresh rate, on a screen of 288 lines: 224 of them, a
-        // narrower picture, its clock and the rate the kernel makes of it
-        // apart from the mode above's)
-        modetest::ModeLine narrower;
-        QVERIFY(modetest::modeFor(1920, 224, 59.185606, range, &narrower, &why, 224.0 / 288));
-        QCOMPARE(QString::fromUtf8(contents(ownConfig)),
-                 libretro::ownModeConfigText(libretro::kernelRefresh(narrower),
-                                             libretro::viewportAspect(4.0 / 3.0, QSize(1920, 224), 4.0 / 3.0), false));
+        QCOMPARE(QString::fromUtf8(contents(ownConfig)), laidOver);
         QCOMPARE(QFile::permissions(ownConfig) & (QFile::ReadGroup | QFile::ReadOther), QFileDevice::Permissions());
         QVERIFY(!handoff.held() && !handoff.modeSet());
 
@@ -1680,8 +1807,7 @@ private slots:
         // A hack MAME doesn't know, of a game it does, at the same size:
         // its parent's refresh rate.
         QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for mslughb in FinalBurn Neo: 1920x224  15.684 kHz  59.19 Hz  "
-                                        "50.315 MHz asked for, from its 320x224 at 59.185606 Hz, 224 of the 288 lines "
-                                        "the screen is set up for, as much narrower");
+                                        "39.132 MHz asked for, from its 320x224 at 59.185606 Hz");
         QCOMPARE(run("mslughb").line, modeLine + QStringLiteral("mslughb.zip"));
         QCOMPARE(asked.size(), 1);
         // Games MAME gives no screen of (its stand-in's sf2 and galaga),

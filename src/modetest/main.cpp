@@ -70,9 +70,9 @@ const char *kUsage =
     "                                  than once, with --mode or without\n"
     "  --monitor '<range>'             the monitor's ranges for --game, as Switchres writes them, in\n"
     "                                  place of its arcade_15; before the --game it is for\n"
-    "  --screen-lines <n>              the lines the monitor's height is set up for, the menus' mode's\n"
-    "                                  (480 interlaced: 240): a --game of fewer is made as much narrower,\n"
-    "                                  as OSD/OS makes it; before the --game it is for\n"
+    "  --like '<modeline>'             for --modelines: the mode the screen is on, which each --game's\n"
+    "                                  picture is shaped like, as OSD/OS shapes it (on the screen, the\n"
+    "                                  mode it is on: its picture is the one the monitor is set up for)\n"
     "  --modelines                     prints the modes as modelines and changes nothing\n"
     "  --run '<command>'               with one mode: sets it on a black screen, runs the command with\n"
     "                                  the screen (through /bin/sh, osdos_keepmode.so preloaded, which\n"
@@ -83,10 +83,8 @@ const char *kUsage =
     "the screen: on the OSD/OS image, Settings -> Quit -> Exit to Terminal.\n";
 
 // "224@59.185606" or "320x224@59.185606" as a game's mode on a monitor of
-// that range, whose height is set up for `screenLines` (0: none said): 1920
-// across without a width. False with why.
-bool gameMode(const std::string &text, const modetest::MonitorRange &range, int screenLines, ModeLine *mode,
-              std::string *why) {
+// that range: 1920 across without a width. False with why.
+bool gameMode(const std::string &text, const modetest::MonitorRange &range, ModeLine *mode, std::string *why) {
     int width = 1920, lines = 0, used = 0;
     double refresh = 0;
     const char *p = text.c_str();
@@ -106,8 +104,7 @@ bool gameMode(const std::string &text, const modetest::MonitorRange &range, int 
         *why = "a game is <lines>@<Hz>, or <width>x<lines>@<Hz>";
         return false;
     }
-    return modetest::modeFor(width, lines, refresh, range, mode, why,
-                             modetest::shareOfLine(lines, modetest::setUpLines(screenLines, range)));
+    return modetest::modeFor(width, lines, refresh, range, mode, why);
 }
 
 std::string modeLineOf(const ModeLine &mode) {
@@ -434,8 +431,9 @@ int main(int argc, char **argv) {
     std::string wanted;
     std::string command;
     std::vector<ModeLine> modes;
+    std::vector<bool> games; // which of modes are a --game's
+    ModeLine like;
     modetest::MonitorRange monitor;
-    int screenLines = 0;
     {
         std::string why;
         if (!modetest::parseMonitorRange(modetest::kArcade15, &monitor, &why))
@@ -466,27 +464,29 @@ int main(int argc, char **argv) {
             }
             mode.what = "given on the command line";
             modes.push_back(mode);
+            games.push_back(false);
         } else if (arg == "--monitor" && more) {
             std::string why;
             if (!modetest::parseMonitorRange(argv[++i], &monitor, &why)) {
                 std::fprintf(stderr, "osdos-modetest: not a monitor's range (%s): %s\n", why.c_str(), argv[i]);
                 return 1;
             }
-        } else if (arg == "--screen-lines" && more) {
-            screenLines = std::atoi(argv[++i]);
-            if (screenLines < 1 || screenLines > 1200) {
-                std::fprintf(stderr, "osdos-modetest: --screen-lines takes 1 to 1200\n");
-                return 1;
-            }
         } else if (arg == "--game" && more) {
             ModeLine mode;
             std::string why;
-            if (!gameMode(argv[++i], monitor, screenLines, &mode, &why)) {
+            if (!gameMode(argv[++i], monitor, &mode, &why)) {
                 std::fprintf(stderr, "osdos-modetest: no mode for the game %s: %s\n", argv[i], why.c_str());
                 return 1;
             }
             mode.what = std::string("a game's own mode, ") + argv[i];
             modes.push_back(mode);
+            games.push_back(true);
+        } else if (arg == "--like" && more) {
+            std::string why;
+            if (!modetest::parseModeLine(argv[++i], &like, &why)) {
+                std::fprintf(stderr, "osdos-modetest: not a modeline (%s): %s\n", why.c_str(), argv[i]);
+                return 1;
+            }
         } else if (arg == "--modelines") {
             modelines = true;
         } else if (arg == "--run" && more) {
@@ -500,9 +500,16 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "osdos-modetest: --run takes one mode, a --game or a --mode: %zu given\n", modes.size());
         return 1;
     }
+    // A game's picture shaped like the one the monitor is set up for.
+    const auto shapeGames = [&](const ModeLine &screenMode) {
+        for (size_t i = 0; i < games.size(); i++)
+            if (games[i])
+                modes[i] = modetest::shapedLike(modes[i], screenMode);
+    };
     if (modes.empty())
         modes = modetest::builtInModes();
     if (modelines) {
+        shapeGames(like);
         for (const ModeLine &mode : modes)
             std::printf("%s    # %s\n", modeLineOf(mode).c_str(), modetest::describe(mode).c_str());
         return 0;
@@ -523,6 +530,7 @@ int main(int argc, char **argv) {
     const ModeLine now = fromDrm(screen.before->mode);
     std::printf("osdos-modetest: %s on %s (%s), now on %s\n", screen.connector.c_str(), screen.device.c_str(),
                 screen.driver.c_str(), modetest::describe(now).c_str());
+    shapeGames(now);
 
     // Setting a mode takes the device's mastership: the first to open a
     // device with no master has it, and a device another program draws on

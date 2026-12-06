@@ -115,19 +115,6 @@ void lineParams(int width, double lineRate, const MonitorRange &range, ModeLine 
     mode->htotal = width + front + sync + back;
 }
 
-// The picture `share` of the time lineParams() gave it, as many pixels
-// across, each `share` of one before: the time it gives up added to the
-// porches either side, half to each, the sync as long as it was, and the line
-// as long as it was, so many more of the shorter pixels.
-void narrow(double share, ModeLine *mode) {
-    const int width = mode->hdisplay;
-    const double front = mode->hsyncStart - width + width * (1 - share) / 2;
-    const double sync = mode->hsyncEnd - mode->hsyncStart;
-    mode->hsyncStart = width + std::max(roundNear(front / share), 1);
-    mode->hsyncEnd = mode->hsyncStart + std::max(roundNear(sync / share), 1);
-    mode->htotal = roundNear(mode->htotal / share);
-}
-
 } // namespace
 
 bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::string *why) {
@@ -192,8 +179,7 @@ bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::strin
     return true;
 }
 
-bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why,
-             double share) {
+bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why) {
     char text[200];
     if (width < 64 || width > 4096)
         return fail(why, "a picture is 64 to 4096 pixels across");
@@ -231,8 +217,6 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
         return fail(why, text);
     }
     lineParams(width, lineRate, range, &out);
-    if (share >= 0.5 && share < 1)
-        narrow(share, &out);
     // In whole hertz, cut as Switchres cuts it.
     out.clockMHz = double(uint64_t(out.htotal * lineRate)) / 1000000.0;
 
@@ -255,12 +239,59 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
     return true;
 }
 
-int setUpLines(int screenLines, const MonitorRange &range) {
-    return screenLines > range.progressiveLinesMax ? screenLines / 2 : screenLines;
-}
+ModeLine shapedLike(const ModeLine &mode, const ModeLine &screen) {
+    const auto drawn = [](const ModeLine &m) {
+        return m.clockMHz > 0 && m.hdisplay > 0 && m.hdisplay < m.hsyncStart && m.hsyncStart < m.hsyncEnd
+               && m.hsyncEnd < m.htotal && m.vdisplay > 0 && m.vdisplay < m.vtotal;
+    };
+    // The lines of a picture down the glass: a field's of an interlaced one,
+    // each twice of a doublescan one.
+    const auto down = [](const ModeLine &m) {
+        return m.interlace ? m.vdisplay / 2.0 : m.doublescan ? m.vdisplay * 2.0 : double(m.vdisplay);
+    };
+    if (!drawn(mode) || !drawn(screen))
+        return mode;
+    // Times in microseconds, the porches' least the shorter of the two modes'.
+    const double pixel = 1 / mode.clockMHz, screenPixel = 1 / screen.clockMHz;
+    const double line = mode.htotal * pixel;
+    const double sync = (mode.hsyncEnd - mode.hsyncStart) * pixel;
+    const double front = std::min((mode.hsyncStart - mode.hdisplay) * pixel,
+                                  (screen.hsyncStart - screen.hdisplay) * screenPixel);
+    const double back = std::min((mode.htotal - mode.hsyncEnd) * pixel, (screen.htotal - screen.hsyncEnd) * screenPixel);
+    const double share = std::min(double(screen.hdisplay) / screen.htotal * down(mode) / down(screen),
+                                  1 - (front + sync + back) / line);
+    if (share <= 0)
+        return mode;
+    // Where the screen mode's picture's middle is, as a share of its line
+    // after the sync.
+    const double middle = (screen.htotal - screen.hsyncEnd + screen.hdisplay / 2.0) / screen.htotal;
 
-double shareOfLine(int lines, int setUpFor) {
-    return lines > 0 && lines < setUpFor ? std::max(0.5, double(lines) / setUpFor) : 1.0;
+    ModeLine out = mode;
+    const int width = mode.hdisplay;
+    int total = std::max(roundNear(width / share), width + 3);
+    int syncPixels = 1, frontLeast = 1, backLeast = 1;
+    // A pixel more across the line makes each shorter, and a porch's least
+    // a pixel longer: until the line holds them.
+    for (int tries = 0; tries < 4; tries++) {
+        const double now = line / total;
+        syncPixels = std::max(roundNear(sync / now), 1);
+        frontLeast = std::max(int(std::ceil(front / now - 1e-6)), 1);
+        backLeast = std::max(int(std::ceil(back / now - 1e-6)), 1);
+        const int least = width + frontLeast + syncPixels + backLeast;
+        if (least <= total)
+            break;
+        total = least;
+    }
+    const int backPixels = std::clamp(roundNear(middle * total - width / 2.0), backLeast,
+                                      std::max(total - width - syncPixels - frontLeast, backLeast));
+    out.htotal = std::max(total, width + frontLeast + syncPixels + backPixels);
+    out.hsyncEnd = out.htotal - backPixels;
+    out.hsyncStart = out.hsyncEnd - syncPixels;
+    if (out.htotal == mode.htotal && out.hsyncStart == mode.hsyncStart && out.hsyncEnd == mode.hsyncEnd)
+        return mode;
+    // The line as long: in whole hertz, cut as Switchres cuts it.
+    out.clockMHz = double(uint64_t(out.htotal * mode.lineRateHz())) / 1000000.0;
+    return out;
 }
 
 } // namespace modetest

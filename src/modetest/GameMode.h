@@ -62,27 +62,28 @@ bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::strin
 //
 // The refresh rate is taken as Switchres takes one, in single precision, so
 // that the mode is Switchres's own to the hertz.
+bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why);
+
+// The mode, its picture made the shape on the glass that the picture of
+// `screen` has: the mode the screen is on (the menus'), which the monitor's
+// size and position are set up for, so that its picture fills the glass.
+// An arcade monitor draws each line as far below the one before whatever
+// the mode, so a game of 224 lines fills 224/240 of the height the menus'
+// 240 fill (an interlaced mode's are a field's, half); and the share of its
+// line a picture takes is the share of the width it fills, so a mode whose
+// picture takes another share of its line than the screen's mode
+// (Switchres's porches against a preset's) fills another share of the
+// width. The picture is given the screen mode's share of the line times its
+// lines over the screen mode's: as many pixels across, each shorter or
+// longer; the line as long, so the line rate and the refresh rate the same;
+// the sync as long; and the picture's middle as far into the line after the
+// sync as the screen mode's. Then what an emulator draws in the mode as on a
+// whole glass keeps its shape.
 //
-// `share`, from a half up to 1, narrows the picture to that share of the
-// time Switchres gives it in a line (anything else leaves it whole): as many
-// pixels across, each shorter, and what it gives up added to the porches
-// either side, half to each, so that its middle and the sync stay where they
-// were in the line, and the line rate and the refresh rate are the same. On
-// the glass it is so much narrower: for a game of fewer lines than the
-// monitor's height is set up for (mame::ownModeFor()), which they fill as
-// much less of, its picture keeps its shape.
-bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why,
-             double share = 1.0);
-
-// The lines a monitor's height is set up for, on a screen of `screenLines`
-// (the mode it is on, the menus'): those, or an interlaced mode's (more than
-// the range's progressive lines) a field's, half.
-int setUpLines(int screenLines, const MonitorRange &range);
-
-// The share of its line modeFor() gives a picture of `lines` on a monitor
-// whose height is set up for `setUpFor` (setUpLines()), which those lines
-// fill that much of: lines over setUpFor, at least a half; 1 for a picture
-// of as many lines or more, or none set up for.
-double shareOfLine(int lines, int setUpFor);
+// Never a porch shorter than the shorter of the two modes' (both are ones
+// the monitor shows): a picture wider than that leaves room for is as wide
+// as it can be, and its middle moved as little as they need. The mode as it
+// was where either mode has no picture or no blanking.
+ModeLine shapedLike(const ModeLine &mode, const ModeLine &screen);
 
 } // namespace modetest

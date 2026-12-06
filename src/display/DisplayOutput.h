@@ -88,11 +88,13 @@ public:
     // which shows the picture 4:3 whatever its mode: then its pixels aren't
     // square. No tube has more than 576 lines: a screen with more is another
     // (the first display connected, which a Pi 5 takes when the preset's
-    // output never comes up). Every preset but HDMI's is a CRT's. Without
-    // one, a mode of a TV's is: 288 lines or fewer, at least twice as many
-    // pixels wide (720×240, 1920×240, 720×288), or 480 or 576 of 720 pixels
-    // (a Pi's composite out); not a small square-pixel panel's, 480×272 or
-    // 800×480.
+    // output never comes up). Every preset but HDMI's is a CRT's, and on
+    // HDMI an SD TV's mode, 480 or 576 lines of 720 pixels, which a set
+    // shows 4:3 (an HD mode, 1280×720 or more, is 16:9 by HDMI's own
+    // standard). Without one, a mode of a TV's is: 288 lines or fewer, at
+    // least twice as many pixels wide (720×240, 1920×240, 720×288), or 480
+    // or 576 of 720 pixels (a Pi's composite out); not a small square-pixel
+    // panel's, 480×272 or 800×480.
     static bool isTube(const QString &preset, const QSize &size);
 
     // The ranges of the monitor a preset is for, as display-presets.json

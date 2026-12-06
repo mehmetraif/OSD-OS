@@ -537,7 +537,7 @@ A CRT hides the picture's edges under its bezel. The image sets `disable_oversca
 - **A video** fills the whole screen.
 - **A module of your own** should size everything from the screen ([Writing a module](https://github.com/mehmetraif/OSD-OS/wiki/Writing-a-Module)).
 
-**The picture's shape on a CRT.** A CRT's mode doesn't have square pixels. On every output but HDMI, OSD/OS draws the menus, the videos (`--monitoraspect=4:3`) and the arcade games ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade)) for the tube's 4:3.
+**The picture's shape on a CRT.** A CRT's mode doesn't have square pixels. On every output but HDMI, OSD/OS draws the menus, the videos (`--monitoraspect=4:3`) and the arcade games ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade)) for the tube's 4:3. On HDMI it does so too when the screen is on an SD TV's mode, 720×480 or 720×576, which a set shows 4:3. An HD mode (1280×720, 1920×1080) is 16:9 by HDMI's own standard: any set shows it 16:9, one of the old shape between black bars, and its pixels are square.
 
 Off the image, a mode counts as a tube in two cases:
 
