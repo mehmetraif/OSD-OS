@@ -2666,9 +2666,10 @@ private slots:
         QCOMPARE(sf3.tag, QStringLiteral("SF3C"));
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
         // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
-        // 2.1.0's 22, SF3comp's and Spelunkomp's as their services count them.
-        QCOMPARE(cps2.onlineProtocol, 22);
-        QCOMPARE(sf3.onlineProtocol, 3007);
+        // 2.3.1's 24, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
+        // 0.8.0-beta.1's 4000 + 2, as their services count them.
+        QCOMPARE(cps2.onlineProtocol, 24);
+        QCOMPARE(sf3.onlineProtocol, 3008);
         QCOMPARE(cave.onlineProtocol, 4002);
         for (const recomp::Project &p : { cps2, sf3, cave }) {
             QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
@@ -2681,7 +2682,7 @@ private slots:
         QVERIFY(!recompnet::canWatch(sf3, false) && !recompnet::canWatch(sf3, true));
         QVERIFY(!recompnet::canWatch(cave, false) && !recompnet::canWatch(cave, true));
         QCOMPARE(recompnet::lobbyUrl(cps2.online, cps2.onlineProtocol).toString(),
-                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=22"));
+                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=24"));
         QCOMPARE(recompnet::lobbyUrl(QStringLiteral("http://127.0.0.1:8/stand-in/"), 3007).toString(),
                  QStringLiteral("http://127.0.0.1:8/stand-in/v1/lobby?protocol=3007"));
         for (const auto &[service, protocol] :
@@ -2996,7 +2997,7 @@ private slots:
                 }
             }
             asked.sort();
-            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=22 HTTP/1.1", "GET /list HTTP/1.1" }));
+            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=24 HTTP/1.1", "GET /list HTTP/1.1" }));
             QTRY_VERIFY(ready.contains(QVariantList{ QStringLiteral("online") }));
 
             // RetroArch's room first, then CPS-2 Recomp's matches as its lobby
@@ -3308,7 +3309,7 @@ private slots:
 
             // Found by CPS-2 Recomp's service: each installed engine's asked,
             // as its lobby is read, Spelunkomp's not.
-            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 22));
+            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 24));
             answer = lookUp(QStringLiteral("k7q m2x"));
             QCOMPARE(first.value(QStringLiteral("state")).toString(), QStringLiteral("looking"));
             QCOMPARE(first.value(QStringLiteral("code")).toString(), QStringLiteral("K7QM2X"));
@@ -3370,12 +3371,12 @@ private slots:
             m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v") + version, 21));
             answer = lookUp(QStringLiteral("MNPQRT"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 22: the "
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 24: the "
                                                   "two can't play together").arg(version));
 
             // A game not in the folder, named.
             m_answered.insert("/cps2/v1/code/HJKMNP",
-                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})")
+                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":24})")
                                              .replace("2.1.0", version.toLatin1()) });
             answer = lookUp(QStringLiteral("hjk-mnp"));
             QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
@@ -3393,7 +3394,7 @@ private slots:
 
             // Known to two services: both, in the engines' order, each joined
             // in its own program.
-            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 22));
+            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 24));
             m_answered.insert("/sf3/v1/code/TWQ234", said("street", street.version, street.onlineProtocol));
             answer = lookUp(QStringLiteral("TWQ-234"));
             QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("found"));
@@ -3440,7 +3441,7 @@ private slots:
             arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
             readAll(arcade);
             arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
-            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 22));
+            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 24));
             m_requests.clear();
             QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
             QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),
