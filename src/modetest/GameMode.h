@@ -62,6 +62,27 @@ bool parseMonitorRange(const std::string &specs, MonitorRange *range, std::strin
 //
 // The refresh rate is taken as Switchres takes one, in single precision, so
 // that the mode is Switchres's own to the hertz.
-bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why);
+//
+// `share`, from a half up to 1, narrows the picture to that share of the
+// time Switchres gives it in a line (anything else leaves it whole): as many
+// pixels across, each shorter, and what it gives up added to the porches
+// either side, half to each, so that its middle and the sync stay where they
+// were in the line, and the line rate and the refresh rate are the same. On
+// the glass it is so much narrower: for a game of fewer lines than the
+// monitor's height is set up for (mame::ownModeFor()), which they fill as
+// much less of, its picture keeps its shape.
+bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, ModeLine *mode, std::string *why,
+             double share = 1.0);
+
+// The lines a monitor's height is set up for, on a screen of `screenLines`
+// (the mode it is on, the menus'): those, or an interlaced mode's (more than
+// the range's progressive lines) a field's, half.
+int setUpLines(int screenLines, const MonitorRange &range);
+
+// The share of its line modeFor() gives a picture of `lines` on a monitor
+// whose height is set up for `setUpFor` (setUpLines()), which those lines
+// fill that much of: lines over setUpFor, at least a half; 1 for a picture
+// of as many lines or more, or none set up for.
+double shareOfLine(int lines, int setUpFor);
 
 } // namespace modetest

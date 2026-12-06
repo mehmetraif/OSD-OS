@@ -411,6 +411,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME modetest_tool_game COMMAND modetest_tool --game 224@59.185606 --game 384x224@59.637405 --modelines)
     set_tests_properties(modetest_tool_game PROPERTIES
         PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 39.132041 1920 1998 2182 2495 224 236 239 265 -hsync -vsync.*\n\"384x224_59.64\" 7.796875 384 400 437 499 224 234 237 262 -hsync -vsync")
+    # (on a monitor set up for 240 lines, a 224-line game's picture narrower; a 240-line one's whole)
+    add_test(NAME modetest_tool_game_narrower COMMAND modetest_tool --screen-lines 240 --game 224@59.185606 --game 240@57.55 --modelines)
+    set_tests_properties(modetest_tool_game_narrower PROPERTIES
+        PASS_REGULAR_EXPRESSION "\"1920x224_59.19\" 41.923826 1920 2072 2269 2673 224 236 239 265 -hsync -vsync.*\n\"1920x240_57.55\" 39.024424 1920 1998 2181 2493 240 247 250 272 -hsync -vsync")
     add_test(NAME modetest_tool_game_refused COMMAND modetest_tool --game 480@60 --modelines)
     set_tests_properties(modetest_tool_game_refused PROPERTIES
         PASS_REGULAR_EXPRESSION "no mode for the game 480@60: its 480 lines are outside the monitor's 192 to 288")
