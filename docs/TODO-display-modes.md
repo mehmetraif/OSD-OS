@@ -34,7 +34,7 @@ A resolution is exactly 4:3 when its width is 4/3 of its height: its pixels are 
 
 The goal: a game played on its own lines and refresh rate, so that a 224-line game at 59.18 Hz no longer runs on a fixed 240-line 60 Hz picture, out of step or at the wrong speed. On a Pi 5 first, then on a Pi 4 (section 4).
 
-It is built, behind **Settings → Arcade → Emulator Video → Game's Own Mode**, on unless it is turned off, and offered only on a Pi 5 with a 15 kHz JAMMA display output. A game has yet to be played on it on the device: what to try there is the last step below.
+It is built, behind **Settings → Arcade → Emulator Video → Game's Own Mode**, off unless it is turned on, and offered only on a Pi 5 with a 15 kHz JAMMA display output. A game has yet to be played on it on the device: what to try there is the last step below.
 
 **How it is done.** OSD/OS sets the game's mode itself, once Qt has let go of the screen and before the emulator starts, and puts its own back as it takes the screen back (`DisplayHandoff::setMode()`; the hand-back restores what was saved before the mode was set, so the menus' mode comes back the way everything else does). Both emulators are then made to keep the mode they find.
 

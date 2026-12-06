@@ -1148,7 +1148,7 @@ private:
     // Emulator Video → Screen Shape as it stands (mame::screenShapeFor()):
     // "4:3" or "16:9", Auto a tube's 4:3, 4:3 on HDMI's HD frame its own
     // 16:9; "" for square pixels, the screen's own. Integer Scale:
-    // On, Off, Auto on a tube.
+    // On, Off (unset too), Auto on a tube.
     QString screenShape() const;
     bool integerScale() const;
     // Whether this machine's games draw through KMS, on a Linux console
@@ -1555,7 +1555,7 @@ private:
     bool    m_highScores = true;
     QString m_video;              // "" for MAME's own (mame.ini's)
     QString m_screenShape;        // Emulator Video: "4:3", "16:9", "Square Pixels"; "" for Auto
-    QString m_integerScale;       // "On", "Off"; "" for Auto
+    QString m_integerScale = QStringLiteral("Off"); // "On", "Off" or "Auto" (on a tube)
     bool    m_fitScreen = false;  // Game Picture: Fit to Screen rather than Original
     QString m_verticalMonitor;    // Vertical Games: "Turned Right", "Turned Left"; "" for Horizontal
     bool    m_tube = false;       // setScreen()'s
@@ -1581,7 +1581,7 @@ private:
     // Emulator Video → Game's Own Mode, off unless turned on; the monitor's
     // ranges it makes each mode within (setMonitor()), and a test's
     // osdos_keepmode.so (setKeepModeLibrary()).
-    bool    m_ownMode = true;
+    bool    m_ownMode = false;
     QString m_monitor;
     QString m_keepModeLibrary;
     board::Family m_board = board::family();   // setBoard()
