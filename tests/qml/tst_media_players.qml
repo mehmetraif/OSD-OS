@@ -434,6 +434,11 @@ StandInRoot {
         signal nextEpisodeReady(var detail)
         signal segmentsReady(string itemId, var segments)
         signal itemLoaded(var detail)
+        // An item's page (Item.qml): its detail, answered by the test with
+        // itemLoaded, and the server's track languages, never answered.
+        function load_item_detail(itemId) {}
+        function load_server_preferences() {}
+        signal serverLanguagePreferencesReady(string audioLang, string subLang, string subMode)
         function cancel_playback_url() { cancels++ }
         // The stream asked for last: the item, its source, the audio and
         // subtitle streams (-1 for none) and whether a transcode is forced.
@@ -1085,6 +1090,39 @@ StandInRoot {
                    said())
             backend.librariesLoaded([{ itemId: "l1", title: "Films", collectionType: "movies" }])
             tryVerify(function() { return said().indexOf("Films") >= 0 }, 1000, said())
+        }
+
+        // Jellyfin's and Emby's item page: ▲ ▼ step through the rows it
+        // shows, round the ends: PLAY, Audio with audio streams, Subtitles
+        // with subtitle streams. A video with subtitles and no audio stream
+        // listed has no Audio row, and the cursor never stops on it.
+        function test_serverItemStepsThroughTheRowsShown_data() {
+            var audio = [{ id: "1", language: "eng", displayTitle: "English" }]
+            var subs = [{ id: "2", language: "eng", displayTitle: "English" }]
+            return [{ tag: "jellyfin, both", module: "jellyfin", audio: audio, subs: subs, down: [1, 2, 0], up: [2, 1, 0] },
+                    { tag: "jellyfin, no audio stream", module: "jellyfin", audio: [], subs: subs, down: [2, 0], up: [2, 0] },
+                    { tag: "emby, no audio stream", module: "emby", audio: [], subs: subs, down: [2, 0], up: [2, 0] },
+                    { tag: "jellyfin, no subtitles", module: "jellyfin", audio: audio, subs: [], down: [1, 0], up: [1, 0] },
+                    { tag: "jellyfin, neither", module: "jellyfin", audio: [], subs: [], down: [0], up: [0] }]
+        }
+        function test_serverItemStepsThroughTheRowsShown(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            var page = open(data.module, "Item.qml", { item: { itemId: "e1", title: "Episode 1" } })
+            backend.itemLoaded({ itemId: "e1", title: "Episode 1", overview: "", audioStreams: data.audio,
+                                 subtitleStreams: data.subs })
+            compare(page.focusRow, 0)
+            var rows = []
+            for (var i = 0; i < data.down.length; i++) {
+                keyClick(Qt.Key_Down)
+                rows.push(page.focusRow)
+            }
+            compare(rows, data.down)
+            rows = []
+            for (i = 0; i < data.up.length; i++) {
+                keyClick(Qt.Key_Up)
+                rows.push(page.focusRow)
+            }
+            compare(rows, data.up)
         }
 
         // Continue Watching and Next Up, back from an item opened on the
