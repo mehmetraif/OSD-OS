@@ -421,6 +421,14 @@ test("Arcade's emulator and network rows in their groups, with the backend's def
     };
     assert.equal(groupOf("show_ping"), "Online and LAN");
     assert.equal(rows[rows.findIndex(r => r.key === "online_name") + 1].key, "show_ping");
+    // Recomp Input Delay after LAN Sync, Auto unless chosen, a frame count
+    // or Auto in each choice as the backend reads it.
+    assert.equal(groupOf("recomp_input_delay"), "Online and LAN");
+    assert.equal(rows[rows.findIndex(r => r.key === "lan_sync") + 1].key, "recomp_input_delay");
+    const delay = rows.find(r => r.key === "recomp_input_delay");
+    assert.equal(delay.default, "Auto");
+    for (const option of delay.options)
+        assert.match(option, /^(Auto|[0-8] Frames?)$/);
     assert.equal(groupOf("sound_buffer"), "Emulators");
     assert.equal(groupOf("cpu_full_speed"), "Emulators");
     assert.equal(groupOf("show_stats"), "Emulators");

@@ -1387,6 +1387,14 @@ private:
     // its program goes by its own. Never an account's: a project's service
     // is sent nothing its program wouldn't send.
     QString recompName(bool lan) const;
+    // The frames a player's buttons are held back in a recomp engine's game
+    // over the network (recompnet::Play::delay), as Recomp Input Delay says:
+    // a number as chosen; Auto, on the local network 1 on a cable and 2 over
+    // Wi-Fi, which leave the machines next to nothing to guess, so no
+    // correction of the game (a rollback) throws away the sound of the
+    // frames it plays again, nor runs them on the Pi's time; online -1, the
+    // game's own, as no one can tell beforehand how far away the other is.
+    int recompDelay(bool lan) const;
     // The recomp engine a game is played in over the network (netEngine()),
     // nullptr for RetroArch's.
     const RecompEngine *netRecomp(const QString &set, bool lan) const;
@@ -1606,6 +1614,8 @@ private:
     // Settings → Arcade → LAN Sync: a game hosted here has the machines
     // joining follow this one (Smooth), or each play ahead (Responsive).
     bool    m_lanFollow = true;
+    // Settings → Arcade → Recomp Input Delay: frames, -1 for Auto.
+    int     m_recompDelay = -1;
 
     // The RetroAchievements account RetroArch plays under, and its key's.
     RetroAchievementsAccount *m_account = nullptr;
