@@ -631,7 +631,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                              "screen_shape",
                              "integer_scale", "game_picture", "vertical_monitor", "difficulties", "monitors",
                              "menu_filters", "online_high_scores", "online_play", "engines",
-                             "online_name", "relay_server", "lan_play", "lan_sync", "pictures_source",
+                             "online_name", "relay_server", "lan_play", "lan_sync", "recomp_input_delay", "pictures_source",
                              "frame_buffers", "sound_buffer", "show_ping", "mame_vsync", "show_stats",
                              "own_video_mode" }) {
         const QString k = QLatin1String(key);
@@ -854,6 +854,11 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
+    } else if (key == QLatin1String("recomp_input_delay")) {
+        // "2 Frames": 2; Auto, unset or anything else: -1.
+        bool number = false;
+        const int frames = value.toString().section(QLatin1Char(' '), 0, 0).toInt(&number);
+        m_recompDelay = number && frames >= 0 && frames <= 8 ? frames : -1;
     } else if (key == QLatin1String("pictures_source")) {
         m_pictures->setSource(value.toString());
     } else if (key == QLatin1String("lan_play")) {
@@ -4464,6 +4469,14 @@ QString ArcadeBackend::recompName(bool lan) const {
     return lan ? device::name() : QString();
 }
 
+int ArcadeBackend::recompDelay(bool lan) const {
+    if (m_recompDelay >= 0)
+        return m_recompDelay;
+    if (!lan)
+        return -1;
+    return (m_overWifi ? *m_overWifi : LanRooms::overWifi()) ? 2 : 1;
+}
+
 bool ArcadeBackend::joinRecomp(const RecompEngine &engine, const QString &set, recompnet::Play play) {
     m_lastError.clear();
     const recomp::Game *game = recompCatalog(engine.project.id).gameOf(set);
@@ -4480,6 +4493,8 @@ bool ArcadeBackend::joinRecomp(const RecompEngine &engine, const QString &set, r
     play.name = recompName(lan);
     play.gamePlayers = game->players;
     play.controllers = libretro::localPorts(controllers::playerGuids());
+    if (!watching)
+        play.delay = recompDelay(lan);
     RecompNet net;
     net.way = play.way;
     net.args = recompnet::arguments(engine.project, play);
@@ -4513,6 +4528,7 @@ bool ArcadeBackend::hostRecomp(const QString &set, const RecompEngine &engine, b
     play.name = recompName(lan);
     play.gamePlayers = game->players;
     play.controllers = libretro::localPorts(controllers::playerGuids());
+    play.delay = recompDelay(lan);
     RecompNet net;
     net.way = play.way;
     net.args = recompnet::arguments(project, play);

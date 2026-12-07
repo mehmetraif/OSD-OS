@@ -2832,6 +2832,28 @@ private slots:
         QCOMPARE(args(cave, Way::LanHost), QStringLiteral("--host 7845 --net-service off"));
         QCOMPARE(args(cave, Way::LanJoin, QStringLiteral("Bo")),
                  QStringLiteral("--join 192.168.1.20:7845 --net-service off --net-name Bo"));
+        // The frames a player's buttons are held back, where one is given:
+        // CPS-2 Recomp's a default its menu's choice comes before, SF3comp's
+        // the host's for both; none watching, none from Spelunkomp, none out
+        // of the programs' 0 to 8.
+        const auto delayed = [](const recomp::Project &p, Way way, int delay) {
+            recompnet::Play play;
+            play.way = way;
+            play.code = QStringLiteral("K7QM2X");
+            play.address = QStringLiteral("192.168.1.20");
+            play.delay = delay;
+            return recompnet::arguments(p, play).join(QLatin1Char(' '));
+        };
+        QCOMPARE(delayed(cps2, Way::Join, 2), QStringLiteral("--join K7QM2X --launcher-net-delay 2"));
+        QCOMPARE(delayed(cps2, Way::LanHost, 0),
+                 QStringLiteral("--host 7845 --net-service off --net-spectators --launcher-net-delay 0"));
+        QCOMPARE(delayed(cps2, Way::Watch, 2), QStringLiteral("--watch K7QM2X"));
+        QCOMPARE(delayed(cps2, Way::LanWatch, 1), QStringLiteral("--watch 192.168.1.20:7845 --net-service off"));
+        QCOMPARE(delayed(sf3, Way::Host, 3), QStringLiteral("--host --net-list --net-delay 3"));
+        QCOMPARE(delayed(sf3, Way::LanJoin, 1), QStringLiteral("--join 192.168.1.20:7845 --net-service off --net-delay 1"));
+        QCOMPARE(delayed(cave, Way::LanHost, 2), QStringLiteral("--host 7845 --net-service off"));
+        QCOMPARE(delayed(cps2, Way::Join, 9), QStringLiteral("--join K7QM2X"));
+        QCOMPARE(delayed(cps2, Way::Join, -1), QStringLiteral("--join K7QM2X"));
         // A project with no host out of its lobby: none.
         recomp::Project listedOnly = cps2;
         listedOnly.onlineUnlisted = false;
@@ -3180,6 +3202,16 @@ private slots:
             QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
             QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --host --net-list --net-spectators"));
             arcade.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Zed"));
+            // Recomp Input Delay chosen: online too, to a player joining as
+            // to the host; Auto, nothing online, the game's own.
+            arcade.onSettingChanged(module, QStringLiteral("recomp_input_delay"), QStringLiteral("3 Frames"));
+            QCOMPARE(ended([&] { return arcade.hostGame(QStringLiteral("tfightu")); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0),
+                     fighterArgs + QStringLiteral(" --host --net-list --net-name Zed --net-spectators --launcher-net-delay 3"));
+            arcade.onSettingChanged(module, QStringLiteral("recomp_input_delay"), QStringLiteral("0 Frames"));
+            QCOMPARE(ended([&] { return arcade.joinRoom(annId); }), QStringLiteral("ok"));
+            QCOMPARE(linesOf(log).value(0), fighterArgs + QStringLiteral(" --join K7QM2X --net-name Zed --launcher-net-delay 0"));
+            arcade.onSettingChanged(module, QStringLiteral("recomp_input_delay"), QStringLiteral("Auto"));
             // Host Password: out of the lobby, joined by the code the game
             // shows; the password given to nothing.
             QVariantMap password = arcade.hostPassword(QStringLiteral("tfightu"));
@@ -3643,6 +3675,10 @@ private slots:
         }
         hosting.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Ann"));
         joining.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Bo"));
+        // Recomp Input Delay on Auto: a frame on the host's cable, two over
+        // the Wi-Fi the machine joining is on.
+        hosting.setOverWifi(false);
+        joining.setOverWifi(true);
         QSignalSpy read(&joining, &ArcadeBackend::lanRoomsChanged);
         const auto ask = [&read, &joining] {
             read.clear();
@@ -3669,7 +3705,8 @@ private slots:
         QVERIFY(hosting.announcingLan());
         QTRY_VERIFY(linesOf(log).size() >= 5);
         QCOMPARE(linesOf(log).value(0),
-                 argsOf(host, "tfightu", "Test Fighter") + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators"));
+                 argsOf(host, "tfightu", "Test Fighter")
+                     + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators --launcher-net-delay 1"));
         // To a query, at OSD/OS's port, its answer; to anything else none.
         QUdpSocket asker;
         QVERIFY(asker.bind(QHostAddress::LocalHost, 0));
@@ -3720,7 +3757,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!guestEnded.isEmpty(), 10000);
         QCOMPARE(guestEnded.first().at(1).toString(), QStringLiteral("ok"));
         QCOMPARE(argsWith(QStringLiteral("--join")),
-                 argsOf(guest, "tfightu", "Test Fighter") + QStringLiteral(" --join 127.0.0.1:7845 --net-service off --net-name Bo"));
+                 argsOf(guest, "tfightu", "Test Fighter")
+                     + QStringLiteral(" --join 127.0.0.1:7845 --net-service off --net-name Bo --launcher-net-delay 2"));
 
         // Its match on, as its program says: under way, to be watched.
         writeFile(log + QStringLiteral(".on"));
@@ -3768,7 +3806,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!hostEnded.isEmpty(), 10000);
         QCOMPARE(argsWith(QStringLiteral("tbrawl")),
                  argsOf(host, "tbrawl", "Test Brawler")
-                     + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators --net-people 2"));
+                     + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators --net-people 2 --launcher-net-delay 1"));
         QVERIFY(!hosting.announcingLan());
     }
 

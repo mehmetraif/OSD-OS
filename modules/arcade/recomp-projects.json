@@ -40,7 +40,8 @@
         "codeLookup": true,
         "join": ["--join", "{code}"],
         "watch": ["--watch", "{code}"],
-        "people": ["--net-people", "{people}"]
+        "people": ["--net-people", "{people}"],
+        "delay": ["--launcher-net-delay", "{delay}"]
       },
       "lan": {
         "port": 7845,
@@ -83,7 +84,8 @@
         "name": ["--net-name", "{name}"],
         "unlisted": true,
         "codeLookup": true,
-        "join": ["--join", "{code}"]
+        "join": ["--join", "{code}"],
+        "delay": ["--net-delay", "{delay}"]
       },
       "lan": {
         "port": 7845,

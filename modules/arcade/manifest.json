@@ -283,6 +283,15 @@
       "description": "How a game you host on the network keeps its machines together: the host's choice, which every machine joining takes\n[SMOOTH] Your machine plays the game and the others follow it at its speed, so the fastest machine on a cable should host. A slow machine joining or Wi-Fi never makes the others' picture or sound skip. A joining player's buttons answer a few frames later\n[RESPONSIVE] Every machine plays ahead on a guess of the others' buttons and corrects itself: buttons answer sooner, but a slow machine's picture and sound skip, and the others wait for it"
     },
     {
+      "key": "recomp_input_delay",
+      "label": "Recomp Input Delay",
+      "type": "list_single",
+      "options": ["Auto", "0 Frames", "1 Frame", "2 Frames", "3 Frames", "4 Frames"],
+      "default": "Auto",
+      "shown_with": [{ "key": "online_play", "value": "On" }, { "key": "lan_play", "value": "On" }],
+      "description": "How many frames your buttons wait before they count in a recomp engine's game over the network. A frame or two leaves the machines next to nothing to guess, so the game is seldom corrected: no sound cut short by a correction, no jumps, less work for the Pi. More frames, slower buttons. CPS-2 Recomp's own Your input delay, chosen in its menu, comes first; SF3comp takes the host's for both players, and Spelunkomp has none\n[AUTO] On the network, 1 frame on a cable and 2 over Wi-Fi; online, the game's own: CPS-2 Recomp's 0, SF3comp's 2"
+    },
+    {
       "key": "online_name",
       "label": "Online Name",
       "type": "module_view",

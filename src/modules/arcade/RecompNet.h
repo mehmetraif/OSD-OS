@@ -119,7 +119,9 @@ bool canWatch(const recomp::Project &project, bool lan);
 // project lets them in by default (onlineSpectators, a host's), and, in a
 // game of more than two players (gamePlayers, its list's), the people
 // playing at this machine (people: "{people}", 1 or 2, as many as it has
-// controllers). Nothing for a way the project has no words for.
+// controllers), and, playing rather than watching, the frames this player's
+// buttons are held back where one is given (netDelay: "{delay}"; delay -1,
+// the game's own). Nothing for a way the project has no words for.
 struct Play {
     Way way = Way::Host;
     QString code;       // Join, Watch
@@ -128,6 +130,7 @@ struct Play {
     QString name;       // "" for none
     int gamePlayers = 2;
     int controllers = 1;
+    int delay = -1;     // frames, 0 to 8; -1 for the game's own
 };
 QStringList arguments(const recomp::Project &project, const Play &play);
 // The people at this machine as the programs take them in a game of more

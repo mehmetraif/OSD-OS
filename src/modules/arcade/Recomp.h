@@ -58,20 +58,24 @@ struct Project {
     QString online;      // its online service, whose lobby lists its matches (recompnet::lobbyUrl())
     // Its online play through the service (the row's "netplay"): the
     // protocol the version pinned speaks, which its lobby lists matches by
-    // (CPS-2 Recomp 2.1.0's 22; SF3comp's 3000 and Spelunkomp's 4000 more
+    // (CPS-2 Recomp 2.3.1's 24; SF3comp's 3000 and Spelunkomp's 4000 more
     // than their own, as their lobbies count them); the arguments that host
     // a match (onlineHost), put it in the lobby (onlineListed), name the
     // player ("{name}"), let viewers in as its launcher does by default
     // (onlineSpectators), join a match by its code and watch one ("{code}"),
     // and, in a game of more than two, say how many play at this machine
-    // ("{people}"); and whether a match hosted without onlineListed is one
-    // only those given its code join (onlineUnlisted), what Host Password
-    // hosts with (recompnet::Way::Unlisted); and whether its service says
+    // ("{people}"); the arguments that hold this player's buttons back a
+    // number of frames, on the local network too ("{delay}": netDelay, the
+    // row's "delay"; CPS-2 Recomp's a default its own menu's choice comes
+    // before, SF3comp's the host's for both); and whether a match hosted
+    // without onlineListed is one only those given its code join
+    // (onlineUnlisted), what Host Password hosts with
+    // (recompnet::Way::Unlisted); and whether its service says
     // which game a code is (onlineCodeLookup: the row's "codeLookup", GET
     // <service>/v1/code/<CODE>), which Online Games' Join by Code asks it
     // for a match out of its lobby.
     int onlineProtocol = 0;
-    QStringList onlineHost, onlineListed, onlineName, onlineSpectators, onlineJoin, onlineWatch, people;
+    QStringList onlineHost, onlineListed, onlineName, onlineSpectators, onlineJoin, onlineWatch, people, netDelay;
     bool onlineUnlisted = false;
     bool onlineCodeLookup = false;
     // Its play on a home network without the service, for LAN Games: the

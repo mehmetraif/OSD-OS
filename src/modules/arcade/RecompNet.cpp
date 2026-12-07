@@ -201,7 +201,8 @@ QStringList arguments(const recomp::Project &project, const Play &play) {
     const QList<std::pair<QString, QString>> values{
         { QStringLiteral("port"), QString::number(port) }, { QStringLiteral("address"), play.address },
         { QStringLiteral("code"), play.code }, { QStringLiteral("name"), play.name },
-        { QStringLiteral("people"), QString::number(peopleFor(play.gamePlayers, play.controllers)) } };
+        { QStringLiteral("people"), QString::number(peopleFor(play.gamePlayers, play.controllers)) },
+        { QStringLiteral("delay"), QString::number(play.delay) } };
     QStringList words;
     switch (play.way) {
     case Way::Host: words = project.onlineHost + project.onlineListed; break;
@@ -226,6 +227,9 @@ QStringList arguments(const recomp::Project &project, const Play &play) {
         out << project.onlineSpectators;
     if (!watching && peopleFor(play.gamePlayers, play.controllers) > 0)
         out << filled(project.people, values);
+    // (the programs take 0 to 8 frames)
+    if (!watching && play.delay >= 0 && play.delay <= 8)
+        out << filled(project.netDelay, values);
     return out;
 }
 
