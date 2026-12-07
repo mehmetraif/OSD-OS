@@ -1,5 +1,5 @@
-# OSD/OS's changes to CPS-2 Recomp 2.2.0 (tag v2.2.0, commit
-# 09a16718e9a7f46e3ebec4f644a325d9fde8b564), which scripts/build-cps2recomp.sh
+# OSD/OS's changes to CPS-2 Recomp 2.3.1 (tag v2.3.1, commit
+# 79a1e90dfaa14b5ffa4c8541825ec5e40634e087), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
 # it is, but for one header and the link; the rest is what it gets
@@ -41,8 +41,8 @@
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-03 for 2.1.0, and
-# again on 2026-12-05 for 2.2.0, with diff -u against the tag; applied with
-# patch -p1 --fuzz=0.
+# again on 2026-12-05 for 2.2.0 and on 2026-12-06 for 2.3.1, with diff -u
+# against the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -71,7 +71,7 @@
      endif ()
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -347,12 +347,14 @@
+@@ -358,12 +358,14 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -88,7 +88,7 @@
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
          }
-@@ -466,6 +468,24 @@
+@@ -477,6 +479,24 @@
          return -1;
      }
      from = NetAddress{};

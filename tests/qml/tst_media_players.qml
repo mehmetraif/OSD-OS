@@ -66,10 +66,35 @@ StandInRoot {
         function openSettings(key) { settingsOpened = settingsOpened.concat([key]) }
     }
 
-    // WeatherBackend as its setup screen reads it.
+    // WeatherBackend as its setup screen reads it, and its display
+    // (Weather.qml): the weather once it has come, and the other places
+    // (Other Locations) once theirs has.
     QtObject {
         id: weatherBackend
         function location_file_path() { return "/data/weather_location.txt" }
+        property bool hasData: false
+        property bool hasOtherLocations: false
+        property var current: ({ condition: "SUNNY", temperature: "20°C", humidity: "40%", dewPoint: "6°C",
+                                 pressure: "1015 hPa", wind: "N 5", visibility: "10 km" })
+        property string locationName: "Home"
+        property var forecast: []
+        property var almanac: ({})
+        property var otherLocations: []
+        property string tempUnitLabel: "°C"
+        property int utcOffsetSeconds: 0
+        signal dataChanged()
+        signal locationError(string reason)
+        function start() {}
+        function stop() {}
+        function startMusic() {}
+        function stopMusic() {}
+        function toggleMusic() {}
+    }
+    // The screen saver's clock, which Weather's display holds off.
+    QtObject {
+        id: idleTracker
+        property bool viewActive: false
+        function resetActivity() {}
     }
 
     // AppCore: the module's settings.
@@ -350,7 +375,9 @@ StandInRoot {
         }
         function ytdlFormatForResolution(resolution) { return "best" }
         function getSavedPosition(path) { return saved }
-        function savePosition(path, pos, plPos) {}
+        // The places saved: [pos, plPos].
+        property var saves: []
+        function savePosition(path, pos, plPos) { saves = saves.concat([[pos, plPos]]) }
         function clearPosition(path) {}
         function resetAfterPlayback() {}
     }
@@ -407,6 +434,11 @@ StandInRoot {
         signal nextEpisodeReady(var detail)
         signal segmentsReady(string itemId, var segments)
         signal itemLoaded(var detail)
+        // An item's page (Item.qml): its detail, answered by the test with
+        // itemLoaded, and the server's track languages, never answered.
+        function load_item_detail(itemId) {}
+        function load_server_preferences() {}
+        signal serverLanguagePreferencesReady(string audioLang, string subLang, string subMode)
         function cancel_playback_url() { cancels++ }
         // The stream asked for last: the item, its source, the audio and
         // subtitle streams (-1 for none) and whether a transcode is forced.
@@ -583,6 +615,9 @@ StandInRoot {
             playlistsBackend.unplayable = []
             youtubeBackend.saved = {}
             nfcReaderBackend.saved = {}
+            nfcReaderBackend.saves = []
+            weatherBackend.hasData = false
+            weatherBackend.hasOtherLocations = false
             for (var backend of [jellyfinBackend, embyBackend]) {
                 backend.cancels = 0
                 backend.asks = 0
@@ -1057,6 +1092,39 @@ StandInRoot {
             tryVerify(function() { return said().indexOf("Films") >= 0 }, 1000, said())
         }
 
+        // Jellyfin's and Emby's item page: ▲ ▼ step through the rows it
+        // shows, round the ends: PLAY, Audio with audio streams, Subtitles
+        // with subtitle streams. A video with subtitles and no audio stream
+        // listed has no Audio row, and the cursor never stops on it.
+        function test_serverItemStepsThroughTheRowsShown_data() {
+            var audio = [{ id: "1", language: "eng", displayTitle: "English" }]
+            var subs = [{ id: "2", language: "eng", displayTitle: "English" }]
+            return [{ tag: "jellyfin, both", module: "jellyfin", audio: audio, subs: subs, down: [1, 2, 0], up: [2, 1, 0] },
+                    { tag: "jellyfin, no audio stream", module: "jellyfin", audio: [], subs: subs, down: [2, 0], up: [2, 0] },
+                    { tag: "emby, no audio stream", module: "emby", audio: [], subs: subs, down: [2, 0], up: [2, 0] },
+                    { tag: "jellyfin, no subtitles", module: "jellyfin", audio: audio, subs: [], down: [1, 0], up: [1, 0] },
+                    { tag: "jellyfin, neither", module: "jellyfin", audio: [], subs: [], down: [0], up: [0] }]
+        }
+        function test_serverItemStepsThroughTheRowsShown(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            var page = open(data.module, "Item.qml", { item: { itemId: "e1", title: "Episode 1" } })
+            backend.itemLoaded({ itemId: "e1", title: "Episode 1", overview: "", audioStreams: data.audio,
+                                 subtitleStreams: data.subs })
+            compare(page.focusRow, 0)
+            var rows = []
+            for (var i = 0; i < data.down.length; i++) {
+                keyClick(Qt.Key_Down)
+                rows.push(page.focusRow)
+            }
+            compare(rows, data.down)
+            rows = []
+            for (i = 0; i < data.up.length; i++) {
+                keyClick(Qt.Key_Up)
+                rows.push(page.focusRow)
+            }
+            compare(rows, data.up)
+        }
+
         // Continue Watching and Next Up, back from an item opened on the
         // fourth row: the cursor on that item, wherever the list has put it
         // since (one played moves to the top), else on the fourth row, within
@@ -1268,6 +1336,57 @@ StandInRoot {
             compare(page.backs, 0)
             keyClick(Qt.Key_Escape)
             compare(page.backs, 1)
+            loader.sourceComponent = undefined
+        }
+
+        // The rows dimmed while the letters have the keys (Dither): its
+        // checkerboard painted as they first take them and kept from then
+        // on, shown again at every turn to the letters without being
+        // painted again; changed meanwhile (its colour), painted again as it
+        // shows.
+        function test_letterListDimsWithoutPaintingAgain() {
+            var page = openLetters(films())
+            var list = page.list
+            // The rows' (the letters' own is the other way round).
+            var dither = null
+            for (var i = 0; i < list.children.length && !dither; i++) {
+                if (list.children[i].phase !== undefined && list.children[i].stale !== undefined)
+                    dither = list.children[i]
+            }
+            verify(!dither.visible)
+            dither.color = "#ff0000"
+            var paints = 0
+            var counted = function() { paints++ }
+            dither.paint.connect(counted)
+            // Its art pixels: the first and the one diagonally on in the
+            // colour, those beside them not.
+            var checkered = function(colour) {
+                var image = grabImage(dither)
+                var px = dither.pixel
+                var is = function(x, y) { return Qt.colorEqual(image.pixel(x, y), colour) }
+                return is(0, 0) && is(px, px) && !is(px, 0) && !is(0, px)
+            }
+            keyClick(Qt.Key_Right)
+            verify(dither.visible)
+            tryVerify(function() { return !dither.stale })
+            compare(paints, 1)
+            verify(checkered("#ff0000"))
+            for (i = 0; i < 3; i++) {
+                keyClick(Qt.Key_Left)
+                verify(!dither.visible)
+                keyClick(Qt.Key_Right)
+                verify(dither.visible)
+                waitForRendering(dither)
+            }
+            wait(50)
+            compare(paints, 1)
+            verify(checkered("#ff0000"))
+            keyClick(Qt.Key_Left)
+            dither.color = "#00ff00"
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return paints === 2 && !dither.stale })
+            verify(checkered("#00ff00"))
+            dither.paint.disconnect(counted)
             loader.sourceComponent = undefined
         }
 
@@ -1975,6 +2094,25 @@ StandInRoot {
             compare(adder.choiceIndex, 2)
         }
 
+        // Back to the first page from the last playlist's, which was taken
+        // off there: the cursor on the line now in its place that it stops
+        // on, NEW ONLINE PLAYLIST, not on the heading, and select there
+        // names a new one.
+        function test_playlistsPageBackAfterTheLastTakenOff() {
+            playlistsBackend.lists = [{ id: "p1", name: "Night", kind: "online", count: 2, ready: 0 }]
+            var page = open("playlists", "Playlists.qml", { navListState: { currentIndex: 1 } })
+            compare(page.rows[1].type, "section")
+            var list = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].currentIndex !== undefined && typeof page.children[i].step === "function")
+                    list = page.children[i]
+            }
+            compare(list.currentIndex, 2)
+            compare(page.rows[list.currentIndex].label, "New Online Playlist")
+            keyClick(Qt.Key_Return)
+            verify(keyboardOf(page).visible)
+        }
+
         // Weather's setup screen: with no place, or one it can't use, select
         // opens Weather's settings on Location (SET LOCATION); with no
         // network, it looks again (TRY AGAIN). The file is named as a way
@@ -2009,6 +2147,56 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             root.hints = root.keyboardHints
+        }
+
+        // Weather's display: its screens go round in their order, Other
+        // Locations before the Almanac once the other places' weather has
+        // come. As it comes into the ring, or leaves it, the screen shown
+        // stays shown, as it was (the Almanac, not Other Locations in its
+        // place); the one that left, shown as it goes, gives way to the
+        // first.
+        function test_weatherScreenStaysAsOtherLocationsComeAndGo() {
+            moduleRoot.moduleId = "com.osdos.weather"
+            weatherBackend.hasData = true
+            var view = open("weather", "Weather.qml", {})
+            var screen = null
+            for (var i = 0; i < view.children.length; i++) {
+                if (view.children[i].sourceComponent !== undefined)
+                    screen = view.children[i]
+            }
+            var shown = function() {
+                var source = String(screen.source)
+                return source.substring(source.lastIndexOf("/") + 1)
+            }
+            compare(view.screens.length, 3)
+            compare(shown(), "CurrentConditions.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "Almanac.qml")
+            var almanac = screen.item
+            weatherBackend.hasOtherLocations = true
+            weatherBackend.dataChanged()
+            compare(view.screens.length, 4)
+            compare(shown(), "Almanac.qml")
+            // The same screen, not made again.
+            verify(screen.item === almanac)
+            keyClick(Qt.Key_Left)
+            compare(shown(), "OtherLocations.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "ExtendedForecast.qml")
+            weatherBackend.dataChanged()
+            compare(shown(), "ExtendedForecast.qml")
+            keyClick(Qt.Key_Right)
+            weatherBackend.hasOtherLocations = false
+            weatherBackend.dataChanged()
+            compare(view.screens.length, 3)
+            compare(shown(), "CurrentConditions.qml")
+            keyClick(Qt.Key_Left)
+            compare(shown(), "Almanac.qml")
+            weatherBackend.hasOtherLocations = true
+            weatherBackend.dataChanged()
+            weatherBackend.hasOtherLocations = false
+            weatherBackend.dataChanged()
+            compare(shown(), "Almanac.qml")
         }
 
         // A sign-in that failed offers TRY AGAIN on select, which asks
@@ -2730,6 +2918,35 @@ StandInRoot {
                 compare(player.lastKnownPositionMs, 0)
                 compare(player.lastKnownPlaylistPos, 3)
             }
+        }
+
+        // A card's playlist resumed at its third video at 12:00 (the NFC
+        // Reader's player, which has no menu): back before the first
+        // picture, mpv already saying it is at that video, saves that video
+        // and that point, not the video alone at nothing; so does RETRY's
+        // start after a failure.
+        function test_nfcReaderBackBeforeThePictureKeepsTheResumePoint() {
+            appCore.settings = { resume_playback: "yes" }
+            nfcReaderBackend.saved = { pos: 720000, plPos: 2 }
+            var player = open("nfc_reader", "Player.qml", { videoPath: "/films/list.m3u", title: "List" })
+            compare(mpvController.loads, 1)
+            compare(mpvController.starts[0], 720)
+            compare(mpvController.playlistStarts[0], 2)
+            mpvController.playlistPosChanged(2)
+            compare(player.lastKnownPositionMs, 720000)
+            mpvController.playbackEnded(0, 0, "quit")
+            compare(nfcReaderBackend.saves, [[720000, 2]])
+            compare(root.backs, 1)
+
+            player = open("nfc_reader", "Player.qml", { videoPath: "/films/list.m3u", title: "List" })
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(noticeOf(player).visible)
+            keyClick(Qt.Key_Return)   // RETRY
+            compare(mpvController.loads, 3)
+            compare(mpvController.starts[2], 720)
+            compare(mpvController.playlistStarts[2], 2)
+            mpvController.playbackEnded(0, 0, "quit")
+            compare(nfcReaderBackend.saves, [[720000, 2], [720000, 2]])
         }
 
         // A Local Files playlist played shuffled: its places are in an order

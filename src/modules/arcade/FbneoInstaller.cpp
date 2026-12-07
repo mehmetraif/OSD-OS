@@ -76,11 +76,17 @@ QString unpackCore(const QString &zip, const QString &core) {
     int read = 0;
     while (written && (read = unzReadCurrentFile(archive, buffer, sizeof buffer)) > 0)
         written = out.write(buffer, read) == read;
+    // A write that failed stops the reading part way, which is no damage
+    // of the zip's: said first, as what it is (a full card).
+    if (!written) {
+        unzClose(archive);
+        return QStringLiteral("The core could not be written: ") + out.errorString();
+    }
     const bool whole = read == 0 && unzCloseCurrentFile(archive) == UNZ_OK;
     unzClose(archive);
     if (!whole)
         return QStringLiteral("The core's zip is damaged");
-    if (!written || !out.commit())
+    if (!out.commit())
         return QStringLiteral("The core could not be written: ") + out.errorString();
     return QString();
 #else

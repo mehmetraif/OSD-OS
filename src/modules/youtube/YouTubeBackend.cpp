@@ -18,6 +18,7 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <QXmlStreamReader>
@@ -1043,9 +1044,23 @@ void YouTubeBackend::searchPage(const QString &path) {
         Search &search = m_searches[path];
         search.loading = false;
         if (proc->exitStatus() == QProcess::NormalExit && (proc->exitCode() == 0 || found > 0)) {
-            search.videos   += videos;
+            // Each page is a search of its own, for every match up to the
+            // page's last, kept from its first on: YouTube's order moved
+            // since the page before repeats a video the list has already,
+            // which is left out.
+            QSet<QString> listed;
+            for (const QVariant &v : std::as_const(search.videos))
+                listed.insert(v.toMap().value(QStringLiteral("videoId")).toString());
+            for (const QVariant &v : std::as_const(videos)) {
+                const QString id = v.toMap().value(QStringLiteral("videoId")).toString();
+                if (!listed.contains(id)) {
+                    listed.insert(id);
+                    search.videos << v;
+                }
+            }
             search.requested = last;
-            // Fewer than asked for: YouTube has no more.
+            // Fewer than asked for: YouTube has no more. Every match of the
+            // page counts, one repeated too: YouTube had it in its place.
             search.exhausted = found < kSearchPageSize;
             setProblem(QString());
         } else {

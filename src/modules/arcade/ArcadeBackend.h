@@ -622,7 +622,8 @@ public:
     // its match is on (recompnet::matchUnderWay()): no password there.
     Q_INVOKABLE bool joinLanRoom(int id, const QString &password = QString());
     Q_INVOKABLE bool hostLanGame(const QString &set, const QString &password = QString());
-    // canHost() for LAN Play.
+    // canHost() for LAN Play; a CV1000 game only where OSD/OS's LAN core is
+    // (playsOnLanCore()).
     Q_INVOKABLE bool canHostLan(const QString &set) const;
     // LanRooms' announcement of the recomp game hosted here, for tests.
     bool announcingLan() const;
@@ -704,14 +705,19 @@ public:
     // fbneoProgressChanged() as it goes, fbneoChanged() as it starts and
     // ends, and the list read again once it is in. Over a package's core it
     // is libretro's newest, chosen over it (libretro::latestChosen()).
+    // Nothing while a game plays (running()); a FinalBurn Neo game is
+    // refused while it goes on, as while RetroArch's does.
     Q_INVOKABLE void downloadFbneo();
+    // Where downloadFbneo() takes the core's zip from: libretro's build
+    // server; or a stand-in's (a test's).
+    void setFbneoCoreArchive(const QUrl &url) { m_fbneoCoreArchive = url; }
     // Back to the package's core: the newest one downloaded is deleted with
     // its list and licence, and the games read again.
     Q_INVOKABLE void useOwnFbneo();
     // Downloads RetroArch itself, libretro's build for Windows, into
     // <data>/arcade/retroarch (ProgramInstaller), over one downloaded
     // before; the same signals, and the list read again once it is in, as
-    // FinalBurn Neo's games play now.
+    // FinalBurn Neo's games play now. Nothing while a game plays.
     Q_INVOKABLE void downloadRetroArch();
     // MAME's page (Settings → Arcade → MAME): { mame (its program, "" for
     // none), downloaded (it is the one downloadMame() put there),
@@ -937,6 +943,9 @@ private:
         // the package's folder of programs; those of the package's.
         QHash<QString, QString> recomp;
         QSet<QString> recompPackaged;
+        // Their versions, by id, as read (recompSourceVersion()): each
+        // lobby's room asks, row by row, and each would read the file.
+        QHash<QString, QString> recompVersions;
         QString snapFolder;
         bool snapWritable = false;
         QElapsedTimer looked;
@@ -972,6 +981,9 @@ private:
         QString identity;
         QString build;
         QHash<QString, mame::Machine> machines;
+        // The same machines, a copy of their own for the saves to games.json
+        // (m_savedMachines), made on the reading thread.
+        QHash<QString, mame::Machine> savedMachines;
         QSet<QString> unknown;
         QSet<QString> unknownBefore;
         // catver.ini, when it wasn't the one read before (genresRead).
@@ -1390,6 +1402,9 @@ private:
     // The version of an engine installed here, as its SOURCE.txt names its
     // tag, else the one pinned: what a room's must be for the two to play.
     QString recompVersion(const RecompEngine &engine) const;
+    // Its SOURCE.txt's tag alone, "" for none or an engine not installed:
+    // read once while programs() holds (Programs::recompVersions).
+    QString recompSourceVersion(const RecompEngine &engine) const;
     // What the engine's installed programs read a set as: the row's kinds
     // (recomp::Project::romFormats) for the version this OSD/OS pins; for any
     // other download, which its page offers to update, the same without
@@ -1599,6 +1614,7 @@ private:
     ProgramInstaller *m_retroarchInstaller = nullptr;
     ProgramInstaller *m_mameInstaller = nullptr;
     QUrl m_mameArchive;   // setMameArchive()
+    QUrl m_fbneoCoreArchive;   // setFbneoCoreArchive()
     // A recomp engine: its project, its download, a test's archive
     // (setRecompArchive()), its removal under way and why either failed;
     // its list of sets (recompCatalog()), and its check of the folder's
@@ -1614,7 +1630,10 @@ private:
         // Its download asked for while another engine's was under way: it
         // starts as that one ends (startWaitingRecomp()).
         bool waiting = false;
+        // Why its download or removal failed, or what the user should know
+        // of a download that is in place (notice).
         QString message;
+        bool notice = false;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
         bool verdictsLoaded = false;
@@ -1768,6 +1787,14 @@ private:
     QSet<QString> m_unknown;      // sets MAME has no machine of
     QSet<QString> m_unknownBefore;   // and had none of before it was asked again, till it has answered
     QElapsedTimer m_cacheSaved;   // since games.json was last written (saveCache())
+    // The machines games.json holds, as read or last written, for the next
+    // save: a copy of their own, touched only in m_pictureSaves' tasks, so
+    // that no save shares m_machines (an insert would then copy it whole on
+    // this thread). What MAME has answered since, which the next save adds
+    // to it, and whether that save empties it first (forget()).
+    std::shared_ptr<QHash<QString, mame::Machine>> m_savedMachines = std::make_shared<QHash<QString, mame::Machine>>();
+    QList<mame::Machine> m_unsaved;
+    bool    m_unsavedAfresh = false;
     QString m_identity;           // mameIdentity() the cache was made with
     QString m_build;              // MAME's build, as it says
     bool    m_cacheLoaded = false;

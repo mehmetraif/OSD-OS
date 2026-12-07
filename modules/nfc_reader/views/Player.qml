@@ -44,8 +44,11 @@ FocusScope {
     }
 
     function play(startMs, plPos) {
-        lastStartMs = startMs
-        lastPlPos   = plPos
+        // Where the session is until mpv says otherwise (PlayerSession):
+        // back before the first picture saves the point it was to start
+        // from, not what the last session left.
+        session.begin(startMs, plPos)
+        lastPlPos = plPos
         // extraArgs opts into yt-dlp so YouTube-page URLs in the mapping
         // resolve; safe for local files and direct media URLs, which the
         // native demuxer handles before the ytdl hook ever runs.

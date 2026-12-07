@@ -13,7 +13,9 @@ import "../../views/Components/Hover.js" as Hover
 // (views/Components/ScreenSaver.qml) over a view and a notice, laid out as
 // Main.qml lays them: the keys its own while it is up, and back to whoever
 // has them under it as it goes. And the loading screen's letters, bleeding
-// in the colours' second ink.
+// in the colours' second ink. And what moves on a page (a help line's
+// ticker, a selected line's scroll) standing still under a question or the
+// keyboard laid over it.
 StandInRoot {
     id: root
 
@@ -82,6 +84,59 @@ StandInRoot {
             title: "Keep this display output?"
             message: "HDMI 720p"
             choices: ["Keep", "Switch Back"]
+        }
+    }
+
+    // A page with what moves on it: its title bar, a selected line too long
+    // for its room in the list, and a help line too long for its box; and
+    // a question and the on-screen keyboard to lay over it.
+    Component {
+        id: movingPage
+        FocusScope {
+            width: root.width
+            height: root.height
+            property alias bar: bar
+            property alias line: line
+            property alias help: help
+            property alias question: question
+            property alias keyboard: keyboard
+            property alias corner: corner
+            AppBar {
+                id: bar
+                title: "Settings"
+            }
+            // The screen's top left corner, outside a monitor layout's
+            // inside.
+            Item {
+                id: corner
+                width: root.px
+                height: root.px
+            }
+            ScrolledText {
+                id: line
+                x: root.paneX
+                y: root.listY
+                width: root.paneWidth / 4
+                height: root.menuRowHeight
+                on: true
+                text: "A name far too long for the room it has"
+                font.pixelSize: root.sh * 0.05 //24
+            }
+            HelpLine {
+                id: help
+                text: "A description far too long for the box under the list, which scrolls through it like a ticker"
+            }
+            ChoiceOverlay {
+                id: question
+                anchors.fill: parent
+                promptText: "Really quit?"
+                choices: [{ label: "Quit", action: "quit" }, { label: "Cancel", action: "cancel" }]
+            }
+            OnScreenKeyboard {
+                id: keyboard
+                anchors.fill: parent
+                visible: false
+            }
         }
     }
 
@@ -788,6 +843,68 @@ StandInRoot {
             }
             compare(overlay.choiceIndex, 9)
             keyClick(Qt.Key_Escape)
+        }
+    }
+
+    // What moves on a page, its help line's ticker and a selected line's
+    // scroll, stands still under a ground laid over the page (a question's,
+    // the on-screen keyboard's), as it does when hidden, rather than redraw
+    // the window every frame unseen, and starts again from its beginning as
+    // the ground goes. What the ground leaves (the title bar, over the
+    // keyboard's) and what is in its own window are not under it. In a
+    // monitor layout's frame a question covers the frame's inside alone.
+    TestCase {
+        name: "UnderADialog"
+        when: windowShown
+
+        function cleanup() {
+            root.menuLayout = "Standard"
+        }
+
+        function test_whatMovesRestsUnderADialog() {
+            var page = createTemporaryObject(movingPage, root)
+            tryVerify(function() { return page.line.scrolls })
+            verify(page.help.scrolls)
+            tryVerify(function() { return page.help.ticking })
+            compare(root.underCover(page.line), false)
+
+            page.question.open()
+            verify(root.underCover(page.line))
+            verify(!page.line.scrolls)
+            verify(page.help.covered)
+            tryVerify(function() { return !page.help.ticking })
+            compare(page.help.travel, 0)
+            tryCompare(page.line, "offset", 0)
+            verify(root.underCover(page.corner))
+            verify(!root.underCover(root.promptIn(page.question)))
+            page.question.close()
+            verify(page.line.scrolls)
+            tryVerify(function() { return page.help.ticking })
+
+            page.keyboard.open("")
+            verify(!page.line.scrolls)
+            tryVerify(function() { return !page.help.ticking })
+            verify(!root.underCover(page.bar))
+            page.keyboard.close()
+            verify(page.line.scrolls)
+            tryVerify(function() { return page.help.ticking })
+        }
+
+        function test_aQuestionInAMonitorFrame() {
+            root.menuLayout = "Studio Monitor"
+            var page = createTemporaryObject(movingPage, root)
+            verify(root.monitorInk)
+            // Handed to the frame, the help line has no ticker of its own.
+            verify(!page.help.ticking)
+            tryVerify(function() { return page.line.scrolls })
+            page.question.open()
+            verify(root.monitorInk)
+            verify(root.underCover(page.line))
+            verify(!page.line.scrolls)
+            // The frame round the question is not under it.
+            verify(!root.underCover(page.corner))
+            page.question.close()
+            verify(page.line.scrolls)
         }
     }
 

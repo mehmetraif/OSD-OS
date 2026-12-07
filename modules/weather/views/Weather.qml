@@ -23,7 +23,10 @@ FocusScope {
         { id: "almanac",  source: "screens/Almanac.qml"           }
     ]
     property var screens: []
-    property int  screenIndex: 0
+    // The screen shown, by its source rather than its place in the ring:
+    // "others" comes into the ring before "almanac" (or leaves it) as the
+    // data updates, and a place kept across that would be another screen.
+    property string shownScreen: ""
     property bool paused: false
     property int  screenTimeMs: 10000
 
@@ -77,7 +80,9 @@ FocusScope {
         // Never leave an empty ring — a module that shows nothing is worse than
         // one that ignores a setting.
         screens = ring.length > 0 ? ring : [ allScreens[0].source ]
-        if (screenIndex >= screens.length) screenIndex = 0
+        // The screen shown stays shown; the first if it left the ring.
+        if (screens.indexOf(shownScreen) < 0)
+            shownScreen = screens[0]
     }
 
     Component.onDestruction: {
@@ -89,7 +94,8 @@ FocusScope {
 
     function advance(step) {
         var n = weatherRoot.screens.length
-        screenIndex = (screenIndex + step + n) % n
+        var at = Math.max(0, screens.indexOf(shownScreen))
+        shownScreen = screens[(at + step + n) % n]
     }
 
     Keys.onPressed: function (event) {
@@ -161,8 +167,7 @@ FocusScope {
         anchors.topMargin: root.sh * 0.125 //60
         anchors.bottomMargin: root.sh * 0.02
 
-        source: weatherRoot.screens.length > 0
-                ? weatherRoot.screens[weatherRoot.screenIndex] : ""
+        source: weatherRoot.shownScreen
         onLoaded: syncScreen()
 
         // Screens declare only the properties they use, so assign defensively

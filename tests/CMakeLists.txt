@@ -271,7 +271,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # A video mode of a child's own through the hand-off of the screen
     # (DisplayHandoff::setMode(), ScriptEntry::mode), without a screen: who
     # may ask for one, a mode refused, and what a program is started with on
-    # its mode and without it.
+    # its mode and without it; and the screen held for what a launcher
+    # script left running, its process group polled less often once it lasts.
     osdos_cpp_test(display_handoff LIBRARIES osdos_test_launch)
 
     # Settings → System's Time Zone and Keyboard (SystemSettings): what the
@@ -680,7 +681,8 @@ osdos_qml_test(bluetooth_views tst_bluetooth.qml)
 # What comes over a view, each on its own: the on-screen keyboard
 # (views/Components/OnScreenKeyboard.qml), the choice window
 # (views/Components/ChoiceOverlay.qml) and the screen saver
-# (views/Components/ScreenSaver.qml).
+# (views/Components/ScreenSaver.qml); and what moves on a page under the
+# first two (HelpLine, ScrolledText), standing still.
 osdos_qml_test(overlays_views tst_overlays.qml)
 # The window and its changes (views/Components/WindowChange.qml), against a
 # stand-in for Main.qml: when a view changes at once and when with its

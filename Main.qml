@@ -362,6 +362,16 @@ Window {
             list.push(ground)
         covers = list
     }
+    // Whether an item is hidden under the latest ground laid over a view
+    // (OsdGround's hides()): what moves there unseen, a help line's ticker
+    // or a selected line's scroll (HelpLine, ScrolledText), stands still
+    // while a dialog, a keyboard or an info screen is up, as it does when
+    // hidden; it would redraw the window every frame for nothing. Read in
+    // a binding, it is read again as grounds come and go.
+    function underCover(item) {
+        var list = covers
+        return list.length > 0 && list[list.length - 1].hides(item)
+    }
     function listShown(item, shown, cover) {
         var list = selectors.filter(function(e) { return e.item !== item })
         if (shown)

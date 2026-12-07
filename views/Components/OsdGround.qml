@@ -63,6 +63,25 @@ Item {
         if (root.chrome)
             root.chrome.shown(ground, false)
     }
+    // Whether it hides an item laid under it (Main.qml's underCover()): one
+    // outside its layer, wholly inside what it covers on the screen (in a
+    // monitor layout's frame, the frame's inside alone; a keyboard's, all
+    // below the title bar).
+    function hides(item) {
+        if (!covering || !item)
+            return false
+        for (var p = item; p; p = p.parent) {
+            if (p === ground.parent)
+                return false
+        }
+        var over = paned ? pane : ground
+        var area = over.mapToItem(null, 0, 0, over.width, over.height)
+        var box = item.mapToItem(null, 0, 0, item.width, item.height)
+        // A pixel either way for a place worked out in fractions.
+        return box.x >= area.x - 1 && box.y >= area.y - 1
+               && box.x + box.width <= area.x + area.width + 1
+               && box.y + box.height <= area.y + area.height + 1
+    }
     // The scheme's two colours, whatever a monitor layout's frame draws in.
     readonly property color ink: root.monitorInk === true ? root.schemeInk : root.primaryColor
     readonly property color paper: root.monitorInk === true ? root.schemePaper : root.surfaceColor
@@ -92,6 +111,7 @@ Item {
     // In a monitor layout's frame: what the view shows covered, the frame
     // left round it.
     Rectangle {
+        id: pane
         visible: ground.paned
         x: ground.paned ? root.chrome.cover.x - ground.x : 0
         y: ground.paned ? root.chrome.cover.y - ground.y : 0

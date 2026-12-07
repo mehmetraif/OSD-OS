@@ -152,25 +152,26 @@ FocusScope {
 
     focus: true
 
+    // The rows ▲ ▼ step through, round the ends: PLAY, then Audio and
+    // Subtitles where they show (each only with streams of its kind).
+    function shownRows() {
+        var rows = [0]
+        if (detail && detail.audioStreams && detail.audioStreams.length > 0) rows.push(1)
+        if (detail && detail.subtitleStreams && detail.subtitleStreams.length > 0) rows.push(2)
+        return rows
+    }
+    function stepRow(delta) {
+        var rows = shownRows()
+        var at = Math.max(0, rows.indexOf(focusRow))
+        focusRow = rows[(at + delta + rows.length) % rows.length]
+    }
     Keys.onUpPressed: {
         if (isLaunching) return
-        if (focusRow > 0) focusRow--
-        else if (detail) {
-            var maxRow = 0
-            if (detail.audioStreams && detail.audioStreams.length > 0) maxRow = 1
-            if (detail.subtitleStreams && detail.subtitleStreams.length > 0) maxRow = 2
-            focusRow = maxRow
-        }
+        if (detail) stepRow(-1)
     }
     Keys.onDownPressed: {
         if (isLaunching) return
-        if (detail) {
-            var maxRow = 0
-            if (detail.audioStreams && detail.audioStreams.length > 0) maxRow = 1
-            if (detail.subtitleStreams && detail.subtitleStreams.length > 0) maxRow = 2
-            if (focusRow < maxRow) focusRow++
-            else focusRow = 0
-        }
+        if (detail) stepRow(1)
     }
     // Debounce: batch rapid arrow-key changes into a single backend save
     // to reduce QML→C++ cross-context calls that can crash on Pi.

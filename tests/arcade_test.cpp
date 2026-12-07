@@ -40,12 +40,17 @@
 #include <QtEndian>
 #include <QtTest>
 
+#include <csignal>
 #include <cstring>
 
 #include <functional>
 
 #include <sys/inotify.h>
+#include <sys/resource.h>
 #include <unistd.h>
+#ifdef OSDOS_MINIZIP
+#include <minizip/zip.h>
+#endif
 
 // What happens to a folder's files from here on, as the kernel tells it
 // (inotify): the names that come into the folder, and those written to while
@@ -920,6 +925,60 @@ private slots:
                      QStringList({ QStringLiteral("listxml 1942 acefruit galaga kinst mslug neogeo notagame pacman sf2 xmen6p") }));
         }
         QFile::remove(m_games + QStringLiteral("/1942.zip"));
+    }
+
+    // games.json is written as MAME answers (every so often in a long
+    // scan) and as it has answered for every set, each time with every
+    // machine it has answered for: those of the batches before, and those
+    // read from games.json as OSD/OS started. Read the Games Again writes
+    // it anew.
+    void cacheSavedWhole() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        // More sets than a batch: acefruit in the first, sf2 in the second.
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/acefruit.zip"));
+        for (int i = 0; i < 299; ++i)
+            writeFile(games + QStringLiteral("/g%1.zip").arg(i, 3, 10, QLatin1Char('0')));
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard(
+            [this] { qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8()); });
+        const QString cache = data.path() + QStringLiteral("/arcade/games.json");
+        const auto machines = [&cache] {
+            return QJsonDocument::fromJson(contents(cache)).object().value(QStringLiteral("machines")).toObject().keys();
+        };
+        QFile::remove(m_log);
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+        }
+        QCOMPARE(logLines(QStringLiteral("listxml")).size(), 2);
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("sf2") }));
+
+        // A set new to the folder, MAME asked about it alone.
+        writeFile(games + QStringLiteral("/pacman.zip"));
+        QFile::remove(m_log);
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+        }
+        QCOMPARE(logLines(QStringLiteral("listxml")), QStringList({ QStringLiteral("listxml pacman") }));
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("pacman"), QStringLiteral("sf2") }));
+
+        // Read the Games Again, pacman gone from the folder meanwhile.
+        QFile::remove(games + QStringLiteral("/pacman.zip"));
+        {
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            refreshed(arcade);
+            arcade.rescan();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading() && !arcade.scanning(), 10000);
+        }
+        QCOMPARE(machines(), QStringList({ QStringLiteral("acefruit"), QStringLiteral("sf2") }));
     }
 
     // The folder is read off the GUI thread: refresh() returns at once, the
@@ -5078,6 +5137,50 @@ private slots:
         QVERIFY(verdicts.value(QStringLiteral("galaga")).good);
     }
 
+    // FinalBurn Neo's side of Check ROMs with a parent's archive that can't
+    // be read (cut short): the clone checked without it, the file it takes
+    // from the parent missing, and the parent unreadable, never missing
+    // every file, whether the clone is checked first (as pacman sorts
+    // before puckman) or not; each archive read once all the same.
+    void missingRomsUnreadableParent() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("minizip isn't in this build");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray cloneRom("PAC1");
+        const QByteArray parentRom("PUCK");
+        QHash<QString, romcheck::DatSet> dat;
+        dat.insert(QStringLiteral("puckman"),
+                   { QString(), { { QStringLiteral("pm1.6e"), 4, crc32Of(parentRom) } } });
+        dat.insert(QStringLiteral("pacman"),
+                   { QStringLiteral("puckman"), { { QStringLiteral("pacman.6e"), 4, crc32Of(cloneRom) },
+                                                  { QStringLiteral("pm1.6e"), 4, crc32Of(parentRom) } } });
+        writeFile(dir.path() + QStringLiteral("/pacman.zip"), zipOf({ { "pacman.6e", cloneRom } }));
+        writeFile(dir.path() + QStringLiteral("/puckman.zip"), zipOf({ { "pm1.6e", parentRom } }).left(20));
+        const auto archiveOf = [&dir](const QString &name) {
+            return dir.path() + QLatin1Char('/') + name + QStringLiteral(".zip");
+        };
+        for (const QStringList &order : { QStringList({ QStringLiteral("pacman"), QStringLiteral("puckman") }),
+                                          QStringList({ QStringLiteral("puckman"), QStringLiteral("pacman") }) }) {
+            QHash<QString, std::optional<romcheck::Contents>> cache;
+            for (const QString &set : order) {
+                bool unreadable = false;
+                const QStringList missing = romcheck::missingRoms(set, dat, archiveOf, &cache, &unreadable);
+                if (set == QLatin1String("puckman")) {
+                    QVERIFY2(unreadable, qPrintable(order.join(QLatin1Char(' '))));
+                    QCOMPARE(missing, QStringList());
+                } else {
+                    QVERIFY(!unreadable);
+                    QCOMPARE(missing, QStringList({ QStringLiteral("pm1.6e") }));
+                }
+            }
+            QCOMPARE(cache.size(), 2);
+            QVERIFY(cache.value(dir.path() + QStringLiteral("/pacman.zip")).has_value());
+            QVERIFY(!cache.value(dir.path() + QStringLiteral("/puckman.zip")).has_value());
+        }
+    }
+
     // A check held (a game starting) as MAME has answered for the last of
     // its sets and has only to exit, then let go: done, with what MAME said.
     // MAME isn't asked again with no set to check, which would have it check
@@ -5520,8 +5623,9 @@ private slots:
 
     // Settings → Arcade → FinalBurn Neo's download from a stand-in server:
     // the core out of its zip, the list of games and the licence put in
-    // place once all three are whole; a file the server hasn't, or a list
-    // that isn't FinalBurn Neo's, leaves what was there.
+    // place once all three are whole; a file the server hasn't, a list that
+    // isn't FinalBurn Neo's, or a core that can't be written (said so, not a
+    // damaged zip) leaves what was there.
     void fbneoDownload() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -5624,6 +5728,44 @@ private slots:
         QCOMPARE(finished.last().at(1).toString(), QStringLiteral("The core's download isn't a zip"));
         QCOMPARE(contents(core), QByteArray("the core before"));
         QCOMPARE(contents(libretro::downloadedDat(data.path())), dat);
+        QVERIFY(noParts());
+
+        // A core that can't be written whole, the size a file may have
+        // lowered under it as a full card would stop it part way: said so,
+        // not taken for a damaged zip, and the core before stays. Its zip
+        // deflated, some kilobytes for a megabyte.
+        {
+            const QString made = data.path() + QStringLiteral("/big.zip");
+            zipFile zip = zipOpen64(QFile::encodeName(made).constData(), 0);
+            QVERIFY(zip);
+            zip_fileinfo info{};
+            const QByteArray big(1024 * 1024, 'F');
+            QCOMPARE(zipOpenNewFileInZip64(zip, QFileInfo(core).fileName().toUtf8().constData(), &info, nullptr, 0,
+                                           nullptr, 0, nullptr, Z_DEFLATED, 6, 0),
+                     ZIP_OK);
+            QCOMPARE(zipWriteInFileInZip(zip, big.constData(), unsigned(big.size())), ZIP_OK);
+            zipCloseFileInZip(zip);
+            zipClose(zip, nullptr);
+            files.insert("/big.zip", contents(made));
+            QVERIFY(QFile::remove(made));
+            QVERIFY(files.value("/big.zip").size() < 64 * 1024);
+            struct rlimit was {};
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+            struct rlimit lowered = was;
+            lowered.rlim_cur = 512 * 1024;
+            const auto signalWas = std::signal(SIGXFSZ, SIG_IGN);
+            const auto restore = qScopeGuard([&] {
+                setrlimit(RLIMIT_FSIZE, &was);
+                std::signal(SIGXFSZ, signalWas);
+            });
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &lowered), 0);
+            installer.start(source("/big.zip", "/fbneo.dat"));
+            QVERIFY(finished.wait(10000));
+            QCOMPARE(finished.last().at(0).toBool(), false);
+            QVERIFY2(finished.last().at(1).toString().startsWith(QStringLiteral("The core could not be written: ")),
+                     qPrintable(finished.last().at(1).toString()));
+        }
+        QCOMPARE(contents(core), QByteArray("the core before"));
         QVERIFY(noParts());
 #else
         QCOMPARE(finished.first().at(0).toBool(), false);
@@ -8790,7 +8932,8 @@ private slots:
     // here on a port of its own; a room hosted with FinalBurn Neo's joined
     // with that, and a game hosted online with it. Without OSD/OS's core, a
     // game hosted with FinalBurn Neo's, but a CV1000 game (FinalBurn Neo's
-    // cave/d_cv1k.cpp) neither hosted nor joined, saying why.
+    // cave/d_cv1k.cpp) neither offered for hosting, hosted nor joined,
+    // saying why, its join running only while it waits for its ports.
     void lanPlayCv1000() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -8955,10 +9098,13 @@ private slots:
         QCOMPARE(ended([&arcade, sf2] { return arcade.joinLanRoom(sf2); }).value(1).toString(), QStringLiteral("ok"));
         QCOMPARE(startedWith(), core);
 
-        // Without OSD/OS's core: Akai Katana neither hosted on the network
-        // nor its room joined, saying why; Street Fighter II hosted on
-        // FinalBurn Neo's.
+        // Without OSD/OS's core: Akai Katana neither offered for hosting on
+        // the network, nor hosted, nor its room joined, saying why; Street
+        // Fighter II offered and hosted on FinalBurn Neo's.
+        QVERIFY(arcade.canHostLan(QStringLiteral("akatana")));
         QVERIFY(QFile::remove(lanCore));
+        QVERIFY(!arcade.canHostLan(QStringLiteral("akatana")));
+        QVERIFY(arcade.canHostLan(QStringLiteral("sf2")));
         const QString noCore = QStringLiteral("This OSD/OS has no core of its own for the local network: "
                                               "OSD/OS's packages bring it");
         QVERIFY(!arcade.hostLanGame(QStringLiteral("akatana")));
@@ -8967,7 +9113,17 @@ private slots:
         QVERIFY(!info.value(QStringLiteral("coreHere")).toBool());
         QVERIFY(!info.value(QStringLiteral("joinable")).toBool());
         QCOMPARE(info.value(QStringLiteral("why")).toString(), noCore);
-        QCOMPARE(ended([&arcade, akatana] { return arcade.joinLanRoom(akatana); }).value(2).toString(), noCore);
+        // Its join running while it waits for the host's ports, and saying
+        // so; not started after all, running no more, and saying that too.
+        QSignalSpy running(&arcade, &ArcadeBackend::runningChanged);
+        QSignalSpy joinEnded(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.joinLanRoom(akatana));
+        QVERIFY(arcade.running());
+        QCOMPARE(running.size(), 1);
+        QVERIFY(joinEnded.wait(10000));
+        QCOMPARE(joinEnded.first().value(2).toString(), noCore);
+        QVERIFY(!arcade.running());
+        QCOMPARE(running.size(), 2);
         QFile::remove(m_log);
         QCOMPARE(ended([&arcade] { return arcade.hostLanGame(QStringLiteral("sf2")); }).value(1).toString(),
                  QStringLiteral("ok"));
@@ -9629,6 +9785,78 @@ private slots:
         QCOMPARE(runs(), QStringList({ QStringLiteral("listxml"), QStringLiteral("answered"), QStringLiteral("play"),
                                        QStringLiteral("end"), QStringLiteral("verifyroms"),
                                        QStringLiteral("verifyroms") }));
+    }
+
+    // Nor is a FinalBurn Neo game started beside the download of its core
+    // (or of RetroArch, on Windows), which replaces what it plays from: it
+    // is refused, saying why, and plays once the download has ended; and
+    // neither download starts while a game plays.
+    void fbneoNotBesideItsDownload() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(libretro::downloadedCore(data.path()));
+        writeFile(libretro::downloadedDat(data.path()), fixture("fbneo-arcade.dat"));
+        writeFile(data.path() + QStringLiteral("/media/Games/Arcade/sf2.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        qputenv("RA_CONFIG_COPY", (data.path() + QStringLiteral("/ra.cfg")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qunsetenv("RA_CONFIG_COPY");
+            qunsetenv("RA_SECONDS");
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        // The core's zip from a stand-in that answers only once told to.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QPointer<QTcpSocket> asked;
+        connect(&server, &QTcpServer::newConnection, &server, [&server, &asked] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &asked] {
+                socket->readAll();
+                asked = socket;
+            });
+        });
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setFbneoCoreArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/core.zip").arg(server.serverPort())));
+        refreshed(arcade);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("sf2"), QStringLiteral("fbneo") } });
+        QCOMPARE(arcade.engineOf(QStringLiteral("sf2")), QStringLiteral("fbneo"));
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+
+        arcade.downloadFbneo();
+        QVERIFY(arcade.fbneoDownloading());
+        QTRY_VERIFY_WITH_TIMEOUT(asked, 5000);
+        QVERIFY(!arcade.play(QStringLiteral("sf2")));
+        QCOMPARE(arcade.lastError(), QStringLiteral("FinalBurn Neo is still downloading"));
+        QVERIFY(!arcade.running());
+        QTest::qWait(200);
+        QVERIFY(finished.isEmpty());
+
+        // The download ends (failing, the core as it was): the game plays,
+        // and neither download is started meanwhile.
+        asked->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        asked->disconnectFromHost();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.fbneoDownloading(), 5000);
+        asked = nullptr;
+        qputenv("RA_SECONDS", "2");
+        QVERIFY2(arcade.play(QStringLiteral("sf2")), qPrintable(arcade.lastError()));
+        QVERIFY(arcade.running());
+        QSignalSpy changed(&arcade, &ArcadeBackend::fbneoChanged);
+        arcade.downloadFbneo();
+        arcade.downloadRetroArch();
+        QVERIFY(!arcade.fbneoDownloading());
+        QVERIFY(!arcade.retroarchDownloading());
+        QVERIFY(changed.isEmpty());
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        QVERIFY(!asked);
     }
 
     // A MAME with its own files beside it runs in its folder, to find them;

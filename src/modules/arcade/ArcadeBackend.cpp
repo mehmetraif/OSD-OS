@@ -555,6 +555,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 RecompEngine *engine = recompOf(id);
                 forgetPrograms();
                 engine->message = message;
+                engine->notice = ok;
                 // In use at once: the games read again, their sets checked
                 // for it.
                 if (ok) {
@@ -950,6 +951,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.core = libretro::corePath(m_dataRoot);
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
+        m_programs.recompVersions.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
             // (FreeBSD's and OpenBSD's), else a download's.
@@ -1122,6 +1124,9 @@ ArcadeBackend::Read ArcadeBackend::read(const QString &folder, const QString &ho
             const QJsonObject machines = cache.value(QStringLiteral("machines")).toObject();
             for (auto m = machines.constBegin(); m != machines.constEnd(); ++m)
                 read.machines.insert(m.key(), mame::Machine::fromVariant(m.key(), m.value().toObject().toVariantMap()));
+            // Copied here, off the GUI thread (their text is shared).
+            read.savedMachines = read.machines;
+            read.savedMachines.detach();
             const QJsonArray unknown = cache.value(QStringLiteral("unknown")).toArray();
             for (const QJsonValue &name : unknown)
                 read.unknown.insert(name.toString());
@@ -1182,7 +1187,10 @@ void ArcadeBackend::startRead() {
 }
 
 void ArcadeBackend::onRead() {
-    Read read = m_watcher->result();
+    // Taken out of the future rather than copied: a copy would share
+    // m_machines with it until the next read, and MAME's first answer would
+    // then copy the machines whole on this thread.
+    Read read = m_watcher->future().takeResult();
     m_namesRead = read.names;
     m_programsRead = programsStamp();
     m_dirty = false;
@@ -1192,6 +1200,12 @@ void ArcadeBackend::onRead() {
         m_identity = read.identity;
         m_build = read.build;
         m_machines = std::move(read.machines);
+        // The saves' copy of them, before any save.
+        m_unsaved.clear();
+        m_unsavedAfresh = false;
+        m_pictureSaves.start([saved = m_savedMachines, machines = std::move(read.savedMachines)]() mutable {
+            *saved = std::move(machines);
+        });
         m_unknown = std::move(read.unknown);
         m_unknownBefore = std::move(read.unknownBefore);
         // Unless a check has ended meanwhile.
@@ -1412,6 +1426,8 @@ void ArcadeBackend::forget() {
         m_unknownBefore.remove(it.key());
     m_unknownBefore.unite(m_unknown);
     m_machines.clear();
+    m_unsaved.clear();
+    m_unsavedAfresh = true;
     m_unknown.clear();
     m_build.clear();
     invalidate();
@@ -1422,21 +1438,33 @@ void ArcadeBackend::forget() {
 // folder, read()).
 
 void ArcadeBackend::saveCache() {
-    // Off the app's thread, from a snapshot (the containers are implicitly
-    // shared): tens of thousands of machines made into JSON and flushed to
-    // the card take seconds on a Pi. The machines go in by name in order,
-    // so that each insert into the JSON object appends: in hash order each
-    // one moved every key after it, which was quadratic. One save at a time,
-    // in order (m_pictureSaves is one thread), so the last written is the
-    // newest; the pool waits for the last as the backend goes.
+    // Off the app's thread: tens of thousands of machines made into JSON and
+    // flushed to the card take seconds on a Pi. Not from a snapshot of
+    // m_machines (the containers are implicitly shared): MAME answers on
+    // while a save made during the scan runs, and its first answer then
+    // copied all the machines on this thread, at every save. The saves keep
+    // a copy of their own (m_savedMachines), sent what MAME has answered
+    // since the last; the sets' names, few, go as a snapshot. The machines
+    // go in by name in order, so that each insert into the JSON object
+    // appends: in hash order each one moved every key after it, which was
+    // quadratic. One save at a time, in order (m_pictureSaves is one
+    // thread), so the last written is the newest; the pool waits for the
+    // last as the backend goes.
     m_cacheSaved.start();
-    const QHash<QString, mame::Machine> machines = m_machines;
+    QList<mame::Machine> answered = std::exchange(m_unsaved, {});
+    const bool afresh = std::exchange(m_unsavedAfresh, false);
     const QSet<QString> unknown = m_unknown;
     const QSet<QString> unknownBefore = m_unknownBefore;
     const QString identity = m_identity;
     const QString build = m_build;
     const QString home = m_home;
-    m_pictureSaves.start([machines, unknown, unknownBefore, identity, build, home] {
+    m_pictureSaves.start([saved = m_savedMachines, added = std::move(answered), afresh, unknown, unknownBefore,
+                          identity, build, home] {
+        if (afresh)
+            saved->clear();
+        for (const mame::Machine &machine : added)
+            saved->insert(machine.name, machine);
+        const QHash<QString, mame::Machine> &machines = *saved;
         QStringList names = machines.keys();
         names.sort();
         QJsonObject object;
@@ -1541,6 +1569,7 @@ void ArcadeBackend::takeMachines() {
         // Only what was asked: the devices the games are made of come too.
         if (m_asked.contains(machine.name)) {
             m_machines.insert(machine.name, machine);
+            m_unsaved.append(machine);   // for the next save (saveCache())
             invalidate();
         }
     }
@@ -3923,6 +3952,17 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         m_lastError = QStringLiteral("A game is still running");
         return false;
     }
+    // Not beside RetroArch's download, which sets aside and removes the
+    // folder this RetroArch may run from, nor the core's, which replaces
+    // the core and its list, as MAME's games aren't beside MAME's (play()).
+    if (m_retroarchInstaller->running()) {
+        m_lastError = QStringLiteral("RetroArch is still downloading");
+        return false;
+    }
+    if (m_installer->running()) {
+        m_lastError = QStringLiteral("FinalBurn Neo is still downloading");
+        return false;
+    }
     const QString passwordProblem = libretro::passwordProblem(password);
     if (!passwordProblem.isEmpty()) {
         m_lastError = passwordProblem;
@@ -4503,12 +4543,25 @@ bool ArcadeBackend::announcingLan() const {
 }
 
 QString ArcadeBackend::recompVersion(const RecompEngine &engine) const {
+    const QString version = recompSourceVersion(engine);
+    return version.isEmpty() ? engine.project.version : version;
+}
+
+QString ArcadeBackend::recompSourceVersion(const RecompEngine &engine) const {
+    // Read once while where the programs are is known (programs()): for a
+    // second, or until they are looked for anew, as an installer or a
+    // removal ends or the folder is read, so an engine installed, updated or
+    // removed is read again.
     const QString &id = engine.project.id;
-    const QString version = !recompInstalled(id) ? QString()
-                            : programs().recompPackaged.contains(id)
+    if (!recompInstalled(id))
+        return QString();
+    if (const auto known = m_programs.recompVersions.constFind(id); known != m_programs.recompVersions.cend())
+        return *known;
+    const QString version = m_programs.recompPackaged.contains(id)
                                 ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
                                 : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
-    return version.isEmpty() ? engine.project.version : version;
+    m_programs.recompVersions.insert(id, version);
+    return version;
 }
 
 QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
@@ -4546,7 +4599,12 @@ bool ArcadeBackend::canHostLan(const QString &set) const {
         return false;
     if (netRecomp(set, true))
         return true;
-    return netplayRefusal(set, playsOnLanCore(set), true).isEmpty();
+    // A CV1000 game is hosted on OSD/OS's LAN core alone: without it, not
+    // offered, as hosting it would only fail (playFbneo()).
+    const bool lanCore = playsOnLanCore(set);
+    if (lanCore && libretro::lanCorePath(m_dataRoot).isEmpty())
+        return false;
+    return netplayRefusal(set, lanCore, true).isEmpty();
 }
 
 QString ArcadeBackend::hostAdvice() const {
@@ -4609,8 +4667,12 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         const bool lanCore = room.core == libretro::kLanCoreName;
         m_pendingJoin = PendingJoin{ room.game, room.joinAddress, room.joinAddress.section(QLatin1Char('|'), 0, 0),
                                      lanCore, password };
-        if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1))
+        if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1)) {
+            // Running from now (running()), as a recomp game waiting on its
+            // set's copy is: the menus rest, downloads wait.
+            emit runningChanged();
             return true;
+        }
         const PendingJoin join = *std::exchange(m_pendingJoin, std::nullopt);
         return playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, -1, 0,
                          libretro::Launch::Layout::Classic, join.lanCore, 0, join.password);
@@ -4635,8 +4697,9 @@ void ArcadeBackend::startPendingJoin(const std::optional<libretro::PortRange> &p
     if (first > 0)
         m_lan->releaseClaim(join.host);
     // Not started after all, said so as a game that ended: the last game's
-    // output isn't this one's.
+    // output isn't this one's, and nothing runs any more.
     m_launcher->clearOutput();
+    emit runningChanged();
     emit finished(1, QStringLiteral("failed_to_start"), m_lastError);
     // What MAME was held back from while it waited (mameMayRun()), as after
     // a game.
@@ -5370,8 +5433,9 @@ void ArcadeBackend::downloadGenres() {
 void ArcadeBackend::raiseOwnDownloads() {
     // The floor rose with an update, and OSD/OS's own downloads rise with it;
     // a program installed otherwise is the system's or the user's. Not beside
-    // a game, which may be playing in one.
-    if (m_launcher->isBusy())
+    // a game, which may be playing in one, or about to (running(): a LAN
+    // join waiting for its ports, a recomp game for its set's copy).
+    if (running())
         return;
     const auto older = [](const QString &have, const QString &want) {
         const QVersionNumber version = QVersionNumber::fromString(have.section(QLatin1Char(' '), 0, 0));
@@ -5968,10 +6032,14 @@ void ArcadeBackend::useOwnFbneo() {
 }
 
 void ArcadeBackend::downloadFbneo() {
-    if (m_installer->running())
+    // Not beside a game, which may be playing the core to be replaced.
+    if (m_installer->running() || running())
         return;
     m_fbneoMessage.clear();
-    m_installer->start(FbneoInstaller::defaultSource());
+    FbneoInstaller::Source source = FbneoInstaller::defaultSource();
+    if (!m_fbneoCoreArchive.isEmpty())
+        source.core = m_fbneoCoreArchive;
+    m_installer->start(source);
     emit fbneoChanged();
 }
 
@@ -5984,7 +6052,9 @@ int ArcadeBackend::fbneoProgress() const {
 }
 
 void ArcadeBackend::downloadRetroArch() {
-    if (m_retroarchInstaller->running())
+    // Not beside a game, which may be playing in the RetroArch to be
+    // replaced.
+    if (m_retroarchInstaller->running() || running())
         return;
     m_retroarchMessage.clear();
     m_retroarchInstaller->start(ProgramInstaller::retroarch(m_dataRoot));
@@ -6130,9 +6200,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
     // The package's own programs: nothing to download or remove.
     const bool packaged = programs().recompPackaged.contains(id);
     const QString folder = packaged ? recompProgramsFolder(*engine) : recompFolder(*engine);
-    const QString version = !installed ? QString()
-                          : packaged   ? recomp::packagedVersion(project, libretro::packageShareFolder())
-                                       : recomp::installedVersion(project, folder, system);
+    const QString version = recompSourceVersion(*engine);
     const qsizetype failed = std::count_if(engine->verdicts.cbegin(), engine->verdicts.cend(),
                                            [](const recomp::Verdict &v) { return !v.ok; });
 #ifdef OSDOS_MINIZIP
@@ -6168,6 +6236,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
                                                  ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
              { QStringLiteral("message"), engine->message },
+             { QStringLiteral("notice"), engine->notice && !engine->message.isEmpty() },
              { QStringLiteral("removing"), engine->removing } };
 }
 
@@ -6237,6 +6306,7 @@ void ArcadeBackend::removeRecomp(const QString &id) {
             qInfo("[Arcade] %s removed from %s", qPrintable(engine->project.name), qPrintable(folder));
         } else {
             engine->message = QStringLiteral("%1 could not be removed whole").arg(folder);
+            engine->notice = false;
             qWarning("[Arcade] %s", qPrintable(engine->message));
         }
         forgetPrograms();

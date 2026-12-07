@@ -22,8 +22,9 @@ Item {
     id: root
     width: 640
     height: 480
-    // Main.qml's, as the line reads it.
+    // Main.qml's, as the line reads it: no ground is laid over it here.
     property string globalFont: "monospace"
+    function underCover(item) { return false }
     // And as a list's message reads it: the stage's height, the pane and
     // the colour.
     property real sh: height

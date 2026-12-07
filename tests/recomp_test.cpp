@@ -1237,7 +1237,9 @@ private slots:
     // stand-in for the project's release: the archive checked against its
     // SHA-256, unpacked, the folder the launcher is in put in place with an
     // empty portable.txt; a wrong archive leaves nothing; a download again
-    // keeps the user's folder and portable.txt; Remove takes it all away.
+    // keeps the user's folder and portable.txt, and one that can't move the
+    // user's folder keeps the folder before, says so, and the next download
+    // carries it in; Remove takes it all away.
     void install_data() {
         QTest::addColumn<QString>("os");
         QTest::addColumn<QString>("arch");
@@ -1333,6 +1335,101 @@ private slots:
         QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
         QCOMPARE(leftovers(data.path()), QStringList());
 
+        // Its version read once while where its programs are holds (a
+        // second, or until they are looked for anew: a setting, a download
+        // or a removal ending), not again for every row or page that asks.
+        const QString source = mac ? folder + QStringLiteral("/CPS-2 Recomp.app/Contents/Resources/SOURCE.txt")
+                                   : folder + QStringLiteral("/SOURCE.txt");
+        const QByteArray sourceText = contents(source);
+        QVERIFY(sourceText.contains("/tree/v2.2.0"));
+        arcade.setRecompSystem(os, arch);
+        QElapsedTimer looked;
+        looked.start();
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.0"));
+        writeFile(source, "Source: https://example.invalid/cps2recomp/tree/v9.9.9\n");
+        const QString kept = arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString();
+        if (looked.elapsed() < 900)
+            QCOMPARE(kept, QStringLiteral("2.2.0"));
+        arcade.setRecompSystem(os, arch);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("9.9.9"));
+        writeFile(source, sourceText);
+
+        // A folder an earlier download set aside and kept, as what of the
+        // user's it held could not be moved out of it: its user folder, which
+        // the folder in place hasn't, carried into the new one before the
+        // folder set aside goes; its portable.txt, which it has, not.
+        const QString before = folder + QStringLiteral(".old");
+        const auto serve = [&](const QByteArray &version) {
+            m_served.insert(path, made(version));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        };
+        QVERIFY(QDir(folder + QStringLiteral("/user")).removeRecursively());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        writeFile(before + QStringLiteral("/portable.txt"), "set aside\n");
+        serve("2.2.1");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.1"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // One it can't be carried out of (the folder in place has a link
+        // that leads nowhere where it would go, which rename() puts no
+        // folder over): nothing replaced, and the folder set aside kept
+        // whole, the message saying where.
+        QVERIFY(QDir(folder + QStringLiteral("/user")).removeRecursively());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        QVERIFY(QFile::link(folder + QStringLiteral("/nowhere"), folder + QStringLiteral("/user")));
+        serve("2.2.2");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+        QVERIFY(!arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.1"));
+        QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QVERIFY(QFile::remove(folder + QStringLiteral("/user")));
+        QCOMPARE(leftovers(data.path()), QStringList({ before }));
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.2"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+
+        // The user's folder that can't be moved into the new one (one who
+        // may not write in it can't move it to another folder; not so for
+        // root, which may): the new one in place all the same, the folder
+        // before kept with it, and the user told so and where, as a note;
+        // the next download moves it in.
+        const QFile::Permissions mode = QFile::permissions(folder + QStringLiteral("/user"));
+        QVERIFY(QFile::setPermissions(folder + QStringLiteral("/user"), QFile::ReadOwner | QFile::ExeOwner));
+        QFile probe(folder + QStringLiteral("/user/probe"));
+        if (probe.open(QIODevice::WriteOnly)) {
+            probe.close();
+            QVERIFY(probe.remove());
+            QVERIFY(QFile::setPermissions(folder + QStringLiteral("/user"), mode));
+            qInfo("The user's folder that can't be moved: not checked, as permissions don't hold here");
+        } else {
+            serve("2.2.3");
+            arcade.downloadRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QVERIFY2(message(arcade).contains(QStringLiteral("user could not be moved")), qPrintable(message(arcade)));
+            QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+            QVERIFY(arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.3"));
+            QVERIFY(!QFileInfo::exists(folder + QStringLiteral("/user")));
+            QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+            QVERIFY(QFile::setPermissions(before + QStringLiteral("/user"), mode));
+            arcade.downloadRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QCOMPARE(message(arcade), QString());
+            QVERIFY(!arcade.recompInfo(kCps2).value(QStringLiteral("notice")).toBool());
+            QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+            QCOMPARE(leftovers(data.path()), QStringList());
+        }
+
         // Removed: all of it, and nothing of the engine after.
         changed.clear();
         arcade.removeRecomp(kCps2);
@@ -1341,6 +1438,7 @@ private slots:
         QVERIFY(!QFileInfo::exists(folder));
         QVERIFY(!arcade.recompInstalled(kCps2));
         QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("installed")).toBool(), false);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QString());
         QVERIFY(changed.size() >= 2);
     }
 
@@ -2666,9 +2764,10 @@ private slots:
         QCOMPARE(sf3.tag, QStringLiteral("SF3C"));
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
         // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
-        // 2.1.0's 22, SF3comp's and Spelunkomp's as their services count them.
-        QCOMPARE(cps2.onlineProtocol, 22);
-        QCOMPARE(sf3.onlineProtocol, 3007);
+        // 2.3.1's 24, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
+        // 0.8.0-beta.1's 4000 + 2, as their services count them.
+        QCOMPARE(cps2.onlineProtocol, 24);
+        QCOMPARE(sf3.onlineProtocol, 3008);
         QCOMPARE(cave.onlineProtocol, 4002);
         for (const recomp::Project &p : { cps2, sf3, cave }) {
             QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
@@ -2681,7 +2780,7 @@ private slots:
         QVERIFY(!recompnet::canWatch(sf3, false) && !recompnet::canWatch(sf3, true));
         QVERIFY(!recompnet::canWatch(cave, false) && !recompnet::canWatch(cave, true));
         QCOMPARE(recompnet::lobbyUrl(cps2.online, cps2.onlineProtocol).toString(),
-                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=22"));
+                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=24"));
         QCOMPARE(recompnet::lobbyUrl(QStringLiteral("http://127.0.0.1:8/stand-in/"), 3007).toString(),
                  QStringLiteral("http://127.0.0.1:8/stand-in/v1/lobby?protocol=3007"));
         for (const auto &[service, protocol] :
@@ -2996,7 +3095,7 @@ private slots:
                 }
             }
             asked.sort();
-            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=22 HTTP/1.1", "GET /list HTTP/1.1" }));
+            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=24 HTTP/1.1", "GET /list HTTP/1.1" }));
             QTRY_VERIFY(ready.contains(QVariantList{ QStringLiteral("online") }));
 
             // RetroArch's room first, then CPS-2 Recomp's matches as its lobby
@@ -3308,7 +3407,7 @@ private slots:
 
             // Found by CPS-2 Recomp's service: each installed engine's asked,
             // as its lobby is read, Spelunkomp's not.
-            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 22));
+            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 24));
             answer = lookUp(QStringLiteral("k7q m2x"));
             QCOMPARE(first.value(QStringLiteral("state")).toString(), QStringLiteral("looking"));
             QCOMPARE(first.value(QStringLiteral("code")).toString(), QStringLiteral("K7QM2X"));
@@ -3370,12 +3469,12 @@ private slots:
             m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v") + version, 21));
             answer = lookUp(QStringLiteral("MNPQRT"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 22: the "
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 24: the "
                                                   "two can't play together").arg(version));
 
             // A game not in the folder, named.
             m_answered.insert("/cps2/v1/code/HJKMNP",
-                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":22})")
+                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":24})")
                                              .replace("2.1.0", version.toLatin1()) });
             answer = lookUp(QStringLiteral("hjk-mnp"));
             QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
@@ -3393,7 +3492,7 @@ private slots:
 
             // Known to two services: both, in the engines' order, each joined
             // in its own program.
-            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 22));
+            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 24));
             m_answered.insert("/sf3/v1/code/TWQ234", said("street", street.version, street.onlineProtocol));
             answer = lookUp(QStringLiteral("TWQ-234"));
             QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("found"));
@@ -3440,7 +3539,7 @@ private slots:
             arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
             readAll(arcade);
             arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
-            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 22));
+            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 24));
             m_requests.clear();
             QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
             QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),

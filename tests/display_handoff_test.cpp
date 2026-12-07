@@ -4,13 +4,15 @@
 // it doesn't set, and what a program is started with on its mode and
 // without it. The DRM calls themselves (the mode set on a frame of its own
 // size, the app's put back) need a Raspberry Pi's console: tests/README.md,
-// "On a Raspberry Pi".
+// "On a Raspberry Pi". And the screen held for what a launcher script left
+// running, its process group polled less often once it lasts.
 #include "modetest/GameMode.h"
 #include "modules/scripts/ScriptLauncher.h"
 #include "util/DisplayHandoff.h"
 
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 class DisplayHandoffTest : public QObject {
@@ -255,6 +257,57 @@ private slots:
         QCOMPARE(run(e, launcher), QStringLiteral("ok mode"));
         QCOMPARE(said(launcher, "args"), QStringLiteral("on its mode"));
         QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
+    }
+
+    // A launcher script that starts its program in the background and exits:
+    // the screen is held until the program ends too, the group polled four
+    // times a second at first, and once a second when it has outlived
+    // kGroupWarnMs (a session, which may last hours: each poll reads /proc).
+    // The screen comes back once it ends, and the next run's drain is polled
+    // fast again.
+    void aLauncherScriptsGroupIsPolledLessOnceItLasts() {
+        DisplayHandoff handoff;
+        ScriptLauncher launcher(m_dir.path(), m_dir.path(), &handoff);
+        // The drain's timer: the launcher's one timer that repeats.
+        QTimer *poll = nullptr;
+        for (QTimer *timer : launcher.findChildren<QTimer *>()) {
+            if (!timer->isSingleShot())
+                poll = timer;
+        }
+        QVERIFY(poll);
+        const auto launcherScript = [this](const char *name, int seconds) {
+            const QString path = m_dir.filePath(QLatin1String(name));
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly))
+                return QString();
+            file.write(QByteArray("#!/bin/sh\nsleep ") + QByteArray::number(seconds) + " &\nexit 0\n");
+            file.close();
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner);
+            return path;
+        };
+        ScriptEntry e;
+        e.basename = QStringLiteral("launcher.sh");
+        e.path = launcherScript("launcher.sh", 7);
+        e.meta.mode = QStringLiteral("takeover");
+        QSignalSpy finished(&launcher, &ScriptLauncher::finished);
+        QString error;
+        QVERIFY2(launcher.start(e, &error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(launcher.drainingGroup(), 5000);
+        QCOMPARE(poll->interval(), 250);
+        QTRY_COMPARE_WITH_TIMEOUT(poll->interval(), 1000, 6500);
+        QVERIFY(launcher.drainingGroup());
+        QVERIFY(handoff.held());
+        QVERIFY(finished.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 5000);
+        QVERIFY(!launcher.drainingGroup());
+        QVERIFY(!handoff.held());
+
+        e.basename = QStringLiteral("brief.sh");
+        e.path = launcherScript("brief.sh", 1);
+        QVERIFY2(launcher.start(e, &error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(launcher.drainingGroup(), 5000);
+        QCOMPARE(poll->interval(), 250);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
     }
 };
 

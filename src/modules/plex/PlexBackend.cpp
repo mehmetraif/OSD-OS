@@ -884,44 +884,65 @@ QVariantMap PlexBackend::formatItem(const QJsonObject &m) {
     };
 }
 
+// Shared by the season requests of one flattenSeasons call, and freed with
+// the last of them: one waiting on a token refresh that fails (handle498) is
+// dropped with it, never answered.
+struct PlexBackend::Flattening {
+    QList<QVariantList> itemSlots;
+    int pending = 0;
+    // Seasons whose episodes could not be had: their slots stay empty.
+    int failed = 0;
+    std::function<void(const QVariantList &, bool)> callback;
+};
+
 void PlexBackend::flattenSeasons(const QVariantList &rawItems,
-                                  std::function<void(const QVariantList &)> callback) {
+                                  std::function<void(const QVariantList &, bool)> callback) {
     int seasonCount = 0;
     for (const auto &v : rawItems) {
         if (v.toMap()["type"].toString() == "season") seasonCount++;
     }
-    if (seasonCount == 0) { callback(rawItems); return; }
+    if (seasonCount == 0) { callback(rawItems, true); return; }
 
     // One slot per raw item; non-seasons fill their slot immediately,
     // seasons fill theirs once their children arrive.
-    auto *itemSlots = new QList<QVariantList>(rawItems.size());
-    auto *pending   = new int(seasonCount);
+    auto flattening = std::make_shared<Flattening>();
+    flattening->itemSlots.resize(rawItems.size());
+    flattening->pending = seasonCount;
+    flattening->callback = std::move(callback);
 
     for (int i = 0; i < rawItems.size(); i++) {
         QVariantMap item = rawItems[i].toMap();
-        if (item["type"].toString() == "season") {
-            int idx = i;
-            QString key = item["ratingKey"].toString();
-            queuedGet(QUrl(serverUrl() + "/library/metadata/" + key + "/children"),
-                      [itemSlots, pending, idx, callback](QNetworkReply *reply) {
-                QVariantList eps;
-                if (reply->error() == QNetworkReply::NoError) {
-                    eps = formatItems(QJsonDocument::fromJson(reply->readAll())
-                                      .object()["MediaContainer"].toObject()["Metadata"].toArray());
-                }
-                (*itemSlots)[idx] = eps;
-                if (--(*pending) == 0) {
-                    QVariantList result;
-                    for (const auto &bucket : *itemSlots) result.append(bucket);
-                    callback(result);
-                    delete itemSlots;
-                    delete pending;
-                }
-            });
-        } else {
-            (*itemSlots)[i] = {rawItems[i]};
-        }
+        if (item["type"].toString() == "season")
+            flattenSeason(flattening, i, item["ratingKey"].toString());
+        else
+            flattening->itemSlots[i] = {rawItems[i]};
     }
+}
+
+void PlexBackend::flattenSeason(const std::shared_ptr<Flattening> &flattening, int slot,
+                                const QString &ratingKey) {
+    queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
+              [this, flattening, slot, ratingKey](QNetworkReply *reply) {
+        if (reply->error() != QNetworkReply::NoError) {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                handle498([this, flattening, slot, ratingKey] {
+                    flattenSeason(flattening, slot, ratingKey);
+                });
+                return;
+            }
+            // A season timed out or refused is not an empty one: the rows
+            // are told short of it, and said to be.
+            ++flattening->failed;
+        } else {
+            flattening->itemSlots[slot] = formatItems(QJsonDocument::fromJson(reply->readAll())
+                                                      .object()["MediaContainer"].toObject()["Metadata"].toArray());
+        }
+        if (--flattening->pending == 0) {
+            QVariantList result;
+            for (const auto &bucket : flattening->itemSlots) result.append(bucket);
+            flattening->callback(result, flattening->failed == 0);
+        }
+    });
 }
 
 QVariantList PlexBackend::formatItems(const QJsonArray &metadata) {
@@ -991,16 +1012,20 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
             watcher->deleteLater();
             if (request != m_listRequest)
                 return;
-            auto tell = [this, request, answer, kept](const QVariantList &rows) {
+            auto tell = [this, request, answer, kept](const QVariantList &rows, bool complete) {
                 if (request != m_listRequest)
                     return;
-                m_keptLists.keep(kept, rows);
+                // Short of a season that could not be had: shown as it
+                // is, but not kept, so going back to it asks again rather
+                // than showing it short for the next ten minutes.
+                if (complete)
+                    m_keptLists.keep(kept, rows);
                 emit (this->*answer)(rows);
             };
             if (flatten)
                 flattenSeasons(watcher->result(), tell);
             else
-                tell(watcher->result());
+                tell(watcher->result(), true);
         });
         watcher->setFuture(QtConcurrent::run(read, reply->readAll()));
     });
@@ -2360,10 +2385,16 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
 
 // Fetches an item's children as formatItem maps. Errors yield an empty list —
 // every caller here treats "no children" and "couldn't fetch children" the same.
+// A stale token (498) is refreshed and the children asked for again first.
 void PlexBackend::fetchChildren(const QString &ratingKey,
                                 std::function<void(const QVariantList &)> callback) {
     queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
-              [callback](QNetworkReply *reply) {
+              [this, ratingKey, callback](QNetworkReply *reply) {
+        if (reply->error() != QNetworkReply::NoError
+            && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+            handle498([this, ratingKey, callback] { fetchChildren(ratingKey, callback); });
+            return;
+        }
         callback(reply->error() == QNetworkReply::NoError ? readMetadata(reply->readAll())
                                                           : QVariantList());
     });
@@ -2371,11 +2402,17 @@ void PlexBackend::fetchChildren(const QString &ratingKey,
 
 // Every episode under a show or season, in season/episode order. flattenSeasons
 // is a no-op when the children are already episodes, so one path serves both.
+// A season that could not be had fails the whole pool, as the show's own
+// request failing does: without it an on-deck card could play the wrong
+// episode (one past the season missing), and a shuffle would keep a bag
+// short of it for a whole cycle.
 void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
                                    std::function<void(const QVariantList &)> callback) {
     fetchChildren(scopeRatingKey, [this, callback](const QVariantList &children) {
         if (children.isEmpty()) { callback({}); return; }
-        flattenSeasons(children, callback);
+        flattenSeasons(children, [callback](const QVariantList &pool, bool complete) {
+            callback(complete ? pool : QVariantList());
+        });
     });
 }
 
@@ -2516,8 +2553,9 @@ static constexpr int kMaxQueueItems = 2000;
 //
 // The shows fan out in parallel into ordered slots, so a collection's episodes
 // stay grouped by show, in season/episode order, however the replies land. A
-// show whose fetch fails contributes nothing and never stalls the queue:
-// fetchChildren reports an empty list on error rather than not reporting.
+// show whose fetch fails, or one of its seasons', contributes nothing and
+// never stalls the queue: fetchEpisodePool reports an empty pool on error
+// rather than not reporting.
 void PlexBackend::expand_queue(const QVariantList &items) {
     const int request = ++m_queueRequest;
     int showCount = 0;
@@ -2726,8 +2764,11 @@ void PlexBackend::resolve_card_queue(const QString &ref) {
         }
         QVariantList items;
         for (const auto &mv : metadata) items.append(formatItem(mv.toObject()));
-        flattenSeasons(items, [this, request](const QVariantList &flat) {
+        flattenSeasons(items, [this, request](const QVariantList &flat, bool complete) {
             if (request != m_cardRequest) return;
+            // A season whose episodes could not be had would leave the set
+            // short of it, unsaid: failed as the set's own request is.
+            if (!complete) { emit cardError(QStringLiteral("PLEX SERVER UNREACHABLE")); return; }
             qDebug() << "[Plex] Card resolved — set of" << flat.size() << "rows";
             emit cardQueueReady(flat);
         });

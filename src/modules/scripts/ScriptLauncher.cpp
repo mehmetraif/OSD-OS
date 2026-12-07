@@ -150,6 +150,12 @@ ScriptLauncher::ScriptLauncher(const QString &appRoot, const QString &dataRoot,
                 qWarning("[Scripts] '%s' exited but its process group is still alive — "
                          "still waiting before taking the screen back",
                          qPrintable(m_runningBasename));
+                // Polled fast while the group may be a helper about to end,
+                // so the screen comes back at once; a group still alive now is
+                // what the user is using, maybe for hours, and is polled once a
+                // second (each poll reads every process's /proc/<pid>/stat),
+                // the screen taken back up to a second after it ends.
+                m_groupTimer->setInterval(kGroupSlowPollMs);
             }
             return;
         }
@@ -724,7 +730,7 @@ void ScriptLauncher::startGroupDrain() {
     if (groupAlive()) {
         m_drainStartMs = QDateTime::currentMSecsSinceEpoch();
         m_warnedDrain  = false;
-        m_groupTimer->start();
+        m_groupTimer->start(kGroupPollMs);
 #ifdef Q_OS_LINUX
         const QString left = groupMembers(m_pgid);
 #else

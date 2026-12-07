@@ -31,7 +31,7 @@
       "tag": "CPS2R",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 22,
+        "protocol": 24,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
@@ -77,7 +77,7 @@
       "tag": "SF3C",
       "online": "https://sf3comp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 3007,
+        "protocol": 3008,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],

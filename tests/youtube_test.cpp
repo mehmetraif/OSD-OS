@@ -362,6 +362,55 @@ private slots:
         QCOMPARE(ready.size(), 3);
     }
 
+    // MORE on a search, against a stand-in yt-dlp whose matches move down
+    // one place after the first page, as YouTube's order does between two
+    // searches: the video the page before ended on, given again, is listed
+    // once, and the page counts whole for whether there are more. A page
+    // short of a whole one is the last: no MORE after it.
+    void searchMoreListsEachVideoOnce() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        QFile script(data.path() + QStringLiteral("/bin/yt-dlp"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\n"
+                     "while [ $# -gt 0 ]; do [ \"$1\" = -I ] && range=$2; shift; done\n"
+                     "first=${range%%:*}; last=${range##*:}\n"
+                     "i=$first; end=$last\n"
+                     "if [ $first -gt 1 ]; then i=$((first - 1)); end=$((last - 1)); fi\n"
+                     "if [ $first -gt 40 ]; then end=$((first + 3)); fi\n"
+                     "while [ $i -le $end ]; do printf '{\"id\":\"v%s\",\"title\":\"V %s\"}\\n' $i $i; i=$((i + 1)); done\n");
+        script.close();
+        QVERIFY(script.setPermissions(script.permissions() | QFileDevice::ExeOwner));
+
+        const auto ids = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList()) {
+                const QString id = entry.toMap().value(QStringLiteral("videoId")).toString();
+                out << (id.isEmpty() ? entry.toMap().value(QStringLiteral("name")).toString() : id);
+            }
+            return out;
+        };
+        const auto videos = [](int from, int to) {
+            QStringList out;
+            for (int i = from; i <= to; ++i)
+                out << QStringLiteral("v%1").arg(i);
+            return out;
+        };
+        const QString cats = QStringLiteral("search/cats");
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        QVERIFY(!youtube.listing(cats).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("More…"));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 44));
+    }
+
     // Where a web player's title opens, against a stand-in for TMDB and
     // Wikidata: the service's page for the id Wikidata gives, but its
     // search for the title's name when that id isn't of the plain form a
@@ -429,6 +478,71 @@ private slots:
         QCOMPARE(opened(QStringLiteral("1/../../elsewhere")), search);
         QCOMPARE(opened(QStringLiteral("1?next=evil")), search);
         QCOMPARE(opened(QString()), search);
+    }
+
+    // A title's details in a language TMDB has no story in, against a
+    // stand-in for TMDB: the story asked for in English. That request
+    // failing, the details are told without it and not kept, so the next
+    // look asks again and is told the English story, which is kept.
+    void webDetailsWithoutTheEnglishStoryAreNotKept() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        int translated = 0, english = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&translated, &english, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                QByteArray status = "200 OK", body;
+                if (!request.contains("language=en-US")) {
+                    ++translated;
+                    body = R"({"title":"Dune","overview":""})";
+                } else if (++english == 1) {
+                    status = "500 Internal Server Error";
+                } else {
+                    body = R"({"title":"Dune","overview":"A story."})";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName = QStringLiteral("Stand-in");
+        service.homeLabel    = QStringLiteral("Home");
+        TmdbCatalog catalog(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        catalog.setLanguage(QStringLiteral("de-DE"));
+        QSignalSpy ready(&catalog, &TmdbCatalog::detailsReady);
+        const QVariantMap title{ { QStringLiteral("path"), QStringLiteral("title/movie/7") },
+                                 { QStringLiteral("mediaType"), QStringLiteral("movie") },
+                                 { QStringLiteral("tmdbId"), 7 } };
+        const auto summary = [&ready](int at) {
+            return ready.at(at).at(1).toMap().value(QStringLiteral("summary")).toString();
+        };
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+        QCOMPARE(english, 1);
+        QCOMPARE(summary(0), QString());
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 2, 5000);
+        QCOMPARE(translated, 2);
+        QCOMPARE(english, 2);
+        QCOMPARE(summary(1), QStringLiteral("A story."));
+        catalog.loadDetails(title);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 3, 5000);
+        QCOMPARE(translated, 2);
+        QCOMPARE(summary(2), QStringLiteral("A story."));
     }
 
     // A web player's catalogue with no TMDB key says so, and says that it

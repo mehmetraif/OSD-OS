@@ -208,7 +208,9 @@ jobs:
       # commit where engines.env pins one (<prefix>_COMMIT, which the BSD
       # packages' own build of its programs is made from), and its list of
       # sets made again from the tag's games/*/game.cfg
-      # (scripts/make-recomp-sets.py, on a checkout of those files alone).
+      # (scripts/make-recomp-sets.py, on a checkout of those files alone),
+      # and the protocol its service lists matches by (netplay.protocol,
+      # from the tag's netplay.h).
       # A release that can't be taken leaves its project as it was, the rest
       # are raised, and the run fails at its end (recomp_failed). Then the
       # SDL 3 OSD/OS brings for their games on a console: their programs take
@@ -380,9 +382,47 @@ jobs:
               echo "::warning::${name} ${version}'s tools/release/lib.sh gives no SDL_VERSION and SDL_SHA256: check by hand that RECOMP_SDL_VERSION is its games' SDL or newer"
               sdl_line=" Its tools/release/lib.sh gives no SDL version: check by hand that RECOMP_SDL_VERSION in scripts/engines.env is its games' SDL or newer."
             fi
-            # Taken: engines.env, the list of sets, and the credits' links
-            # to the tag.
+            # The protocol its service lists matches by, where its row plays
+            # online (netplay.protocol): its netplay.h's kLobbyProtocol, a
+            # number of the project's own added to kProtocol (SF3comp's
+            # 3000 + 8), else kProtocol itself (CPS-2 Recomp's 24). Left as
+            # it is, with a warning, where the header can't be read.
+            protocol=""
+            protocol_line=""
+            protocol_old=$(jq -r --arg id "$id" '.projects[] | select(.id == $id) | .netplay.protocol // empty' "$projects")
+            if [ -n "$protocol_old" ]; then
+              for header in port/netplay.h cps3recomp/port/netplay.h; do
+                h=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/${repo}/${tag}/${header}" || true)
+                [ -n "$h" ] || continue
+                p=$(printf '%s\n' "$h" | sed -n 's/^[[:space:]]*static constexpr int kProtocol = \([0-9][0-9]*\);.*/\1/p' | head -n1)
+                base=$(printf '%s\n' "$h" | sed -n 's/^[[:space:]]*static constexpr int kLobbyProtocol = \([0-9][0-9]*\) + kProtocol;.*/\1/p' | head -n1)
+                if [ -n "$p" ] && { [ -n "$base" ] || ! printf '%s\n' "$h" | grep -q 'kLobbyProtocol ='; }; then
+                  protocol=$(( ${base:-0} + p ))
+                fi
+                break
+              done
+              if [ -z "$protocol" ]; then
+                echo "::warning::${name} ${version}'s netplay.h gives no protocol: check by hand that netplay.protocol in ${projects} is the one its service lists matches by"
+                protocol_line=" Its netplay.h gives no protocol: check by hand that netplay.protocol in ${projects} is the one its service lists matches by (${protocol_old} now)."
+              elif [ "$protocol" != "$protocol_old" ]; then
+                protocol_line=" Its service lists matches by protocol ${protocol} now, ${protocol_old} before (netplay.protocol in ${projects})."
+              fi
+            fi
+            # Taken: engines.env, the list of sets, the protocol, and the
+            # credits' links to the tag.
             sed -i "${edits[@]}" scripts/engines.env
+            if [ -n "$protocol" ] && [ "$protocol" != "$protocol_old" ]; then
+              awk -v id="$id" -v p="$protocol" '
+                index($0, "\"id\": \"" id "\"") { row = 1 }
+                row && /"protocol": *[0-9]+/ { sub(/"protocol": *[0-9]+/, "\"protocol\": " p); row = 0 }
+                { print }' "$projects" > "$RUNNER_TEMP/projects.json"
+              if [ "$(jq -r --arg id "$id" '.projects[] | select(.id == $id) | .netplay.protocol' "$RUNNER_TEMP/projects.json")" = "$protocol" ]; then
+                mv "$RUNNER_TEMP/projects.json" "$projects"
+              else
+                echo "::error::${name}'s netplay.protocol could not be set to ${protocol} in ${projects}" >&2
+                failed=true
+              fi
+            fi
             games_before=$(jq '.games | length' "modules/arcade/${sets}" 2>/dev/null || echo 0)
             mv "$made" "modules/arcade/${sets}"
             games=$(jq '.games | length' "modules/arcade/${sets}")
@@ -399,7 +439,7 @@ jobs:
               none=" (none for ${absent[*]}: not offered on that system)"
             fi
             {
-              echo "- ${name}: ${old} to ${version} (https://github.com/${repo}/releases/tag/${tag}), the version Settings → Arcade → ${name} downloads, with its archives' SHA-256 from the release's SHA256SUMS.txt${none}, and its list of sets made again from the tag's games/*/game.cfg (modules/arcade/${sets}: ${games_before} games before, ${games} now).${sdl_line}"
+              echo "- ${name}: ${old} to ${version} (https://github.com/${repo}/releases/tag/${tag}), the version Settings → Arcade → ${name} downloads, with its archives' SHA-256 from the release's SHA256SUMS.txt${none}, and its list of sets made again from the tag's games/*/game.cfg (modules/arcade/${sets}: ${games_before} games before, ${games} now).${sdl_line}${protocol_line}"
               if [ -n "$commit" ]; then
                 echo "  The FreeBSD and OpenBSD packages build its programs from the tag's commit, ${commit} (${pins}_COMMIT). scripts/${id}-bsd.patch is made against the commit before and must be made again for this one before this is merged (BUILDING.md, CPS-2 Recomp without game code); until then freebsd.yml and openbsd.yml stop where it does not apply."
               fi
