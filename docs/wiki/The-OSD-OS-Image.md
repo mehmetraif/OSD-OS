@@ -725,7 +725,7 @@ mpv's own log of the last video is `/tmp/runtime-pi/osdos-mpv.log`, readable onl
 
 - **OSD/OS**, under the GNU GPL version 3 (`/opt/osdos/share/osdos/LICENSE`, and Settings → System → About → License), with what is built into it.
 - **Raspberry Pi OS's and Debian's packages**, each with its licence in `/usr/share/doc/<package>/copyright`. `dpkg-query -W` lists them.
-- **What the stage adds**: yt-dlp, Deno, MAME, RetroArch, SDL 3 for CPS-2 Recomp's games (the zlib License, in `/opt/osdos/share/osdos/sdl3/licenses.txt`), FinalBurn Neo (Team FB Neo's own licence, in `/opt/osdos/share/osdos/fbneo/license.txt`) and Widevine (Google's, proprietary).
+- **What the stage adds**: yt-dlp, Deno, MAME, RetroArch, SDL 3 for CPS-2 Recomp's games (the zlib License, in `/opt/osdos/share/osdos/sdl3/licenses.txt`), FinalBurn Neo (Team FB Neo's own licence, in `/opt/osdos/share/osdos/fbneo/license.txt`), TAD reComp's core (GPL-3.0-or-later, in `/opt/osdos/share/osdos/tadrecomp/license.txt`) and Widevine (Google's, proprietary).
 - **The rest**: the notices for TMDB, Open-Meteo and Wikidata, pi-gen's and the Raspberry Pi firmware's licences, and the trademarks.
 
 OSD/OS offers the source of the GPL and LGPL software on an image for three years after it is published. [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits) has who made OSD/OS and what it stands on.

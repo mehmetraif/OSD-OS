@@ -219,6 +219,7 @@ The package is made from an install staged under `/usr/local`:
 
 - [build-fbneo.sh](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/build-fbneo.sh) builds FinalBurn Neo's core from the commit `scripts/engines.env` names.
 - [build-fbneo-lan.sh](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/build-fbneo-lan.sh) builds the [LAN core](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#osdoss-lan-core) from another copy of the source, with OSD/OS's [patch](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/fbneo-lan.patch).
+- [build-tadrecomp.sh](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/build-tadrecomp.sh) builds TAD reComp's libretro core from the commit `scripts/engines.env` names (`download`, then `build`).
 - [bsd-package.sh](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/bsd-package.sh) makes the package.
 
 ```sh
@@ -227,6 +228,8 @@ cmake --build build --parallel
 DESTDIR="$PWD/stage" cmake --install build
 bash scripts/build-fbneo-lan.sh <another FBNeo source> stage/usr/local/lib/osdos stage/usr/local/share/osdos/fbneo/license.txt
 bash scripts/build-fbneo.sh <FBNeo source> stage/usr/local/lib/osdos stage/usr/local/share/osdos/fbneo/fbneo-arcade.dat stage/usr/local/share/osdos/fbneo/license.txt
+bash scripts/build-tadrecomp.sh download
+bash scripts/build-tadrecomp.sh build stage/usr/local/lib/osdos stage/usr/local/share/osdos/tadrecomp/license.txt
 bash scripts/bsd-package.sh stage v0.0.24 .   # OSD-OS-v0.0.24-freebsd-amd64.pkg, or OSD-OS-0.0.24-openbsd-amd64.tgz
 ```
 

@@ -4,7 +4,9 @@
 # installed: the app built and installed into stage/, the regression tests
 # built and run, FinalBurn Neo's two cores built into fbneo/ from
 # fbneo-src.tar.gz (scripts/build-fbneo-cores.sh, unless a run before kept
-# them there), CPS-2 Recomp's game programs, with no game code, built into
+# them there), TAD reComp's core built into tadrecomp/ from
+# tadrecomp-src.tar.gz (scripts/build-tadrecomp.sh, unless a run before kept
+# it there), CPS-2 Recomp's game programs, with no game code, built into
 # cps2recomp/ from cps2recomp-src.tar.gz and faac-src.tar.gz
 # (scripts/build-cps2recomp.sh, unless a run before kept them there), the
 # system's package made (scripts/bsd-package.sh), then installed as a user
@@ -15,7 +17,7 @@
 #
 # The version is the release's tag, or dev (a package of version 0.0.0). It
 # runs in the repository's root, where the workflow downloads FinalBurn
-# Neo's source and leaves the package.
+# Neo's and TAD reComp's source and leaves the package.
 set -euo pipefail
 
 usage="usage: bsd-ci.sh <version>"
@@ -53,6 +55,12 @@ if [ ! -f fbneo/share/osdos/fbneo/fbneo-arcade.dat ]; then
       fbneo/share/osdos/fbneo/license.txt
 fi
 tar -C fbneo -cf - . | tar -C stage/usr/local -xf -
+# TAD reComp's core: its licence is written once the core is built and
+# carries its version.
+if [ ! -f tadrecomp/share/osdos/tadrecomp/license.txt ]; then
+    bash scripts/build-tadrecomp.sh build tadrecomp/lib/osdos tadrecomp/share/osdos/tadrecomp/license.txt
+fi
+tar -C tadrecomp -cf - . | tar -C stage/usr/local -xf -
 # CPS-2 Recomp's programs: their notes are written once every program is
 # built and has started.
 if [ ! -f cps2recomp/share/osdos/cps2recomp/SOURCE.txt ]; then
@@ -89,6 +97,13 @@ esac
 lan=$(/usr/local/bin/osdos --core-info /usr/local/lib/osdos/osdos_lan_libretro.so)
 echo "$lan"
 grep -qx 'name=OSD-OS LAN Core' <<< "$lan"
+# TAD reComp's, named as RetroArch matches it: its version the project's
+# with the commit scripts/engines.env names.
+tad=$(/usr/local/bin/osdos --core-info /usr/local/lib/osdos/tadrecomp_libretro.so)
+echo "$tad"
+tad_commit=$(sed -n 's/^TADRECOMP_COMMIT=//p' scripts/engines.env)
+grep -qx 'name=TAD reComp' <<< "$tad"
+grep -qx "version=[0-9.]* (${tad_commit:0:7})" <<< "$tad"
 # CPS-2 Recomp's programs from the package, with the libraries its
 # dependencies brought: each started with no display, as upstream's CI starts
 # them, listing its features (read to the end: grep -q would stop reading at

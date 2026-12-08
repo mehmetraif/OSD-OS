@@ -8,6 +8,11 @@
 #   from the commit engines.env names, with FinalBurn Neo's list of arcade
 #   games and its licence, in /opt/osdos/lib/osdos and
 #   /opt/osdos/share/osdos/fbneo. An update of the app brings them along.
+# - TAD reComp's core comes with the app too (01-app), built from the commit
+#   engines.env names (scripts/build-tadrecomp.sh), beside FinalBurn Neo's
+#   in /opt/osdos/lib/osdos, with its licence in
+#   /opt/osdos/share/osdos/tadrecomp. It plays TAD Corporation's boards from
+#   the user's own dumps; none comes with it.
 # - MAME and RetroArch are Debian trixie's (00-packages-nr). Their versions
 #   are the lowest any distribution of OSD/OS has, which engines.env pins
 #   every machine to. A Debian whose versions have risen stops the build
@@ -40,6 +45,12 @@ for file in lib/osdos/fbneo_libretro.so lib/osdos/osdos_lan_libretro.so \
 	lib/osdos/retroarch share/osdos/retroarch/licenses.txt; do
 	if [ ! -s "${ROOTFS_DIR}/opt/osdos/${file}" ]; then
 		echo "The app's tarball has no ${file}: FinalBurn Neo's cores and RetroArch come with the app" >&2
+		exit 1
+	fi
+done
+for file in lib/osdos/tadrecomp_libretro.so share/osdos/tadrecomp/license.txt; do
+	if [ ! -s "${ROOTFS_DIR}/opt/osdos/${file}" ]; then
+		echo "The app's tarball has no ${file}: TAD reComp's core comes with the app" >&2
 		exit 1
 	fi
 done
@@ -118,4 +129,5 @@ if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/broadcom_icd*.json" > /dev
 fi
 
 echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame}," \
-	"FinalBurn Neo ${FBNEO_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's games, as engines.env pins them"
+	"FinalBurn Neo ${FBNEO_COMMIT:0:7}, TAD reComp ${TADRECOMP_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's" \
+	"games, as engines.env pins them"

@@ -4,8 +4,9 @@
 # install staged as it lies under /usr/local (DESTDIR=<root> cmake --install
 # build, with FinalBurn Neo's core beside it, scripts/build-fbneo.sh, and
 # OSD/OS's own for CV1000 games on the local network,
-# scripts/build-fbneo-lan.sh, and CPS-2 Recomp's game programs, with no game
-# code, in lib/osdos/cps2recomp/, scripts/build-cps2recomp.sh).
+# scripts/build-fbneo-lan.sh, TAD reComp's core, scripts/build-tadrecomp.sh,
+# and CPS-2 Recomp's game programs, with no game code, in
+# lib/osdos/cps2recomp/, scripts/build-cps2recomp.sh).
 #
 #   scripts/bsd-package.sh <root> <version> <folder>
 #
@@ -42,12 +43,26 @@ machine=$(uname -m)
 # of ymfm).
 recomp=$root$prefix/lib/osdos/cps2recomp
 recomp_desc=""
-recomp_licenses=""
+extra_licenses=""
 if [ -d "$recomp" ]; then
     recomp_desc="
 It also brings CPS-2 Recomp's game programs, built from its source with no
 game's code in them: they play a player's own sets in its interpreters."
-    recomp_licenses=', "LGPL21", "BSD3CLAUSE"'
+    extra_licenses=', "LGPL21", "BSD3CLAUSE"'
+fi
+# TAD reComp's libretro core, where the package brings it: its sentence in
+# the description, and the licence of ymfm, which is built into it besides
+# its own GPL v3 (BSD3CLAUSE, unless CPS-2 Recomp's programs name it).
+tadrecomp=$root$prefix/lib/osdos/tadrecomp_libretro.so
+tadrecomp_desc=""
+if [ -f "$tadrecomp" ]; then
+    tadrecomp_desc="
+It also brings TAD reComp's libretro core, built from its source, which plays
+TAD Corporation's boards from a player's own dumps."
+    case $extra_licenses in
+        *BSD3CLAUSE*) ;;
+        *) extra_licenses+=', "BSD3CLAUSE"' ;;
+    esac
 fi
 
 # 0.0.24 for v0.0.24, 0.0.24rc1 for v0.0.24-rc1 (both systems read the rc as
@@ -65,7 +80,7 @@ and arcade games through MAME or FinalBurn Neo with high scores,
 RetroAchievements and online play. This package brings FinalBurn Neo's
 libretro core, built from its source, and OSD/OS's own build of it for
 CV1000 games on the local network; RetroArch and MAME are the system's own
-packages.$recomp_desc
+packages.$tadrecomp_desc$recomp_desc
 https://osdos.tv"
 
 # The libraries the program and CPS-2 Recomp's programs link, by their
@@ -104,7 +119,7 @@ FreeBSD)
         printf '  "comment": "%s",\n' "$(json "$comment")"
         printf '  "maintainer": "https://github.com/mehmetraif/OSD-OS",\n  "www": "https://osdos.tv",\n'
         printf '  "prefix": "%s",\n  "categories": ["multimedia", "games"],\n' "$prefix"
-        printf '  "licenselogic": "and",\n  "licenses": ["GPLv3", "FBNEO"%s],\n' "$recomp_licenses"
+        printf '  "licenselogic": "and",\n  "licenses": ["GPLv3", "FBNEO"%s],\n' "$extra_licenses"
         printf '  "desc": "%s",\n' "$(json "$desc")"
         printf '  "deps": {\n'
         sort -u <<< "$packages" | awk 'NF == 3 { printf "%s    \"%s\": { \"origin\": \"%s\", \"version\": \"%s\" }", (n++ ? ",\n" : ""), $1, $2, $3 } END { printf "\n" }'

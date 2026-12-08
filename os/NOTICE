@@ -143,6 +143,52 @@ the image.
   licence's full text is in /opt/osdos/share/osdos/fbneo/license.txt. No
   ROM images come with it.
 
+- TAD reComp (https://github.com/mehmetraif/TAD-Corporation-Games-reComp),
+  by the TAD reComp contributors, under the GNU General Public License,
+  version 3 or later: native C++ versions of TAD Corporation's arcade
+  boards (Blood Bros., Cabal, Toki and Exzisus), as the libretro core
+  /opt/osdos/lib/osdos/tadrecomp_libretro.so, which comes with the app and
+  which RetroArch plays the user's own dumps with. It is built unchanged
+  from its source at the commit scripts/engines.env names in OSD/OS's
+  source (TADRECOMP_COMMIT), by scripts/build-tadrecomp.sh there, which
+  adds the commit to the version it reports. Its licence's full text is in
+  /opt/osdos/share/osdos/tadrecomp/license.txt. It holds no game's code,
+  ROM data or graphics, and no ROM images come with it. Built into it, as
+  its NOTICE lists them, are libretro's API header, libretro.h, Copyright
+  (C) 2010-2024 The RetroArch team, under the MIT License (in the file),
+  and ymfm (https://github.com/aaronsgiles/ymfm), for the YM2151 and YM3812,
+  under the BSD 3-Clause License, which follows:
+
+    Copyright (c) 2021, Aaron Giles
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+       notice, this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+       notice, this list of conditions and the following disclaimer in the
+       documentation and/or other materials provided with the distribution.
+
+    3. Neither the name of the copyright holder nor the names of its
+       contributors may be used to endorse or promote products derived from
+       this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 - CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp), the Arcade
   module's third engine, by Tommy McLeroy and its contributors, under the
   GNU General Public License, version 3 only, is not on the image: its

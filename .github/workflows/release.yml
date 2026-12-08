@@ -150,6 +150,14 @@ jobs:
           dat: install/osdos.app/Contents/Resources/fbneo-arcade.dat
           license: install/osdos.app/Contents/Resources/fbneo-license.txt
 
+      # TAD reComp's core beside them in Frameworks, which the signing below
+      # takes in too, and its licence in Resources.
+      - name: TAD reComp core
+        uses: ./.github/actions/tadrecomp-core
+        with:
+          core-dir: install/osdos.app/Contents/Frameworks
+          license: install/osdos.app/Contents/Resources/tadrecomp-license.txt
+
       - name: Verify bundled libraries
         run: |
           APP="${GITHUB_WORKSPACE}/install/osdos.app"
@@ -157,6 +165,7 @@ jobs:
           test -f "$FW/libSDL2-2.0.0.dylib" || { echo "SDL2 not bundled"; exit 1; }
           test -f "$FW/osdos_lan_libretro.dylib" || { echo "LAN core not bundled"; exit 1; }
           test -f "$FW/fbneo_libretro.dylib" || { echo "FinalBurn Neo core not bundled"; exit 1; }
+          test -f "$FW/tadrecomp_libretro.dylib" || { echo "TAD reComp core not bundled"; exit 1; }
           ! ls "$FW" | grep -qi sdl3 || { echo "SDL3 leaked into bundle"; exit 1; }
           # minizip too, had the app been linked with its dynamic library
           # rather than the static one (cmake/openhi2txt.cmake).
@@ -382,6 +391,14 @@ jobs:
           dat: fbneo-prefix/share/osdos/fbneo/fbneo-arcade.dat
           license: fbneo-prefix/share/osdos/fbneo/license.txt
 
+      # TAD reComp's core and its licence, laid out as a prefix of its own
+      # that the AppImage's script puts in its usr/ too (TADRECOMP_PREFIX).
+      - name: TAD reComp core
+        uses: ./.github/actions/tadrecomp-core
+        with:
+          core-dir: tadrecomp-prefix/lib/osdos
+          license: tadrecomp-prefix/share/osdos/tadrecomp/license.txt
+
       - name: Build AppImage
         env:
           # Extract-and-run the linuxdeploy/appimagetool AppImages instead of
@@ -390,6 +407,7 @@ jobs:
           QMAKE: ${{ env.QT_ROOT_DIR }}/bin/qmake
           VERSION: ${{ github.ref_name }}
           FBNEO_PREFIX: ${{ github.workspace }}/fbneo-prefix
+          TADRECOMP_PREFIX: ${{ github.workspace }}/tadrecomp-prefix
           # MPV_BIN was exported by the "Build mpv" step above.
         run: scripts/build-appimage.sh
 
@@ -411,9 +429,9 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────────────────────
   # FreeBSD and OpenBSD (amd64): their build workflows, called for the tag,
-  # each a package of its system's with FinalBurn Neo's core built from its
-  # source, installed and started in its machine before it is uploaded. Each
-  # says the release it is built for, which the notes name.
+  # each a package of its system's with FinalBurn Neo's core and TAD reComp's
+  # built from their source, installed and started in its machine before it
+  # is uploaded. Each says the release it is built for, which the notes name.
   # ──────────────────────────────────────────────────────────────────────────────
   build-freebsd-amd64:
     name: FreeBSD amd64

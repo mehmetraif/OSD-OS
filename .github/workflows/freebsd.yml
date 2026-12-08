@@ -4,7 +4,8 @@ name: FreeBSD build
 # makes OSD/OS's FreeBSD package (scripts/bsd-package.sh), with FinalBurn
 # Neo's core built from its source (scripts/build-fbneo.sh), for want of a
 # FreeBSD build of libretro's, and OSD/OS's own for CV1000 games on the local
-# network (scripts/build-fbneo-lan.sh), and with CPS-2 Recomp's game programs
+# network (scripts/build-fbneo-lan.sh), with TAD reComp's core built from its
+# source (scripts/build-tadrecomp.sh), and with CPS-2 Recomp's game programs
 # built from its source with no game code (scripts/build-cps2recomp.sh), for
 # want of a FreeBSD release of its. The package is then installed in the
 # same machine as a user installs it, the cores loaded from it, CPS-2
@@ -40,6 +41,7 @@ on:
       - 'scripts/build-fbneo-lan.sh'
       - 'scripts/fbneo-make.sh'
       - 'scripts/fbneo-lan.patch'
+      - 'scripts/build-tadrecomp.sh'
       - 'scripts/build-cps2recomp.sh'
       - 'scripts/cps2recomp-bsd.patch'
       - 'scripts/engines.env'
@@ -97,6 +99,20 @@ jobs:
       - name: Download FinalBurn Neo's source
         if: steps.fbneo.outputs.cache-hit != 'true'
         run: bash scripts/build-fbneo-cores.sh download
+
+      # TAD reComp's core: kept from a run before for the same commit,
+      # release and script.
+      - name: Restore TAD reComp's core
+        id: tadrecomp
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tadrecomp
+          key: tadrecomp-freebsd-${{ env.FREEBSD_RELEASE }}-${{ hashFiles('scripts/engines.env', 'scripts/build-tadrecomp.sh') }}
+
+      # The commit scripts/engines.env names.
+      - name: Download TAD reComp's source
+        if: steps.tadrecomp.outputs.cache-hit != 'true'
+        run: bash scripts/build-tadrecomp.sh download
 
       # CPS-2 Recomp's game programs take longer to build than the app too:
       # kept from a run before for the same version, commit, release, script
@@ -161,6 +177,13 @@ jobs:
         with:
           path: fbneo
           key: ${{ steps.fbneo.outputs.cache-primary-key }}
+
+      - name: Keep TAD reComp's core
+        if: always() && steps.tadrecomp.outputs.cache-hit != 'true' && hashFiles('tadrecomp/share/osdos/tadrecomp/license.txt') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tadrecomp
+          key: ${{ steps.tadrecomp.outputs.cache-primary-key }}
 
       - name: Keep CPS-2 Recomp's programs
         if: always() && steps.recomp-cache.outputs.cache-hit != 'true' && hashFiles('cps2recomp/share/osdos/cps2recomp/SOURCE.txt') != ''

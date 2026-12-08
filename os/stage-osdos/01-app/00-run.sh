@@ -44,6 +44,24 @@ if ! grep -q '^name=.' <<< "${info}"; then
 fi
 echo "OSD/OS starts in the image: ${info//$'\n'/, }"
 
+# TAD reComp's core, which comes with it too, asked the same way: it names
+# itself as RetroArch matches it, its version the project's with the commit
+# it is built from ("0.1.0 (500de21)", scripts/build-tadrecomp.sh).
+CORE=/opt/osdos/lib/osdos/tadrecomp_libretro.so
+if [ ! -s "${ROOTFS_DIR}${CORE}" ]; then
+	echo "files/osdos.tar.gz has no ${CORE#/opt/osdos/}: TAD reComp's core comes with the app" >&2
+	exit 1
+fi
+info=$(on_chroot << EOF
+runuser -u "${FIRST_USER_NAME}" -- /opt/osdos/bin/osdos --core-info ${CORE}
+EOF
+) || { echo "OSD/OS doesn't load TAD reComp's core in the image (its error above): '${info}'" >&2; exit 1; }
+if ! grep -qx 'name=TAD reComp' <<< "${info}" || ! grep -qx 'version=[0-9.]* ([0-9a-f]\{7\})' <<< "${info}"; then
+	echo "TAD reComp's core doesn't name itself as its build names it: '${info}'" >&2
+	exit 1
+fi
+echo "TAD reComp's core loads in the image: ${info//$'\n'/, }"
+
 # The app's QML compiled into the QML cache of the user it runs as
 # (osdos --compile-qml), so that the image's first start doesn't compile it
 # before the menus can be drawn: the cache is kept by each file's path and
