@@ -2863,14 +2863,14 @@ private slots:
         // OSD/OS's own core for the local network: its info file and its
         // remap file by its own names, a remap file's folder one folder (no
         // slash in the name), and its name in RetroArch's menus.
-        QCOMPARE(libretro::coreInfoPath(QStringLiteral("/ra/info"), true), QStringLiteral("/ra/info/osdos_lan_libretro.info"));
-        const QStringList lanInfo = libretro::coreInfoText(true).split(QLatin1Char('\n'));
+        QCOMPARE(libretro::coreInfoPath(QStringLiteral("/ra/info"), libretro::Core::Lan), QStringLiteral("/ra/info/osdos_lan_libretro.info"));
+        const QStringList lanInfo = libretro::coreInfoText(libretro::Core::Lan).split(QLatin1Char('\n'));
         for (const char *line : { "corename = \"OSD-OS LAN Core\"", "display_name = \"OSD/OS LAN Core (FinalBurn Neo)\"",
                                   "savestate = \"true\"", "savestate_features = \"deterministic\"" })
             QVERIFY2(lanInfo.contains(QLatin1String(line)), line);
         QCOMPARE(libretro::coreRemapPath(QStringLiteral("/ra/remaps")),
                  QStringLiteral("/ra/remaps/FinalBurn Neo/FinalBurn Neo.rmp"));
-        QCOMPARE(libretro::coreRemapPath(QStringLiteral("/ra/remaps"), true),
+        QCOMPARE(libretro::coreRemapPath(QStringLiteral("/ra/remaps"), libretro::Core::Lan),
                  QStringLiteral("/ra/remaps/OSD-OS LAN Core/OSD-OS LAN Core.rmp"));
         QVERIFY(!QString(libretro::kLanCoreName).contains(QLatin1Char('/')));
         // The core's options file, where RetroArch keeps FinalBurn Neo's, and
@@ -2910,7 +2910,7 @@ private slots:
         // On OSD/OS's own core for the local network, the same but for the
         // diagnostic input, off there: held START counted in frames played
         // again would open a game's test menu on one machine alone.
-        QString onLanCore = libretro::netplayOptionsText(QString(), true);
+        QString onLanCore = libretro::netplayOptionsText(QString(), libretro::Core::Lan);
         QVERIFY2(onLanCore.contains(QStringLiteral("fbneo-diagnostic-input = \"None\"\n")), qPrintable(onLanCore));
         QCOMPARE(onLanCore.replace(QStringLiteral("\"None\""), QStringLiteral("\"Hold Start\"")), alike);
         const QString own = QStringLiteral("fbneo-cpu-speed-adjust = \"150%\"\n"
@@ -3745,6 +3745,13 @@ private slots:
         QVERIFY(libretro::readLanAnswer(lanAnswer("cy", "akatana", 55435, 0, "1.22.2", 0, "OSD-OS LAN Core"),
                                         QStringLiteral("10.0.0.5"))->joinable);
         QVERIFY(!libretro::readLanAnswer(lanAnswer("di", "N/A", 55435), QStringLiteral("10.0.0.5"))->joinable);
+        // TAD reComp's: joined, a mod of one of its sets by its name.
+        lan = libretro::readLanAnswer(lanAnswer("fay", "bloodbroja-dB_Multi6-v0.1", 55435, 0, "1.22.2", 0, "TAD reComp"),
+                                      QStringLiteral("10.0.0.5"));
+        QCOMPARE(lan->game, QStringLiteral("bloodbroja-db_multi6-v0.1"));
+        QVERIFY(lan->joinable);
+        // A name with a dash is a mod of TAD reComp's sets alone.
+        QCOMPARE(libretro::readLanAnswer(lanAnswer("gus", "sf2-hack", 55435), QStringLiteral("10.0.0.5"))->game, QString());
         lan = libretro::readLanAnswer(lanAnswer("eve", "sf2", 0), QStringLiteral("10.0.0.5"));
         QCOMPARE(lan->joinAddress, QString());
         QVERIFY(!lan->joinable);
@@ -3984,6 +3991,15 @@ private slots:
         QVERIFY(relayed.joinable);
         QVERIFY(!relayed.insideAddress);
         QCOMPARE(relayed.joinAddress, QStringLiteral("us-east1.relay.retroarch.com|55435|c2Vzc2lvbg=="));
+        // A room TAD reComp's core hosts, a mod of one of its sets: joined as
+        // FinalBurn Neo's are.
+        const libretro::Room tad = libretro::readWholeLobby(
+                                       "[{\"fields\": {\"id\": 2, \"game_name\": \"bloodbroja-dB_Multi6-v0.1\", "
+                                       "\"core_name\": \"TAD reComp\", \"retroarch_version\": \"1.22.2\", "
+                                       "\"port\": 55435, \"ip\": \"203.0.113.7\", \"host_method\": 0}}]")
+                                       .value(0);
+        QCOMPARE(tad.game, QStringLiteral("bloodbroja-db_multi6-v0.1"));
+        QVERIFY(tad.joinable);
         // An answer with more rooms than the lobby ever lists: the newest
         // thousand.
         QByteArray crowded = "[";
@@ -4072,6 +4088,309 @@ private slots:
     // looks; RetroAchievements' password goes to RetroArch once, for the
     // token it saves, and never stays; and what its log says of a game that
     // didn't start.
+    // TAD reComp's core: the sets it plays and their mods, how a room names
+    // it, how its log says the game started or why it didn't, and what its
+    // config, info and options files hold.
+    void tadCore() {
+        using Core = libretro::Core;
+        for (const char *set : { "bloodbro", "bloodbroja", "cabalus2", "tokiua", "juju", "exzisust" })
+            QVERIFY2(libretro::tadPlays(QLatin1String(set)), set);
+        for (const char *set : { "", "sf2", "bloodbros", "cabal2", "tokio", "BLOODBRO" })
+            QVERIFY2(!libretro::tadPlays(QLatin1String(set)), set);
+        QCOMPARE(libretro::tadTitle(QStringLiteral("bloodbroja")), QStringLiteral("Blood Bros."));
+        QCOMPARE(libretro::tadTitle(QStringLiteral("juju")), QStringLiteral("JuJu Densetsu"));
+        QCOMPARE(libretro::tadTitle(QStringLiteral("exzisusa")), QStringLiteral("Exzisus"));
+        QCOMPARE(libretro::tadTitle(QStringLiteral("pacman")), QString());
+        // A mod: the set it changes, its editor's name after a dash.
+        QCOMPARE(libretro::tadModOf(QStringLiteral("bloodbroja-db_multi6-v0.1")), QStringLiteral("bloodbroja"));
+        QCOMPARE(libretro::tadModOf(QStringLiteral("toki-x")), QStringLiteral("toki"));
+        for (const char *name : { "bloodbroja", "bloodbroja-", "-bloodbro", "sf2-hack", "bloodbros-mod" })
+            QVERIFY2(libretro::tadModOf(QLatin1String(name)).isEmpty(), name);
+        QVERIFY(libretro::coreNamed(QStringLiteral("TAD reComp")) == Core::Tad);
+        QVERIFY(libretro::coreNamed(QStringLiteral("FinalBurn Neo")) == Core::FbNeo);
+        QVERIFY(libretro::coreNamed(QStringLiteral("OSD-OS LAN Core")) == Core::Lan);
+        QVERIFY(!libretro::coreNamed(QStringLiteral("Snes9x")));
+        QCOMPARE(QLatin1String(libretro::startedLine(Core::Tad)), QLatin1String("[libretro INFO]"));
+        QCOMPARE(QLatin1String(libretro::startedLine(Core::FbNeo)), QLatin1String(libretro::kDriverStarted));
+
+        // Its log: the game it started, or why it couldn't.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.path() + QStringLiteral("/last.log");
+        writeFile(log, "[INFO] RetroArch 1.20.0 (Git c4f8f5f)\n[libretro INFO] Blood Bros. (bloodbroja)\n");
+        libretro::Run run = libretro::readLog(log, false, Core::Tad);
+        QVERIFY(run.logged);
+        QVERIFY(run.started);
+        QVERIFY(run.coreError.isEmpty());
+        QVERIFY(!libretro::readLog(log).started);
+        writeFile(log, "[INFO] RetroArch 1.20.0 (Git c4f8f5f)\n"
+                       "[libretro ERROR] no content: give it a set's zip or a .tadpatch\n"
+                       "[libretro ERROR] the set exzisus couldn't be loaded\n");
+        run = libretro::readLog(log, false, Core::Tad);
+        QVERIFY(!run.started);
+        QCOMPARE(run.coreError, QStringLiteral("the set exzisus couldn't be loaded"));
+
+        // Its files: its info, no remap file, and over the network no options
+        // but its DIP switches' defaults.
+        QCOMPARE(libretro::coreInfoPath(QStringLiteral("/ra/info"), Core::Tad),
+                 QStringLiteral("/ra/info/tadrecomp_libretro.info"));
+        const QStringList info = libretro::coreInfoText(Core::Tad).split(QLatin1Char('\n'));
+        for (const char *line : { "display_name = \"Arcade (TAD reComp)\"", "corename = \"TAD reComp\"",
+                                  "savestate = \"true\"", "savestate_features = \"deterministic\"" })
+            QVERIFY2(info.contains(QLatin1String(line)), line);
+        QCOMPARE(libretro::coreRemapPath(QStringLiteral("/ra/remaps"), Core::Tad),
+                 QStringLiteral("/ra/remaps/TAD reComp/TAD reComp.rmp"));
+        const QString options = libretro::netplayOptionsText(QStringLiteral("tadrecomp_dip_0 = \"1\"\n"), Core::Tad);
+        QCOMPARE(options.count(QLatin1Char('\n')), 1);
+        QVERIFY(options.startsWith(QLatin1Char('#')));
+
+        // Its config: an arcade panel's buttons by number, as FinalBurn Neo's
+        // Classic types have them (Button 1 to 3 on B, A and Y), and Arcade
+        // Buttons numbered on the RetroPad, off line and online alike; no
+        // remap file.
+        libretro::Launch launch;
+        launch.core = QStringLiteral("/cores/tadrecomp_libretro.so");
+        launch.coreKind = Core::Tad;
+        launch.content = QStringLiteral("/games/bloodbroja-dB_Multi6-v0.1.zip");
+        launch.config = QStringLiteral("/ra/retroarch.cfg");
+        launch.log = QStringLiteral("/ra/last.log");
+        launch.remapDir = QStringLiteral("/ra/remaps");
+        launch.pads = { QStringLiteral("Wired Pad"), QString(), QStringLiteral("JAMMA \"P3\"") };
+        launch.panels = { false, false, true };
+        launch.arcade = { {}, { "2", "3", "10", "0", "1", "+5", "7", "-2", "4", "6" } };
+        using Netplay = libretro::Launch::Netplay;
+        for (const auto netplay : { Netplay::None, Netplay::Host, Netplay::LanJoin }) {
+            launch.netplay = netplay;
+            const QStringList config = libretro::configText(launch).split(QLatin1Char('\n'));
+            for (const char *line : { "input_player3_b_btn = \"0\"", "input_player3_a_btn = \"1\"",
+                                      "input_player3_y_btn = \"2\"", "input_player3_up_axis = \"-1\"",
+                                      "input_player2_b_btn = \"2\"", "input_player2_a_btn = \"3\"",
+                                      "input_player2_y_btn = \"10\"", "input_player2_x_btn = \"0\"",
+                                      "input_player2_r_btn = \"1\"", "input_player2_l_btn = \"nul\"",
+                                      "input_player2_l_axis = \"+5\"", "input_player2_r2_btn = \"7\"",
+                                      "input_player2_l2_axis = \"-2\"", "input_player2_select_btn = \"4\"",
+                                      "input_player2_start_btn = \"6\"", "input_player2_up_axis = \"-1\"",
+                                      "input_player1_b_btn = \"0\"" })
+                QVERIFY2(config.contains(QLatin1String(line)), line);
+            QVERIFY(config.filter(QStringLiteral("input_player3_up_btn")).isEmpty());
+            QCOMPARE(libretro::remapText(launch), QString());
+        }
+        launch.layout = libretro::Launch::Layout::Panel;
+        launch.netplay = Netplay::LanHost;
+        QCOMPARE(libretro::remapText(launch), QString());
+        QVERIFY(libretro::configText(launch).split(QLatin1Char('\n')).contains(QStringLiteral("input_player3_b_btn = \"0\"")));
+    }
+
+    // TAD reComp: its sets in its core, through RetroArch, once the core is
+    // here, unless MAME is chosen for them; a mod of one of them in it alone,
+    // named after it, with as many players as its program has; hosted and
+    // joined on the local network.
+    void tadEngine() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        if (!libretro::tadCorePath(data.path()).isEmpty() || !libretro::corePath(data.path()).isEmpty())
+            QSKIP("A libretro core is installed here");
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        const QString mod = QStringLiteral("bloodbroja-db_multi6-v0.1");
+        writeFile(games + QStringLiteral("/bloodbro.zip"), zipOf({ { "bb_02.bin", "a" } }));
+        writeFile(games + QStringLiteral("/exzisus.zip"), zipOf({ { "b12-09.7d", "b" } }));
+        // A mod with TAD reComp's native program, for six players; one
+        // without it, as many as its game; a folder, which the core doesn't
+        // open.
+        writeFile(games + QStringLiteral("/bloodbroja-dB_Multi6-v0.1.zip"),
+                  zipOf({ { "maincpu.native", "c" }, { "bb_02.bin", "a" } }));
+        writeFile(games + QStringLiteral("/toki-test.zip"), zipOf({ { "toki.e1", "d" } }));
+        writeFile(games + QStringLiteral("/cabal/epr-a-1.3h"));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        // The copy of the app that says a core's name and version.
+        const QString coreInfo = data.path() + QStringLiteral("/bin/coreinfo");
+        writeFile(coreInfo, "#!/bin/sh\ncase \"$2\" in\n"
+                            "*tadrecomp*) printf 'name=TAD reComp\\nversion=0.1.0 (500de21)\\n' ;;\n"
+                            "*) printf 'name=FinalBurn Neo\\nversion=v1.0.0.03 6e7c2a1\\n' ;;\nesac\n");
+        for (const char *program : { "/bin/retroarch", "/bin/coreinfo" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QString configCopy = data.path() + QStringLiteral("/ra.cfg");
+        qputenv("RA_CONFIG_COPY", configCopy.toUtf8());
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qunsetenv("RA_CONFIG_COPY");
+            qunsetenv("RA_SECONDS");
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+            controllers::setPlayerEnvironment({});
+        });
+        controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600cccc") },
+                                            { QStringLiteral("OSDOS_PLAYER1_NAME"), QStringLiteral("Wired Pad") },
+                                            { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600dddd") },
+                                            { QStringLiteral("OSDOS_PLAYER2_NAME"), QStringLiteral("Wired Pad") } });
+        writeFiveButtonSets(data.path(), "sf2\n");
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setCoreInfoCommand({ coreInfo, QStringLiteral("--core-info") });
+        refreshed(arcade);
+        const auto labels = [](const QVariantList &choices) {
+            QStringList list;
+            for (const QVariant &c : choices)
+                list << c.toMap().value(QStringLiteral("label")).toString()
+                            + (c.toMap().value(QStringLiteral("current")).toBool() ? QStringLiteral(" *") : QString());
+            return list;
+        };
+        // Without the core: its sets as MAME's, which isn't here either; the
+        // mods TAD reComp's alone, listed by their names, saying it is
+        // missing as they are played.
+        QVERIFY(!arcade.tadReady());
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(mod), QStringLiteral("tadrecomp"));
+        QCOMPARE(labels(arcade.engineChoices(QStringLiteral("bloodbro"))),
+                 QStringList({ QStringLiteral("Auto (MAME) *"), QStringLiteral("MAME (Not Installed)") }));
+        const QStringList all = names(arcade.requestEntries(QStringLiteral("all")));
+        QVERIFY2(all.contains(QStringLiteral("Blood Bros. [dB_Multi6-v0.1]")), qPrintable(all.join(QLatin1Char(','))));
+        QVERIFY(all.contains(QStringLiteral("Toki [test]")));
+        QVERIFY(!names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("Not Recognized")));
+        QVariantList end = played(arcade, mod);
+        QCOMPARE(end.value(1).toString(), QStringLiteral("not started"));
+        QCOMPARE(end.value(2).toString(),
+                 QStringLiteral("TAD reComp is not installed: OSD/OS's packages bring it with RetroArch"));
+
+        // The core beside FinalBurn Neo's, as a package puts it.
+        const QString core = QFileInfo(libretro::downloadedCore(data.path())).path() + QStringLiteral("/tadrecomp_libretro.so");
+        writeFile(core);
+        refreshed(arcade);
+        QVERIFY(arcade.tadReady());
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("cabal")), QStringLiteral("mame"));
+        QCOMPARE(labels(arcade.engineChoices(QStringLiteral("bloodbro"))),
+                 QStringList({ QStringLiteral("Auto (TAD reComp) *"), QStringLiteral("MAME (Not Installed)"),
+                               QStringLiteral("TAD reComp") }));
+        QCOMPARE(labels(arcade.engineChoices(mod)),
+                 QStringList({ QStringLiteral("Auto (TAD reComp) *"), QStringLiteral("TAD reComp") }));
+        QCOMPARE(labels(arcade.engineChoices(QStringLiteral("cabal"))),
+                 QStringList({ QStringLiteral("Auto (MAME) *"), QStringLiteral("MAME (Not Installed)") }));
+        // The mod by its game's name and its own, with its program's six
+        // players; one without it, with its game's two.
+        QVariantMap details = arcade.gameDetails(mod);
+        QCOMPARE(details.value(QStringLiteral("name")).toString(), QStringLiteral("Blood Bros. [dB_Multi6-v0.1]"));
+        QCOMPARE(details.value(QStringLiteral("players")).toInt(), 6);
+        QCOMPARE(details.value(QStringLiteral("engine")).toString(), QStringLiteral("tadrecomp"));
+        QCOMPARE(details.value(QStringLiteral("engineName")).toString(), QStringLiteral("TAD reComp"));
+        QVERIFY(!details.value(QStringLiteral("recompEngine")).toBool());
+        details = arcade.gameDetails(QStringLiteral("toki-test"));
+        QCOMPARE(details.value(QStringLiteral("name")).toString(), QStringLiteral("Toki [test]"));
+        QCOMPARE(details.value(QStringLiteral("players")).toInt(), 2);
+
+        // Played: RetroArch with the core, its info file written for it, no
+        // remap file, and no RetroAchievements, of which it shows no memory.
+        const QString module = QStringLiteral("com.osdos.arcade");
+        arcade.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("RetroAchievements"));
+        QFile::remove(m_log);
+        end = played(arcade, mod);
+        QCOMPARE(end.value(1).toString(), QStringLiteral("ok"));
+        const QString home = data.path() + QStringLiteral("/arcade/retroarch");
+        QCOMPARE(logLines(QStringLiteral("retroarch ")).value(0),
+                 QStringLiteral("retroarch -L %1 --config %2/retroarch.cfg --verbose --log-file=%2/last.log "
+                                "%3/bloodbroja-dB_Multi6-v0.1.zip")
+                     .arg(core, home, games));
+        QVERIFY(logLines().contains(QStringLiteral("coreinfo deterministic")));
+        QVERIFY(contents(home + QStringLiteral("/info/tadrecomp_libretro.info")).contains("corename = \"TAD reComp\""));
+        QVERIFY(!QFileInfo::exists(home + QStringLiteral("/remaps/TAD reComp/TAD reComp.rmp")));
+        QString config = QString::fromUtf8(contents(configCopy));
+        QVERIFY2(config.contains(QStringLiteral("cheevos_enable = \"false\"")), qPrintable(config));
+        QVERIFY(config.contains(QStringLiteral("input_player1_b_btn = \"0\"")));
+        // MAME chosen for one of its sets: MAME's, though it isn't here.
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("bloodbro"), QStringLiteral("mame") } });
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(mod), QStringLiteral("tadrecomp"));
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{});
+        // A set the core couldn't load: why, as it says.
+        end = played(arcade, QStringLiteral("exzisus"));
+        QCOMPARE(end.value(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(end.value(2).toString(), QStringLiteral("TAD reComp could not start the game: the set exzisus couldn't be loaded"));
+
+        // Hosted on the local network: this machine's two players on ports 1
+        // and 2, RetroArch's Classic types, and a machine joining given the
+        // ports after them, as many as it asks for, up to the mod's six.
+        arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+        QVERIFY(arcade.canHostLan(mod));
+        QVERIFY(arcade.canHostLan(QStringLiteral("bloodbro")));
+        QVERIFY(!arcade.canHostLan(QStringLiteral("cabal")));
+        quint16 claimPort = 0;
+        {
+            QUdpSocket probe;
+            QVERIFY(probe.bind(QHostAddress::LocalHost, 0));
+            claimPort = probe.localPort();
+        }
+        arcade.setLanClaimPort(claimPort);
+        qputenv("RA_SECONDS", "3");
+        QFile::remove(m_log);
+        QSignalSpy hostEnded(&arcade, &ArcadeBackend::finished);
+        QVERIFY2(arcade.hostLanGame(mod), qPrintable(arcade.lastError()));
+        QUdpSocket joiner;
+        QVERIFY(joiner.bind(QHostAddress::LocalHost, 0));
+        const auto asking = [&joiner, claimPort](const QByteArray &packet) {
+            joiner.writeDatagram(packet, QHostAddress::LocalHost, claimPort);
+            QByteArrayList answers;
+            for (int waited = 0; waited < 2000 && answers.size() < 2; waited += 20) {
+                QTest::qWait(20);
+                while (joiner.hasPendingDatagrams())
+                    answers << joiner.receiveDatagram().data();
+            }
+            return answers.join(" / ");
+        };
+        QCOMPARE(asking(libretro::claimQuery(4)),
+                 libretro::claimLayout(libretro::Launch::Layout::Classic) + " / " + libretro::claimAnswer({ 3, 4 }));
+        QVERIFY(hostEnded.wait(10000) || !hostEnded.isEmpty());
+        QCOMPARE(hostEnded.first().value(1).toString(), QStringLiteral("ok"));
+        const QString hosted = logLines(QStringLiteral("retroarch ")).value(0);
+        QVERIFY2(hosted.startsWith(QStringLiteral("retroarch -L ") + core) && hosted.contains(QStringLiteral(" --host ")),
+                 qPrintable(hosted));
+        config = QString::fromUtf8(contents(configCopy));
+        for (const char *line : { "netplay_request_device_p1 = \"true\"", "netplay_request_device_p2 = \"true\"" })
+            QVERIFY2(config.contains(QLatin1String(line)), line);
+        QVERIFY(!config.contains(QStringLiteral("netplay_request_device_p3 = \"true\"")));
+        // The board's DIP switches at their defaults on every machine.
+        QCOMPARE(contents(libretro::netplayOptionsPath(home + QStringLiteral("/config"))).count('\n'), 1);
+        qunsetenv("RA_SECONDS");
+
+        // A room of TAD reComp's on the network: listed with its core's
+        // version beside ours, and joined with the core.
+        QUdpSocket hosts;
+        QVERIFY(hosts.bind(QHostAddress::LocalHost, 0));
+        const QByteArray fay = lanAnswer("fay", "bloodbroja-dB_Multi6-v0.1", 55435, 0, "1.22.2", 0, "TAD reComp");
+        const QByteArray gus = lanAnswer("gus", "cabal", 55436, 0, "1.22.2", 0, "TAD reComp");
+        connect(&hosts, &QUdpSocket::readyRead, &hosts, [&hosts, &fay, &gus] {
+            while (hosts.hasPendingDatagrams()) {
+                const QNetworkDatagram query = hosts.receiveDatagram();
+                if (query.data() != libretro::lanQuery())
+                    continue;
+                for (const QByteArray &answer : { fay, gus })
+                    hosts.writeDatagram(answer, query.senderAddress(), query.senderPort());
+            }
+        });
+        arcade.setLanDiscovery(QStringLiteral("127.0.0.1"), hosts.localPort());
+        arcade.setLanListenTime(150);
+        QSignalSpy read(&arcade, &ArcadeBackend::lanRoomsChanged);
+        arcade.refreshLanRooms();
+        QVERIFY(read.wait(5000));
+        const QVariantList rooms = arcade.lanRooms();
+        QCOMPARE(rooms.size(), 1);
+        const QVariantMap room = rooms.value(0).toMap();
+        QCOMPARE(room.value(QStringLiteral("set")).toString(), mod);
+        QCOMPARE(room.value(QStringLiteral("engine")).toString(), QStringLiteral("tadrecomp"));
+        QTRY_VERIFY2_WITH_TIMEOUT(arcade.lanRooms().value(0).toMap().value(QStringLiteral("detail")).toString().contains(
+                                      QStringLiteral("Its TAD reComp is v1.0.0.03 6e7c2a1, yours 0.1.0 (500de21)")),
+                                  qPrintable(arcade.lanRooms().value(0).toMap().value(QStringLiteral("detail")).toString()), 5000);
+        QFile::remove(m_log);
+        QSignalSpy joinEnded(&arcade, &ArcadeBackend::finished);
+        QVERIFY2(arcade.joinLanRoom(room.value(QStringLiteral("id")).toInt()), qPrintable(arcade.lastError()));
+        QVERIFY(joinEnded.wait(15000) || !joinEnded.isEmpty());
+        QCOMPARE(joinEnded.first().value(1).toString(), QStringLiteral("ok"));
+        const QString joined = logLines(QStringLiteral("retroarch ")).value(0);
+        QVERIFY2(joined.startsWith(QStringLiteral("retroarch -L ") + core) && joined.contains(QStringLiteral(" --connect ")),
+                 qPrintable(joined));
+        arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("Off"));
+    }
+
     void fbneoEngine() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -7733,8 +8052,8 @@ private slots:
         QCOMPARE(why(14), QString());
         QVERIFY(byId.value(14).value(QStringLiteral("password")).toBool());
         QCOMPARE(why(15), QStringLiteral("Its host's connection takes no players"));
-        QCOMPARE(why(16), QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's"));
-        QCOMPARE(why(10), QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is Beetle PSX HW's"));
+        QCOMPARE(why(16), QStringLiteral("OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Snes9x's"));
+        QCOMPARE(why(10), QStringLiteral("OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Beetle PSX HW's"));
         QCOMPARE(why(17), QStringLiteral("Its host's RetroArch can't be joined from here"));
         QCOMPARE(why(19), QStringLiteral("The lobby gives no address it can be joined at"));
         QCOMPARE(why(21), QStringLiteral("The lobby gives no address it can be joined at"));
@@ -9019,7 +9338,7 @@ private slots:
         QCOMPARE(startedWith(), lanCore);
         QVERIFY(logLines(QStringLiteral("retroarch ")).value(0).contains(QStringLiteral(" --host ")));
         QVERIFY(logLines().contains(QStringLiteral("coreinfo deterministic")));
-        QVERIFY(contents(libretro::coreInfoPath(home + QStringLiteral("/info"), true))
+        QVERIFY(contents(libretro::coreInfoPath(home + QStringLiteral("/info"), libretro::Core::Lan))
                     .contains("corename = \"OSD-OS LAN Core\""));
         // Street Fighter II hosted on OSD/OS's core too, with a JAMMA stick
         // and a pad here: a port each, 1 and 2, whatever the game's two

@@ -10,6 +10,7 @@
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/RecompSdl.h"
+#include "../../util/ZipFiles.h"
 #include "../../wifi/LinkAdvice.h"
 #include "../../system/SystemLocale.h"
 #include "ArcadeDb.h"
@@ -289,20 +290,29 @@ QString retroarchMatch(const QString &theirs, const QString &ours) {
     return a.isNull() || b.isNull() ? QStringLiteral("unknown") : a == b ? QStringLiteral("same") : QStringLiteral("other");
 }
 
-// What a game started in FinalBurn Neo and a room that can't be joined say
+// What a game started in RetroArch and a room that can't be joined say
 // alike: the core it would play on not here (OSD/OS's own for the local
-// network, or FinalBurn Neo's), a set FinalBurn Neo has no game of, and a
-// folder of files, which it doesn't play.
-QString noCoreReason(bool lanCore) {
-    return lanCore ? QStringLiteral("This OSD/OS has no core of its own for the local network: "
-                                    "OSD/OS's packages bring it")
-                   : QStringLiteral("FinalBurn Neo is not installed: Settings → Arcade → FinalBurn Neo");
+// network, TAD reComp's, or FinalBurn Neo's), a set FinalBurn Neo has no
+// game of, and a folder of files, which it doesn't play.
+QString noCoreReason(libretro::Core core) {
+    switch (core) {
+    case libretro::Core::Lan:
+        return QStringLiteral("This OSD/OS has no core of its own for the local network: OSD/OS's packages bring it");
+    case libretro::Core::Tad:
+        return QStringLiteral("TAD reComp is not installed: OSD/OS's packages bring it with RetroArch");
+    case libretro::Core::FbNeo:
+        break;
+    }
+    return QStringLiteral("FinalBurn Neo is not installed: Settings → Arcade → FinalBurn Neo");
 }
 QString noFbneoGameReason(const QString &set) {
     return QStringLiteral("FinalBurn Neo has no game called %1").arg(set);
 }
 QString fbneoFolderReason() {
     return QStringLiteral("FinalBurn Neo plays a game's zip or 7z, not a folder");
+}
+QString tadZipReason() {
+    return QStringLiteral("TAD reComp plays a game's zip, not a 7z or a folder");
 }
 
 // A version as a program and a tag say it, "v2.1.0" and "2.1.0" alike.
@@ -367,16 +377,16 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         bool refused = false;
         m_netplayWatch->stop();
         stopCoins();
-        if (m_playingEngine == QLatin1String("fbneo")) {
+        if (m_playingEngine == QLatin1String("fbneo") || m_playingEngine == QLatin1String("tadrecomp")) {
             const libretro::Run run = libretro::readLog(retroarchHome() + QStringLiteral("/last.log"),
-                                                        libretro::hosts(m_playingNetplay));
+                                                        libretro::hosts(m_playingNetplay), m_playingCore);
             m_account->takeRun(run);
             // Over the network: how it went, as RetroArch's log says, in a
             // line of the app's own log, which Save Logs carries.
             if (m_playingNetplay != libretro::Launch::Netplay::None)
                 qInfo("arcade: network game: %s", qPrintable(networkGameLine(run.netplay)));
-            // FinalBurn Neo shows its own error for a game it can't start,
-            // and RetroArch goes on: a game is one it started, as its log
+            // FinalBurn Neo (or TAD reComp) shows its own error for a game it
+            // can't start, and RetroArch goes on: a game is one it started, as its log
             // says (a log there to say so). Over the network, one RetroArch
             // couldn't host or join and went on with alone (stopped by
             // watchNetplay(), or played out) isn't the game asked for.
@@ -954,6 +964,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.mame = mame::programPath(m_dataRoot);
         m_programs.retroarch = libretro::programPath(m_dataRoot);
         m_programs.core = libretro::corePath(m_dataRoot);
+        m_programs.tadCore = libretro::tadCorePath(m_dataRoot);
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
         m_programs.recompVersions.clear();
@@ -1657,7 +1668,11 @@ void ArcadeBackend::emitShown() {
 // The filters.
 
 bool ArcadeBackend::isUnrecognized(const QString &set) const {
-    return !mame::isShortName(set) || m_misnamed.contains(set) || (mameLacks(set) && !fbneoHas(set));
+    // A mod of a set TAD reComp plays: a game of its own, which no other
+    // engine knows.
+    if (isTadMod(set))
+        return false;
+    return !mame::isShortName(set) || m_misnamed.contains(set) || (mameLacks(set) && !fbneoHas(set) && !tadHas(set));
 }
 
 bool ArcadeBackend::mameLacks(const QString &set) const {
@@ -1700,7 +1715,69 @@ const mame::Machine *ArcadeBackend::machineOf(const QString &set) const {
         return &machine.value();
     if (const auto machine = m_fbneoMachines.constFind(set); machine != m_fbneoMachines.constEnd() && fbneoHas(set))
         return &machine.value();
+    if (isTadMod(set)) {
+        // Made as it is asked for, the set's own as it is now: the node
+        // stays, its value made anew.
+        mame::Machine &mod = m_modMachines[set];
+        mod = tadModMachine(set);
+        return &mod;
+    }
     return nullptr;
+}
+
+bool ArcadeBackend::isTadMod(const QString &set) const {
+    return !libretro::tadModOf(set).isEmpty() && m_sets.contains(set) && !m_folders.contains(set)
+           && m_sets.value(set).endsWith(QLatin1String(".zip"), Qt::CaseInsensitive);
+}
+
+bool ArcadeBackend::tadHas(const QString &set) const {
+    // TAD reComp opens a zip (or a mod's .tadpatch), never a 7z or a folder.
+    return (libretro::tadPlays(set) || isTadMod(set)) && m_sets.contains(set) && !m_folders.contains(set)
+           && !m_misnamed.contains(set) && m_sets.value(set).endsWith(QLatin1String(".zip"), Qt::CaseInsensitive);
+}
+
+mame::Machine ArcadeBackend::tadModMachine(const QString &set) const {
+    const QString of = libretro::tadModOf(set);
+    mame::Machine machine;
+    if (const auto known = m_machines.constFind(of); known != m_machines.constEnd())
+        machine = *known;
+    else if (const auto listed = m_fbneoMachines.constFind(of); listed != m_fbneoMachines.constEnd())
+        machine = *listed;
+    else {
+        machine.description = libretro::tadTitle(of);
+        machine.manufacturer = QStringLiteral("TAD Corporation");
+    }
+    machine.name = set;
+    machine.cloneOf = of;
+    // Its name after the game's, as the file names it ("bloodbroja-dB_Multi6-
+    // v0.1.zip": "Blood Bros. [dB_Multi6-v0.1] (Japan, rev A)"), so that the
+    // title the lists show (mame::titleOf()) tells it from its set.
+    const QString file = m_sets.value(set);
+    const QString mod = QFileInfo(file).completeBaseName().mid(of.size() + 1);
+    QString description = machine.description.isEmpty() ? of : machine.description;
+    const qsizetype paren = description.indexOf(QLatin1String(" ("));
+    description.insert(paren > 0 ? paren : description.size(), QStringLiteral(" [%1]").arg(mod));
+    machine.description = description;
+    // TAD reComp's native program in it: its six players' inputs, read once
+    // for each version of the zip.
+    const QString stamp = m_stamps.value(set);
+    auto native = m_tadNative.constFind(set);
+    if (native == m_tadNative.constEnd() || native->first != stamp) {
+        bool has = false;
+        for (const QString &name : zipfiles::list(m_gamesFolder + QLatin1Char('/') + file)) {
+            if (name == QLatin1String(libretro::kTadNativeProgram)
+                || name.endsWith(QLatin1Char('/') + QLatin1String(libretro::kTadNativeProgram))) {
+                has = true;
+                break;
+            }
+        }
+        native = m_tadNative.insert(set, { stamp, has });
+    }
+    if (native->second)
+        machine.players = libretro::kMostPorts;
+    else if (machine.players <= 0)
+        machine.players = 2;
+    return machine;
 }
 
 QString ArcadeBackend::descriptionOf(const QString &set) const {
@@ -2783,9 +2860,9 @@ bool ArcadeBackend::play(const QString &name, int credits) {
         m_lastError = QStringLiteral("A game is still running");
         return false;
     }
-    if (engineOf(name) == QLatin1String("fbneo"))
-        return playFbneo(name, libretro::Launch::Netplay::None, QString(), -1, 0, libretro::Launch::Layout::Classic,
-                         false, credits);
+    if (const QString engine = engineOf(name); engine == QLatin1String("fbneo") || engine == QLatin1String("tadrecomp"))
+        return playRetroArch(name, libretro::Launch::Netplay::None, QString(), -1, 0, libretro::Launch::Layout::Classic,
+                             engine == QLatin1String("fbneo") ? libretro::Core::FbNeo : libretro::Core::Tad, credits);
     if (const RecompEngine *engine = recompOf(engineOf(name)))
         return playRecomp(name, *engine, RecompNet());
     // Not beside MAME's download, which puts its MAME in the folder this one
@@ -3168,6 +3245,9 @@ double ArcadeBackend::gameAspect(const QString &set) const {
     if (listed > 0)
         return listed;
     const mame::Machine *machine = machineOf(set);
+    // A TAD reComp mod's, its set's as FinalBurn Neo's list has it.
+    if (machine && machine->aspect > 0)
+        return machine->aspect;
     int rotate = machine ? machine->rotate : 0;
     // Else a recomp engine's list's (Spelunkomp's CV1000 games, which
     // FinalBurn Neo hasn't).
@@ -3197,7 +3277,15 @@ QString ArcadeBackend::engineOf(const QString &set) const {
 
 QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame,
                                  const std::optional<QString> &choice) const {
+    // TAD reComp for a mod of one of its sets, which it alone plays; for one
+    // of its sets where it is here, as a recomp engine is (below): natively,
+    // the board's own program, unless MAME or FinalBurn Neo was chosen.
+    if (isTadMod(set))
+        return QStringLiteral("tadrecomp");
     const QString chosen = choice ? *choice : m_engines.value(set).toString();
+    if (chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo") && libretro::tadPlays(set) && tadHas(set)
+        && tadReady())
+        return QStringLiteral("tadrecomp");
     // A recomp engine for a set it plays, unless MAME or FinalBurn Neo was
     // chosen for it: installed, it plays its sets natively, with their
     // training modes. The one chosen, else the first in the projects' order
@@ -3318,13 +3406,23 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
     // A recomp engine chosen for a set it no longer plays: Auto's.
     if (recompOf(chosen) && !recompPlays(chosen, set))
         chosen.clear();
+    // TAD reComp, chosen while it was here: Auto's, as it no longer is.
+    const bool tad = libretro::tadPlays(set) && tadHas(set) && tadReady();
+    if (chosen == QLatin1String("tadrecomp") && !tad)
+        chosen.clear();
     const auto choice = [&chosen](const QString &id, const QString &label) {
         return QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("label"), label },
                             { QStringLiteral("current"), chosen == id || (id == QLatin1String("auto") && chosen.isEmpty()) } };
     };
+    // A mod of a set of TAD reComp's: TAD reComp alone, nothing to choose.
+    if (isTadMod(set))
+        return QVariantList{ choice(QStringLiteral("auto"), QStringLiteral("Auto (TAD reComp)")),
+                             choice(QStringLiteral("tadrecomp"), QStringLiteral("TAD reComp")) };
     // The recomp engines that play it, in the projects' order: Auto's the
-    // first of them.
+    // first of them; and TAD reComp, here, for one of its sets.
     QVariantList recompChoices;
+    if (tad)
+        recompChoices << choice(QStringLiteral("tadrecomp"), QStringLiteral("TAD reComp"));
     for (const auto &engine : m_recomps) {
         if (recompPlays(engine->project.id, set))
             recompChoices << choice(engine->project.id, engine->project.name);
@@ -3351,7 +3449,8 @@ void ArcadeBackend::setEngine(const QString &set, const QString &engine) {
     if (!m_appCore || !mame::isShortName(set))
         return;
     QVariantMap engines = m_engines;
-    if (engine == QLatin1String("mame") || engine == QLatin1String("fbneo") || recompOf(engine))
+    if (engine == QLatin1String("mame") || engine == QLatin1String("fbneo") || engine == QLatin1String("tadrecomp")
+        || recompOf(engine))
         engines.insert(set, engine);
     else
         engines.remove(set);
@@ -3568,6 +3667,10 @@ bool ArcadeBackend::fbneoReady() const {
     return !programs().retroarch.isEmpty() && !programs().core.isEmpty() && !m_fbneoMachines.isEmpty();
 }
 
+bool ArcadeBackend::tadReady() const {
+    return !programs().retroarch.isEmpty() && !programs().tadCore.isEmpty();
+}
+
 bool ArcadeBackend::fbneoPlays(const QString &set) const {
     return fbneoReady() && fbneoHas(set);
 }
@@ -3644,6 +3747,8 @@ QString ArcadeBackend::engineName(const QString &engine) const {
         return QStringLiteral("MAME");
     if (engine == QLatin1String("fbneo"))
         return QStringLiteral("FinalBurn Neo");
+    if (engine == QLatin1String("tadrecomp"))
+        return QStringLiteral("TAD reComp");
     const RecompEngine *recompEngine = recompOf(engine);
     return recompEngine ? recompEngine->project.name : QString();
 }
@@ -3947,10 +4052,13 @@ QString ArcadeBackend::recompNotice(const RecompEngine &engine, int exitCode, co
     return QStringLiteral("%1 stopped: %2").arg(name, line);
 }
 
-bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,
-                              int portsFrom, int portsGiven, libretro::Launch::Layout layout, bool lanCore,
-                              int credits, const QString &password) {
+bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,
+                                  int portsFrom, int portsGiven, libretro::Launch::Layout layout, libretro::Core coreKind,
+                                  int credits, const QString &password) {
     using Netplay = libretro::Launch::Netplay;
+    using Core = libretro::Core;
+    const bool tad = coreKind == Core::Tad;
+    const QString engineName = tad ? QStringLiteral("TAD reComp") : QStringLiteral("FinalBurn Neo");
     // As play() checks before coming here: one game at a time, whether
     // hosted, joined or played alone.
     if (running()) {
@@ -3964,7 +4072,7 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         m_lastError = QStringLiteral("RetroArch is still downloading");
         return false;
     }
-    if (m_installer->running()) {
+    if (m_installer->running() && !tad) {
         m_lastError = QStringLiteral("FinalBurn Neo is still downloading");
         return false;
     }
@@ -3983,32 +4091,42 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     // come in, and with a CV1000 game keeps the board's 128 MiB of video
     // memory out of each of the states netplay keeps a ring of, more than a
     // Raspberry Pi has room for with libretro's.
-    lanCore = netplay == Netplay::LanHost ? playsOnLanCore(name) : netplay == Netplay::LanJoin && lanCore;
-    const QString core = lanCore ? libretro::lanCorePath(m_dataRoot) : libretro::corePath(m_dataRoot);
+    // TAD reComp's core plays its games on any network as off line.
+    const bool lanCore = !tad && (netplay == Netplay::LanHost ? playsOnLanCore(name)
+                                                              : netplay == Netplay::LanJoin && coreKind == Core::Lan);
+    const Core kind = tad ? Core::Tad : lanCore ? Core::Lan : Core::FbNeo;
+    const QString core = tad ? libretro::tadCorePath(m_dataRoot)
+                         : lanCore ? libretro::lanCorePath(m_dataRoot) : libretro::corePath(m_dataRoot);
     if (core.isEmpty()) {
-        m_lastError = noCoreReason(lanCore);
+        m_lastError = noCoreReason(kind);
         return false;
     }
-    if (!m_fbneoMachines.contains(name)) {
-        m_lastError = noFbneoGameReason(name);
+    if (tad ? !libretro::tadPlays(name) && libretro::tadModOf(name).isEmpty() : !m_fbneoMachines.contains(name)) {
+        m_lastError = tad ? QStringLiteral("TAD reComp has no game called %1").arg(name) : noFbneoGameReason(name);
         return false;
     }
-    // FinalBurn Neo opens a zip or a 7z, never a folder of files.
+    // FinalBurn Neo opens a zip or a 7z, TAD reComp a zip, never a folder of
+    // files.
     const QString file = m_sets.value(name);
     if (file.isEmpty() || m_folders.contains(name)) {
-        m_lastError = m_folders.contains(name) ? fbneoFolderReason()
-                                               : QStringLiteral("The game is no longer in the games folder");
+        m_lastError = !m_folders.contains(name) ? QStringLiteral("The game is no longer in the games folder")
+                      : tad                     ? tadZipReason()
+                                                : fbneoFolderReason();
         return false;
     }
     if (m_misnamed.contains(name)) {
-        m_lastError = looksForLowerCase(QStringLiteral("FinalBurn Neo"), name) + QStringLiteral(": rename the file to ") + mameFileName(name);
+        m_lastError = looksForLowerCase(engineName, name) + QStringLiteral(": rename the file to ") + mameFileName(name);
+        return false;
+    }
+    if (tad && !tadHas(name)) {
+        m_lastError = tadZipReason();
         return false;
     }
     // Over the network, as Playable Online, the rooms and the game's options
     // have it (netplayRefusal()): its files whole as far as Check ROMs
     // found, and the memory RetroArch's states of it need.
     if (netplay != Netplay::None) {
-        m_lastError = netplayRefusal(name, lanCore, libretro::hosts(netplay));
+        m_lastError = netplayRefusal(name, kind, libretro::hosts(netplay));
         if (!m_lastError.isEmpty())
             return false;
     }
@@ -4052,6 +4170,7 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
 
     libretro::Launch launch;
     launch.core = core;
+    launch.coreKind = kind;
     launch.content = m_gamesFolder + QLatin1Char('/') + file;
     launch.config = home + QStringLiteral("/retroarch.cfg");
     launch.log = home + QStringLiteral("/last.log");
@@ -4119,8 +4238,10 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
                           : netplay == Netplay::None ? binds.retroarchFor(many)
                                                      : binds.retroarchOnline());
     }
-    // With Online High Scores on, the RetroAchievements account.
-    m_account->lendTo(launch, m_achievements);
+    // With Online High Scores on, the RetroAchievements account, for
+    // FinalBurn Neo's games: TAD reComp's core shows RetroAchievements none
+    // of a game's memory.
+    m_account->lendTo(launch, m_achievements && !tad);
     launch.netplay = netplay;
     launch.joinAddress = joinAddress;
     // Over the network alone.
@@ -4138,21 +4259,27 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     // machines joining on the local network with their ports; a machine
     // joining takes what it was told, Classic from a host that said nothing
     // (RetroArch alone, an older OSD/OS, or a room of the lobby).
-    launch.layout = hosting ? libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name)) : layout;
-    // The game's ports this machine's players take, as playFbneo() is
+    // TAD reComp's core has the RetroPad alone: Classic.
+    launch.layout = !hosting ? layout
+                    : tad    ? libretro::Launch::Layout::Classic
+                             : libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name));
+    // The game's ports this machine's players take, as playRetroArch() is
     // declared to give them. On OSD/OS's LAN core the host's player 1 is
     // player 1 and the others take their places in the order they come in, a
     // controller no one plays holding none. On FinalBurn Neo's own core (a
     // build without OSD/OS's) a port is its player, and a machine can't take
-    // another once it plays (RetroArch's host drops one that asks).
+    // another once it plays (RetroArch's host drops one that asks). On TAD
+    // reComp's a port is its player too, and each machine takes a run of them,
+    // one for each of its controllers, as many as are left: the host the
+    // ports it would take online (hostPorts()), leaving the others some.
     int most = libretro::kMostPorts;
     const int own = hostPorts(name, &most);
-    const int ports = lanCore ? libretro::localPorts(guids) : 1;
+    const int ports = kind != Core::FbNeo ? libretro::localPorts(guids) : 1;
     if (lanCore)
         most = libretro::kMostPorts;
     if (hosting) {
         launch.portsFrom = 1;
-        launch.ports = netplay == Netplay::LanHost ? ports : own;
+        launch.ports = netplay == Netplay::LanHost && !tad ? ports : own;
     } else if (netplay == Netplay::LanJoin && portsFrom > 0) {
         launch.portsFrom = portsFrom;
         launch.ports = std::clamp(portsGiven, 1, ports);
@@ -4164,11 +4291,12 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     // Hosting on the local network: the machines joining given their ports
     // from now on.
     if (netplay == Netplay::LanHost)
-        m_lan->startClaims(launch.ports, most, lanCore ? libretro::mostPortsOn(launch.layout) : 1, launch.layout);
+        m_lan->startClaims(launch.ports, most, kind != Core::FbNeo ? libretro::mostPortsOn(launch.layout) : 1,
+                           launch.layout);
     // FinalBurn Neo's remap file: the arcade panels' players, and those with
     // Arcade Buttons, on its 6-Button Panel; none without one, nor online.
     // One of the user's own stays as it is, loaded in its place.
-    const QString remap = libretro::coreRemapPath(launch.remapDir, lanCore);
+    const QString remap = libretro::coreRemapPath(launch.remapDir, kind);
     const QString remapText = libretro::remapText(launch);
     QString remapBefore;
     bool written = true;
@@ -4183,10 +4311,10 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         // options below: written whole it is flushed to the card, tens to
         // hundreds of milliseconds there, at every game's start.
         written = QDir().mkpath(QFileInfo(remap).path()) && writeFileAtomically(remap, remapText.toUtf8(), kOwnerOnly);
-    // FinalBurn Neo's info file, without which RetroArch neither hosts nor
-    // joins a game.
+    // The core's info file, without which RetroArch neither hosts nor joins
+    // a game.
     written = written && QDir().mkpath(launch.infoDir)
-              && writeFileAnew(libretro::coreInfoPath(launch.infoDir, lanCore), libretro::coreInfoText(lanCore).toUtf8(),
+              && writeFileAnew(libretro::coreInfoPath(launch.infoDir, kind), libretro::coreInfoText(kind).toUtf8(),
                                kOwnerOnly);
     // Over the network, the core's options both machines play with alike, in
     // OSD/OS's own file, which RetroArch reads in place of the user's
@@ -4198,7 +4326,7 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         file.close();
         written = QDir().mkpath(launch.configDir)
                   && writeFileAnew(libretro::netplayOptionsPath(launch.configDir),
-                                   libretro::netplayOptionsText(userOptions, lanCore).toUtf8(), kOwnerOnly);
+                                   libretro::netplayOptionsText(userOptions, kind).toUtf8(), kOwnerOnly);
     } else if (written && !launch.achievementsUser.isEmpty()) {
         // RetroAchievements' hardcore mode, the one whose scores the
         // leaderboards take, runs only while no core option it disallows is
@@ -4233,8 +4361,8 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         return false;
     }
     // What each player plays with, the joypad driver as configText() writes it.
-    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(QStringLiteral("FinalBurn Neo"), QStringLiteral("sdl2"),
-                                                                many, launch.arcade, launch.pads)));
+    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(engineName, QStringLiteral("sdl2"), many, launch.arcade,
+                                                                launch.pads)));
     // This run's log: the last one's mustn't speak for it.
     QFile::remove(launch.log);
 
@@ -4254,7 +4382,7 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
     // shape in the mode's pixels, no mode asked for of its own) and
     // preloaded with what makes its KMS context keep the mode it finds;
     // where it isn't, with the arguments above, as without the setting.
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, QStringLiteral("FinalBurn Neo"))) {
+    if (const std::optional<modetest::ModeLine> mode = ownMode(name, engineName)) {
         const double tube = shape == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
         const QString ownConfig = home + QStringLiteral("/own-mode.cfg");
         const QString text = libretro::ownModeConfigText(
@@ -4286,7 +4414,8 @@ bool ArcadeBackend::playFbneo(const QString &name, libretro::Launch::Netplay net
         return false;
     }
     m_playing = name;
-    m_playingEngine = QStringLiteral("fbneo");
+    m_playingEngine = tad ? QStringLiteral("tadrecomp") : QStringLiteral("fbneo");
+    m_playingCore = kind;
     m_playingNetplay = netplay;
     m_playingLanSync = launch.lanSync;
     m_playingRelay = launch.relay;
@@ -4351,10 +4480,22 @@ QString ArcadeBackend::netplayTooBig(const QString &set, bool lanCore, bool host
         .arg(hosting ? QStringLiteral("Hosting") : QStringLiteral("Joining"), gigabytes(needs), gigabytes(m_memory));
 }
 
-QString ArcadeBackend::netplayRefusal(const QString &set, bool lanCore, bool hosting) const {
+QString ArcadeBackend::netplayRefusal(const QString &set, libretro::Core core, bool hosting) const {
+    if (core == libretro::Core::Tad) {
+        // TAD reComp here: RetroArch and its core; a game of the folder it
+        // plays, a zip. Its states are the boards' own, a few hundred KiB.
+        if (!tadReady())
+            return noCoreReason(core);
+        if (!m_sets.contains(set))
+            return QStringLiteral("%1 isn't in your games folder").arg(set);
+        if (!libretro::tadPlays(set) && libretro::tadModOf(set).isEmpty())
+            return QStringLiteral("TAD reComp has no game called %1").arg(set);
+        return tadHas(set) ? QString() : tadZipReason();
+    }
+    const bool lanCore = core == libretro::Core::Lan;
     // FinalBurn Neo here: RetroArch, the core and its list.
     if (!fbneoReady())
-        return noCoreReason(false);
+        return noCoreReason(libretro::Core::FbNeo);
     // A game of the folder FinalBurn Neo plays: a zip or a 7z, of its list,
     // by the name it looks for.
     if (!m_sets.contains(set))
@@ -4391,7 +4532,13 @@ bool ArcadeBackend::recompPlaysNet(bool lan) const {
 
 QString ArcadeBackend::netEngine(const QString &set, bool lan) const {
     const RecompEngine *engine = netRecomp(set, lan);
-    return engine ? engine->project.id : QStringLiteral("fbneo");
+    return engine                                 ? engine->project.id
+           : hostCore(set) == libretro::Core::Tad ? QStringLiteral("tadrecomp")
+                                                  : QStringLiteral("fbneo");
+}
+
+libretro::Core ArcadeBackend::hostCore(const QString &set) const {
+    return engineOf(set) == QLatin1String("tadrecomp") ? libretro::Core::Tad : libretro::Core::FbNeo;
 }
 
 QVariantMap ArcadeBackend::hostPassword(const QString &set) const {
@@ -4425,14 +4572,14 @@ bool ArcadeBackend::canHost(const QString &set) const {
     // A recomp engine's game, in its program, through its service.
     if (netRecomp(set, false))
         return true;
-    return netplayRefusal(set, false, true).isEmpty();
+    return netplayRefusal(set, hostCore(set), true).isEmpty();
 }
 
 bool ArcadeBackend::hostGame(const QString &set, const QString &password) {
     if (const RecompEngine *engine = m_onlinePlay ? netRecomp(set, false) : nullptr)
         return hostRecomp(set, *engine, false, password);
-    return playFbneo(set, libretro::Launch::Netplay::Host, QString(), -1, 0, libretro::Launch::Layout::Classic, false, 0,
-                     password);
+    return playRetroArch(set, libretro::Launch::Netplay::Host, QString(), -1, 0, libretro::Launch::Layout::Classic,
+                         hostCore(set), 0, password);
 }
 
 bool ArcadeBackend::joinRoom(int id, const QString &password) {
@@ -4456,8 +4603,9 @@ bool ArcadeBackend::joinRoom(int id, const QString &password) {
     }
     for (const libretro::Room &room : std::as_const(m_rooms)) {
         if (room.id == id)
-            return playFbneo(room.game, libretro::Launch::Netplay::Join, room.joinAddress, -1, 0,
-                             libretro::Launch::Layout::Classic, false, 0, password);
+            return playRetroArch(room.game, libretro::Launch::Netplay::Join, room.joinAddress, -1, 0,
+                                 libretro::Launch::Layout::Classic,
+                                 libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo), 0, password);
     }
     m_lastError = QStringLiteral("The game is no longer in RetroArch's lobby");
     return false;
@@ -4615,12 +4763,14 @@ bool ArcadeBackend::canHostLan(const QString &set) const {
         return false;
     if (netRecomp(set, true))
         return true;
+    if (hostCore(set) == libretro::Core::Tad)
+        return netplayRefusal(set, libretro::Core::Tad, true).isEmpty();
     // A CV1000 game is hosted on OSD/OS's LAN core alone: without it, not
-    // offered, as hosting it would only fail (playFbneo()).
+    // offered, as hosting it would only fail (playRetroArch()).
     const bool lanCore = playsOnLanCore(set);
     if (lanCore && libretro::lanCorePath(m_dataRoot).isEmpty())
         return false;
-    return netplayRefusal(set, lanCore, true).isEmpty();
+    return netplayRefusal(set, lanCore ? libretro::Core::Lan : libretro::Core::FbNeo, true).isEmpty();
 }
 
 QString ArcadeBackend::hostAdvice() const {
@@ -4634,8 +4784,8 @@ QString ArcadeBackend::hostAdvice() const {
 bool ArcadeBackend::hostLanGame(const QString &set, const QString &password) {
     if (const RecompEngine *engine = m_lanPlay ? netRecomp(set, true) : nullptr)
         return hostRecomp(set, *engine, true, password);
-    return playFbneo(set, libretro::Launch::Netplay::LanHost, QString(), -1, 0, libretro::Launch::Layout::Classic,
-                     false, 0, password);
+    return playRetroArch(set, libretro::Launch::Netplay::LanHost, QString(), -1, 0, libretro::Launch::Layout::Classic,
+                         hostCore(set), 0, password);
 }
 
 bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
@@ -4678,20 +4828,21 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         // This machine's ports asked of the host's OSD/OS first, the game
         // started once it has answered, or hasn't; a host that can't be
         // asked at all is joined at once, on RetroArch's own terms. On
-        // OSD/OS's LAN core a port for every controller, else one
-        // (playFbneo()).
-        const bool lanCore = room.core == libretro::kLanCoreName;
+        // OSD/OS's LAN core and TAD reComp's a port for every controller,
+        // else one (playRetroArch()).
+        const libretro::Core core = libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo);
         m_pendingJoin = PendingJoin{ room.game, room.joinAddress, room.joinAddress.section(QLatin1Char('|'), 0, 0),
-                                     lanCore, password };
-        if (m_lan->askForPorts(m_pendingJoin->host, lanCore ? libretro::localPorts(controllers::playerGuids()) : 1)) {
+                                     core, password };
+        if (m_lan->askForPorts(m_pendingJoin->host,
+                               core != libretro::Core::FbNeo ? libretro::localPorts(controllers::playerGuids()) : 1)) {
             // Running from now (running()), as a recomp game waiting on its
             // set's copy is: the menus rest, downloads wait.
             emit runningChanged();
             return true;
         }
         const PendingJoin join = *std::exchange(m_pendingJoin, std::nullopt);
-        return playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, -1, 0,
-                         libretro::Launch::Layout::Classic, join.lanCore, 0, join.password);
+        return playRetroArch(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, -1, 0,
+                             libretro::Launch::Layout::Classic, join.core, 0, join.password);
     }
     m_lastError = QStringLiteral("The game is no longer hosted on this network");
     return false;
@@ -4705,8 +4856,8 @@ void ArcadeBackend::startPendingJoin(const std::optional<libretro::PortRange> &p
     if (!ports)
         qInfo("[Arcade] %s doesn't say which ports are taken: RetroArch is asked for them", qPrintable(join.host));
     const int first = ports ? ports->first : -1;
-    if (playFbneo(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, first, ports ? ports->players : 0,
-                  ports ? layout : libretro::Launch::Layout::Classic, join.lanCore, 0, join.password)) {
+    if (playRetroArch(join.game, libretro::Launch::Netplay::LanJoin, join.joinAddress, first, ports ? ports->players : 0,
+                      ports ? layout : libretro::Launch::Layout::Classic, join.core, 0, join.password)) {
         m_lan->setClaimedFrom(first > 0 ? join.host : QString());
         return;
     }
@@ -4739,6 +4890,7 @@ QVariantList ArcadeBackend::lanRooms() const {
     if (!m_lanPlay || m_lan->rooms().isEmpty())
         return list;
     const bool ready = fbneoReady();
+    const bool tadHere = tadReady();
     const QDateTime now = QDateTime::currentDateTimeUtc();
     // Whether OSD/OS's own core is here, looked for once (two files' worth).
     const bool lanCoreHere = ready && !libretro::lanCorePath(m_dataRoot).isEmpty();
@@ -4750,15 +4902,18 @@ QVariantList ArcadeBackend::lanRooms() const {
                 list << *row;
             continue;
         }
-        if (!ready)
+        // TAD reComp's, where it is here; else FinalBurn Neo's.
+        const libretro::Core core = libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo);
+        const bool tad = core == libretro::Core::Tad;
+        if (!(tad ? tadHere : ready))
             continue;
-        // As rooms(): a game in the folder FinalBurn Neo plays, whole as far
-        // as Check ROMs found, with the memory to join it on the core it is
+        // As rooms(): a game in the folder its core plays, whole as far as
+        // Check ROMs found, with the memory to join it on the core it is
         // hosted with (netplayRefusal()), with a password or without. One on
         // OSD/OS's own core while it isn't here is listed all the same,
         // saying so.
-        const bool lanCore = room.core == libretro::kLanCoreName;
-        if (!netplayRefusal(room.game, lanCore, false).isEmpty())
+        const bool lanCore = core == libretro::Core::Lan;
+        if (!netplayRefusal(room.game, core, false).isEmpty())
             continue;
         // What its host answered with, as the lobby's rooms are told of
         // (FinalBurn Neo is ready, so ours are what is known of them; a room
@@ -4766,7 +4921,9 @@ QVariantList ArcadeBackend::lanRooms() const {
         // coreHere), and where it is joined: its host's
         // address on this network, and the game's file in the folder.
         const bool coreHere = !lanCore || lanCoreHere;
-        QVariantMap info = roomInfo(room, now, coreHere, lanCore ? m_lanCoreVersion : m_coreVersion, m_retroarchVersion);
+        QVariantMap info = roomInfo(room, now, coreHere,
+                                    tad ? m_tadCoreVersion : lanCore ? m_lanCoreVersion : m_coreVersion,
+                                    m_retroarchVersion);
         info.insert(QStringLiteral("coreHere"), coreHere);
         info.insert(QStringLiteral("address"), room.joinAddress.section(QLatin1Char('|'), 0, 0));
         info.insert(QStringLiteral("file"), m_sets.value(room.game));
@@ -4774,7 +4931,7 @@ QVariantList ArcadeBackend::lanRooms() const {
                              { QStringLiteral("title"), titleOf(room.game) }, { QStringLiteral("host"), room.host },
                              { QStringLiteral("detail"), lanDetail(room) },
                              { QStringLiteral("password"), room.asksPassword() },
-                             { QStringLiteral("engine"), QStringLiteral("fbneo") },
+                             { QStringLiteral("engine"), tad ? QStringLiteral("tadrecomp") : QStringLiteral("fbneo") },
                              { QStringLiteral("tag"), QLatin1String(kRetroArchTag) }, { QStringLiteral("info"), info } };
     }
     return list;
@@ -4784,24 +4941,25 @@ QVariantList ArcadeBackend::rooms() const {
     QVariantList list;
     if (!m_onlinePlay)
         return list;
-    if (fbneoReady()) {
-        const QDateTime now = QDateTime::currentDateTimeUtc();
-        for (const libretro::Room &room : m_rooms) {
-            // A game in the folder FinalBurn Neo plays, whole as far as Check
-            // ROMs found, with the memory to join it (netplayRefusal()), with
-            // a password (typed as it is joined) or without; with what the
-            // lobby says of it, as lobby() has it (FinalBurn Neo is ready, so
-            // ours are what is known of them).
-            if (!netplayRefusal(room.game, false, false).isEmpty())
-                continue;
-            list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
-                                 { QStringLiteral("title"), titleOf(room.game) },
-                                 { QStringLiteral("host"), room.host }, { QStringLiteral("country"), room.country },
-                                 { QStringLiteral("password"), room.asksPassword() },
-                                 { QStringLiteral("engine"), QStringLiteral("fbneo") },
-                                 { QStringLiteral("tag"), QLatin1String(kRetroArchTag) },
-                                 { QStringLiteral("info"), roomInfo(room, now, true, m_coreVersion, m_retroarchVersion) } };
-        }
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    for (const libretro::Room &room : m_rooms) {
+        // A game in the folder its core plays (FinalBurn Neo's, or TAD
+        // reComp's), whole as far as Check ROMs found, with the memory to
+        // join it (netplayRefusal(), which says the core isn't ready), with a
+        // password (typed as it is joined) or without; with what the lobby
+        // says of it, as lobby() has it (the core is ready, so ours are what
+        // is known of them).
+        const bool tad = libretro::coreNamed(room.core) == libretro::Core::Tad;
+        if (!netplayRefusal(room.game, tad ? libretro::Core::Tad : libretro::Core::FbNeo, false).isEmpty())
+            continue;
+        list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
+                             { QStringLiteral("title"), titleOf(room.game) },
+                             { QStringLiteral("host"), room.host }, { QStringLiteral("country"), room.country },
+                             { QStringLiteral("password"), room.asksPassword() },
+                             { QStringLiteral("engine"), tad ? QStringLiteral("tadrecomp") : QStringLiteral("fbneo") },
+                             { QStringLiteral("tag"), QLatin1String(kRetroArchTag) },
+                             { QStringLiteral("info"), roomInfo(room, now, true, tad ? m_tadCoreVersion : m_coreVersion,
+                                                                m_retroarchVersion) } };
     }
     // Beside them, each recomp engine's matches its lobby lists, of the
     // folder's games it plays (recompMatchRow()).
@@ -4921,11 +5079,12 @@ QVariantMap ArcadeBackend::recompRoom(int id, bool lan) const {
 
 QVariantMap ArcadeBackend::roomInfo(const libretro::Room &room, const QDateTime &now, bool ready,
                                     const QString &yourCore, const QString &yourRetroArch) const {
-    // FinalBurn Neo's, or OSD/OS's LAN core's, hosted on the local network
-    // (libretro::lanCorePath()).
-    const bool lanCore = room.core == libretro::kLanCoreName;
-    const bool fbneo = lanCore || room.core == QLatin1String("FinalBurn Neo");
-    const bool have = fbneo && !room.game.isEmpty() && fbneoHas(room.game);
+    // FinalBurn Neo's, OSD/OS's LAN core's, hosted on the local network
+    // (libretro::lanCorePath()), or TAD reComp's.
+    const std::optional<libretro::Core> core = libretro::coreNamed(room.core);
+    const bool tad = core == libretro::Core::Tad;
+    const bool fbneo = core.has_value();
+    const bool have = fbneo && !room.game.isEmpty() && (tad ? tadHas(room.game) : fbneoHas(room.game));
     // A game of the folder by its name there; any other as its host has it.
     const QString title = have ? titleOf(room.game) : room.rom.isEmpty() ? QStringLiteral("?") : room.rom;
     // Why it can't be joined from here, as rooms() leaves it out: the room's
@@ -4934,7 +5093,7 @@ QVariantMap ArcadeBackend::roomInfo(const libretro::Room &room, const QDateTime 
     // joined.
     QString why;
     if (!fbneo)
-        why = QStringLiteral("OSD/OS joins FinalBurn Neo's games alone: this one is %1's")
+        why = QStringLiteral("OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is %1's")
                   .arg(room.core.isEmpty() ? QStringLiteral("another core") : room.core);
     else if (!room.connectable)
         why = QStringLiteral("Its host's connection takes no players");
@@ -4944,9 +5103,9 @@ QVariantMap ArcadeBackend::roomInfo(const libretro::Room &room, const QDateTime 
               : room.joinAddress.isEmpty() ? QStringLiteral("The lobby gives no address it can be joined at")
                                            : QStringLiteral("Its host's RetroArch can't be joined from here");
     else if (!ready)
-        why = noCoreReason(lanCore);
+        why = noCoreReason(*core);
     else
-        why = netplayRefusal(room.game, lanCore, false);
+        why = netplayRefusal(room.game, *core, false);
     return { { QStringLiteral("id"), room.id }, { QStringLiteral("title"), title }, { QStringLiteral("rom"), room.rom },
              { QStringLiteral("set"), have ? room.game : QString() }, { QStringLiteral("crc"), room.crc },
              { QStringLiteral("core"), room.core }, { QStringLiteral("coreVersion"), room.coreVersion },
@@ -4965,6 +5124,7 @@ QVariantMap ArcadeBackend::roomInfo(const libretro::Room &room, const QDateTime 
 QVariantMap ArcadeBackend::lobby() const {
     const QDateTime now = QDateTime::currentDateTimeUtc();
     const bool ready = fbneoReady();
+    const bool tadHere = tadReady();
     // Ours, while its file is here, and whether it is read, still being
     // read, couldn't be, or isn't installed.
     const bool retroarchHere = !retroarchPath().isEmpty();
@@ -4986,7 +5146,8 @@ QVariantMap ArcadeBackend::lobby() const {
     for (const libretro::Room &room : m_lobby) {
         // What is said of it (roomInfo()), under its title: a game of the
         // folder by its name there; any other as its host has it.
-        QVariantMap entry = roomInfo(room, now, ready, yourCore, yourRetroArch);
+        const bool tad = libretro::coreNamed(room.core) == libretro::Core::Tad;
+        QVariantMap entry = roomInfo(room, now, tad ? tadHere : ready, tad ? m_tadCoreVersion : yourCore, yourRetroArch);
         listed.append({ room.core == QLatin1String("FinalBurn Neo"), room.core,
                         entry.value(QStringLiteral("title")).toString(), room.id, std::move(entry) });
     }
@@ -5568,6 +5729,8 @@ void ArcadeBackend::readOwnVersions() {
     readCore(libretro::corePath(m_dataRoot), m_coreVersion, m_coreVersionOf, m_coreInfoRead, QStringLiteral("core"));
     readCore(m_lanPlay ? libretro::lanCorePath(m_dataRoot) : QString(), m_lanCoreVersion, m_lanCoreVersionOf,
              m_lanCoreInfoRead, QStringLiteral("lanCore"));
+    readCore(m_lanPlay || m_onlinePlay ? libretro::tadCorePath(m_dataRoot) : QString(), m_tadCoreVersion,
+             m_tadCoreVersionOf, m_tadCoreInfoRead, QStringLiteral("tadCore"));
     // As a read that ends says it (askVersion()): the rooms' lines, which
     // say each version against a room's.
     if (taken)
@@ -5810,23 +5973,26 @@ QString ArcadeBackend::lanDetail(const libretro::Room &room) const {
                                 room.joinAddress.section(QLatin1Char('|'), 0, 0)),
                        m_sets.value(room.game) };
     // Its core and RetroArch against ours, as the lobby's rooms are matched
-    // (a room of OSD/OS's LAN core against that core).
-    const QString &yourCore = room.core == libretro::kLanCoreName ? m_lanCoreVersion : m_coreVersion;
+    // (a room of OSD/OS's LAN core against that core, one of TAD reComp's
+    // against its core).
+    const bool tad = room.core == libretro::kTadCoreName;
+    const QString &yourCore = room.core == libretro::kLanCoreName ? m_lanCoreVersion : tad ? m_tadCoreVersion : m_coreVersion;
+    const QString coreName = tad ? QStringLiteral("TAD reComp") : QStringLiteral("FinalBurn Neo");
     const QString core = coreMatch(room.coreVersion, yourCore);
     const QString retroarch = retroarchMatch(room.retroarch, m_retroarchVersion);
     if (core == QLatin1String("other"))
-        parts << QStringLiteral("Its FinalBurn Neo is %1, yours %2").arg(room.coreVersion, yourCore);
+        parts << QStringLiteral("Its %1 is %2, yours %3").arg(coreName, room.coreVersion, yourCore);
     if (retroarch == QLatin1String("other"))
         parts << QStringLiteral("Its RetroArch is %1, yours %2").arg(room.retroarch, m_retroarchVersion);
     if (core == QLatin1String("same") && retroarch == QLatin1String("same"))
-        parts << QStringLiteral("The same FinalBurn Neo and RetroArch as yours");
+        parts << QStringLiteral("The same %1 and RetroArch as yours").arg(coreName);
     return parts.join(QStringLiteral(" • "));
 }
 
 void ArcadeBackend::feedCoins() {
     const qint64 now = m_coinClock.elapsed();
     if (m_coinsFrom < 0) {
-        // Until the game runs, as FinalBurn Neo says it does: RetroArch's log
+        // Until the game runs, as its core says it does: RetroArch's log
         // read as it grows, the end of what was read kept for a line read in
         // two parts.
         if (now > kCoinWaitMs || !m_launcher->isBusy()) {
@@ -5839,7 +6005,7 @@ void ArcadeBackend::feedCoins() {
             return;
         m_coinLogTail += log.readAll();
         m_coinLogRead = log.pos();
-        const QByteArray started(libretro::kDriverStarted);
+        const QByteArray started(libretro::startedLine(m_playingCore));
         if (!m_coinLogTail.contains(started)) {
             m_coinLogTail = m_coinLogTail.right(started.size());
             return;
@@ -5979,6 +6145,9 @@ QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const li
         return QStringLiteral("Missing %1: FinalBurn Neo's sets aren't always MAME's\n"
                               "Choose MAME for the game in its options").arg(files);
     }
+    if (!run.started && exitCode == 0 && m_playingCore == libretro::Core::Tad)
+        return run.coreError.isEmpty() ? QStringLiteral("TAD reComp could not start the game")
+                                       : QStringLiteral("TAD reComp could not start the game: ") + run.coreError;
     if (!run.started && exitCode == 0)
         return QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version");
     if (!run.error.isEmpty())

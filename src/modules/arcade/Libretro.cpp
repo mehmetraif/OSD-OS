@@ -34,17 +34,21 @@ namespace {
 #if defined(Q_OS_MACOS)
 const QString kCoreFile = QStringLiteral("fbneo_libretro.dylib");
 const QString kLanCoreFile = QStringLiteral("osdos_lan_libretro.dylib");
+const QString kTadCoreFile = QStringLiteral("tadrecomp_libretro.dylib");
 #elif defined(Q_OS_WIN)
 const QString kCoreFile = QStringLiteral("fbneo_libretro.dll");
 const QString kLanCoreFile = QStringLiteral("osdos_lan_libretro.dll");
+const QString kTadCoreFile = QStringLiteral("tadrecomp_libretro.dll");
 #else
 const QString kCoreFile = QStringLiteral("fbneo_libretro.so");
 const QString kLanCoreFile = QStringLiteral("osdos_lan_libretro.so");
+const QString kTadCoreFile = QStringLiteral("tadrecomp_libretro.so");
 #endif
 // Their info files, named as RetroArch looks for them: the core's, without
 // the extension.
 const QString kCoreInfoFile = QStringLiteral("fbneo_libretro.info");
 const QString kLanCoreInfoFile = QStringLiteral("osdos_lan_libretro.info");
+const QString kTadCoreInfoFile = QStringLiteral("tadrecomp_libretro.info");
 
 QString firstFile(const QStringList &candidates) {
     for (const QString &candidate : candidates) {
@@ -136,19 +140,26 @@ constexpr int k6ButtonPanel = (1 << 8) | 5;
 // (Y X L above, B A R below, as kArcadePanel has a cabinet's; 7 on R2, 8 on
 // L2).
 const char *const kArcadeSlots[controllers::kArcadeInputs] = { "y", "x", "l", "b", "a", "r", "r2", "l2", "select", "start" };
+// And on the RetroPad's buttons a core reads by number on a plain RetroPad,
+// as kArcadePanelClassic has a panel's: TAD reComp's Button 1 to 3 on B, A
+// and Y, the rest where FinalBurn Neo's Classic types read them.
+const char *const kNumberedSlots[controllers::kArcadeInputs] = { "b", "a", "y", "x", "r", "l", "r2", "l2", "select", "start" };
 
 // Whether the players' own layouts play, the 6-Button Panel's rows: off line,
 // and online on the Panel layout, where every port has that type. Online on
 // Classic, RetroArch gives every player the host's Classic types, on which a
-// panel's binds would scatter its buttons.
+// panel's binds would scatter its buttons. Never on TAD reComp's core, which
+// has the RetroPad alone.
 bool panelsPlay(const Launch &launch) {
-    return launch.netplay == Launch::Netplay::None || launch.layout == Launch::Layout::Panel;
+    return launch.coreKind != Core::Tad
+           && (launch.netplay == Launch::Netplay::None || launch.layout == Launch::Layout::Panel);
 }
 
 // Whether player p (from 0) has Arcade Buttons of their own to play with:
-// where the panels play, as one.
+// where the panels play, as one; on TAD reComp's core, where the buttons are
+// numbered on a plain RetroPad, wherever they play.
 bool withArcade(const Launch &launch, int p) {
-    return panelsPlay(launch) && !launch.arcade.value(p).isEmpty();
+    return (launch.coreKind == Core::Tad || panelsPlay(launch)) && !launch.arcade.value(p).isEmpty();
 }
 
 // Whether player p (from 0) plays on an arcade panel's layout, a JAMMA
@@ -158,10 +169,12 @@ bool onPanel(const Launch &launch, int p) {
 }
 
 // A player's binds with their Arcade Buttons (withArcade()): each on its slot
-// (kArcadeSlots), a button's number or an axis pushed ("nul" the other, and
-// both for none), over the binds the player has else, of which any other on
-// one of the pad's inputs those take is let go: one input, one of the game's.
-QList<std::pair<QByteArray, QString>> arcadeBinds(QList<std::pair<QByteArray, QString>> binds, const QStringList &arcade) {
+// (kArcadeSlots, or kNumberedSlots for numbered), a button's number or an
+// axis pushed ("nul" the other, and both for none), over the binds the player
+// has else, of which any other on one of the pad's inputs those take is let
+// go: one input, one of the game's.
+QList<std::pair<QByteArray, QString>> arcadeBinds(QList<std::pair<QByteArray, QString>> binds, const QStringList &arcade,
+                                                  bool numbered) {
     const QLatin1String nul("nul");
     QSet<QString> taken;
     for (const QString &bind : arcade) {
@@ -175,7 +188,7 @@ QList<std::pair<QByteArray, QString>> arcadeBinds(QList<std::pair<QByteArray, QS
     for (int i = 0; i < controllers::kArcadeInputs; ++i) {
         const QString bind = arcade.value(i);
         const bool axis = bind.startsWith(QLatin1Char('+')) || bind.startsWith(QLatin1Char('-'));
-        const QByteArray slot(kArcadeSlots[i]);
+        const QByteArray slot(numbered ? kNumberedSlots[i] : kArcadeSlots[i]);
         const std::pair<QByteArray, QString> own[] = {
             { slot + "_btn", !bind.isEmpty() && !axis ? bind : QString(nul) },
             { slot + "_axis", axis ? bind : QString(nul) },
@@ -241,12 +254,16 @@ QString cleaned(const QString &text, int length) {
 // in lower case, without .zip or .7z; "" for a name that can't be one.
 QString setOf(const QString &name) {
     static const QRegularExpression set(QStringLiteral("^[a-z0-9_]{1,32}$"));
+    // Or a mod of a set TAD reComp plays, as its editor names one (tadModOf()).
+    static const QRegularExpression mod(QStringLiteral("^[a-z0-9_]{1,32}-[a-z0-9_.-]{1,48}$"));
     QString game = name.toLower();
     for (const char *extension : { ".zip", ".7z" }) {
         if (game.endsWith(QLatin1String(extension)))
             game.chop(static_cast<int>(qstrlen(extension)));
     }
-    return set.match(game).hasMatch() ? game : QString();
+    if (set.match(game).hasMatch() || (mod.match(game).hasMatch() && !tadModOf(game).isEmpty()))
+        return game;
+    return QString();
 }
 
 // The lobby's address for a room, "address|port[|session]" as --connect
@@ -407,6 +424,60 @@ QString lanCorePath(const QString &dataRoot) {
     // The package's first, built from the commit every machine's is.
     return firstFile({ packageCoreDir() + kLanCoreFile,
                        QFileInfo(downloadedCore(dataRoot)).path() + QLatin1Char('/') + kLanCoreFile });
+}
+
+QString tadCorePath(const QString &dataRoot) {
+    // The package's first, as the LAN core's: every machine's from one commit.
+    return firstFile({ packageCoreDir() + kTadCoreFile,
+                       QFileInfo(downloadedCore(dataRoot)).path() + QLatin1Char('/') + kTadCoreFile });
+}
+
+QString tadTitle(const QString &set) {
+    // Each game's sets begin with its parent's name, juju aside.
+    static const struct { const char *parent; const char *title; } games[] = {
+        { "cabal", "Cabal" }, { "toki", "Toki" }, { "juju", "JuJu Densetsu" },
+        { "bloodbro", "Blood Bros." }, { "exzisus", "Exzisus" },
+    };
+    static const QSet<QString> sets{
+        QStringLiteral("cabal"),     QStringLiteral("cabala"),    QStringLiteral("cabalukj"),   QStringLiteral("cabaluk"),
+        QStringLiteral("cabalus"),   QStringLiteral("cabalus2"),  QStringLiteral("toki"),       QStringLiteral("tokiu"),
+        QStringLiteral("tokip"),     QStringLiteral("tokia"),     QStringLiteral("tokiua"),     QStringLiteral("juju"),
+        QStringLiteral("bloodbro"),  QStringLiteral("bloodbroj"), QStringLiteral("bloodbroja"), QStringLiteral("bloodbrou"),
+        QStringLiteral("bloodbrok"), QStringLiteral("exzisus"),   QStringLiteral("exzisusa"),   QStringLiteral("exzisust"),
+    };
+    if (!sets.contains(set))
+        return QString();
+    for (const auto &game : games) {
+        if (set.startsWith(QLatin1String(game.parent)))
+            return QLatin1String(game.title);
+    }
+    return QString();
+}
+
+bool tadPlays(const QString &set) {
+    return !tadTitle(set).isEmpty();
+}
+
+QString tadModOf(const QString &name) {
+    const qsizetype dash = name.indexOf(QLatin1Char('-'));
+    if (dash <= 0 || dash == name.size() - 1)
+        return QString();
+    const QString set = name.left(dash);
+    return tadPlays(set) ? set : QString();
+}
+
+std::optional<Core> coreNamed(const QString &name) {
+    if (name == kCoreName)
+        return Core::FbNeo;
+    if (name == kLanCoreName)
+        return Core::Lan;
+    if (name == kTadCoreName)
+        return Core::Tad;
+    return std::nullopt;
+}
+
+const char *startedLine(Core core) {
+    return core == Core::Tad ? kTadStarted : kDriverStarted;
 }
 
 qint64 netplayStateSize(const QString &sourceFile, bool lanCore) {
@@ -699,7 +770,8 @@ QString configText(const Launch &launch) {
     // A pad's left stick is its joystick too (kStickAsJoystick). A player on
     // an arcade panel has its two rows instead (kArcadePanel), and one with
     // Arcade Buttons those, where the panels play (onPanel()); a panel under
-    // Classic types its buttons by number (kArcadePanelClassic).
+    // Classic types its buttons by number (kArcadePanelClassic), as on TAD
+    // reComp's core, where Arcade Buttons are numbered too (kNumberedSlots).
     set("input_joypad_driver", QStringLiteral("sdl2"));
     set("input_autodetect_enable", on(false));
     for (int p = 1; p <= controllers::kPlayers; ++p) {
@@ -718,7 +790,7 @@ QString configText(const Launch &launch) {
             add(kStickAsJoystick);
         }
         if (withArcade(launch, p - 1))
-            binds = arcadeBinds(binds, launch.arcade.value(p - 1));
+            binds = arcadeBinds(binds, launch.arcade.value(p - 1), launch.coreKind == Core::Tad);
         const QByteArray player = QByteArray("input_player") + QByteArray::number(p) + '_';
         for (const auto &[name, value] : std::as_const(binds))
             set((player + name).constData(), value);
@@ -970,12 +1042,20 @@ QString ownModeConfigText(double rate, double aspect, bool fill) {
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
-QString coreRemapPath(const QString &remapDir, bool lanCore) {
-    const QLatin1String name = lanCore ? kLanCoreName : kCoreName;
+// A core's name for RetroArch, which names its remap and options folders.
+static QLatin1String nameOf(Core core) {
+    return core == Core::Lan ? kLanCoreName : core == Core::Tad ? kTadCoreName : kCoreName;
+}
+
+QString coreRemapPath(const QString &remapDir, Core core) {
+    const QLatin1String name = nameOf(core);
     return remapDir + QLatin1Char('/') + name + QLatin1Char('/') + name + QStringLiteral(".rmp");
 }
 
 QString remapText(const Launch &launch) {
+    // TAD reComp's core has the RetroPad alone: nothing to choose.
+    if (launch.coreKind == Core::Tad)
+        return QString();
     QStringList lines;
     const auto port = [&lines](int p) {
         lines << configLine(QByteArray("input_libretro_device_p" + QByteArray::number(p)).constData(),
@@ -1064,7 +1144,11 @@ QString netplayOptionsPath(const QString &configDir) {
     return configDir + QStringLiteral("/netplay-options.cfg");
 }
 
-QString netplayOptionsText(const QString &userOptions, bool lanCore) {
+QString netplayOptionsText(const QString &userOptions, Core core) {
+    QStringList lines{ QStringLiteral("# Written by OSD/OS for each game played over the network: what is changed here is lost at the next.") };
+    // TAD reComp's are the board's DIP switches: none, so each at its default.
+    if (core == Core::Tad)
+        return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
     // FinalBurn Neo's defaults (its libretro retro_common.cpp) for each of
     // its options that changes how a game runs, high scores and patched sets
     // aside. A plain RetroArch's host plays with these unless its user
@@ -1102,7 +1186,6 @@ QString netplayOptionsText(const QString &userOptions, bool lanCore) {
         if (match.hasMatch())
             user.insert(match.captured(1), match.captured(2));
     }
-    QStringList lines{ QStringLiteral("# Written by OSD/OS for each game played over the network: what is changed here is lost at the next.") };
     for (const char *key : picture) {
         const auto value = user.constFind(QLatin1String(key));
         if (value != user.cend())
@@ -1110,28 +1193,32 @@ QString netplayOptionsText(const QString &userOptions, bool lanCore) {
     }
     for (const auto &[key, value] : alike) {
         // Off on OSD/OS's own core (Libretro.h says why).
-        const bool diagnosticOff = lanCore && QLatin1String(key) == QLatin1String("fbneo-diagnostic-input");
+        const bool diagnosticOff = core == Core::Lan && QLatin1String(key) == QLatin1String("fbneo-diagnostic-input");
         lines << configLine(key, diagnosticOff ? QLatin1String("None") : QLatin1String(value));
     }
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
-QString coreInfoPath(const QString &infoDir, bool lanCore) {
-    return infoDir + QLatin1Char('/') + (lanCore ? kLanCoreInfoFile : kCoreInfoFile);
+QString coreInfoPath(const QString &infoDir, Core core) {
+    return infoDir + QLatin1Char('/')
+           + (core == Core::Lan ? kLanCoreInfoFile : core == Core::Tad ? kTadCoreInfoFile : kCoreInfoFile);
 }
 
-QString coreInfoText(bool lanCore) {
-    // Of libretro's own (libretro-core-info's fbneo_libretro.info), the
-    // core's names and its states: deterministic, the same on every machine,
-    // as netplay needs them (and run-ahead). The LAN core's name in
-    // RetroArch's menus says what it is built from.
+QString coreInfoText(Core core) {
+    // Of libretro's own (libretro-core-info's fbneo_libretro.info, TAD
+    // reComp's libretro/tadrecomp_libretro.info), the core's names and its
+    // states: deterministic, the same on every machine, as netplay needs
+    // them (and run-ahead). The LAN core's name in RetroArch's menus says
+    // what it is built from.
     return QStringLiteral("# Written by OSD/OS for each game it starts: what is changed here is lost at the next.\n"
                           "display_name = \"%1\"\n"
                           "corename = \"%2\"\n"
                           "savestate = \"true\"\n"
                           "savestate_features = \"deterministic\"\n")
-        .arg(lanCore ? QStringLiteral("OSD/OS LAN Core (FinalBurn Neo)") : QStringLiteral("Arcade (FinalBurn Neo)"),
-             lanCore ? kLanCoreName : kCoreName);
+        .arg(core == Core::Lan   ? QStringLiteral("OSD/OS LAN Core (FinalBurn Neo)")
+             : core == Core::Tad ? QStringLiteral("Arcade (TAD reComp)")
+                                 : QStringLiteral("Arcade (FinalBurn Neo)"),
+             nameOf(core));
 }
 
 QStringList arguments(const Launch &launch) {
@@ -1307,7 +1394,7 @@ QString NetplaySummary::text() const {
     return parts.join(QStringLiteral("; "));
 }
 
-Run readLog(const QString &path, bool hosting) {
+Run readLog(const QString &path, bool hosting, Core core) {
     Run run;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -1318,10 +1405,13 @@ Run readLog(const QString &path, bool hosting) {
     while (!in.atEnd()) {
         const QString line = in.readLine();
         run.logged = true;
-        if (line.contains(QLatin1String(kDriverStarted))) {
+        if (line.contains(QLatin1String(startedLine(core)))) {
             run.started = true;
             continue;
         }
+        static const QLatin1String coreError("[libretro ERROR]");
+        if (const qsizetype at = line.indexOf(coreError); at >= 0)
+            run.coreError = line.mid(at + coreError.size()).trimmed();
         const QRegularExpressionMatch missing = rom.match(line);
         if (missing.hasMatch()) {
             if (!run.missing.contains(missing.captured(1)))
@@ -1479,7 +1569,7 @@ QList<Room> readWholeLobby(const QByteArray &json) {
                 room.insideAddress = true;
             }
         }
-        room.joinable = room.core == QLatin1String("FinalBurn Neo") && room.connectable
+        room.joinable = (room.core == kCoreName || room.core == kTadCoreName) && room.connectable
                         && fields.value(QLatin1String("is_retroarch")).toBool(true)
                         && QVersionNumber::fromString(text("retroarch_version")) >= kOldestRetroArch
                         && !room.game.isEmpty() && !room.joinAddress.isEmpty();
@@ -1541,8 +1631,8 @@ std::optional<Room> readLanAnswer(const QByteArray &packet, const QString &addre
     room.password = passwords & 1;
     room.spectatePassword = passwords & 2;
     room.joinAddress = joinAddressOf(address, static_cast<int>(number(8)), QString());
-    // FinalBurn Neo, or OSD/OS's LAN core (lanCorePath()).
-    room.joinable = (room.core == kCoreName || room.core == kLanCoreName) && !room.game.isEmpty()
+    // FinalBurn Neo, OSD/OS's LAN core (lanCorePath()) or TAD reComp.
+    room.joinable = coreNamed(room.core) && !room.game.isEmpty()
                     && !room.joinAddress.isEmpty();
     return room;
 }

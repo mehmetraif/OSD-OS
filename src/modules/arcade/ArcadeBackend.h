@@ -16,6 +16,7 @@
 #include <QVariant>
 #include <functional>
 #include <memory>
+#include <map>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -397,6 +398,8 @@ public:
     static QStringList setsOfFavoritesText(const QString &text);
     // RetroArch, the FinalBurn Neo core and its list of games are there.
     bool fbneoReady() const;
+    // RetroArch and TAD reComp's core (libretro::tadCorePath()) are there.
+    bool tadReady() const;
     // The recomp engines (recomp::Project, modules/arcade/
     // recomp-projects.json, read as the backend is made), in the file's
     // order, which is Auto's among them.
@@ -938,7 +941,7 @@ private:
     // looked for (programs(), kept for a second; forgetPrograms() has them
     // looked for anew).
     struct Programs {
-        QString mame, retroarch, core;
+        QString mame, retroarch, core, tadCore;
         // The recomp engines installed, by id: the download's launcher, or
         // the package's folder of programs; those of the package's.
         QHash<QString, QString> recomp;
@@ -1278,10 +1281,15 @@ private:
     // said (libretro::Launch::layout; a host chooses its own by its players,
     // libretro::hostLayout()). Over the network, password is the game's
     // (libretro::Launch::password).
-    bool playFbneo(const QString &name, libretro::Launch::Netplay netplay = libretro::Launch::Netplay::None,
-                   const QString &joinAddress = QString(), int portsFrom = -1, int portsGiven = 0,
-                   libretro::Launch::Layout layout = libretro::Launch::Layout::Classic, bool lanCore = false,
-                   int credits = 0, const QString &password = QString());
+    // On TAD reComp's core (core Core::Tad), which plays its sets and their
+    // mods (tadHas()), every machine's players take a port each, as on the
+    // LAN core, the ports being the game's players in order; else on
+    // FinalBurn Neo's, or joining a room of it, the LAN core's (Core::Lan).
+    bool playRetroArch(const QString &name, libretro::Launch::Netplay netplay = libretro::Launch::Netplay::None,
+                       const QString &joinAddress = QString(), int portsFrom = -1, int portsGiven = 0,
+                       libretro::Launch::Layout layout = libretro::Launch::Layout::Classic,
+                       libretro::Core core = libretro::Core::FbNeo, int credits = 0,
+                       const QString &password = QString());
     // Whether set is hosted on the local network on OSD/OS's LAN core
     // (libretro::lanCorePath()): every game where there is one, and a CV1000
     // game always (none there, it can't be hosted).
@@ -1295,7 +1303,9 @@ private:
     // FinalBurn Neo's: the memory it needs (setMemory()); "" where it can.
     QString netplayTooBig(const QString &set, bool lanCore, bool hosting) const;
     // Why set can't be hosted (hosting) or joined over the network from
-    // here, as a game of FinalBurn Neo's: FinalBurn Neo not installed, the
+    // here on TAD reComp's core (core Core::Tad): the core not here, the set
+    // not in the folder, or not one it plays as a zip (tadHas()). Else as a
+    // game of FinalBurn Neo's: FinalBurn Neo not installed, the
     // set not in the folder, a folder of files, not one of its list or not
     // named as it looks for it, files of it missing as Check ROMs found, or
     // not the memory for it on the core it plays on (netplayTooBig()); ""
@@ -1303,7 +1313,10 @@ private:
     // know: a room on it is listed without it, saying so (roomInfo()).
     // canHost(), canHostLan(), Playable Online, the rooms listed, what a
     // room says and starting one over the network all go by it.
-    QString netplayRefusal(const QString &set, bool lanCore, bool hosting) const;
+    QString netplayRefusal(const QString &set, libretro::Core core, bool hosting) const;
+    // The core a game hosted over the network plays on: TAD reComp's where
+    // it plays the game here (engineOf()), else FinalBurn Neo's.
+    libretro::Core hostCore(const QString &set) const;
     // How many players set plays at once, as MAME says (up to
     // libretro::kMostPorts); 0 for a game MAME doesn't know.
     int gamePlayers(const QString &set) const;
@@ -1316,7 +1329,7 @@ private:
     // The ports this machine's players take hosting set online: up to the
     // last player with a controller (libretro::localPorts()), but one fewer
     // than the game plays at once, so that a machine joining has a port
-    // (one on the local network, playFbneo()). With
+    // (one on the local network, playRetroArch()). With
     // most, the game's ports: as many as it plays at once, or
     // libretro::kMostPorts for a game MAME doesn't know the players of
     // (FinalBurn Neo's list doesn't say), taken for one of six.
@@ -1332,8 +1345,9 @@ private:
         QString game;
         QString joinAddress;
         QString host;
-        // Hosted with OSD/OS's LAN core (libretro::kLanCoreName).
-        bool lanCore = false;
+        // Hosted with OSD/OS's LAN core (libretro::kLanCoreName), TAD
+        // reComp's or FinalBurn Neo's.
+        libretro::Core core = libretro::Core::FbNeo;
         // The room's password as typed, "" for none: in memory alone, while
         // the host's OSD/OS is asked.
         QString password;
@@ -1472,6 +1486,17 @@ private:
     QString retroarchHome() const { return m_home + QStringLiteral("/retroarch"); }
     // fbneoPlays() but for FinalBurn Neo being ready, asked once for many.
     bool fbneoHas(const QString &set) const;
+    // Whether TAD reComp plays set, ready or not: one of its sets, or a mod
+    // of one (isTadMod()), as a zip of the folder.
+    bool tadHas(const QString &set) const;
+    // Whether set is a mod of one of TAD reComp's sets (libretro::tadModOf()),
+    // a zip of the folder: a game of its own, which TAD reComp alone plays,
+    // described as its set is (tadModMachine()).
+    bool isTadMod(const QString &set) const;
+    // A mod's machine: its set's (MAME's or FinalBurn Neo's), its name
+    // after the game's, as many players as six with TAD reComp's native
+    // program in its zip (libretro::kTadNativeProgram), else its set's.
+    mame::Machine tadModMachine(const QString &set) const;
     // engineOf() with FinalBurn Neo's being ready and MAME's being there
     // asked once for many; with `choice`, as though it were the game's
     // choice of engine ("" for Auto).
@@ -1565,6 +1590,11 @@ private:
     QString m_dataRoot;
     QString m_home;               // <data>/arcade: MAME's keeping
     mutable std::optional<QSet<QString>> m_fiveButtonSets;   // manyButtons()
+    // The mods' machines as machineOf() last made them (tadModMachine()), a
+    // node each, so that one handed out stays where it is; and whether a
+    // mod's zip has TAD reComp's native program, by the zip's stamp.
+    mutable std::map<QString, mame::Machine> m_modMachines;
+    mutable QHash<QString, std::pair<QString, bool>> m_tadNative;
     AppCore *m_appCore = nullptr;
     ScriptLauncher *m_launcher = nullptr;
     // The system around a game: its CPU governor (GameSystem.h).
@@ -1761,13 +1791,17 @@ private:
     QString m_coreVersion;
     QString m_coreVersionOf;
     // OSD/OS's LAN core, which LAN Games' rooms of it are matched against
-    // (libretro::lanCorePath()).
+    // (libretro::lanCorePath()), and TAD reComp's core, which both lists'
+    // rooms of it are.
     QString m_lanCoreVersion;
     QString m_lanCoreVersionOf;
+    QString m_tadCoreVersion;
+    QString m_tadCoreVersionOf;
     qint64 m_memory = -1;  // setMemory()
     QPointer<QProcess> m_versionRead;
     QPointer<QProcess> m_coreInfoRead;
     QPointer<QProcess> m_lanCoreInfoRead;
+    QPointer<QProcess> m_tadCoreInfoRead;
     QSet<QString> m_slowVersions;
     QStringList m_coreInfoCommand;
     int m_versionReadMs = 0;
@@ -1869,7 +1903,8 @@ private:
     bool    m_folderReadable = true;
     QString m_lastError;
     QString m_playing;
-    QString m_playingEngine;      // "mame", "fbneo" or a recomp project's id
+    QString m_playingEngine;      // "mame", "fbneo", "tadrecomp" or a recomp project's id
+    libretro::Core m_playingCore = libretro::Core::FbNeo;   // in RetroArch, on which core
     libretro::Launch::Netplay m_playingNetplay = libretro::Launch::Netplay::None;   // FinalBurn Neo's, hosted or joined
     libretro::Launch::LanSync m_playingLanSync = libretro::Launch::LanSync::Follow;  // and how, and through which relay
     QString m_playingRelay;

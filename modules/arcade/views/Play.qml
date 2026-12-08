@@ -73,14 +73,15 @@ FocusScope {
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
     // "hold" or "menu". Over the network, the room's engine, or for a game
     // hosted the one it is hosted in (netEngine()): a recomp engine's, or
-    // FinalBurn Neo's.
+    // RetroArch's, on FinalBurn Neo's core or TAD reComp's.
     readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
     readonly property string netEngine: !online ? ""
                                         : online.engine ? online.engine
                                         : online.hosting && arcadeBackend ? arcadeBackend.netEngine(game, !!online.lan)
                                         : "fbneo"
     readonly property string engine: !!online ? netEngine : details.engine || ""
-    readonly property bool recompGame: !!online ? netEngine !== "fbneo" : !!details.recompEngine
+    readonly property bool recompGame: !!online ? netEngine !== "fbneo" && netEngine !== "tadrecomp"
+                                                : !!details.recompEngine
     readonly property string engineName: !!online ? (recompGame && arcadeBackend ? arcadeBackend.engineName(netEngine) : "")
                                                   : details.engineName || ""
     // Over the network, a recomp engine's room watched rather than joined.
