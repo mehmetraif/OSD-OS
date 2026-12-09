@@ -1,6 +1,6 @@
 {
-  "about": "The sets Spelunkomp 0.8.0-beta.1 plays, made by scripts/make-recomp-sets.py from its games/<id>/game.cfg: each game's program, its set, parent and other regions' sets, their files' CRC-32, players, buttons and display. Not to be edited by hand.",
-  "version": "0.8.0-beta.1",
+  "about": "The sets Spelunkomp 0.9.0-beta.1 plays, made by scripts/make-recomp-sets.py from its games/<id>/game.cfg: each game's program, its set, parent and other regions' sets, their files' CRC-32, players, buttons and display. Not to be edited by hand.",
+  "version": "0.9.0-beta.1",
   "games": [
     {"id": "agallet", "name": "Air Gallet", "set": "agallet", "parent": "agallet", "setName": "Air Gallet (Europe)", "board": "cave68k", "players": 2, "buttons": ["Shot", "Bomb"], "display": [], "screen": {"width": 320, "height": 240, "refresh": 57.444853, "rotate": 270}, "files": {"program": [["bp962a.u45", "24815046"]], "graphics": [["bp962a.u76", "858da439"], ["bp962a.u77", "ea2ba35e"], ["bp962a.u53", "fcd9a107"], ["bp962a.u54", "0cfa3409"], ["bp962a.u57", "6d608957"], ["bp962a.u65", "135fcf9a"]], "sound_program": [["bp962a.u9", "06caddbe"]], "samples": [["bp962a.u48", "ae00a1ce"], ["bp962a.u47", "6d4e9737"]], "key": []}, "others": []},
     {"id": "akatana", "name": "Akai Katana", "set": "akatana", "parent": "akatana", "setName": "Akai Katana (Japan, 2010/ 8/13 MASTER VER.)", "board": "cv1000", "players": 2, "buttons": ["Shot", "Bomb", "Full auto", "Phantom"], "display": [], "screen": {"width": 320, "height": 240, "refresh": 60.018379}, "files": {"program": [["u4", "613fd380"]], "graphics": [["u2", "89a2e1a5"]], "sound_program": [], "samples": [["u23", "34a67e24"], ["u24", "10760fed"]], "key": []}, "others": []},
