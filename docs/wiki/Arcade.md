@@ -414,7 +414,7 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back.
 
-A recomp engine's game ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)) opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which.
+A recomp engine's game ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)) opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which. [TAD reComp Programs](#tad-recomp)' games have no menu: hold Coin and Start for two seconds, or press Esc, on every system.
 
 MAME's own menu is **Tab** on a keyboard, or the controller's guide button: **MODE** on the JAMMA board.
 
@@ -600,7 +600,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## TAD reComp
 
-[TAD reComp](https://github.com/mehmetraif/TAD-Corporation-Games-reComp) plays TAD Corporation's games natively, not emulated: Cabal, Toki (JuJu Densetsu), Blood Bros. and Exzisus, their twenty sets. It is a libretro core, which RetroArch plays the games with as it does FinalBurn Neo's, alone, online and on the LAN. Its core comes with OSD/OS, built from the commit OSD/OS pins; it needs RetroArch, as FinalBurn Neo does.
+[TAD reComp](https://github.com/mehmetraif/TAD-Corporation-Games-reComp) plays TAD Corporation's games natively, not emulated: Cabal, Toki (JuJu Densetsu), Blood Bros. and Exzisus, their twenty sets. It is a libretro core, which RetroArch plays the games with as it does FinalBurn Neo's, alone, online and on the LAN. Its core comes with OSD/OS, built from the commit OSD/OS pins; it needs RetroArch, as FinalBurn Neo does. Its own programs, a program per game, can be downloaded beside it (**TAD reComp Programs**, below).
 
 - A game of its sets plays in it on **Auto** whenever the core and RetroArch are there; **MAME** or **FinalBurn Neo** chosen as the game's **Engine** plays it there instead. Its choice in the game's options is **TAD reComp**.
 - It plays a set's zip, never a `.7z` or a folder.
@@ -610,6 +610,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - It has no RetroAchievements: the core shows RetroArch none of a game's memory.
 - **Playing together**: hosted or joined like FinalBurn Neo's games, in RetroArch's lobby and on the LAN. On the LAN each machine takes a port for each of its controllers, as many as the game has (six in the 6-player mod), the host's players first. A room's core says which engine joins it, so its game plays in TAD reComp on every machine, which needs the same set's or mod's zip and the same core (OSD/OS's of the same release).
 - A set it couldn't load ends the game with its reason: `TAD reComp could not start the game: <why>`.
+- **TAD reComp Programs**: **Settings → Arcade → TAD reComp Programs → Download** brings the project's release, the version OSD/OS pins (some 140 MB, into `arcade/tadprograms`): a program per game, with the tadedit graphics editor, on Linux (the OSD/OS image too) and Windows; it has no macOS release. Once they are there, **Auto** plays each set they play in them, checked as the other recomp engines' sets are (a zip or a folder), and the game's **Engine** offers them as **TAD reComp Programs** beside **TAD reComp**. The core keeps what the programs don't do: a mod, a game played together, and on Auto a game on a monitor turned for good (**Settings → Screen → Rotation**). They have no menu: **hold Coin and Start for two seconds**, or press **Esc**, to come back. Each game's settings and saves are in `arcade/tadprograms/user/<game>`.
 
 ## Playing together
 
@@ -619,7 +620,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - **Online Play**: through RetroArch's lobby and a relay, or a recomp engine's own lobby and service.
 - **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Join by Code**, Online Games' last row, joins a recomp engine's match out of its lobby by the code its host's game shows ([Join by Code](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#join-by-code)). **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
-- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
+- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)), and a TAD reComp game, which plays in TAD reComp's core even where its programs are installed ([TAD reComp](#tad-recomp)).
 
 ## The picture and the sound
 
@@ -776,8 +777,8 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
 | `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences and `user/` with each game's settings and saves. Remove takes it all away |
-| `arcade/sf3comp/`, `arcade/spelunkomp/` | [SF3comp](#sf3comp) and [Spelunkomp](#spelunkomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
-| `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`), kept while the set's files are as they were. Safe to delete |
+| `arcade/sf3comp/`, `arcade/spelunkomp/`, `arcade/tadprograms/` | [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp) and [TAD reComp Programs](#tad-recomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
+| `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`, `recomp-tadprograms-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |
 | `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets |

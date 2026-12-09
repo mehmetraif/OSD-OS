@@ -152,8 +152,11 @@ FocusScope {
                        + " reComp contributors, github.com/mehmetraif/TAD-Corporation-Games-reComp • OSD/OS's packages"
                        + " carry its own build, from the commit OSD/OS pins, with none of a game's code in it: it"
                        + " plays a player's own sets • Free software under the GNU General Public License, version 3"
-                       + " or later • Built in: ymfm (BSD), its notice in assets/licenses/ymfm.txt • {select}"
-                       + " The license's text" },
+                       + " or later • Built in: ymfm (BSD), its notice in assets/licenses/ymfm.txt • Its programs,"
+                       + " a program per game with the tadedit graphics editor, are not shipped with OSD/OS:"
+                       + " Settings → Arcade → TAD reComp Programs downloads the project's release, the version OSD/OS"
+                       + " pins, on Linux and Windows when you ask • They carry their notices (NOTICE beside them):"
+                       + " ymfm, SDL 3, and Dear ImGui and Droid Sans in tadedit • {select} The license's text" },
         { key: "cps2recomp", label: "CPS-2 Recomp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
           description: "Native ports of Capcom's CPS-2 and CPS-1 games, a program per game, by Tommy McLeroy and its"

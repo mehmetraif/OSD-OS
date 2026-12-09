@@ -85,6 +85,10 @@ struct Project {
     int lanPort = 0;
     QStringList lanHost, lanJoin, lanWatch;
     bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // Whether its programs have a menu that Coin and Start, or Esc, open
+    // (the row's "menu", true where it says none). TAD reComp's have none:
+    // Esc, or Coin and Start held together for two seconds, ends them.
+    bool menu = true;
     // What its programs (of the version pinned) read a set as: "zip", "7z",
     // "folder" (the row's "romFormats"; all three where it says none). A set
     // of another kind that OSD/OS reads plays from a folder of its files that

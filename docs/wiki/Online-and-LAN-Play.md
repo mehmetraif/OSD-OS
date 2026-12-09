@@ -1,6 +1,6 @@
 # Online and LAN Play
 
-Every OSD/OS machine plays FinalBurn Neo's arcade games with the others, and TAD reComp's (Cabal, Toki, Blood Bros., Exzisus and their mods, up to six players in Blood Bros.' 6-player mod): over the internet through RetroArch's lobby, or on the same network, straight from one machine to the other. The recomp engines' games play the same two ways in their own programs, listed beside RetroArch's games in the same lists ([The recomp engines' games](#the-recomp-engines-games)). Both are turned on in **Settings → Arcade**: **Online Play** and **LAN Play**. The games and the engines are on the [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) page.
+Every OSD/OS machine plays FinalBurn Neo's arcade games with the others, and TAD reComp's (Cabal, Toki, Blood Bros., Exzisus and their mods, up to six players in Blood Bros.' 6-player mod): over the internet through RetroArch's lobby, or on the same network, straight from one machine to the other. TAD reComp's games play together in its core even where its programs are installed (TAD reComp Programs). The recomp engines' games play the same two ways in their own programs, listed beside RetroArch's games in the same lists ([The recomp engines' games](#the-recomp-engines-games)). Both are turned on in **Settings → Arcade**: **Online Play** and **LAN Play**. The games and the engines are on the [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) page.
 
 <table>
 <tr><th width="50%">LAN Games</th><th width="50%">RetroArch Lobby</th></tr>

@@ -2,9 +2,10 @@
 """The Arcade module's list of the sets a recomp engine plays (its project's
 "sets" in modules/arcade/recomp-projects.json: CPS-2 Recomp's
 modules/arcade/recomp-sets.json, SF3comp's sf3comp-sets.json, Spelunkomp's
-spelunkomp-sets.json), made here from the project's games/<id>/game.cfg at
-the release OSD/OS downloads (scripts/engines.env's <its prefix>_VERSION:
-CPS2RECOMP_VERSION, SF3COMP_VERSION, SPELUNKOMP_VERSION).
+spelunkomp-sets.json, TAD reComp's tadrecomp-sets.json), made here from the
+project's games/<id>/game.cfg at the release OSD/OS downloads
+(scripts/engines.env's <its prefix>_VERSION: CPS2RECOMP_VERSION,
+SF3COMP_VERSION, SPELUNKOMP_VERSION, TADRECOMP_VERSION).
 
 CPS-2 Recomp (github.com/tmcleroy/cps2recomp, GPL-3.0-only) is a program per
 game, each translated from one exact ROM set: game.cfg names that set
@@ -42,6 +43,12 @@ game.cfg in their own boards' terms, read here as the same lists:
   samples. An EEPROM's file (eeprom) is left out: without it the game
   writes its own. A screen turned on its side says so (rotate).
 
+TAD reComp (github.com/mehmetraif/TAD-Corporation-Games-reComp: TAD
+Corporation's boards, Blood Bros., Cabal, Toki and Exzisus, each its
+hardware) names them as CPS-2 Recomp does, with no key, and each game.cfg
+gives its screen's height and frame rate (screen_height, refresh) besides
+its width: its boards' pictures differ, so they are taken from there.
+
     python3 -I scripts/make-recomp-sets.py <checkout>/games 2.1.0
 
 It needs Python 3 alone and writes the file in place (or to the path given
@@ -63,7 +70,8 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # a frame of 16,661,563 ns, on machine/blitter.h's 320 x 240); Cave's 68000
 # board (machine/cave68k.h: 17,408,000 ns, on machine/cave_video.h's
 # 320 x 240, or the game's screen_width); the PGM (machine/pgm.h:
-# 16,896,000 ns, on machine/igs023.h's 448 x 224).
+# 16,896,000 ns, on machine/igs023.h's 448 x 224). TAD reComp's boards:
+# none here, each game.cfg's own.
 SCREENS = {
     "cps1": (384, 224, round(8000000.0 / 512 / 262, 6)),
     "cps2": (384, 224, round(8000000.0 / 512 / 262, 6)),
@@ -72,9 +80,12 @@ SCREENS = {
     "cave68k": (320, 240, round(1e9 / 17408000, 6)),
     "pgm": (448, 224, round(1e9 / 16896000, 6)),
 }
+# TAD reComp's boards, by its game.cfg's hardware.
+TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
 PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp",
             "cv1000": "Spelunkomp", "cave68k": "Spelunkomp", "pgm": "Spelunkomp"}
+PROJECTS.update({board: "TAD reComp Programs" for board in TAD_BOARDS})
 CRC = re.compile(r"^[0-9a-fA-F]{1,8}$")
 SET = re.compile(r"^[a-z0-9_]+$")
 # The buttons of a game whose game.cfg names none, where they aren't a
@@ -124,13 +135,13 @@ def files(text, where):
 
 def board_of(keys, path):
     """The game's board, by what its game.cfg names: a CPS-3's cartridge ROM
-    (bios), Spelunkomp's hardware or a CV1000's NAND flash, else a CPS-1 or
-    a CPS-2 as CPS-2 Recomp's board key says."""
+    (bios), Spelunkomp's or TAD reComp's hardware or a CV1000's NAND flash,
+    else a CPS-1 or a CPS-2 as CPS-2 Recomp's board key says."""
     if one(keys, "bios"):
         return "cps3"
     hardware = one(keys, "hardware")
     if hardware:
-        if hardware not in ("cave68k", "pgm"):
+        if hardware not in ("cave68k", "pgm") + TAD_BOARDS:
             raise SystemExit("%s: hardware %r is not a board this script knows" % (path, hardware))
         return hardware
     if one(keys, "nand"):
@@ -175,8 +186,15 @@ def game(folder, game_id):
     if not SET.match(main):
         raise SystemExit("%s: rom_set %r is not a set's name" % (path, main))
     board = board_of(keys, path)
-    width, height, refresh = SCREENS[board]
-    screen = {"width": int(one(keys, "screen_width", str(width))), "height": height, "refresh": refresh}
+    if board in TAD_BOARDS:
+        try:
+            screen = {"width": int(one(keys, "screen_width")), "height": int(one(keys, "screen_height")),
+                      "refresh": round(float(one(keys, "refresh")), 6)}
+        except ValueError:
+            raise SystemExit("%s: no screen_width, screen_height or refresh" % path)
+    else:
+        width, height, refresh = SCREENS[board]
+        screen = {"width": int(one(keys, "screen_width", str(width))), "height": height, "refresh": refresh}
     # A screen turned on its side (Spelunkomp's games), said only where it is.
     rotate = int(one(keys, "rotate", "0"))
     if rotate not in (0, 90, 180, 270):

@@ -201,6 +201,7 @@ QList<Project> readProjects(const QString &path, QString *error) {
         if (p.tag.isEmpty() || p.tag.size() > 6 || p.tag.contains(QLatin1Char('[')) || p.tag.contains(QLatin1Char(']')))
             p.tag = p.name.left(5).toUpper();
         p.prereleases = o.value(QLatin1String("prereleases")).toBool();
+        p.menu = o.value(QLatin1String("menu")).toBool(true);
         // Every kind of set, where the row doesn't say.
         const QJsonValue formats = o.value(QLatin1String("romFormats"));
         p.romFormats = formats.isUndefined() ? kFormats : stringsOf(formats);
@@ -241,12 +242,13 @@ QList<Project> readProjects(const QString &path, QString *error) {
         // The engine's id is a word of its own, never another engine's nor
         // one of the Arcade's lists' and folders' (its filter's and its
         // folder's are its id).
-        static const QStringList taken{ QStringLiteral("mame"), QStringLiteral("fbneo"), QStringLiteral("auto"),
-                                        QStringLiteral("all"), QStringLiteral("recent"), QStringLiteral("favorites"),
-                                        QStringLiteral("search"), QStringLiteral("unknown"), QStringLiteral("vertical"),
-                                        QStringLiteral("netplay"), QStringLiteral("achievements"), QStringLiteral("lan"),
-                                        QStringLiteral("online"), QStringLiteral("lobby"), QStringLiteral("players"),
-                                        QStringLiteral("years"), QStringLiteral("makers"), QStringLiteral("top") };
+        static const QStringList taken{ QStringLiteral("mame"),      QStringLiteral("fbneo"),   QStringLiteral("tadrecomp"),
+                                        QStringLiteral("auto"),      QStringLiteral("all"),     QStringLiteral("recent"),
+                                        QStringLiteral("favorites"), QStringLiteral("search"),  QStringLiteral("unknown"),
+                                        QStringLiteral("vertical"),  QStringLiteral("netplay"), QStringLiteral("achievements"),
+                                        QStringLiteral("lan"),       QStringLiteral("online"),  QStringLiteral("lobby"),
+                                        QStringLiteral("players"),   QStringLiteral("years"),   QStringLiteral("makers"),
+                                        QStringLiteral("top") };
         // Its names in paths are a name each, never a path.
         const auto plain = [](const QString &name) {
             return !name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))

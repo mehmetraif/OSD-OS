@@ -34,7 +34,8 @@ import Components
 // Spelunkomp's) opens its
 // own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
 // seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
-// Quit is the way.
+// Quit is the way. TAD reComp Programs' have no menu: the two held for two
+// seconds, or Esc, end them on every system.
 // While it runs every key reaches this view too (both read the controllers)
 // and is taken here, so none acts on the menus underneath.
 FocusScope {
@@ -71,7 +72,7 @@ FocusScope {
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
-    // "hold" or "menu". Over the network, the room's engine, or for a game
+    // "hold", "menu" or "quit". Over the network, the room's engine, or for a game
     // hosted the one it is hosted in (netEngine()): a recomp engine's, or
     // RetroArch's, on FinalBurn Neo's core or TAD reComp's.
     readonly property var details: arcadeBackend && game !== "" && !online ? arcadeBackend.gameDetails(game) : ({})
@@ -106,6 +107,11 @@ FocusScope {
                                                        "Esc on a keyboard, and Quit there"]
                                                     : ["Press Esc on a keyboard for the game's menu",
                                                        "and Quit there to come back to OSD/OS"])
+                               : wayBack === "quit"
+                                 ? (exitKeys !== "" ? ["Hold " + exitKeys + " for two seconds",
+                                                       "to come back to OSD/OS",
+                                                       "or Esc on a keyboard"]
+                                                    : ["Press Esc on a keyboard", "to come back to OSD/OS"])
                                : wayBack === "menu"
                                  ? ["Press " + (exitKeys !== "" ? exitKeys + " together" : "Esc on a keyboard"),
                                     "for the game's menu, and Quit there", "to come back to OSD/OS"]
@@ -368,7 +374,8 @@ FocusScope {
             visible: playRoot.arcade && playRoot.before
             width: parent.width
             text: playRoot.watching ? "Watching: the players' coins are their own"
-                  : playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game, or Free play in its menu"
+                  : playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game"
+                                          + (playRoot.wayBack === "quit" ? "" : ", or Free play in its menu")
                   : !playRoot.takesCredits ? "Over the network: insert a coin in the game"
                   : moduleRoot.freePlay ? "Free Play: " + moduleRoot.maxCredits + " credits go in as the game starts"
                   : moduleRoot.credits === 0 ? "No credit: insert a coin in the game"

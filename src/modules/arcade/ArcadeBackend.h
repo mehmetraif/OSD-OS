@@ -333,7 +333,9 @@ public:
     // for two seconds, a tap opening the game's own menu (a recomp engine's
     // on Linux, where OSD/OS reads the pads beside it: PadHold); "menu",
     // from the game's menu's Quit, which the two open (a recomp engine's
-    // elsewhere).
+    // elsewhere); "quit", held for two seconds, or Esc, its programs'
+    // own, with no menu (a recomp engine's whose row says "menu": false,
+    // TAD reComp Programs').
     Q_INVOKABLE QString wayBack(const QString &engine) const;
     // The hold's watch, for a test's stand-in pad.
     PadHold *padHold() const { return m_padHold; }
