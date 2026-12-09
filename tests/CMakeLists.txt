@@ -519,6 +519,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME fbneo_cores COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fbneo_cores_test.sh
                                        ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-fbneo-cores.sh)
 
+    # TAD reComp's core (scripts/build-tadrecomp.sh), with stand-ins for curl,
+    # uname, tar, cmake and strip: the source unpacked, the core alone built
+    # with -ffp-contract=off and the commit in its version on each system, a
+    # core without that version refused, and the licence copied.
+    add_test(NAME tadrecomp_core COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tadrecomp_core_test.sh
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-tadrecomp.sh)
+
     # OSD/OS's SDL 3 for CPS-2 Recomp's games (scripts/build-sdl3.sh) up to
     # its build, with a stand-in for curl: SDL's archive checked against
     # engines.env's SHA-256 before anything of it is unpacked.

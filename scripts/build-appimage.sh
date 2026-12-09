@@ -24,6 +24,10 @@
 #                  and its licence (lib/osdos/, share/osdos/fbneo/:
 #                  .github/actions/fbneo-cores), copied into the AppDir's usr/
 #                  (default: none, the AppImage without them)
+#   TADRECOMP_PREFIX  a prefix with TAD reComp's libretro core and its licence
+#                  (lib/osdos/, share/osdos/tadrecomp/:
+#                  .github/actions/tadrecomp-core), copied into the AppDir's
+#                  usr/ as well (default: none, the AppImage without it)
 #
 # Requires: cmake, a C++ toolchain, mpv (to bundle), and network access on first
 # run to fetch linuxdeploy + linuxdeploy-plugin-qt + appimagetool (cached under
@@ -104,6 +108,10 @@ DESTDIR="$SRC_ROOT/$APPDIR" cmake --install "$BUILD_DIR" --prefix /usr
 # (libretro::packagedCore(), lanCorePath()).
 if [ -n "${FBNEO_PREFIX:-}" ]; then
     cp -R "$FBNEO_PREFIX/." "$APPDIR/usr/"
+fi
+# TAD reComp's core beside them, its licence in usr/share/osdos/tadrecomp/.
+if [ -n "${TADRECOMP_PREFIX:-}" ]; then
+    cp -R "$TADRECOMP_PREFIX/." "$APPDIR/usr/"
 fi
 
 # ── 4. Bundle mpv ─────────────────────────────────────────────────────────────

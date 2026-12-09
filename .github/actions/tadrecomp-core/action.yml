@@ -1,0 +1,110 @@
+name: TAD reComp core
+description: >
+  TAD reComp's libretro core, built from the commit scripts/engines.env names
+  (TADRECOMP_COMMIT) or kept from an earlier run (scripts/build-tadrecomp.sh).
+  It is loaded once to check that it names itself as RetroArch matches it,
+  then put where the package keeps it, beside FinalBurn Neo's cores, with
+  TAD reComp's licence. Run from the repository's root, after the checkout.
+
+inputs:
+  core-dir:
+    description: The folder the core goes in
+    required: true
+  license:
+    description: The file TAD reComp's licence goes in
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The runner's image as well as its system and processor: a core built
+    # on a newer Linux than a package's asks for a newer glibc.
+    - name: The runner's image
+      id: image
+      shell: bash
+      run: echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+
+    # Kept from a run before for the same commit and script (and on Windows
+    # the same MSYS2 environment).
+    - name: Restore TAD reComp's core
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: tadrecomp-core
+        key: tadrecomp-core-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ runner.os == 'Windows' && 'ucrt64-' || '' }}${{ hashFiles('scripts/engines.env', 'scripts/build-tadrecomp.sh') }}
+
+    - name: Download TAD reComp's source
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/build-tadrecomp.sh download
+
+    # On Windows MSYS2's MinGW-w64 in its UCRT64 environment, as FinalBurn
+    # Neo's cores are built: on Windows' Universal C Runtime, which every
+    # Windows 10 and later has, as the app needs. In a folder of its own:
+    # the fbneo-cores action may have installed MSYS2 in this job already,
+    # and setup-msys2 installs no second one where the first is.
+    - name: MSYS2
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      with:
+        msystem: UCRT64
+        location: ${{ runner.temp }}\tadrecomp
+        install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+
+    - name: Build TAD reComp's core
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+      shell: bash
+      run: bash scripts/build-tadrecomp.sh build tadrecomp-core tadrecomp-core/license.txt
+
+    - name: Build TAD reComp's core (MSYS2 UCRT64)
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      shell: msys2 {0}
+      run: bash scripts/build-tadrecomp.sh build tadrecomp-core tadrecomp-core/license.txt
+
+    - name: Keep TAD reComp's core
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: tadrecomp-core
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    # Loaded as RetroArch loads it, on its own: a DLL that needs one of
+    # MinGW's beside it doesn't load. Its name and version are what RetroArch
+    # matches the machines' cores by: the version is the project's with the
+    # commit after it, "0.1.0 (500de21)".
+    - name: Check TAD reComp's core
+      shell: bash
+      run: |
+        . scripts/engines.env
+        python=$(command -v python || command -v python3)
+        "$python" -I - "${TADRECOMP_COMMIT:0:7}" tadrecomp-core/tadrecomp_libretro.* <<'EOF'
+        import ctypes, os, re, sys
+
+        class Info(ctypes.Structure):
+            _fields_ = [("library_name", ctypes.c_char_p), ("library_version", ctypes.c_char_p),
+                        ("valid_extensions", ctypes.c_char_p), ("need_fullpath", ctypes.c_bool),
+                        ("block_extract", ctypes.c_bool)]
+
+        if len(sys.argv) != 3:
+            sys.exit(f"one core expected: {sys.argv[2:]}")
+        commit, path = sys.argv[1:3]
+        core = ctypes.CDLL(os.path.abspath(path))
+        core.retro_api_version.restype = ctypes.c_uint
+        got = Info()
+        core.retro_get_system_info(ctypes.byref(got))
+        name, version, api = got.library_name.decode(), got.library_version.decode(), core.retro_api_version()
+        print(f"{os.path.basename(path)}: {name} {version}, libretro API {api}")
+        ok = name == "TAD reComp" and re.fullmatch(r"[0-9]+(\.[0-9]+)* \(" + commit + r"\)", version) and api == 1
+        sys.exit(0 if ok else 1)
+        EOF
+        test -s tadrecomp-core/license.txt
+
+    - name: Put TAD reComp's core in place
+      shell: bash
+      env:
+        CORE_DIR: ${{ inputs.core-dir }}
+        LICENSE_FILE: ${{ inputs.license }}
+      run: |
+        mkdir -p "$CORE_DIR" "$(dirname "$LICENSE_FILE")"
+        cp tadrecomp-core/tadrecomp_libretro.* "$CORE_DIR/"
+        cp tadrecomp-core/license.txt "$LICENSE_FILE"

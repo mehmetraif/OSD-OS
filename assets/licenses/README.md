@@ -33,6 +33,9 @@ which ship with every build:
 - `SDL3.txt`: SDL 3's, the zlib License (Sam Lantinga), with the BSD
   licences of HIDAPI and yuv2rgb, which are built into it, for the SDL 3
   library the Linux arm64 tarball carries (below).
+- `ymfm.txt`: ymfm's, the BSD 3-Clause License (Aaron Giles), as in TAD
+  reComp's `thirdparty/ymfm/LICENSE`, for the ymfm built into TAD reComp's
+  libretro core, which every package carries (below).
 
 The AppImage also carries mpv (GPL v2 or later, `GPL-2.0.txt`), built by
 `scripts/build-mpv.sh` from https://github.com/mpv-player/mpv at the tag the
@@ -60,6 +63,18 @@ in `share/osdos/sdl3/licenses.txt`.
 
 FinalBurn Neo's licence comes with the core: on the OSD/OS image, or
 downloaded with it from Settings → Arcade → FinalBurn Neo.
+
+Every package also carries TAD reComp's libretro core (GPL-3.0-or-later,
+OSD/OS's own `LICENSE`), built unchanged by `scripts/build-tadrecomp.sh` from
+https://github.com/mehmetraif/TAD-Corporation-Games-reComp at the commit
+`scripts/engines.env` names (`TADRECOMP_COMMIT`). Its licence, its
+repository's `LICENSE`, is beside it: `tadrecomp-license.txt` beside
+`osdos.exe` on Windows, `Contents/Resources/tadrecomp-license.txt` in the
+Mac's app, `share/osdos/tadrecomp/license.txt` under the prefix elsewhere.
+Built into it, as its `NOTICE` lists them, are ymfm, by Aaron Giles
+(BSD-3-Clause, `ymfm.txt`), and libretro's API header, `libretro.h`, by the
+RetroArch team (MIT License, in the file). It holds no game's code, ROM data
+or graphics.
 
 CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp, GPL-3.0-only, OSD/OS's
 own `LICENSE`) is not shipped for Linux, Windows and macOS: Settings → Arcade

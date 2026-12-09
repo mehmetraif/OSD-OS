@@ -7,10 +7,12 @@ name: Windows build
 # install rules lay them out on Windows, with OSD/OS's FinalBurn Neo cores,
 # the whole one and the LAN one, its list of games and its licence
 # (fbneo_libretro.dll, osdos_lan_libretro.dll, fbneo-arcade.dat,
-# fbneo-license.txt; .github/actions/fbneo-cores);
-# unpacked anywhere, osdos.exe runs from it. mpv is not in it: mpv.exe goes
-# beside the app or on the PATH. The release workflow calls it for a tag, and
-# publishes the folder zipped as OSD-OS-<tag>-windows-x64.zip (release.yml).
+# fbneo-license.txt; .github/actions/fbneo-cores), and TAD reComp's core
+# with its licence (tadrecomp_libretro.dll, tadrecomp-license.txt;
+# .github/actions/tadrecomp-core); unpacked anywhere, osdos.exe runs from it.
+# mpv is not in it: mpv.exe goes beside the app or on the PATH. The release
+# workflow calls it for a tag, and publishes the folder zipped as
+# OSD-OS-<tag>-windows-x64.zip (release.yml).
 
 on:
   workflow_call:
@@ -29,8 +31,10 @@ on:
       - 'scripts/build-fbneo-lan.sh'
       - 'scripts/fbneo-make.sh'
       - 'scripts/fbneo-lan.patch'
+      - 'scripts/build-tadrecomp.sh'
       - 'scripts/engines.env'
       - '.github/actions/fbneo-cores/**'
+      - '.github/actions/tadrecomp-core/**'
       - '.github/workflows/windows.yml'
   pull_request:
     paths: *paths
@@ -112,6 +116,14 @@ jobs:
           core-dir: install/osdos
           dat: install/osdos/fbneo-arcade.dat
           license: install/osdos/fbneo-license.txt
+
+      # TAD reComp's core beside them, with its licence, also built with
+      # MSYS2's UCRT64 before the MSVC environment.
+      - name: TAD reComp core
+        uses: ./.github/actions/tadrecomp-core
+        with:
+          core-dir: install/osdos
+          license: install/osdos/tadrecomp-license.txt
 
       # Visual Studio's x64 compiler for Ninja, set up as its Developer
       # PowerShell sets it up (vcvars), and what that changes in the

@@ -130,7 +130,7 @@ FocusScope {
                        + " hiscore.dat by Leezer • {select} The license's text" },
         { key: "retroarch", label: "RetroArch", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
-          description: "Plays the games FinalBurn Neo has, with RetroAchievements and online play, by libretro and its"
+          description: "Plays the games FinalBurn Neo and TAD reComp have, with RetroAchievements and online play, by libretro and its"
                        + " contributors, retroarch.com • Free software under the GNU General Public License, version 3,"
                        + " its rcheevos under the MIT License • On the OSD/OS image and a Raspberry Pi, OSD/OS's own"
                        + " build of it, with BearSSL (MIT) for RetroAchievements over https, modified with fixes and"
@@ -144,6 +144,15 @@ FocusScope {
                        + " OSD/OS's source (scripts/fbneo-lan.patch) • A build without them downloads the core from"
                        + " libretro's build server, buildbot.libretro.com"
                        + " • Free to use and share, never to sell; no ROMs come with it • {select}"
+                       + " The license's text" },
+        { key: "tadrecomp", label: "TAD reComp", value: "GPL v3+", license: "LICENSE",
+          licenseName: "GNU General Public License, version 3 or later",
+          description: "Native ports of TAD Corporation's Cabal, Toki, Blood Bros. and Exzisus as a libretro core,"
+                       + " which RetroArch plays them and their mods with, alone and over the network, by the TAD"
+                       + " reComp contributors, github.com/mehmetraif/TAD-Corporation-Games-reComp • OSD/OS's packages"
+                       + " carry its own build, from the commit OSD/OS pins, with none of a game's code in it: it"
+                       + " plays a player's own sets • Free software under the GNU General Public License, version 3"
+                       + " or later • Built in: ymfm (BSD), its notice in assets/licenses/ymfm.txt • {select}"
                        + " The license's text" },
         { key: "cps2recomp", label: "CPS-2 Recomp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",

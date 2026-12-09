@@ -598,6 +598,19 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
 - The version OSD/OS pins is one of its pre-releases (`0.8.0-beta.1`), and newer pre-releases are taken as releases would be.
 
+## TAD reComp
+
+[TAD reComp](https://github.com/mehmetraif/TAD-Corporation-Games-reComp) plays TAD Corporation's games natively, not emulated: Cabal, Toki (JuJu Densetsu), Blood Bros. and Exzisus, their twenty sets. It is a libretro core, which RetroArch plays the games with as it does FinalBurn Neo's, alone, online and on the LAN. Its core comes with OSD/OS, built from the commit OSD/OS pins; it needs RetroArch, as FinalBurn Neo does.
+
+- A game of its sets plays in it on **Auto** whenever the core and RetroArch are there; **MAME** or **FinalBurn Neo** chosen as the game's **Engine** plays it there instead. Its choice in the game's options is **TAD reComp**.
+- It plays a set's zip, never a `.7z` or a folder.
+- **Mods**: a zip named after its set, a dash and the mod's own name (`bloodbroja-dB_Multi6-v0.1.zip`), plays in TAD reComp alone, which knows the game by the files in it. It is listed under its game's name with the mod's in brackets (**Blood Bros. [dB_Multi6-v0.1]**), and with six players where the zip holds TAD reComp's native program for them (`maincpu.native`), as Blood Bros.' 6-player mod does.
+- Its buttons are a RetroPad's: Buttons 1 to 3 on B, A and Y, Coin and Start on Select and Start, the service switch on the left stick's click; the left stick moves as the joystick does, and Cabal's trackball is the right stick or a mouse. Game Buttons reach it by number, alone and online alike, and a JAMMA stick plays on its own buttons as it does in FinalBurn Neo online.
+- Its DIP switches are its core options in RetroArch's menu; over the network every machine plays them at their defaults.
+- It has no RetroAchievements: the core shows RetroArch none of a game's memory.
+- **Playing together**: hosted or joined like FinalBurn Neo's games, in RetroArch's lobby and on the LAN. On the LAN each machine takes a port for each of its controllers, as many as the game has (six in the 6-player mod), the host's players first. A room's core says which engine joins it, so its game plays in TAD reComp on every machine, which needs the same set's or mod's zip and the same core (OSD/OS's of the same release).
+- A set it couldn't load ends the game with its reason: `TAD reComp could not start the game: <why>`.
+
 ## Playing together
 
 **Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others, and the recomp engines' games in their own programs: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).

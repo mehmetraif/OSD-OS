@@ -2636,7 +2636,7 @@ StandInRoot {
                 lobbyRoom(16, "Snes9x", "Super Mario Kart PBD Edit", "dee",
                           { crc: "82993FA8", coreVersion: "1.63", country: "gb", relay: "us-east1", players: 2,
                             spectators: 0, minutes: 75, retroarchMatch: "other",
-                            why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })] })
+                            why: "OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Snes9x's" })] })
             // Seen once the backend says the lobby was read.
             compare(findText(page, "3 Rooms"), null)
             arcadeBackend.roomsChanged()
@@ -2802,7 +2802,7 @@ StandInRoot {
                                   { rom: "mslug", set: "mslug", password: true, connectable: false,
                                     why: "Its host's connection takes no players" })
             var kart = lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
-                                 { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })
+                                 { why: "OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Snes9x's" })
             var page = open("Lobby.qml")
             var read = function(state, rooms, problem) {
                 arcadeBackend.setLobby({ state: state, problem: problem || "", rooms: rooms })
@@ -5692,7 +5692,7 @@ StandInRoot {
                           { rom: "mslug", set: "mslug", password: true, connectable: false,
                             why: "Its host's connection takes no players" }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
-                          { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })]
+                          { why: "OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Snes9x's" })]
             arcadeBackend.setLobby({ state: "ready", problem: "", yourCore: "v1.0.0.03", yourCoreState: "read",
                                      yourRetroArch: "1.19.1", yourRetroArchState: "read", rooms: rooms })
             arcadeBackend.filterList = arcadeBackend.filterList.concat([lobbyFilter(rooms)])
@@ -5868,7 +5868,7 @@ StandInRoot {
                                      yourRetroArch: "1.22.2", yourRetroArchState: "read", rooms: [
                 lobbyRoom(11, "FinalBurn Neo", "Street Fighter II", "ann", { rom: "sf2", set: "sf2", joinable: true }),
                 lobbyRoom(16, "Snes9x", "Super Mario Kart", "dee",
-                          { why: "OSD/OS joins FinalBurn Neo's games alone: this one is Snes9x's" })] })
+                          { why: "OSD/OS joins FinalBurn Neo's and TAD reComp's games alone: this one is Snes9x's" })] })
             var page = open("Lobby.qml", { room: 16 })
             compare(page.room.id, 16)
             verify(findText(page, "Snes9x • Hosted by dee") !== null)

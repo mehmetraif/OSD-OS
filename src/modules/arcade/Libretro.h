@@ -114,6 +114,38 @@ QString packagedLicense();
 QString lanCorePath(const QString &dataRoot);
 inline constexpr QLatin1String kLanCoreName("OSD-OS LAN Core");
 
+// TAD reComp's core (scripts/build-tadrecomp.sh): native versions of TAD
+// Corporation's boards, Blood Bros., Cabal, Toki and Exzisus, with no game
+// code in it. Every package of OSD/OS's brings it beside FinalBurn Neo's,
+// built from the commit scripts/engines.env names, so that every machine
+// plays with the same one; else one put in <data>/arcade/retroarch/cores
+// (tadrecomp_libretro.so, .dylib, .dll) for a build that brought none. "" for
+// none. It names itself kTadCoreName, by which RetroArch's rooms of it are
+// known.
+QString tadCorePath(const QString &dataRoot);
+inline constexpr QLatin1String kTadCoreName("TAD reComp");
+// The sets it plays (tadrecomp-headless --list): Cabal's, Toki's, JuJu
+// Densetsu, Blood Bros.' and Exzisus'. tadTitle(): the game a set is of
+// ("Blood Bros."), "" for any other set.
+bool tadPlays(const QString &set);
+QString tadTitle(const QString &set);
+// A mod of one of them, as TAD reComp's editor names its zip
+// ("<set>-<mod>-<version>", read in lower case as the games folder's names
+// are): the set it is of; "" for a name that isn't one. The core tells a
+// zip's set by its files, and alone plays a mod: MAME and FinalBurn Neo know
+// no such set. One with the native program in it (kTadNativeProgram) plays
+// as many as six players, where the board had two.
+QString tadModOf(const QString &name);
+inline constexpr char kTadNativeProgram[] = "maincpu.native";
+
+// The core a game plays on in RetroArch: FinalBurn Neo's (corePath()),
+// OSD/OS's for the local network (lanCorePath()), or TAD reComp's
+// (tadCorePath()).
+enum class Core { FbNeo, Lan, Tad };
+// The core a room is hosted on, by the name its host's RetroArch gives it
+// (Room::core); nothing for any other.
+std::optional<Core> coreNamed(const QString &name);
+
 // The memory RetroArch 1.20's netplay takes for a game: a state of it each
 // frame, in a ring of 62 on a machine joining and of 124 on its host, and
 // room for two more to compress one in (netplay_init_buffers(),
@@ -176,8 +208,12 @@ inline constexpr bool kPadsByVendor = false;
 QString reservedDevice(const QString &guid, const QString &name, bool byVendor);
 
 // What FinalBurn Neo logs once a game runs, which readLog() takes for a game
-// started.
+// started; TAD reComp logs the game's title and set as its only line of
+// RetroArch's INFO level ("[libretro INFO] Blood Bros. (bloodbro)"), once the
+// game is loaded. startedLine() is the core's.
 inline constexpr char kDriverStarted[] = "[FBNeo] Driver successfully started";
+inline constexpr char kTadStarted[] = "[libretro INFO]";
+const char *startedLine(Core core);
 
 // The credits bought on the Arcade screen, put in as a FinalBurn Neo game
 // starts, as MAME's script puts them in (mame::coinScript()): player 1's
@@ -206,6 +242,12 @@ inline constexpr char kSystemShowKey[] = "osdos_system_show";
 // What a game is started with.
 struct Launch {
     QString core;
+    // Which core it is. TAD reComp's reads a game's buttons by number on a
+    // plain RetroPad (B, A, Y: Button 1 to 3), as FinalBurn Neo's Classic
+    // types do, and has no 6-Button Panel: an arcade panel's and Arcade
+    // Buttons' binds are numbered for it, off line and online alike, and no
+    // remap file is written (remapText()).
+    Core    coreKind = Core::FbNeo;
     QString content;          // the set's file
     QString config;           // the retroarch.cfg written for it (configText())
     QString log;              // where RetroArch logs this run
@@ -407,14 +449,14 @@ QString ownModeConfigText(double rate, double aspect, bool fill);
 double kernelRefresh(const modetest::ModeLine &mode);
 // RetroArch's arguments: the core, the config, the log and the game.
 QStringList arguments(const Launch &launch);
-// The remap file RetroArch loads with FinalBurn Neo from remapDir: the
-// core's own, by its name (lanCore, OSD/OS's LAN core: kLanCoreName's).
-QString coreRemapPath(const QString &remapDir, bool lanCore = false);
+// The remap file RetroArch loads with a core from remapDir: the core's own,
+// by its name (kCoreName's, kLanCoreName's, kTadCoreName's).
+QString coreRemapPath(const QString &remapDir, Core core = Core::FbNeo);
 // Its text: off line, each player on an arcade panel, or with Arcade Buttons,
 // on FinalBurn Neo's 6-Button Panel, its controller type for such a panel;
 // hosting on the Panel layout, every port on it, the machines joining taking
 // the host's types; "" for none, when no file is needed (joining: the host's
-// types come with the connection).
+// types come with the connection; TAD reComp, which has the RetroPad alone).
 QString remapText(const Launch &launch);
 // Whether the remap file at path is OSD/OS's to write over or remove: there
 // is none, or remapText() wrote it. One saved from RetroArch's menu (Save
@@ -449,7 +491,10 @@ QString withHardcoreOptions(const QString &text);
 // (userOptions, the text of their file, coreOptionsPath()), only those that
 // change nothing but this machine's picture: vertical mode, 32-bit colour and
 // the light gun's crosshair.
-// On OSD/OS's own core for the local network (lanCore), where every machine
+// On TAD reComp's core, whose options are the board's DIP switches
+// (tadrecomp_dip_N), none: each at its default, the first of its choices, on
+// every machine.
+// On OSD/OS's own core for the local network (Core::Lan), where every machine
 // is an OSD/OS, the diagnostic input is off: FinalBurn Neo counts how long
 // START is held in every frame it runs, the ones netplay plays again too,
 // and keeps that count out of netplay's states, so a machine that played
@@ -457,16 +502,16 @@ QString withHardcoreOptions(const QString &text);
 // the rest, or alone; and a player who holds START to come in would put
 // everyone in it.
 QString netplayOptionsPath(const QString &configDir);
-QString netplayOptionsText(const QString &userOptions, bool lanCore = false);
-// FinalBurn Neo's info file, which RetroArch looks for in infoDir by the
-// core's name (fbneo_libretro.info; lanCore, lanCorePath()'s:
-// osdos_lan_libretro.info), and the text OSD/OS writes in it before each
+QString netplayOptionsText(const QString &userOptions, Core core = Core::FbNeo);
+// The core's info file, which RetroArch looks for in infoDir by the core's
+// file's name (fbneo_libretro.info; lanCorePath()'s osdos_lan_libretro.info;
+// tadCorePath()'s tadrecomp_libretro.info), and the text OSD/OS writes in it before each
 // game: what libretro's own information on the core says that RetroArch acts
 // on, above all that its states come out the same on every machine, without
 // which RetroArch neither hosts nor joins a game with it ("Core does not
 // support netplay").
-QString coreInfoPath(const QString &infoDir, bool lanCore = false);
-QString coreInfoText(bool lanCore = false);
+QString coreInfoPath(const QString &infoDir, Core core = Core::FbNeo);
+QString coreInfoText(Core core = Core::FbNeo);
 
 // What a run's log says (RetroArch's own, -v --log-file). Over the network,
 // hosting or joining (hosting says which), netplayFailure is why RetroArch
@@ -512,14 +557,15 @@ private:
 struct Run {
     NetplaySummary netplay;       // over the network: how it went
     bool logged = false;          // there was a log to read
-    bool started = false;         // FinalBurn Neo started the game
+    bool started = false;         // the core started the game (startedLine())
     QStringList missing;          // files it needed and found none of
     QString loginFailure;         // why RetroAchievements didn't take the account
     QString netplayFailure;       // why it couldn't host or join the game
     bool hostLeft = false;        // joined, the host left the game
     QString error;                // RetroArch's last error line
+    QString coreError;            // the core's last ("[libretro ERROR] ...")
 };
-Run readLog(const QString &path, bool hosting = false);
+Run readLog(const QString &path, bool hosting = false, Core core = Core::FbNeo);
 // RetroArch's log of a game over the network, read a line at a time as it is
 // written (ArcadeBackend::watchNetplay()) or once the game is over
 // (readLog()): what ends the game. failure() is why RetroArch couldn't host or
@@ -594,12 +640,12 @@ SignInLine readSignInLine(const QString &line, QString *failure);
 
 // A room the netplay lobby lists (lobby.libretro.com/list), or a host on the
 // local network answers with (readLanAnswer()), of any core; one FinalBurn
-// Neo hosts is joined at joinAddress. What anyone hosting wrote, so taken
+// Neo or TAD reComp hosts is joined at joinAddress. What anyone hosting wrote, so taken
 // only as it can be shown or used: names without markup and cut short, a
 // set's name, a CRC of eight hex digits, an address, a port and a session.
 struct Room {
     int     id = 0;
-    QString game;             // its set: game_name, the file's name in lower case; "" for a name that can't be one
+    QString game;             // its set (or a TAD reComp mod, tadModOf()): game_name, the file's name in lower case; "" for a name that can't be one
     QString rom;              // game_name as its host has it, its file's name, 64 characters at most
     QString crc;              // game_crc, in capitals; "" for none
     QString core;             // core_name: "FinalBurn Neo", "Snes9x"
@@ -625,9 +671,9 @@ struct Room {
     // (isPublicAddress()): one inside a network, which a public list has no
     // business sending anyone to. Never joined; joinAddress "".
     bool    insideAddress = false;
-    // One RetroArch joins with FinalBurn Neo: its core, connectable, hosted
-    // in a RetroArch the menu lists rooms of (1.9.1 on), for a set, at an
-    // address.
+    // One RetroArch joins with FinalBurn Neo or TAD reComp: its core,
+    // connectable, hosted in a RetroArch the menu lists rooms of (1.9.1 on),
+    // for a set, at an address.
     bool    joinable = false;
     // A recomp engine's game an OSD/OS announces on the local network
     // (recompnet::Announcement), the room made of it as of RetroArch's: the
@@ -642,7 +688,7 @@ struct Room {
 // Every room the lobby lists, newest first: the newest thousand of an answer
 // with more. Empty for an answer that isn't the lobby's.
 QList<Room> readWholeLobby(const QByteArray &json);
-// Of them, those FinalBurn Neo hosts that can be joined (joinable).
+// Of them, those FinalBurn Neo or TAD reComp hosts that can be joined (joinable).
 QList<Room> readLobby(const QByteArray &json);
 
 // The frames of input latency a game over the network plays with where its
@@ -664,7 +710,8 @@ constexpr int kLanAnswerSize = 688;
 QByteArray lanQuery();
 // A host's answer, from address, as a room: what it plays, who hosts it, and
 // where it is joined, address and the port it gives; its id 0, joinable as a
-// lobby's room of FinalBurn Neo's is. Nothing for a packet that isn't one.
+// lobby's room of FinalBurn Neo's is, on that core, OSD/OS's LAN core or TAD
+// reComp's (coreNamed()). Nothing for a packet that isn't one.
 std::optional<Room> readLanAnswer(const QByteArray &packet, const QString &address);
 // Whether an IPv4 address (a number) is one RetroArch answers queries from:
 // 10/8, 172.16/12 or 192.168/16.

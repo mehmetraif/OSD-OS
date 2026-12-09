@@ -7,7 +7,8 @@
 # $MAME_LOG, copies the config it was started with to $RA_CONFIG_COPY, and
 # logs (--log-file) what RetroArch with FinalBurn Neo would: the game
 # started, but files missing for mslug and 1943 and a set it doesn't know for
-# galaga,
+# galaga; with TAD reComp's core, the game started, but for exzisus, whose
+# set it says it couldn't load;
 # a sign-in refused for the password "wrong" or the token "expired", and
 # RetroAchievements not reached for the token "offline". It swaps the password
 # "secret" for a token in the config, as RetroArch saves it on exit, and takes
@@ -95,16 +96,18 @@ esac
 game=$(basename "$content"); game="${game%.*}"
 {
 	echo "[INFO] RetroArch 1.20.0 (Git c4f8f5f)"
-	case "$game" in
-	mslug)
+	case "$2:$game" in
+	*tadrecomp_libretro*:exzisus) echo "[libretro ERROR] the set exzisus couldn't be loaded" ;;
+	*tadrecomp_libretro*) echo "[libretro INFO] Blood Bros. ($game)" ;;
+	*:mslug)
 		echo "[libretro ERROR] [FBNeo] ROM at index 1 with name 201-p1.p1 and CRC 0x12345678 is required"
 		echo "[libretro ERROR] [FBNeo] ROM at index 2 with name 201-s1.s1 and CRC 0x2345678a is required"
 		echo "[libretro ERROR] [FBNeo] None of those archives was found in your paths"
 		;;
-	1943)
+	*:1943)
 		echo "[libretro ERROR] [FBNeo] ROM at index 0 with name bme01.12d and CRC 0x55fd447e is required"
 		;;
-	galaga) ;;
+	*:galaga) ;;
 	*) echo "[libretro INFO] [FBNeo] Driver successfully started" ;;
 	esac
 	grep -q 'cheevos_password = "wrong"' "$config" \
