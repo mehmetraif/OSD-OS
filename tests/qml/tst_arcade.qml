@@ -482,7 +482,8 @@ StandInRoot {
             return engines[set] || (fbneoSets.indexOf(set) >= 0 ? "fbneo" : "mame")
         }
         // How a game in an engine is left: a recomp engine's game's way,
-        // "hold" (Linux) or "menu" (elsewhere), by recompWay.
+        // "hold" (Linux), "menu" (elsewhere) or "quit" (programs with no
+        // menu), by recompWay.
         property string recompWay: "hold"
         function wayBack(engine) { return recompIds.indexOf(engine) >= 0 ? recompWay : "together" }
         function engineChoices(set) {
@@ -5095,6 +5096,14 @@ StandInRoot {
             play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
             verify(findText(play, "Press COIN + START together") !== null)
             verify(findText(play, "for the game's menu, and Quit there") !== null)
+            // Programs with no menu (TAD reComp Programs'): held, or Esc.
+            loader.source = ""
+            arcadeBackend.recompWay = "quit"
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            verify(findText(play, "Hold COIN + START for two seconds") !== null)
+            verify(findText(play, "or Esc on a keyboard") !== null)
+            verify(findText(play, "A tap opens the game's menu") === null)
+            verify(findText(play, data.name + ": insert a coin in the game") !== null)
             arcadeBackend.recompWay = "hold"
             arcadeBackend.engines = {}
             moduleRoot.credits = 0

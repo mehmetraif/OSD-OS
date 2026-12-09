@@ -31,7 +31,7 @@
       "tag": "CPS2R",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 24,
+        "protocol": 28,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
@@ -136,6 +136,34 @@
         "join": ["--join", "{address}:{port}", "--net-service", "off"]
       },
       "prereleases": true
+    },
+    {
+      "id": "tadprograms",
+      "name": "TAD reComp Programs",
+      "about": "Native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, with the tadedit graphics editor",
+      "license": "GPL-3.0-or-later",
+      "size": "some 140 MB",
+      "repo": "mehmetraif/TAD-Corporation-Games-reComp",
+      "pins": "TADRECOMP",
+      "archive": "TADreComp",
+      "app": "TAD reComp",
+      "launcher": "tadrecomp",
+      "romOption": "--roms",
+      "romFormats": ["zip", "folder"],
+      "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
+      "dataFolders": ["saves"],
+      "shape": {
+        "cabinet": ["--features", "display_shape=0"],
+        "fill": ["--features", "display_shape=2"]
+      },
+      "pad": {
+        "settings": "settings.ini",
+        "actions": ["b1", "b2", "b3", "", "", "", "", "", "coin", "start"]
+      },
+      "menu": false,
+      "sets": "tadrecomp-sets.json",
+      "tag": "TAD",
+      "prereleases": false
     }
   ]
 }

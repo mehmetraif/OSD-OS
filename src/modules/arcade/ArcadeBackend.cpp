@@ -3277,23 +3277,33 @@ QString ArcadeBackend::engineOf(const QString &set) const {
 
 QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame,
                                  const std::optional<QString> &choice) const {
-    // TAD reComp for a mod of one of its sets, which it alone plays; for one
-    // of its sets where it is here, as a recomp engine is (below): natively,
-    // the board's own program, unless MAME or FinalBurn Neo was chosen.
+    // TAD reComp for a mod of one of its sets, which its core alone plays.
     if (isTadMod(set))
-        return QStringLiteral("tadrecomp");
-    const QString chosen = choice ? *choice : m_engines.value(set).toString();
-    if (chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo") && libretro::tadPlays(set) && tadHas(set)
-        && tadReady())
         return QStringLiteral("tadrecomp");
     // A recomp engine for a set it plays, unless MAME or FinalBurn Neo was
     // chosen for it: installed, it plays its sets natively, with their
     // training modes. The one chosen, else the first in the projects' order
     // that plays it. Chosen for a set it no longer plays (taken away, or the
     // set changed), the game goes as Auto would have it.
+    const QString chosen = choice ? *choice : m_engines.value(set).toString();
     const bool recomp = chosen != QLatin1String("mame") && chosen != QLatin1String("fbneo");
     if (recomp && recompPlays(chosen, set))
         return chosen;
+    // TAD reComp's core for one of its sets where it is here, as a recomp
+    // engine is: natively, the board's own program. On Auto, TAD reComp's
+    // programs before it where they are installed and play the set, as
+    // they were downloaded to, but where they can't stand the picture up
+    // on a turned monitor, which RetroArch's core turns.
+    if (recomp && libretro::tadPlays(set) && tadHas(set) && tadReady()) {
+        if (chosen != QLatin1String("tadrecomp")) {
+            for (const auto &engine : m_recomps) {
+                const QString &id = engine->project.id;
+                if (recompPlays(id, set) && recompTurn(id, set))
+                    return id;
+            }
+        }
+        return QStringLiteral("tadrecomp");
+    }
     const QString emulator = emulatorFor(set, chosen, fbneoUsable, haveMame);
     if (recomp) {
         // On Auto, one whose programs can't stand the game's picture up on
@@ -3737,8 +3747,12 @@ QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
 }
 
 QString ArcadeBackend::wayBack(const QString &engine) const {
-    if (!recompOf(engine))
+    const RecompEngine *recompEngine = recompOf(engine);
+    if (!recompEngine)
         return QStringLiteral("together");
+    // Its programs' own: Esc, or Coin and Start held, ends them.
+    if (!recompEngine->project.menu)
+        return QStringLiteral("quit");
     return PadHold::available() ? QStringLiteral("hold") : QStringLiteral("menu");
 }
 
@@ -4538,7 +4552,14 @@ QString ArcadeBackend::netEngine(const QString &set, bool lan) const {
 }
 
 libretro::Core ArcadeBackend::hostCore(const QString &set) const {
-    return engineOf(set) == QLatin1String("tadrecomp") ? libretro::Core::Tad : libretro::Core::FbNeo;
+    // TAD reComp's core for its games, those that TAD reComp's programs play
+    // here too: they have no netcode of their own, and the core is the same
+    // board over the network.
+    const QString engine = engineOf(set);
+    if (engine == QLatin1String("tadrecomp")
+        || (recompOf(engine) && libretro::tadPlays(set) && tadHas(set) && tadReady()))
+        return libretro::Core::Tad;
+    return libretro::Core::FbNeo;
 }
 
 QVariantMap ArcadeBackend::hostPassword(const QString &set) const {

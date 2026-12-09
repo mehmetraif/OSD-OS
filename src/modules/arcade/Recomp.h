@@ -58,7 +58,7 @@ struct Project {
     QString online;      // its online service, whose lobby lists its matches (recompnet::lobbyUrl())
     // Its online play through the service (the row's "netplay"): the
     // protocol the version pinned speaks, which its lobby lists matches by
-    // (CPS-2 Recomp 2.3.1's 24; SF3comp's 3000 and Spelunkomp's 4000 more
+    // (CPS-2 Recomp 2.4.0's 28; SF3comp's 3000 and Spelunkomp's 4000 more
     // than their own, as their lobbies count them); the arguments that host
     // a match (onlineHost), put it in the lobby (onlineListed), name the
     // player ("{name}"), let viewers in as its launcher does by default
@@ -85,6 +85,10 @@ struct Project {
     int lanPort = 0;
     QStringList lanHost, lanJoin, lanWatch;
     bool prereleases = false;   // whether the scheduled raise takes its pre-releases
+    // Whether its programs have a menu that Coin and Start, or Esc, open
+    // (the row's "menu", true where it says none). TAD reComp's have none:
+    // Esc, or Coin and Start held together for two seconds, ends them.
+    bool menu = true;
     // What its programs (of the version pinned) read a set as: "zip", "7z",
     // "folder" (the row's "romFormats"; all three where it says none). A set
     // of another kind that OSD/OS reads plays from a folder of its files that

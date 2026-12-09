@@ -403,6 +403,8 @@ exit 0
     // engine says it is where its files say none: the matches and hosts the
     // tests make up are of it, so that they hold as that version rises.
     static QString cps2Pinned() { return recomp::pin(QStringLiteral("CPS2RECOMP_VERSION")); }
+    // The protocol its service lists matches by, as recomp-projects.json has it.
+    static int cps2Protocol() { return projectOf(kCps2).onlineProtocol; }
     // An engine's page as recompInfo() has it.
     static bool downloading(const ArcadeBackend &arcade, const QString &id = kCps2) {
         return arcade.recompInfo(id).value(QStringLiteral("downloading")).toBool();
@@ -592,7 +594,7 @@ private slots:
         QStringList order;
         for (const recomp::Project &project : projects)
             order << project.id;
-        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp" }));
+        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp", "tadprograms" }));
         const recomp::Project p = projects.first();
         QCOMPARE(p.id, QStringLiteral("cps2recomp"));
         QCOMPARE(p.name, QStringLiteral("CPS-2 Recomp"));
@@ -629,6 +631,7 @@ private slots:
         };
         writeFile(bad, QJsonDocument(QJsonObject{ { "projects", QJsonArray{
                                                         row("mame", "CPS2RECOMP", "a.json"),
+                                                        row("tadrecomp", "CPS2RECOMP", "a.json"),
                                                         row("favorites", "CPS2RECOMP", "a.json"),
                                                         row("arecomp", "CPS2RECOMP", "../a.json"),
                                                         row("brecomp", "NOSUCHPROJECT", "b.json"),
@@ -2329,7 +2332,7 @@ private slots:
         QStringList order;
         for (const recomp::Project &project : arcade.recompProjects())
             order << project.id;
-        QCOMPARE(order, QStringList({ kCps2, sf3, cave }));
+        QCOMPARE(order, QStringList({ kCps2, sf3, cave, QStringLiteral("tadprograms") }));
         for (const QString &id : { kCps2, sf3, cave })
             QVERIFY2(arcade.recompInstalled(id), qPrintable(id));
         QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
@@ -2479,6 +2482,139 @@ private slots:
                      .arg(setup.games, streetData));
         QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("None")));
         QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+    }
+
+    // TAD reComp's programs (TAD reComp Programs, the app's own row with a
+    // list of the test's) beside TAD reComp's core in RetroArch, which a
+    // package brings: the core plays Blood Bros. until the programs are
+    // installed, then the programs do on Auto, each of the two when chosen,
+    // and the core again on a monitor turned for good, which the programs
+    // can't stand an across game up on. Over the network the core plays it,
+    // as the programs have no netcode. A program is started with --roms and
+    // its settings and saves in the game's folder; macOS, which the release
+    // has no archive for, isn't offered them.
+    void tadPrograms() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        const QString tad = QStringLiteral("tadprograms");
+        const recomp::Project project = projectOf(tad);
+        QCOMPARE(project.name, QStringLiteral("TAD reComp Programs"));
+        QCOMPARE(project.pins, QStringLiteral("TADRECOMP"));
+        QCOMPARE(project.version, recomp::pin(QStringLiteral("TADRECOMP_VERSION")));
+        QCOMPARE(project.romOption, QStringLiteral("--roms"));
+        QCOMPARE(project.romFormats, QStringList({ "zip", "folder" }));
+        QVERIFY(!project.readsEveryFormat());
+        QCOMPARE(project.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
+        QVERIFY(!recompnet::playsOnline(project) && !recompnet::playsOnLan(project));
+        QCOMPARE(recomp::archiveName(project, QStringLiteral("linux-arm64")), QStringLiteral("TADreComp-linux-arm64.tar.gz"));
+        QCOMPARE(recomp::archiveUrl(project, QStringLiteral("windows-x64")).toString(),
+                 QStringLiteral("https://github.com/mehmetraif/TAD-Corporation-Games-reComp/releases/download/v%1/"
+                                "TADreComp-windows-x64.zip")
+                     .arg(project.version));
+        QCOMPARE(recomp::unavailableReason(project, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+        QCOMPARE(recomp::unavailableReason(project, QStringLiteral("macos"), QStringLiteral("arm64")),
+                 QStringLiteral("TAD reComp Programs %1 has no release for this system").arg(project.version));
+
+        Setup setup(true);
+        const QJsonObject brawl{
+            { "id", "bloodbro" }, { "name", "Blood Bros." }, { "set", "bloodbro" }, { "parent", "bloodbro" },
+            { "setName", "Blood Bros. (World?)" }, { "board", "bloodbro" }, { "players", 2 },
+            { "buttons", QJsonArray{ "Fire", "Roll", "Dynamite" } },
+            { "screen", QJsonObject{ { "width", 256 }, { "height", 224 }, { "refresh", 59.39 } } },
+            { "files", QJsonObject{ { "program", romList({ "bb.u021", "bb.u022" }) }, { "graphics", romList({ "bb.u061" }) },
+                                    { "sound_program", romList({ "bb.u1016" }) }, { "samples", romList({ "bb.u095" }) },
+                                    { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        writeFile(setup.data.path() + QStringLiteral("/modules/arcade/tadrecomp-sets.json"),
+                  QJsonDocument(QJsonObject{ { "version", project.version }, { "games", QJsonArray{ brawl } },
+                                             { "leftOut", QJsonObject{} } })
+                      .toJson());
+        writeSetZip(setup.games + QStringLiteral("/bloodbro.zip"), { "bb.u021", "bb.u022", "bb.u061", "bb.u1016", "bb.u095" });
+        // RetroArch and TAD reComp's core, as a package brings them.
+        writeFile(setup.data.path() + QStringLiteral("/bin/retroarch"), "#!/bin/sh\nexit 0\n");
+        QFile::setPermissions(setup.data.path() + QStringLiteral("/bin/retroarch"),
+                              QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        writeFile(QFileInfo(libretro::downloadedCore(setup.data.path())).path() + QStringLiteral("/tadrecomp_libretro.so"));
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(project, setup.data.path());
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        const auto labels = [](const QVariantList &choices) {
+            QStringList list;
+            for (const QVariant &c : choices)
+                list << c.toMap().value(QStringLiteral("label")).toString()
+                            + (c.toMap().value(QStringLiteral("current")).toBool() ? QStringLiteral(" *") : QString());
+            return list;
+        };
+
+        // The core alone: it plays the game, the programs not installed.
+        {
+            ArcadeBackend arcade(setup.data.path(), setup.data.path(), nullptr, nullptr);
+            readAll(arcade);
+            QVERIFY(arcade.tadReady());
+            QVERIFY(!arcade.recompInstalled(tad));
+            QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        }
+
+        // The programs installed: theirs on Auto, each one chosen, the core
+        // over the network.
+        writeFile(recomp::launcherPath(project, folder, system), "a stand-in launcher\n");
+        const QString program = recomp::programPath(project, folder, system, QStringLiteral("bloodbro"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
+        readAll(arcade);
+        QVERIFY(arcade.recompInstalled(tad));
+        QVERIFY(arcade.recompPlays(tad, QStringLiteral("bloodbro")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        QCOMPARE(arcade.engineName(tad), QStringLiteral("TAD reComp Programs"));
+        // No menu: Esc, or Coin and Start held, ends its programs.
+        QCOMPARE(arcade.wayBack(tad), QStringLiteral("quit"));
+        QVERIFY(projectOf(kCps2).menu);
+        QCOMPARE(labels(arcade.engineChoices(QStringLiteral("bloodbro"))),
+                 QStringList({ "Auto (TAD reComp Programs) *", "MAME", "TAD reComp", "TAD reComp Programs" }));
+        QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), true), QStringLiteral("tadrecomp"));
+        QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), false), QStringLiteral("tadrecomp"));
+        QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+        arcade.machineCapabilities();
+        QVERIFY(options.value(0).value(1).toStringList().contains(QStringLiteral("recomp_tadprograms")));
+        arcade.setEngine(QStringLiteral("bloodbro"), QStringLiteral("tadrecomp"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        QCOMPARE(labels(arcade.engineChoices(QStringLiteral("bloodbro"))).value(2), QStringLiteral("TAD reComp *"));
+        arcade.setEngine(QStringLiteral("bloodbro"), tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        arcade.setEngine(QStringLiteral("bloodbro"), QStringLiteral("mame"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("mame"));
+        arcade.setEngine(QStringLiteral("bloodbro"), QStringLiteral("auto"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+
+        // Played in its program, its settings and saves in the game's folder.
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY(arcade.play(QStringLiteral("bloodbro")));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        const QString gameData = folder + QStringLiteral("/user/Blood Bros.");
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --roms %1/bloodbro.zip --settings %2/settings.ini --saves %2/saves --fullscreen")
+                     .arg(setup.games, gameData));
+        QCOMPARE(linesOf(log).value(1), QStringLiteral("cwd %1").arg(folder));
+        QVERIFY(QFileInfo(gameData + QStringLiteral("/saves")).isDir());
+
+        // A monitor that stays turned: the core on Auto, which turns the
+        // picture; the programs where they are chosen.
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("Turned Left")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        arcade.setEngine(QStringLiteral("bloodbro"), tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        QVERIFY(core.save_setting(QString(), QStringLiteral("monitor"), QStringLiteral("None")));
     }
 
     // A .7z set in SF3comp, whose programs read zips and folders: it plays
@@ -2764,9 +2900,9 @@ private slots:
         QCOMPARE(sf3.tag, QStringLiteral("SF3C"));
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
         // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
-        // 2.3.1's 24, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
-        // 0.8.0-beta.1's 4000 + 2, as their services count them.
-        QCOMPARE(cps2.onlineProtocol, 24);
+        // 2.4.0's 28, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
+        // 0.9.0-beta.1's 4000 + 2, as their services count them.
+        QCOMPARE(cps2.onlineProtocol, 28);
         QCOMPARE(sf3.onlineProtocol, 3008);
         QCOMPARE(cave.onlineProtocol, 4002);
         for (const recomp::Project &p : { cps2, sf3, cave }) {
@@ -2780,7 +2916,7 @@ private slots:
         QVERIFY(!recompnet::canWatch(sf3, false) && !recompnet::canWatch(sf3, true));
         QVERIFY(!recompnet::canWatch(cave, false) && !recompnet::canWatch(cave, true));
         QCOMPARE(recompnet::lobbyUrl(cps2.online, cps2.onlineProtocol).toString(),
-                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=24"));
+                 QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=28"));
         QCOMPARE(recompnet::lobbyUrl(QStringLiteral("http://127.0.0.1:8/stand-in/"), 3007).toString(),
                  QStringLiteral("http://127.0.0.1:8/stand-in/v1/lobby?protocol=3007"));
         for (const auto &[service, protocol] :
@@ -3117,7 +3253,8 @@ private slots:
                 }
             }
             asked.sort();
-            QCOMPARE(asked, QStringList({ "GET /cps2/v1/lobby?protocol=24 HTTP/1.1", "GET /list HTTP/1.1" }));
+            QCOMPARE(asked, QStringList({ QStringLiteral("GET /cps2/v1/lobby?protocol=%1 HTTP/1.1").arg(cps2Protocol()),
+                                         QStringLiteral("GET /list HTTP/1.1") }));
             QTRY_VERIFY(ready.contains(QVariantList{ QStringLiteral("online") }));
 
             // RetroArch's room first, then CPS-2 Recomp's matches as its lobby
@@ -3439,7 +3576,7 @@ private slots:
 
             // Found by CPS-2 Recomp's service: each installed engine's asked,
             // as its lobby is read, Spelunkomp's not.
-            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, 24));
+            m_answered.insert("/cps2/v1/code/K7QM2X", said("fighter", version, cps2Protocol()));
             answer = lookUp(QStringLiteral("k7q m2x"));
             QCOMPARE(first.value(QStringLiteral("state")).toString(), QStringLiteral("looking"));
             QCOMPARE(first.value(QStringLiteral("code")).toString(), QStringLiteral("K7QM2X"));
@@ -3501,13 +3638,16 @@ private slots:
             m_answered.insert("/cps2/v1/code/MNPQRT", said("fighter", QStringLiteral("v") + version, 21));
             answer = lookUp(QStringLiteral("MNPQRT"));
             QCOMPARE(title(answer), QStringLiteral("Another Version"));
-            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours 24: the "
-                                                  "two can't play together").arg(version));
+            QCOMPARE(text(answer), QStringLiteral("The match's CPS-2 Recomp v%1 speaks protocol 21, and yours %2: the "
+                                                  "two can't play together")
+                                       .arg(version)
+                                       .arg(cps2Protocol()));
 
             // A game not in the folder, named.
             m_answered.insert("/cps2/v1/code/HJKMNP",
-                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":24})")
-                                             .replace("2.1.0", version.toLatin1()) });
+                              { 200, QByteArray(R"({"game":"vampire","title":"Test Vampire","version":"2.1.0","protocol":P})")
+                                             .replace("2.1.0", version.toLatin1())
+                                             .replace(":P}", ":" + QByteArray::number(cps2Protocol()) + "}") });
             answer = lookUp(QStringLiteral("hjk-mnp"));
             QCOMPARE(title(answer), QStringLiteral("Game Not in Your Library"));
             QCOMPARE(text(answer), QStringLiteral("The match is of Test Vampire, which isn't in your games folder or "
@@ -3524,7 +3664,7 @@ private slots:
 
             // Known to two services: both, in the engines' order, each joined
             // in its own program.
-            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, 24));
+            m_answered.insert("/cps2/v1/code/TWQ234", said("fighter", version, cps2Protocol()));
             m_answered.insert("/sf3/v1/code/TWQ234", said("street", street.version, street.onlineProtocol));
             answer = lookUp(QStringLiteral("TWQ-234"));
             QCOMPARE(answer.value(QStringLiteral("state")).toString(), QStringLiteral("found"));
@@ -3571,7 +3711,7 @@ private slots:
             arcade.setRecompService(cave, QUrl(base() + QStringLiteral("/cave")));
             readAll(arcade);
             arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
-            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, 24));
+            m_answered.insert("/stand-in/v1/code/K7QM2X", said("fighter", version, cps2Protocol()));
             m_requests.clear();
             QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
             QCOMPARE(arcade.lookUpCode(QStringLiteral("K7QM2X")).value(QStringLiteral("state")).toString(),

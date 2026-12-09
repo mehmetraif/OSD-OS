@@ -3,10 +3,11 @@
 # each game's set, parent and other regions' sets with their files' CRC-32,
 # its board, players, buttons and display; a game that reads two sets
 # together left out; and a set two games claim, a CRC that isn't one and a
-# version that isn't one refused. The same on SF3comp's and Spelunkomp's
-# layouts of game.cfg (tests/data/recomp/cps3 and cave: the CPS-3, the
-# CV1000, Cave's 68000 board, the PGM), games of two projects in one folder
-# refused; and each list the app ships of the release engines.env pins.
+# version that isn't one refused. The same on SF3comp's, Spelunkomp's and
+# TAD reComp's layouts of game.cfg (tests/data/recomp/cps3, cave and tad: the
+# CPS-3, the CV1000, Cave's 68000 board, the PGM, TAD Corporation's boards),
+# games of two projects in one folder refused; and each list the app ships of
+# the release engines.env pins.
 #
 #   recomp_sets_test.sh <path to make-recomp-sets.py> <tests/data/recomp>
 set -euo pipefail
@@ -152,6 +153,35 @@ check "Spelunkomp: a PGM's frame, turned, the BIOS set its parent" \
       "{'width': 448, 'height': 224, 'refresh': 59.185606, 'rotate': 270} pgm" \
       "$(say "str($pgm['screen']) + ' ' + $pgm['parent']")"
 
+# TAD reComp's games (tests/data/recomp/tad): TAD Corporation's boards, each
+# game's screen as its game.cfg gives it, no key, other sets with their own
+# graphics or not, a clone of its own with its parent.
+said=$(python3 -I "$script" "$data/tad" 0.0.1 "$work/out.json")
+check "TAD reComp: the run says what it made" "$work/out.json: 2 games, 0 left out (none)" "$said"
+check "TAD reComp: its list says so" "The sets TAD reComp Programs 0.0.1 plays" "$(say 'd["about"].split(",")[0]')"
+brawl='[g for g in d["games"] if g["id"] == "brawl"][0]'
+brawlk='[g for g in d["games"] if g["id"] == "brawlk"][0]'
+check "TAD reComp: each game's set, parent and board" "brawl tbrawl tbrawl cabal, brawlk tbrawlk tbrawl toki" \
+      "$(say "', '.join(' '.join(g[k] for k in ('id', 'set', 'parent', 'board')) for g in d['games'])")"
+check "TAD reComp: a game's files, no key" \
+      "[['tb.7h', 'e0000001'], ['tb.6h', 'e0000002']] [['tb.6s', 'e0000020'], ['tb_bg1.bin', 'e0000021']] [['tb.3n', 'e0000010']] [['tb.1s', 'e0000030']] []" \
+      "$(say "' '.join(str($brawl['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples', 'key'))")"
+check "TAD reComp: each game's screen its game.cfg's" \
+      "{'width': 256, 'height': 224, 'refresh': 59.6} {'width': 256, 'height': 224, 'refresh': 59.630292}" \
+      "$(say "str($brawl['screen']) + ' ' + str($brawlk['screen'])")"
+check "TAD reComp: the other sets, one with graphics of its own" \
+      "tbrawlj [['tbj.7h', 'e0000101'], ['tb.6h', 'e0000002']] [] none; tbrawlu [['tbu.7h', 'e0000201'], ['tbu.6h', 'e0000202']] [] [['tbu.6s', 'e0000220'], ['tb_bg1.bin', 'e0000021']]" \
+      "$(say "'; '.join(o['set'] + ' ' + str(o['program']) + ' ' + str(o['key']) + ' ' + str(o.get('graphics', 'none')) for o in $brawl['others'])")"
+check "TAD reComp: its buttons" "['Fire', 'Grenade'] ['Fire', 'Jump']" "$(say "str($brawl['buttons']) + ' ' + str($brawlk['buttons'])")"
+mkdir -p "$work/tadscreen/brawl"
+grep -v '^screen_height' "$data/tad/brawl/game.cfg" > "$work/tadscreen/brawl/game.cfg"
+if out=$(python3 -I "$script" "$work/tadscreen" 0.0.1 "$work/tadscreen.json" 2>&1); then
+    check "TAD reComp: a game.cfg without its screen's height" "refused" "made"
+else
+    check "TAD reComp: a game.cfg without its screen's height" \
+          "$work/tadscreen/brawl/game.cfg: no screen_width, screen_height or refresh" "$out"
+fi
+
 # Refused: games of two projects in one folder, and a board it doesn't know.
 mkdir -p "$work/mixed"
 cp -r "$data/games/fighter" "$data/cps3/street" "$work/mixed/"
@@ -178,7 +208,7 @@ else
     check "two parents named" "$work/parents/bee/game.cfg: rom_parent 'tbeep cave' is not one set's name" "$out"
 fi
 check "nothing written for those refused" "no" \
-      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] && echo yes || echo no)"
+      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] && echo yes || echo no)"
 
 # Each list the app ships is the one the script makes of its own project's
 # release: the version engines.env pins for it (each project of
@@ -189,7 +219,8 @@ for p in json.load(open(sys.argv[1]))["projects"]:
     print(p["name"].replace(" ", "_"), p["pins"], p["sets"])' "$here/modules/arcade/recomp-projects.json")
 check "the projects with a list each" "CPS-2_Recomp CPS2RECOMP recomp-sets.json
 SF3comp SF3COMP sf3comp-sets.json
-Spelunkomp SPELUNKOMP spelunkomp-sets.json" "$rows"
+Spelunkomp SPELUNKOMP spelunkomp-sets.json
+TAD_reComp_Programs TADRECOMP tadrecomp-sets.json" "$rows"
 while read -r name pins sets; do
     pinned=$(sed -n "s/^${pins}_VERSION=//p" "$here/scripts/engines.env")
     check "${name//_/ }: the shipped list is of the pinned release" "$pinned" \

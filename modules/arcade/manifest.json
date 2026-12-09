@@ -376,6 +376,14 @@
       "description": "A recomp engine as CPS-2 Recomp is, native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
     },
     {
+      "key": "recomp_tadprograms",
+      "label": "TAD reComp Programs",
+      "type": "module_view",
+      "params": { "recomp": "tadprograms" },
+      "requires_capability": { "name": "recomp_tadprograms", "slot": "machineCapabilities", "reason": "Only on Linux and Windows, which TAD reComp has releases for" },
+      "description": "A recomp engine as CPS-2 Recomp is, TAD reComp's native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, which play the sets they know once they are downloaded, in place of TAD reComp's core in RetroArch: whether they are installed, their download from the project's releases, and their removal. Games over the network still play in the core"
+    },
+    {
       "key": "emulator_video",
       "label": "Emulator Video",
       "type": "submenu",
