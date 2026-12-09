@@ -58,7 +58,7 @@ struct Project {
     QString online;      // its online service, whose lobby lists its matches (recompnet::lobbyUrl())
     // Its online play through the service (the row's "netplay"): the
     // protocol the version pinned speaks, which its lobby lists matches by
-    // (CPS-2 Recomp 2.3.1's 24; SF3comp's 3000 and Spelunkomp's 4000 more
+    // (CPS-2 Recomp 2.4.0's 28; SF3comp's 3000 and Spelunkomp's 4000 more
     // than their own, as their lobbies count them); the arguments that host
     // a match (onlineHost), put it in the lobby (onlineListed), name the
     // player ("{name}"), let viewers in as its launcher does by default

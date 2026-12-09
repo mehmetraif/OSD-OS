@@ -1,5 +1,5 @@
 diff --git a/src/burn/devices/epic12.cpp b/src/burn/devices/epic12.cpp
-index b018515..045b37d 100644
+index 2e2962b..4ded661 100644
 --- a/src/burn/devices/epic12.cpp
 +++ b/src/burn/devices/epic12.cpp
 @@ -58,6 +58,11 @@ static UINT32 m_gfx_clip_x_shadowcopy, m_gfx_clip_y_shadowcopy;
@@ -14,7 +14,7 @@ index b018515..045b37d 100644
  static rectangle m_clip;
  
  static UINT64 epic12_device_blit_delay;
-@@ -330,6 +335,7 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
+@@ -551,6 +556,7 @@ void epic12_init(INT32 ram_size, UINT16 *ram, UINT8 *dippy)
  
  	m_gfx_size = 0x2000 * 0x1000;
  	m_bitmaps = (UINT32*)BurnMalloc (m_gfx_size * 4);
@@ -22,7 +22,7 @@ index b018515..045b37d 100644
  
  	m_clip.set(0, 0x2000-1, 0, 0x1000-1);
  
-@@ -422,6 +428,17 @@ void epic12_reset()
+@@ -650,6 +656,17 @@ void epic12_reset()
  	m_blit_delay_ns = 0;
  	m_blit_idle_op_bytes = 0;
  
@@ -40,7 +40,7 @@ index b018515..045b37d 100644
  	thready.reset();
  }
  
-@@ -981,6 +998,9 @@ static void gfx_create_shadow_copy()
+@@ -1508,6 +1525,9 @@ static void blit_workers_run(INT32 bands)
  
  static void gfx_exec()
  {
@@ -48,9 +48,9 @@ index b018515..045b37d 100644
 +	m_bitmaps_dirty = true;
 +
  	UINT32 addr = m_gfx_addr_shadowcopy & 0x1fffffff;
- 	m_clip.set(m_gfx_clip_x_shadowcopy - EP1C_CLIP_MARGIN, m_gfx_clip_x_shadowcopy + 320 - 1 + EP1C_CLIP_MARGIN,
- 			   m_gfx_clip_y_shadowcopy - EP1C_CLIP_MARGIN, m_gfx_clip_y_shadowcopy + 240 - 1 + EP1C_CLIP_MARGIN);
-@@ -1267,8 +1287,15 @@ void epic12_scan(INT32 nAction, INT32 *pnMin)
+ 
+ 	if (blit_nbands <= 1 || !blit_bands_enabled || blit_segs_overflow) {
+@@ -1815,8 +1835,15 @@ void epic12_scan(INT32 nAction, INT32 *pnMin)
  	SCAN_VAR(m_blit_delay_ns);
  	SCAN_VAR(m_blit_idle_op_bytes);
  
@@ -68,7 +68,7 @@ index b018515..045b37d 100644
  	thready.scan();
  }
 diff --git a/src/burn/drv/cave/d_cv1k.cpp b/src/burn/drv/cave/d_cv1k.cpp
-index f3714ae..eb46052 100644
+index 495c0d5..8eeedc1 100644
 --- a/src/burn/drv/cave/d_cv1k.cpp
 +++ b/src/burn/drv/cave/d_cv1k.cpp
 @@ -44,6 +44,16 @@ static INT32 nPrevBurnCPUSpeedAdjust;
@@ -88,7 +88,7 @@ index f3714ae..eb46052 100644
  static struct BurnInputInfo Cv1kInputList[] = {
  	{"P1 Coin",			BIT_DIGITAL,	DrvJoy1 + 2,	"p1 coin"	},
  	{"P1 Start",		BIT_DIGITAL,	DrvJoy1 + 4,	"p1 start"	},
-@@ -529,6 +539,10 @@ static INT32 DrvInit()
+@@ -565,6 +575,10 @@ static INT32 DrvInit()
  	ymz770_set_buffered(Sh3TotalCycles, SH3_CLOCK);
  	DrvDoReset();
  
@@ -99,7 +99,7 @@ index f3714ae..eb46052 100644
  	return 0;
  }
  
-@@ -546,6 +560,9 @@ static INT32 DrvExit()
+@@ -582,6 +596,9 @@ static INT32 DrvExit()
  
  	is_type_d = 0;
  
@@ -109,7 +109,7 @@ index f3714ae..eb46052 100644
  	return 0;
  }
  
-@@ -610,6 +627,28 @@ static INT32 DrvFrame()
+@@ -648,6 +665,28 @@ static INT32 DrvFrame()
  		hold_coin.checklow(1, DrvInputs[0], 1<<3, 2);
  	}
  
@@ -135,11 +135,11 @@ index f3714ae..eb46052 100644
 +		DrvDoReset();
 +	}
 +
+ 	flash_cycle_base += Sh3TotalCycles();
  	Sh3NewFrame();
  
- 	INT32 nInterleave = 240;
-@@ -666,6 +705,14 @@ static INT32 DrvScan(INT32 nAction, INT32 *pnMin)
- 		SCAN_VAR(nExtraCycles);
+@@ -706,6 +745,14 @@ static INT32 DrvScan(INT32 nAction, INT32 *pnMin)
+ 		SCAN_VAR(flash_cycle_base);
  
  		hold_coin.scan();
 +
@@ -154,10 +154,10 @@ index f3714ae..eb46052 100644
  
  	serflash_scan(nAction, pnMin); // writes back to flash (hiscores ddpdfk, etc) here
 diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
-index 4e7f8b9..3c8c5bc 100644
+index 2b69462..6b34cc2 100644
 --- a/src/burner/libretro/libretro.cpp
 +++ b/src/burner/libretro/libretro.cpp
-@@ -44,6 +44,10 @@
+@@ -45,6 +45,10 @@
  #define APP_TITLE "FinalBurn Neo (" SUBSET " subset)"
  #endif
  
@@ -168,7 +168,7 @@ index 4e7f8b9..3c8c5bc 100644
  int counter;           // General purpose variable used when debugging
  
  static void log_dummy(enum retro_log_level level, const char *fmt, ...) { }
-@@ -503,6 +507,123 @@ void InpDIPSWResetDIPs (void)
+@@ -527,6 +531,123 @@ void InpDIPSWResetDIPs (void)
  	}
  }
  
@@ -292,7 +292,7 @@ index 4e7f8b9..3c8c5bc 100644
  static int create_variables_from_dipswitches()
  {
  	HandleMessage(RETRO_LOG_INFO, "Initialize DIP switches.\n");
-@@ -629,6 +750,8 @@ static int create_variables_from_dipswitches()
+@@ -653,6 +774,8 @@ static int create_variables_from_dipswitches()
  				dipswitch_core_options.pop_back();
  				continue;
  			}
@@ -301,7 +301,7 @@ index 4e7f8b9..3c8c5bc 100644
  		}
  	}
  
-@@ -1389,6 +1512,50 @@ static void VideoBufferInit()
+@@ -1421,6 +1544,50 @@ static void VideoBufferInit()
  		memset(pVidImage, 0, nSize);
  }
  
@@ -352,7 +352,7 @@ index 4e7f8b9..3c8c5bc 100644
  void retro_run()
  {
  	bool bEnableVideo  = true;
-@@ -1502,6 +1669,8 @@ void retro_run()
+@@ -1534,6 +1701,8 @@ void retro_run()
  
  	ForceFrameStep();
  
@@ -362,7 +362,7 @@ index 4e7f8b9..3c8c5bc 100644
  	{
  		if (bLowPassFilterEnabled)
 diff --git a/src/burner/libretro/retro_input.cpp b/src/burner/libretro/retro_input.cpp
-index 776a104..dadf488 100644
+index 33e0025..c21cadf 100644
 --- a/src/burner/libretro/retro_input.cpp
 +++ b/src/burner/libretro/retro_input.cpp
 @@ -51,6 +51,52 @@ static UINT16 nRumbleState[MAX_PLAYERS][2];
@@ -418,7 +418,7 @@ index 776a104..dadf488 100644
  // hardware macros
  #define HW_NEOGEO (((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_SNK_NEOGEO) || ((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_SNK_NEOCD))
  #define HW_NES    (((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_NES) || ((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_FDS))
-@@ -430,6 +476,13 @@ INT32 GameInpInit()
+@@ -431,6 +477,13 @@ INT32 GameInpInit()
  
  static inline int input_cb_wrapper(unsigned port, unsigned device, unsigned index, unsigned id)
  {
@@ -432,7 +432,7 @@ index 776a104..dadf488 100644
  	if (bLibretroSupportsBitmasks && device == RETRO_DEVICE_JOYPAD) {
  		if (nLibretroInputBitmask[port] == -1)
  			nLibretroInputBitmask[port] = input_cb(port, RETRO_DEVICE_JOYPAD, index, RETRO_DEVICE_ID_JOYPAD_MASK);
-@@ -3388,6 +3441,8 @@ void InputMake(void)
+@@ -3071,6 +3124,8 @@ void InputMake(void)
  
  	poll_cb();
  
@@ -441,7 +441,7 @@ index 776a104..dadf488 100644
  	if (PollDiagInput())
  		return;
  
-@@ -3607,6 +3662,7 @@ void InputInit()
+@@ -3290,6 +3345,7 @@ void InputInit()
  
  	GameInpInit();
  	GameInpDefault();

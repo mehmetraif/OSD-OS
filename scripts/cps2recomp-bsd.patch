@@ -1,5 +1,5 @@
-# OSD/OS's changes to CPS-2 Recomp 2.3.1 (tag v2.3.1, commit
-# 79a1e90dfaa14b5ffa4c8541825ec5e40634e087), which scripts/build-cps2recomp.sh
+# OSD/OS's changes to CPS-2 Recomp 2.4.0 (tag v2.4.0, commit
+# ac493703db41cbaf4d3469bdc22db75b8977bdfa), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
 # it is, but for one header and the link; the rest is what it gets
@@ -41,12 +41,12 @@
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-03 for 2.1.0, and
-# again on 2026-12-05 for 2.2.0 and on 2026-12-06 for 2.3.1, with diff -u
-# against the tag; applied with patch -p1 --fuzz=0.
+# again on 2026-12-05 for 2.2.0, on 2026-12-06 for 2.3.1 and on 2026-12-09
+# for 2.4.0, with diff -u against the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -36,6 +36,9 @@
+@@ -41,6 +41,9 @@
      find_package(SDL3 REQUIRED CONFIG)
  endif ()
  find_package(ZLIB REQUIRED)
@@ -54,17 +54,17 @@
 +# library has the threads in it and OpenBSD's compiler links them to every C++ program)
 +find_package(Threads REQUIRED)
  
- # Translated game code: work/<game>/gen/native_*.cpp, written by tools/recomp.py.
- # Without it the game still builds and runs everything in the interpreter.
-@@ -142,8 +145,10 @@
-     recomp_windows_resources(${GAME} ${GAME} "${GAME_FULL_NAME}" "${RECOMP_VERSION}")
- endif ()
- foreach (target ${GAME} ${GAME}-check)
--    target_include_directories(${target} PRIVATE runtime port machine fight beat model shmup "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
+ set(MACHINE_SOURCES
+     video/video.cpp video/native.cpp video/native_render.cpp
+@@ -100,8 +103,10 @@
+ 
+ # What every target here is built with: the toolkit's folders, the libraries, the warnings and the char's sign
+ function(cps2recomp_setup target)
+-    target_include_directories(${target} PRIVATE runtime port machine fight beat model shmup)
 -    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB recomp_archive video_encoders)
 +    # (recomp-common first, for its archive.h: the libraries' folders come after the target's own, and the BSDs'
 +    # /usr/local/include, SDL3's, has libarchive's archive.h, which would be taken for it)
-+    target_include_directories(${target} PRIVATE recomp-common runtime port machine fight beat model shmup "${WORK_DIR}/gen" "${GAME_DIR}" ${GAME_INCLUDES})
++    target_include_directories(${target} PRIVATE recomp-common runtime port machine fight beat model shmup)
 +    target_link_libraries(${target} PRIVATE SDL3::SDL3 ZLIB::ZLIB recomp_archive video_encoders Threads::Threads)
      if (APPLE)
          target_link_libraries(${target} PRIVATE "-framework AppKit")
