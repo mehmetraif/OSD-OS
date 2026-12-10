@@ -30,8 +30,8 @@
 // is started with its project's options for what it keeps (dataArgs) set to
 // the folder its launcher keeps for it there, user/<the game's name>, so its
 // settings and saves last from one game to the next. Where a project has
-// no release (FreeBSD, OpenBSD), OSD/OS's package may bring its own build of
-// the programs instead, made from the project's source with none of a game's
+// no release for the system (CPS-2 Recomp on FreeBSD and OpenBSD), OSD/OS's
+// package may bring its own build of the programs instead, made from the project's source with none of a game's
 // code (packagedFolder()). What is here: the projects, where each goes and
 // its programs are on each system, the sets each plays and their check, with
 // nothing of a process or the network, so tests/recomp_test.cpp drives it.
@@ -165,8 +165,8 @@ QList<Project> readProjects(const QString &path, QString *error = nullptr);
 QString pin(const QString &key);
 
 // The system a release is for, by the name its archives carry:
-// "linux-arm64", "linux-x86_64", "windows-x64" or "macos"; "" for one it
-// has none for (FreeBSD, OpenBSD, another processor). os is the
+// "linux-arm64", "linux-x86_64", "windows-x64", "macos", "freebsd-amd64" or
+// "openbsd-amd64"; "" for one it has none for (another processor). os is the
 // system's ("linux", "windows", "macos", "freebsd", "openbsd"), arch
 // QSysInfo::currentCpuArchitecture()'s; thisSystem() this machine's.
 QString systemOf(const QString &os, const QString &arch);
@@ -179,7 +179,8 @@ QString thisSystem();
 QString unavailableReason(const Project &project, const QString &os, const QString &arch);
 
 // The release's archive for a system ("CPS2Recomp-linux-arm64.tar.gz",
-// "CPS2Recomp-windows-x64.zip", "CPS2Recomp-macOS.zip"), the SHA-256
+// "CPS2Recomp-windows-x64.zip", "CPS2Recomp-macOS.zip",
+// "TADreComp-freebsd-amd64.tar.gz"), the SHA-256
 // engines.env pins for it, and where it is downloaded from: the project's
 // GitHub release of the version. "" (an empty URL) for none.
 QString archiveName(const Project &project, const QString &system);

@@ -8,7 +8,7 @@
 # engines' lines as "KEY=value" a comma apart (recomp::pin()): for each
 # project of modules/arcade/recomp-projects.json, by its "pins" prefix,
 # <prefix>_VERSION and <prefix>_<SYSTEM>_SHA256 for LINUX_ARM64,
-# LINUX_X86_64, WINDOWS_X64 and MACOS. A hash may be empty: RetroArch's is
+# LINUX_X86_64, WINDOWS_X64, MACOS, FREEBSD_AMD64 and OPENBSD_AMD64. A hash may be empty: RetroArch's is
 # then not checked, and a recomp engine's release is then not offered for
 # that system. One given must be 64 hexadecimal digits. A change to either
 # file configures the build again.
@@ -35,7 +35,7 @@ if(_osdos_recomp_count GREATER 0)
             message(FATAL_ERROR "modules/arcade/recomp-projects.json: project ${_i}'s pins is not an engines.env prefix")
         endif()
         list(APPEND _osdos_recomp_versions ${_prefix}_VERSION)
-        foreach(_system LINUX_ARM64 LINUX_X86_64 WINDOWS_X64 MACOS)
+        foreach(_system LINUX_ARM64 LINUX_X86_64 WINDOWS_X64 MACOS FREEBSD_AMD64 OPENBSD_AMD64)
             list(APPEND _osdos_recomp_hashes ${_prefix}_${_system}_SHA256)
         endforeach()
     endforeach()

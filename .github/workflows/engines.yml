@@ -312,7 +312,8 @@ jobs:
             absent=()
             ok=true
             for system in LINUX_ARM64:linux-arm64.tar.gz LINUX_X86_64:linux-x86_64.tar.gz \
-                          WINDOWS_X64:windows-x64.zip MACOS:macOS.zip; do
+                          WINDOWS_X64:windows-x64.zip MACOS:macOS.zip \
+                          FREEBSD_AMD64:freebsd-amd64.tar.gz OPENBSD_AMD64:openbsd-amd64.tar.gz; do
               key="${pins}_${system%%:*}_SHA256"
               file="${archive}-${system#*:}"
               sha=$(printf '%s\n' "$sums" | awk -v f="$file" '$2 == f || $2 == "*" f { print tolower($1) }')

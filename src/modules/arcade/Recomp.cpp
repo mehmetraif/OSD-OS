@@ -27,11 +27,14 @@ const QString kLinuxArm64 = QStringLiteral("linux-arm64");
 const QString kLinuxX8664 = QStringLiteral("linux-x86_64");
 const QString kWindows = QStringLiteral("windows-x64");
 const QString kMacos = QStringLiteral("macos");
+const QString kFreebsd = QStringLiteral("freebsd-amd64");
+const QString kOpenbsd = QStringLiteral("openbsd-amd64");
 // engines.env's keys of each system's archive's SHA-256, after the project's
 // prefix.
 const std::pair<QString, const char *> kShaKeys[] = {
     { kLinuxArm64, "_LINUX_ARM64_SHA256" }, { kLinuxX8664, "_LINUX_X86_64_SHA256" },
-    { kWindows, "_WINDOWS_X64_SHA256" }, { kMacos, "_MACOS_SHA256" },
+    { kWindows, "_WINDOWS_X64_SHA256" },    { kMacos, "_MACOS_SHA256" },
+    { kFreebsd, "_FREEBSD_AMD64_SHA256" },  { kOpenbsd, "_OPENBSD_AMD64_SHA256" },
 };
 // The kinds of set a program may read (a row's romFormats).
 const QString kZip = QStringLiteral("zip");
@@ -283,6 +286,10 @@ QString systemOf(const QString &os, const QString &arch) {
     // One program for Apple silicon and Intel alike.
     if (os == QLatin1String("macos"))
         return arch == QLatin1String("arm64") || arch == QLatin1String("x86_64") ? kMacos : QString();
+    if (os == QLatin1String("freebsd"))
+        return arch == QLatin1String("x86_64") ? kFreebsd : QString();
+    if (os == QLatin1String("openbsd"))
+        return arch == QLatin1String("x86_64") ? kOpenbsd : QString();
     return QString();
 }
 
@@ -307,15 +314,18 @@ QString thisSystem() {
 }
 
 QString unavailableReason(const Project &project, const QString &os, const QString &arch) {
+    const bool bsd = os == QLatin1String("freebsd") || os == QLatin1String("openbsd");
     if (const QString system = systemOf(os, arch); !system.isEmpty()) {
         // A release without this system's archive: nothing pinned for it.
         if (sha256Of(project, system).isEmpty())
-            return QStringLiteral("%1 %2 has no release for this system").arg(project.name, project.version);
+            return bsd ? QStringLiteral("%1's releases are for Linux, Windows and macOS, and this OSD/OS's package"
+                                        " doesn't bring its own build of it for the BSDs").arg(project.name)
+                       : QStringLiteral("%1 %2 has no release for this system").arg(project.name, project.version);
         return QString();
     }
-    if (os == QLatin1String("freebsd") || os == QLatin1String("openbsd"))
-        return QStringLiteral("%1's releases are for Linux, Windows and macOS, and this OSD/OS's package doesn't bring"
-                              " its own build of it for the BSDs").arg(project.name);
+    if (bsd)
+        return QStringLiteral("%1's release for %2 is for 64-bit Intel and AMD processors")
+            .arg(project.name, os == QLatin1String("freebsd") ? QStringLiteral("FreeBSD") : QStringLiteral("OpenBSD"));
     if (os == QLatin1String("windows"))
         return QStringLiteral("%1's release for Windows is for 64-bit Intel and AMD processors").arg(project.name);
     if (os == QLatin1String("linux"))
@@ -324,7 +334,7 @@ QString unavailableReason(const Project &project, const QString &os, const QStri
 }
 
 QString archiveName(const Project &project, const QString &system) {
-    if (system == kLinuxArm64 || system == kLinuxX8664)
+    if (system == kLinuxArm64 || system == kLinuxX8664 || system == kFreebsd || system == kOpenbsd)
         return QStringLiteral("%1-%2.tar.gz").arg(project.archive, system);
     if (system == kWindows)
         return project.archive + QStringLiteral("-windows-x64.zip");

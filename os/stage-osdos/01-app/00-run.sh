@@ -46,7 +46,7 @@ echo "OSD/OS starts in the image: ${info//$'\n'/, }"
 
 # TAD reComp's core, which comes with it too, asked the same way: it names
 # itself as RetroArch matches it, its version the project's with the commit
-# it is built from ("0.0.1 (9a6b5f6)", scripts/build-tadrecomp.sh).
+# it is built from ("0.0.2 (788e529)", scripts/build-tadrecomp.sh).
 CORE=/opt/osdos/lib/osdos/tadrecomp_libretro.so
 if [ ! -s "${ROOTFS_DIR}${CORE}" ]; then
 	echo "files/osdos.tar.gz has no ${CORE#/opt/osdos/}: TAD reComp's core comes with the app" >&2

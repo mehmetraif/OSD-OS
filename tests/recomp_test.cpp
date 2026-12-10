@@ -664,9 +664,12 @@ private slots:
         QCOMPARE(recomp::systemOf(QStringLiteral("macos"), QStringLiteral("x86_64")), QStringLiteral("macos"));
         QCOMPARE(recomp::systemOf(QStringLiteral("windows"), QStringLiteral("arm64")), QString());
         QCOMPARE(recomp::systemOf(QStringLiteral("linux"), QStringLiteral("arm")), QString());
-        QCOMPARE(recomp::systemOf(QStringLiteral("freebsd"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::systemOf(QStringLiteral("freebsd"), QStringLiteral("x86_64")), QStringLiteral("freebsd-amd64"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("x86_64")), QStringLiteral("openbsd-amd64"));
         QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("arm64")), QString());
+        // No BSD archive pinned for CPS-2 Recomp: its package's own build.
         QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("freebsd"), QStringLiteral("x86_64")).contains(QStringLiteral("BSD")));
+        QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("openbsd"), QStringLiteral("arm64")).contains(QStringLiteral("OpenBSD")));
         QCOMPARE(recomp::unavailableReason(cps2(), QStringLiteral("linux"), QStringLiteral("arm64")), QString());
         // A release without one system's archive, engines.env pinning no
         // SHA-256 for it: not offered there, and never downloaded unchecked.
@@ -690,6 +693,8 @@ private slots:
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")), QStringLiteral("CPS2Recomp-linux-x86_64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("windows-x64")), QStringLiteral("CPS2Recomp-windows-x64.zip"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("macos")), QStringLiteral("CPS2Recomp-macOS.zip"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("freebsd-amd64")), QStringLiteral("CPS2Recomp-freebsd-amd64.tar.gz"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("openbsd-amd64")), QStringLiteral("CPS2Recomp-openbsd-amd64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QString()), QString());
         QCOMPARE(recomp::archiveUrl(cps2(), QStringLiteral("linux-arm64")).toString(),
                  QStringLiteral("https://github.com/tmcleroy/cps2recomp/releases/download/v%1/CPS2Recomp-linux-arm64.tar.gz")
@@ -2513,8 +2518,22 @@ private slots:
                                 "TADreComp-windows-x64.zip")
                      .arg(project.version));
         QCOMPARE(recomp::unavailableReason(project, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
-        QCOMPARE(recomp::unavailableReason(project, QStringLiteral("macos"), QStringLiteral("arm64")),
-                 QStringLiteral("TAD reComp Programs %1 has no release for this system").arg(project.version));
+        // A release for every system OSD/OS runs on, the BSDs too.
+        for (const auto &[os, arch] : { std::pair{ "macos", "arm64" }, std::pair{ "windows", "x86_64" },
+                                        std::pair{ "freebsd", "x86_64" }, std::pair{ "openbsd", "x86_64" } }) {
+            QCOMPARE(recomp::unavailableReason(project, QLatin1String(os), QLatin1String(arch)), QString());
+            QVERIFY2(ProgramInstaller::recomp(project, QStringLiteral("/data"),
+                                              recomp::systemOf(QLatin1String(os), QLatin1String(arch))).available, os);
+        }
+        QCOMPARE(recomp::archiveName(project, QStringLiteral("freebsd-amd64")), QStringLiteral("TADreComp-freebsd-amd64.tar.gz"));
+        for (const QString &system : { QStringLiteral("linux-arm64"), QStringLiteral("linux-x86_64"), QStringLiteral("windows-x64"),
+                                       QStringLiteral("macos"), QStringLiteral("freebsd-amd64"), QStringLiteral("openbsd-amd64") })
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(project, system)).hasMatch(),
+                     qPrintable(system));
+        QCOMPARE(recomp::archiveProgram(project, QStringLiteral("macos")),
+                 QStringLiteral("TAD reComp.app/Contents/MacOS/tadrecomp"));
+        QCOMPARE(recomp::programPath(project, QStringLiteral("/d"), QStringLiteral("openbsd-amd64"), QStringLiteral("toki")),
+                 QStringLiteral("/d/toki"));
 
         Setup setup(true);
         const QJsonObject brawl{
@@ -2531,6 +2550,8 @@ private slots:
                                              { "leftOut", QJsonObject{} } })
                       .toJson());
         writeSetZip(setup.games + QStringLiteral("/bloodbro.zip"), { "bb.u021", "bb.u022", "bb.u061", "bb.u1016", "bb.u095" });
+        // A mod of it, which the core alone plays.
+        writeSetZip(setup.games + QStringLiteral("/bloodbro-hack.zip"), { "bb.u021", "bb.u022", "bb.u061", "bb.u1016", "bb.u095" });
         // RetroArch and TAD reComp's core, as a package brings them.
         writeFile(setup.data.path() + QStringLiteral("/bin/retroarch"), "#!/bin/sh\nexit 0\n");
         QFile::setPermissions(setup.data.path() + QStringLiteral("/bin/retroarch"),
@@ -2583,6 +2604,20 @@ private slots:
                  QStringList({ "Auto (TAD reComp Programs) *", "MAME", "TAD reComp", "TAD reComp Programs" }));
         QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), true), QStringLiteral("tadrecomp"));
         QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), false), QStringLiteral("tadrecomp"));
+        // Both lists: the game, and the mod of it, which plays in the core.
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro-hack")), QStringLiteral("tadrecomp"));
+        const auto sorted = [](QStringList list) {
+            list.sort();
+            return list;
+        };
+        QCOMPARE(sorted(ids(arcade.filterGames(tad, 0, 10), "set")), QStringList({ "bloodbro", "bloodbro-hack" }));
+        QCOMPARE(sorted(ids(arcade.filterGames(QStringLiteral("tadrecomp"), 0, 10), "set")),
+                 QStringList({ "bloodbro", "bloodbro-hack" }));
+        QStringList listIds = ids(arcade.filters());
+        QVERIFY(listIds.indexOf(QStringLiteral("tadrecomp")) >= 0);
+        QVERIFY(listIds.indexOf(QStringLiteral("tadrecomp")) < listIds.indexOf(tad));
+        QCOMPARE(sorted(ids(arcade.requestEntries(tad).toList(), "game")), QStringList({ "bloodbro", "bloodbro-hack" }));
+        QVERIFY(ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(QStringLiteral("tadrecomp")));
         QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
         arcade.machineCapabilities();
         QVERIFY(options.value(0).value(1).toStringList().contains(QStringLiteral("recomp_tadprograms")));
@@ -2901,10 +2936,10 @@ private slots:
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
         // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
         // 2.4.0's 28, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
-        // 0.9.0-beta.1's 4000 + 2, as their services count them.
+        // 0.10.4-beta.1's 4000 + 3, as their services count them.
         QCOMPARE(cps2.onlineProtocol, 28);
         QCOMPARE(sf3.onlineProtocol, 3008);
-        QCOMPARE(cave.onlineProtocol, 4002);
+        QCOMPARE(cave.onlineProtocol, 4003);
         for (const recomp::Project &p : { cps2, sf3, cave }) {
             QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
             QVERIFY2(recompnet::playsOnLan(p), qPrintable(p.id));
@@ -4105,6 +4140,17 @@ private slots:
             QCOMPARE(info.value(QStringLiteral("offered")).toBool(), false);
             QCOMPARE(info.value(QStringLiteral("canDownload")).toBool(), false);
             QVERIFY(info.value(QStringLiteral("why")).toString().contains(QStringLiteral("BSD")));
+            // TAD reComp Programs' release has their archives.
+            writeFile(data.path() + QStringLiteral("/modules/arcade/tadrecomp-sets.json"),
+                      QJsonDocument(QJsonObject{ { "version", projectOf(QStringLiteral("tadprograms")).version },
+                                                 { "games", QJsonArray{} } })
+                          .toJson());
+            QVERIFY2(capabilities().contains(QStringLiteral("recomp_tadprograms")), os);
+            const QVariantMap tadInfo = arcade.recompInfo(QStringLiteral("tadprograms"));
+            QVERIFY2(tadInfo.value(QStringLiteral("canDownload")).toBool(), os);
+            QCOMPARE(tadInfo.value(QStringLiteral("archive")).toString(),
+                     QStringLiteral("TADreComp-%1-amd64.tar.gz").arg(QLatin1String(os)));
+            QFile::remove(data.path() + QStringLiteral("/modules/arcade/tadrecomp-sets.json"));
         }
         // Nothing downloads there.
         arcade.downloadRecomp(kCps2);
