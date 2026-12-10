@@ -22,7 +22,7 @@ OSD/OS writes one line per event. Where the lines go depends on how it was start
 | `osdos.log`, `system.log` | OSD/OS's journal since the Pi started, and the whole journal |
 | `app-this-run.log`, `app-previous-run.log` | OSD/OS's own log files, of this run and the run before |
 | `stall-report.txt`, `crash-report.txt` | The reports, when there is one |
-| `retroarch-last.log` | RetroArch's log of the last FinalBurn Neo game |
+| `retroarch-last.log` | RetroArch's log of the last FinalBurn Neo or TAD reComp game |
 
 - Tokens in addresses and in headers (`X-Plex-Token: …`, `Token="…"`, an API key) are blanked, as in OSD/OS's own log, and so is the sign-in in an address: `https://user:password@host/…` reads `https://HIDDEN@host/…`, and `?username=…&password=…` reads `?username=HIDDEN&password=HIDDEN`, the host and the rest kept. mpv's own log is left out. The newest ten folders are kept.
 - After a problem: Quit → Save Logs, then Power Off, and put the card in a computer.
@@ -289,7 +289,7 @@ A game that stutters on a Raspberry Pi: after each game the log has a line of wh
 
 A USB stick or pad that drops out, repeats or stops answering on the OSD/OS image, though it works on a computer: the image polls USB joysticks every millisecond (`usbhid.jspoll=1` in `cmdline.txt`), which a rare device doesn't take. Take ` usbhid.jspoll=1` out of `cmdline.txt` on the boot partition (**bootfs**, from any computer, keeping the rest on its one line) and restart the Pi.
 
-The module's and MAME's lines: `journalctl -u osdos -b | grep -E 'Arcade|Scripts|DisplayHandoff'`. RetroArch's log of the last FinalBurn Neo game is `~/.local/share/OSD-OS/arcade/retroarch/last.log`. More in [Arcade → Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#troubleshooting).
+The module's and MAME's lines: `journalctl -u osdos -b | grep -E 'Arcade|Scripts|DisplayHandoff'`. RetroArch's log of the last FinalBurn Neo or TAD reComp game is `~/.local/share/OSD-OS/arcade/retroarch/last.log`. More in [Arcade → Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#troubleshooting).
 
 ## High Scores
 
