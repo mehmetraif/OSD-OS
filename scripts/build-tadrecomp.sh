@@ -27,7 +27,7 @@
 #
 # Nothing of TAD reComp's source is changed. The core names itself
 # TAD reComp, and its version is the project's with the commit after it
-# ("0.0.1 (9a6b5f6)"), set from outside the source: CMake includes a file of
+# ("0.0.2 (788e529)"), set from outside the source: CMake includes a file of
 # the build's own right after the project's project() call
 # (CMAKE_PROJECT_TADreComp_INCLUDE), which adds the commit to
 # PROJECT_VERSION. RetroArch's netplay matches machines by their core's name

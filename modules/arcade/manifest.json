@@ -380,7 +380,7 @@
       "label": "TAD reComp Programs",
       "type": "module_view",
       "params": { "recomp": "tadprograms" },
-      "requires_capability": { "name": "recomp_tadprograms", "slot": "machineCapabilities", "reason": "Only on Linux and Windows, which TAD reComp has releases for" },
+      "requires_capability": { "name": "recomp_tadprograms", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, and FreeBSD and OpenBSD on x86-64, which TAD reComp has releases for" },
       "description": "A recomp engine as CPS-2 Recomp is, TAD reComp's native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, which play the sets they know once they are downloaded, in place of TAD reComp's core in RetroArch: whether they are installed, their download from the project's releases, and their removal. Games over the network still play in the core"
     },
     {

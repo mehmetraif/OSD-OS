@@ -71,7 +71,7 @@ runs:
     # Loaded as RetroArch loads it, on its own: a DLL that needs one of
     # MinGW's beside it doesn't load. Its name and version are what RetroArch
     # matches the machines' cores by: the version is the project's with the
-    # commit after it, "0.0.1 (9a6b5f6)".
+    # commit after it, "0.0.2 (788e529)".
     - name: Check TAD reComp's core
       shell: bash
       run: |

@@ -155,7 +155,7 @@ FocusScope {
                        + " or later • Built in: ymfm (BSD), its notice in assets/licenses/ymfm.txt • Its programs,"
                        + " a program per game with the tadedit graphics editor, are not shipped with OSD/OS:"
                        + " Settings → Arcade → TAD reComp Programs downloads the project's release, the version OSD/OS"
-                       + " pins, on Linux and Windows when you ask • They carry their notices (NOTICE beside them):"
+                       + " pins, on every system when you ask • They carry their notices (NOTICE beside them):"
                        + " ymfm, SDL 3, and Dear ImGui and Droid Sans in tadedit • {select} The license's text" },
         { key: "cps2recomp", label: "CPS-2 Recomp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",

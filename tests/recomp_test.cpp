@@ -664,9 +664,12 @@ private slots:
         QCOMPARE(recomp::systemOf(QStringLiteral("macos"), QStringLiteral("x86_64")), QStringLiteral("macos"));
         QCOMPARE(recomp::systemOf(QStringLiteral("windows"), QStringLiteral("arm64")), QString());
         QCOMPARE(recomp::systemOf(QStringLiteral("linux"), QStringLiteral("arm")), QString());
-        QCOMPARE(recomp::systemOf(QStringLiteral("freebsd"), QStringLiteral("x86_64")), QString());
+        QCOMPARE(recomp::systemOf(QStringLiteral("freebsd"), QStringLiteral("x86_64")), QStringLiteral("freebsd-amd64"));
+        QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("x86_64")), QStringLiteral("openbsd-amd64"));
         QCOMPARE(recomp::systemOf(QStringLiteral("openbsd"), QStringLiteral("arm64")), QString());
+        // No BSD archive pinned for CPS-2 Recomp: its package's own build.
         QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("freebsd"), QStringLiteral("x86_64")).contains(QStringLiteral("BSD")));
+        QVERIFY(recomp::unavailableReason(cps2(), QStringLiteral("openbsd"), QStringLiteral("arm64")).contains(QStringLiteral("OpenBSD")));
         QCOMPARE(recomp::unavailableReason(cps2(), QStringLiteral("linux"), QStringLiteral("arm64")), QString());
         // A release without one system's archive, engines.env pinning no
         // SHA-256 for it: not offered there, and never downloaded unchecked.
@@ -690,6 +693,8 @@ private slots:
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")), QStringLiteral("CPS2Recomp-linux-x86_64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("windows-x64")), QStringLiteral("CPS2Recomp-windows-x64.zip"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("macos")), QStringLiteral("CPS2Recomp-macOS.zip"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("freebsd-amd64")), QStringLiteral("CPS2Recomp-freebsd-amd64.tar.gz"));
+        QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("openbsd-amd64")), QStringLiteral("CPS2Recomp-openbsd-amd64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QString()), QString());
         QCOMPARE(recomp::archiveUrl(cps2(), QStringLiteral("linux-arm64")).toString(),
                  QStringLiteral("https://github.com/tmcleroy/cps2recomp/releases/download/v%1/CPS2Recomp-linux-arm64.tar.gz")
@@ -2513,8 +2518,22 @@ private slots:
                                 "TADreComp-windows-x64.zip")
                      .arg(project.version));
         QCOMPARE(recomp::unavailableReason(project, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
-        QCOMPARE(recomp::unavailableReason(project, QStringLiteral("macos"), QStringLiteral("arm64")),
-                 QStringLiteral("TAD reComp Programs %1 has no release for this system").arg(project.version));
+        // A release for every system OSD/OS runs on, the BSDs too.
+        for (const auto &[os, arch] : { std::pair{ "macos", "arm64" }, std::pair{ "windows", "x86_64" },
+                                        std::pair{ "freebsd", "x86_64" }, std::pair{ "openbsd", "x86_64" } }) {
+            QCOMPARE(recomp::unavailableReason(project, QLatin1String(os), QLatin1String(arch)), QString());
+            QVERIFY2(ProgramInstaller::recomp(project, QStringLiteral("/data"),
+                                              recomp::systemOf(QLatin1String(os), QLatin1String(arch))).available, os);
+        }
+        QCOMPARE(recomp::archiveName(project, QStringLiteral("freebsd-amd64")), QStringLiteral("TADreComp-freebsd-amd64.tar.gz"));
+        for (const QString &system : { QStringLiteral("linux-arm64"), QStringLiteral("linux-x86_64"), QStringLiteral("windows-x64"),
+                                       QStringLiteral("macos"), QStringLiteral("freebsd-amd64"), QStringLiteral("openbsd-amd64") })
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(project, system)).hasMatch(),
+                     qPrintable(system));
+        QCOMPARE(recomp::archiveProgram(project, QStringLiteral("macos")),
+                 QStringLiteral("TAD reComp.app/Contents/MacOS/tadrecomp"));
+        QCOMPARE(recomp::programPath(project, QStringLiteral("/d"), QStringLiteral("openbsd-amd64"), QStringLiteral("toki")),
+                 QStringLiteral("/d/toki"));
 
         Setup setup(true);
         const QJsonObject brawl{
@@ -4105,6 +4124,17 @@ private slots:
             QCOMPARE(info.value(QStringLiteral("offered")).toBool(), false);
             QCOMPARE(info.value(QStringLiteral("canDownload")).toBool(), false);
             QVERIFY(info.value(QStringLiteral("why")).toString().contains(QStringLiteral("BSD")));
+            // TAD reComp Programs' release has their archives.
+            writeFile(data.path() + QStringLiteral("/modules/arcade/tadrecomp-sets.json"),
+                      QJsonDocument(QJsonObject{ { "version", projectOf(QStringLiteral("tadprograms")).version },
+                                                 { "games", QJsonArray{} } })
+                          .toJson());
+            QVERIFY2(capabilities().contains(QStringLiteral("recomp_tadprograms")), os);
+            const QVariantMap tadInfo = arcade.recompInfo(QStringLiteral("tadprograms"));
+            QVERIFY2(tadInfo.value(QStringLiteral("canDownload")).toBool(), os);
+            QCOMPARE(tadInfo.value(QStringLiteral("archive")).toString(),
+                     QStringLiteral("TADreComp-%1-amd64.tar.gz").arg(QLatin1String(os)));
+            QFile::remove(data.path() + QStringLiteral("/modules/arcade/tadrecomp-sets.json"));
         }
         // Nothing downloads there.
         arcade.downloadRecomp(kCps2);
