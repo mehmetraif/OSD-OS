@@ -1950,7 +1950,7 @@ QStringList ArcadeBackend::filterSets(const QString &filter) const {
     if (filter == QLatin1String("search"))
         return searchRows();
     if (filter == QLatin1String("achievements") || filter == QLatin1String("netplay")
-        || filter == QLatin1String("vertical") || recompOf(filter))
+        || filter == QLatin1String("vertical") || isEngineList(filter) || recompOf(filter))
         return madeSets(filter);
     const Index &games = index();
     if (filter == QLatin1String("all"))
@@ -2016,14 +2016,12 @@ QVariantList ArcadeBackend::filters() {
         if (const qsizetype count = filterSets(QLatin1String(id)).size(); count > 0)
             list << filter(QLatin1String(id), QLatin1String(name), count);
     }
-    // Each recomp engine's games, with it installed and a game on it,
-    // named for its project.
-    for (const auto &engine : m_recomps) {
-        const QString &id = engine->project.id;
-        if (!recompInstalled(id) || !menuShows(id))
+    // TAD reComp's games and each recomp engine's, with a game on them.
+    for (const auto &[id, name] : engineLists()) {
+        if (!menuShows(id))
             continue;
         if (const qsizetype count = filterSets(id).size(); count > 0)
-            list << filter(id, engine->project.name, count);
+            list << filter(id, name, count);
     }
     if (scanning())
         return list;
@@ -2519,10 +2517,10 @@ void ArcadeBackend::startFilterOptions() {
                     options << option(QLatin1String(id), QLatin1String(label));
             }
         }
-        // Each recomp engine's games, with it installed.
-        for (const auto &engine : m_recomps) {
-            if (recompInstalled(engine->project.id) && menuShows(engine->project.id))
-                options << option(engine->project.id, engine->project.name);
+        // TAD reComp's games and each recomp engine's.
+        for (const auto &[id, name] : engineLists()) {
+            if (menuShows(id))
+                options << option(id, name);
         }
         const QVariantList places = placeFilters();
         for (const QVariant &v : places) {
@@ -2547,11 +2545,9 @@ void ArcadeBackend::menuFilterOptions() {
         QVariantList options{ heading(QStringLiteral("Lists")) };
         for (const auto &[id, label] : kLists)
             options << choice(QLatin1String(id), QLatin1String(label));
-        // Each recomp engine's games, with it installed.
-        for (const auto &engine : m_recomps) {
-            if (recompInstalled(engine->project.id))
-                options << choice(engine->project.id, engine->project.name);
-        }
+        // TAD reComp's games and each recomp engine's.
+        for (const auto &[id, name] : engineLists())
+            options << choice(id, name);
         options << choice(QLatin1String(kUnknown.first), QLatin1String(kUnknown.second));
         for (const auto &[kind, label] : kKinds) {
             const QString k = QLatin1String(kind);
@@ -2735,11 +2731,11 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
                                 { QStringLiteral("isFolder"), false },
                                 { QStringLiteral("kind"), QStringLiteral("search") } }
                 << folder(QStringLiteral("All Games"), QStringLiteral("all"));
-            // Each recomp engine's games, with it installed and a game it
-            // plays.
-            for (const auto &engine : m_recomps) {
-                if (!madeSets(engine->project.id).isEmpty())
-                    top << folder(engine->project.name, engine->project.id);
+            // TAD reComp's games and each recomp engine's, with a game on
+            // them.
+            for (const auto &[id, name] : engineLists()) {
+                if (!madeSets(id).isEmpty())
+                    top << folder(name, id);
             }
             // Only with what MAME said of them.
             for (const auto &[kind, name] : { std::pair{ "players", "Players" }, std::pair{ "years", "Years" },
@@ -2754,7 +2750,7 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
     }
     if (path == QLatin1String("all"))
         return gameEntries(games.games);
-    if (recompOf(path))
+    if (isEngineList(path) || recompOf(path))
         return gameEntries(madeSets(path));
     // Found as the Arcade screen's Search finds them; nothing for no words.
     if (path.startsWith(QLatin1String("search/"))) {
@@ -3349,6 +3345,21 @@ QString ArcadeBackend::emulatorFor(const QString &set, const QString &chosen, bo
     return QStringLiteral("mame");
 }
 
+QList<std::pair<QString, QString>> ArcadeBackend::engineLists() const {
+    QList<std::pair<QString, QString>> lists;
+    if (tadReady())
+        lists.append({ QStringLiteral("tadrecomp"), QStringLiteral("TAD reComp") });
+    for (const auto &engine : m_recomps) {
+        if (recompInstalled(engine->project.id))
+            lists.append({ engine->project.id, engine->project.name });
+    }
+    return lists;
+}
+
+bool ArcadeBackend::isEngineList(const QString &id) const {
+    return (id == QLatin1String("tadrecomp") && tadReady()) || (recompOf(id) && recompInstalled(id));
+}
+
 QStringList ArcadeBackend::madeSets(const QString &filter) const {
     if (const auto made = m_madeSets.constFind(filter); made != m_madeSets.constEnd())
         return *made;
@@ -3377,12 +3388,24 @@ QStringList ArcadeBackend::madeSets(const QString &filter) const {
             if (canHost(set))
                 sets << set;
         }
+    } else if (filter == QLatin1String("tadrecomp")) {
+        // TAD reComp's: the games its core plays, their zips and the mods
+        // made of them, whichever engine Auto or the game's choice plays
+        // them in.
+        for (const QString &set : index().games) {
+            if (tadHas(set))
+                sets << set;
+        }
     } else if (recompOf(filter)) {
         // A recomp engine's: the games it plays, their sets' check passed,
-        // whichever engine Auto or the game's choice plays them in.
+        // whichever engine Auto or the game's choice plays them in, and the
+        // TAD reComp mods of its games (TAD reComp Programs'), which play in
+        // the core.
         if (recompInstalled(filter)) {
+            const recomp::Catalog &catalog = recompCatalog(filter);
+            const bool mods = tadReady();
             for (const QString &set : index().games) {
-                if (recompPlays(filter, set))
+                if (recompPlays(filter, set) || (mods && tadHas(set) && isTadMod(set) && catalog.gameOf(libretro::tadModOf(set))))
                     sets << set;
             }
         }

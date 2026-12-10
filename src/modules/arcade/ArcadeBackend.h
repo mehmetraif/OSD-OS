@@ -1124,9 +1124,16 @@ private:
     // A filter's made from what each game is now: RetroAchievements', the
     // games, by name, that achievements or a leaderboard's scores can be had
     // in, Playable Online's, those that can be played online, and Vertical
-    // Games', those whose screen stood upright; kept until the filters may
-    // hold other games.
+    // Games', those whose screen stood upright; an engine's list's
+    // (engineLists()); kept until the filters may hold other games.
     QStringList madeSets(const QString &filter) const;
+    // The engines' own lists among the filters and the tree's folders, by
+    // id and name: TAD reComp's ("tadrecomp") while its core is ready, the
+    // games it plays with its mods, then each recomp engine's installed,
+    // the games it plays (TAD reComp Programs' with the mods of its games,
+    // which play in the core).
+    QList<std::pair<QString, QString>> engineLists() const;
+    bool isEngineList(const QString &id) const;
     // Why a set is under Not Recognized, and what to do.
     QString unknownDetail(const QString &set) const;
     // ArcadePictures::Catalog: a set in the folder that isn't under Not

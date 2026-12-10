@@ -2550,6 +2550,8 @@ private slots:
                                              { "leftOut", QJsonObject{} } })
                       .toJson());
         writeSetZip(setup.games + QStringLiteral("/bloodbro.zip"), { "bb.u021", "bb.u022", "bb.u061", "bb.u1016", "bb.u095" });
+        // A mod of it, which the core alone plays.
+        writeSetZip(setup.games + QStringLiteral("/bloodbro-hack.zip"), { "bb.u021", "bb.u022", "bb.u061", "bb.u1016", "bb.u095" });
         // RetroArch and TAD reComp's core, as a package brings them.
         writeFile(setup.data.path() + QStringLiteral("/bin/retroarch"), "#!/bin/sh\nexit 0\n");
         QFile::setPermissions(setup.data.path() + QStringLiteral("/bin/retroarch"),
@@ -2602,6 +2604,20 @@ private slots:
                  QStringList({ "Auto (TAD reComp Programs) *", "MAME", "TAD reComp", "TAD reComp Programs" }));
         QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), true), QStringLiteral("tadrecomp"));
         QCOMPARE(arcade.netEngine(QStringLiteral("bloodbro"), false), QStringLiteral("tadrecomp"));
+        // Both lists: the game, and the mod of it, which plays in the core.
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro-hack")), QStringLiteral("tadrecomp"));
+        const auto sorted = [](QStringList list) {
+            list.sort();
+            return list;
+        };
+        QCOMPARE(sorted(ids(arcade.filterGames(tad, 0, 10), "set")), QStringList({ "bloodbro", "bloodbro-hack" }));
+        QCOMPARE(sorted(ids(arcade.filterGames(QStringLiteral("tadrecomp"), 0, 10), "set")),
+                 QStringList({ "bloodbro", "bloodbro-hack" }));
+        QStringList listIds = ids(arcade.filters());
+        QVERIFY(listIds.indexOf(QStringLiteral("tadrecomp")) >= 0);
+        QVERIFY(listIds.indexOf(QStringLiteral("tadrecomp")) < listIds.indexOf(tad));
+        QCOMPARE(sorted(ids(arcade.requestEntries(tad).toList(), "game")), QStringList({ "bloodbro", "bloodbro-hack" }));
+        QVERIFY(ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(QStringLiteral("tadrecomp")));
         QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
         arcade.machineCapabilities();
         QVERIFY(options.value(0).value(1).toStringList().contains(QStringLiteral("recomp_tadprograms")));

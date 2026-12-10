@@ -4248,6 +4248,10 @@ private slots:
         QVERIFY2(all.contains(QStringLiteral("Blood Bros. [dB_Multi6-v0.1]")), qPrintable(all.join(QLatin1Char(','))));
         QVERIFY(all.contains(QStringLiteral("Toki [test]")));
         QVERIFY(!names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("Not Recognized")));
+        // No list of its own without the core.
+        QVERIFY(!names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("TAD reComp")));
+        for (const QVariant &f : arcade.filters())
+            QVERIFY(f.toMap().value(QStringLiteral("id")) != QLatin1String("tadrecomp"));
         QVariantList end = played(arcade, mod);
         QCOMPARE(end.value(1).toString(), QStringLiteral("not started"));
         QCOMPARE(end.value(2).toString(),
@@ -4267,6 +4271,27 @@ private slots:
                  QStringList({ QStringLiteral("Auto (TAD reComp) *"), QStringLiteral("TAD reComp") }));
         QCOMPARE(labels(arcade.engineChoices(QStringLiteral("cabal"))),
                  QStringList({ QStringLiteral("Auto (MAME) *"), QStringLiteral("MAME (Not Installed)") }));
+        // Its list, a filter and the tree's folder: the zips it plays and
+        // the mods made of them, never a folder.
+        QStringList tadSets;
+        for (const QVariant &row : arcade.filterGames(QStringLiteral("tadrecomp"), 0, 20))
+            tadSets << row.toMap().value(QStringLiteral("set")).toString();
+        tadSets.sort();
+        QCOMPARE(tadSets, QStringList({ QStringLiteral("bloodbro"), mod, QStringLiteral("exzisus"), QStringLiteral("toki-test") }));
+        bool listed = false;
+        for (const QVariant &f : arcade.filters()) {
+            if (f.toMap().value(QStringLiteral("id")) == QLatin1String("tadrecomp")) {
+                QCOMPARE(f.toMap().value(QStringLiteral("name")).toString(), QStringLiteral("TAD reComp"));
+                QCOMPARE(f.toMap().value(QStringLiteral("count")).toInt(), 4);
+                listed = true;
+            }
+        }
+        QVERIFY(listed);
+        QVERIFY(names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("TAD reComp")));
+        const QStringList tadNames = names(arcade.requestEntries(QStringLiteral("tadrecomp")));
+        QVERIFY2(tadNames.contains(QStringLiteral("Blood Bros. [dB_Multi6-v0.1]")), qPrintable(tadNames.join(QLatin1Char(','))));
+        QVERIFY(tadNames.contains(QStringLiteral("Toki [test]")));
+        QCOMPARE(tadNames.size(), 4);
         // The mod by its game's name and its own, with its program's six
         // players; one without it, with its game's two.
         QVariantMap details = arcade.gameDetails(mod);
