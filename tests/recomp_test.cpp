@@ -2936,10 +2936,10 @@ private slots:
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
         // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
         // 2.4.0's 28, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
-        // 0.9.0-beta.1's 4000 + 2, as their services count them.
+        // 0.10.4-beta.1's 4000 + 3, as their services count them.
         QCOMPARE(cps2.onlineProtocol, 28);
         QCOMPARE(sf3.onlineProtocol, 3008);
-        QCOMPARE(cave.onlineProtocol, 4002);
+        QCOMPARE(cave.onlineProtocol, 4003);
         for (const recomp::Project &p : { cps2, sf3, cave }) {
             QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
             QVERIFY2(recompnet::playsOnLan(p), qPrintable(p.id));
