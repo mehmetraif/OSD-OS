@@ -118,7 +118,8 @@ h1, h2, h3 { font-family: var(--deck); font-weight: 400; letter-spacing: 0; marg
     background: var(--ink);
     color: var(--bg);
     font-family: var(--deck);
-    z-index: 10;
+    /* Over the bar on top (z-index 20), which it lies on as it shows. */
+    z-index: 30;
 }
 .skip:focus { top: 12px; }
 
@@ -925,10 +926,15 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .feature-list { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 1050px) {
-    :root { --gutter: 24px; }
+/* The bar's sections in smaller letters, closer together, where at the
+   deck's 14 px they would go to a second row (below 1120 px). */
+@media (max-width: 1140px) {
     .header nav { font-size: 13px; gap: 4px 6px; }
     .header nav a { padding-inline: 8px; }
+}
+
+@media (max-width: 1050px) {
+    :root { --gutter: 24px; }
     .hero { gap: 25px; padding-top: 48px; }
     .hero-photo { min-height: 410px; }
     h1 { font-size: clamp(40px, 5.3vw, 60px); }
@@ -950,14 +956,18 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .color-bars { width: 110px; height: 80px; }
 }
 
-/* The opening in one column, the photo under the words, where two columns
-   would leave the terminal's tabs too little room for one row. */
-@media (max-width: 960px) {
-    /* The bar in two rows, the sections under the name: it goes up with the
-       page there, where staying would take too much of the screen. */
+/* The bar in two rows, the sections under the name, where even in smaller
+   letters they don't fit beside it (below 972 px): it goes up with the page
+   there, where staying would take too much of the screen. */
+@media (max-width: 990px) {
     html { scroll-padding-top: 20px; }
     .header { position: static; padding-block: 12px; gap: 10px 16px; }
     .header nav { order: 3; flex-basis: 100%; margin-inline: -8px; }
+}
+
+/* The opening in one column, the photo under the words, where two columns
+   would leave the terminal's tabs too little room for one row. */
+@media (max-width: 960px) {
     .hero { grid-template-columns: 1fr; }
     /* The photo's frame as wide as the column and as tall as the picture in
        it, the picture in the flow at a ratio of 1.2: no minimum height, and

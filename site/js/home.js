@@ -140,7 +140,11 @@ document.addEventListener("osdos:live", event => {
     if (screen.kind !== "themes")
         return;
     liveThemes = screen;
+    // A recording put away, and its still kept hidden: the live screen is in
+    // their place (js/live.mjs's mount()), where stopVideo() would put the
+    // still back beside it (a theme chosen before the screen came).
     stopVideo(image);
+    image.hidden = true;
     image.dataset.wanted = "";
     document.querySelector("#theme-source").textContent = "LIVE, AS OSD/OS DRAWS IT";
     // The next theme in turn: its button marked.
