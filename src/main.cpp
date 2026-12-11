@@ -702,13 +702,25 @@ int main(int argc, char *argv[]) {
     // FullScreen after setScreen makes QtWayland send
     // xdg_toplevel.set_fullscreen(output) for the target.  On xcb the geometry
     // move plus the fullscreen re-request lands it the same way.
+    // Under Settings → Screen → Window Mode (Main.qml's windowed, set as the
+    // window was made) the window only goes onto the display, in the middle
+    // of its free area, as Main.qml places it the first time: made full
+    // screen, F11 would keep the display's size as the window's.
     if (displayIndex > 0 && targetScreen
         && (QGuiApplication::platformName() == QLatin1String("xcb")
             || QGuiApplication::platformName() == QLatin1String("wayland"))) {
         if (QWindow *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
             win->setScreen(targetScreen);
-            win->setGeometry(screenGeo);
-            win->setVisibility(QWindow::FullScreen);
+            if (win->property("windowed").toBool()) {
+                const QRect free = targetScreen->availableGeometry();
+                win->setPosition(free.x() + (free.width() - win->width()) / 2,
+                                 free.y() + (free.height() - win->height()) / 2);
+                win->setProperty("windowX", win->x());
+                win->setProperty("windowY", win->y());
+            } else {
+                win->setGeometry(screenGeo);
+                win->setVisibility(QWindow::FullScreen);
+            }
         }
     }
 #endif
