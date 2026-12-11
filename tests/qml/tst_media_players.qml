@@ -1473,8 +1473,9 @@ StandInRoot {
                 return
             }
 
-            // Past the foot: the rows glide there, at the ListView's pace.
-            compare(view.highlightMoveVelocity, 400)
+            // Past the foot: the rows glide there, at the ListView's pace
+            // (400 pixels a second at 480 lines, as many rows at any other).
+            compare(view.highlightMoveVelocity, 400 * root.sh / 480)
             keyClick(Qt.Key_Down)
             compare(list.currentIndex, shown)
             var below = rows.originY + (shown + 1) * rowHeight - rows.height

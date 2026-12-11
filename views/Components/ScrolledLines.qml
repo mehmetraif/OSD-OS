@@ -66,7 +66,9 @@ Item {
             target: lines
             property: "y"
             to: scrolled.scrollBy
-            duration: Math.abs(to) * 120
+            // 120 ms a pixel at 480 lines: as many lines a second on any
+            // screen.
+            duration: Math.abs(to) * 120 * 480 / root.sh
         }
         PauseAnimation { duration: 4000 }
         PropertyAction { target: lines; property: "y"; value: 0 }

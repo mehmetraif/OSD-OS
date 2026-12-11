@@ -91,7 +91,9 @@ Item {
             target: letters
             property: "x"
             to: scrolled.scrollBy
-            duration: Math.abs(to) * 20
+            // 20 ms a pixel at 480 lines: as many letters a second on any
+            // screen.
+            duration: Math.abs(to) * 20 * 480 / root.sh
         }
         PauseAnimation { duration: 2000 }
         PropertyAction { target: letters; property: "x"; value: 0 }
