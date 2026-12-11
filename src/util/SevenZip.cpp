@@ -169,7 +169,13 @@ struct Archive {
         SzArEx_Init(&db);
         dbInit = true;
         const SRes res = SzArEx_Open(&db, &look.vt, &alloc, &allocTemp);
-        return res == SZ_OK ? QString() : describe(res);
+        if (res != SZ_OK)
+            return describe(res);
+        // Files without a table of names: the SDK would read their names
+        // from nowhere (nameOf()).
+        if (db.NumFiles > 0 && !db.FileNameOffsets)
+            return describe(SZ_ERROR_ARCHIVE);
+        return QString();
     }
 
     ~Archive() {

@@ -3,9 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#ifdef OSDOS_MINIZIP
-#include <minizip/unzip.h>
-#endif
+#include <limits>
 
 namespace zipfiles {
 
@@ -76,9 +74,13 @@ bool currentInfo(unzFile zip, Info *info) {
     char name[4096];
     if (unzGetCurrentFileInfo64(zip, &raw, name, sizeof name, nullptr, 0, nullptr, 0) != UNZ_OK)
         return false;
+    // A name longer than any path, or a size no file has: a damaged table.
+    if (raw.size_filename > sizeof name || raw.uncompressed_size > quint64(std::numeric_limits<qint64>::max()))
+        return false;
+    const QByteArray bytes(name, qsizetype(raw.size_filename));
     // Bit 11: the name in UTF-8; else (an older Windows zip's) taken as
     // Latin-1, which keeps ASCII names as they are.
-    info->name = (raw.flag & (1 << 11)) ? QString::fromUtf8(name) : QString::fromLatin1(name);
+    info->name = (raw.flag & (1 << 11)) ? QString::fromUtf8(bytes) : QString::fromLatin1(bytes);
     info->size = qint64(raw.uncompressed_size);
     info->crc = quint32(raw.crc);
     // Made on Unix (version made by's high byte 3): the mode in the top half
@@ -163,13 +165,21 @@ QString extract(const QString &archive, const QString &folder, qint64 mostTotalB
     // Its size as the table says first: nothing written for one too big.
     QString error;
     qint64 total = 0;
-    if (!each(archive, &error, [&total](unzFile, const Info &info) {
-            total += info.folder ? 0 : info.size;
+    bool tooBig = false;
+    const bool listed = each(archive, &error, [&](unzFile, const Info &info) {
+        if (info.folder)
             return true;
-        }))
-        return error;
-    if (total > mostTotalBytes)
+        if (info.size > mostTotalBytes - total) {
+            tooBig = true;
+            return false;
+        }
+        total += info.size;
+        return true;
+    });
+    if (tooBig)
         return QStringLiteral("The archive is bigger unpacked than it can be");
+    if (!listed)
+        return error;
     qint64 written = 0;
     QString why;
     QByteArray buffer(1 << 20, '\0');
@@ -222,7 +232,12 @@ QString extract(const QString &archive, const QString &folder, qint64 mostTotalB
             why = QStringLiteral("The archive is damaged: %1").arg(info.name);
             return false;
         }
+        // close() writes out what is left; error() says if that, or closing, failed.
         out.close();
+        if (out.error() != QFileDevice::NoError) {
+            why = QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
+            return false;
+        }
         if (info.mode & 0111)
             out.setPermissions(out.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeGroup | QFileDevice::ExeOther);
         return true;

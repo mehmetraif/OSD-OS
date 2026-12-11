@@ -1210,6 +1210,12 @@ private slots:
         QVERIFY(!error.isEmpty());
         writeFile(archive, "not an archive at all");
         QVERIFY(!targz::extract(archive, dir.path() + QStringLiteral("/none"), 1 << 20).isEmpty());
+        // A pax header whose second record says it is longer than anything:
+        // its records passed over, the file keeping its own name.
+        const QByteArray records = QByteArray("10 a=bcde\n") + "9223372036854775807 path=elsewhere\n";
+        writeFile(archive, gzip(header("PaxHeader", records.size(), 0644, 'x') + padded(records)
+                                + tar({ Item{ QStringLiteral("plain.txt"), "plain\n", 0644 } })));
+        QCOMPARE(targz::list(archive, &error), QStringList{ QStringLiteral("plain.txt") });
     }
 
     // A zip made on Unix (ZipFiles): its files with their CRC-32, an
@@ -1244,6 +1250,10 @@ private slots:
         QVERIFY(QDir().mkpath(named));
         writeFile(named + QStringLiteral("/b.zip"), zip(items, dir.path()));
         QCOMPARE(zipfiles::entries(named + QStringLiteral("/b.zip")).size(), 3);
+        // A name longer than any path: the table taken as damaged.
+        writeFile(archive, zip({ Item{ QString(5000, QLatin1Char('n')), "long\n", 0644 } }, dir.path()));
+        QVERIFY(zipfiles::entries(archive, &error).isEmpty());
+        QVERIFY(error.endsWith(QStringLiteral("is damaged")));
     }
 
     // Settings → Arcade → CPS-2 Recomp's download on each system, from a
