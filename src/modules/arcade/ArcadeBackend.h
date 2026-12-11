@@ -1486,6 +1486,15 @@ private:
     void raiseOwnDownloads();
     bool m_retroarchRaised = false;
     bool m_mameRaised = false;
+    // Each recomp engine downloaded before whose version is older than the
+    // one this OSD/OS pins (scripts/engines.env), as after an update that
+    // raised its pin, downloaded again at that version (downloadRecomp(),
+    // one at a time, the user's folder carried over), once a run, as the
+    // backend starts or, beside a game, once it ends; with the Arcade
+    // module on (else once it is turned on). Never one not installed, nor
+    // the programs a package brings, which rise with the package.
+    void raiseRecomps();
+    bool m_recompsRaised = false;
     // program's answer to arguments given to take as it ends, however it
     // does (it couldn't start, or was stopped after a while: timedOut), then
     // roomsChanged(); the process, till then.

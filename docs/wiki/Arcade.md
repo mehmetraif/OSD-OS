@@ -546,7 +546,7 @@ A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is 
 **Installing it**
 
 - On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
-- The row then reads **Download Again**, or **Update to** a version after an OSD/OS update pins a newer one. Its games' settings and saves, in `user/` in its folder, stay.
+- The row then reads **Download Again**. After an OSD/OS update that pins a newer version, OSD/OS downloads it in place of the one you have by itself as it starts (or once the game it starts with has ended), and the page shows its progress; should that fail (no connection), the row reads **Update to** that version, and OSD/OS tries again at its next start. The same goes for SF3comp, Spelunkomp and TAD reComp Programs, each that is installed. Its games' settings and saves, in `user/` in its folder, stay.
 - One engine downloads at a time: asked while SF3comp's or Spelunkomp's goes on, the row reads **Waiting** and its download starts once the other's has ended.
 - **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
 - On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
@@ -596,7 +596,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next.
 - Each player's Game Buttons reach it as they reach CPS-2 Recomp: Buttons 1 to 4, Coin and Start. Its training tools stay where its menu puts them (rewind on the left trigger, the practice point on the shoulders), so a layout with a button there (Fighting 6's Button 3 on the right shoulder) works that tool too while training mode has it on.
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
-- The version OSD/OS pins is one of its pre-releases (`0.8.0-beta.1`), and newer pre-releases are taken as releases would be.
+- The version OSD/OS pins is one of its pre-releases (`0.10.4-beta.1`), and newer pre-releases are taken as releases would be.
 
 ## TAD reComp
 
