@@ -357,8 +357,9 @@ Item {
         // What the answer under the cursor means, for an answer that says
         // ({ label, action, description }: Host LAN Game's advice), its
         // lines one under another. The room the longest of them takes is
-        // kept while any answer has one (each laid out unseen, `sizes`), so
-        // the answers stay where they are as the cursor moves.
+        // kept while any answer has one (each laid out unseen, `sizes`, and
+        // only those: a list of plain answers lays out none), so the answers
+        // stay where they are as the cursor moves.
         Item {
             readonly property var notes: Array.from(prompt.choices || []).map(function(c) {
                 return c !== null && typeof c === "object" && c.description ? String(c.description) : ""
@@ -372,7 +373,7 @@ Item {
                 visible: false
                 width: parent.width
                 Repeater {
-                    model: parent.parent.notes
+                    model: parent.parent.notes.filter(function(n) { return n !== "" })
                     Text {
                         required property string modelData
                         width: sizes.width
