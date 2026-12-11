@@ -538,8 +538,14 @@ void YouTubeBackend::spawnNextPlaylistFetch() {
             // failures on huge lists) — same "partial parses kept" stance as RSS.
             const bool ok = proc->exitStatus() == QProcess::NormalExit
                             && (proc->exitCode() == 0 || !videos.isEmpty());
-            if (ok)
+            if (ok) {
                 m_playlists.store(playlistId, title, videos);
+                // The playlist opened is answered as its own videos land, not
+                // once the slowest of the others has (as a channel is).
+                const QString path = QStringLiteral("playlist/") + playlistId;
+                if (m_playlists.waits.removeAll(path) > 0)
+                    answerLater({ path });
+            }
             // On failure: keep any previously cached videos (stale beats empty)
 
             if (m_playlists.landed())
@@ -956,8 +962,14 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
     for (const PlaylistFileRef &ref : refs)
         ids << ref.id;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString id = path.section(QLatin1Char('/'), 1);
     if (m_playlists.fresh(ids, now))
-        return videoEntries(m_playlists.sources.value(path.section(QLatin1Char('/'), 1)).videos);
+        return videoEntries(m_playlists.sources.value(id).videos);
+    // A playlist whose own videos are fresh is listed as they are, the
+    // others perhaps still being asked for.
+    const Source entry = m_playlists.sources.value(id);
+    if (entry.ok && now - entry.fetchedMs < kCacheTtlMs)
+        return videoEntries(entry.videos);
     if (now - m_playlists.failedMs < kRetryAfterMs) {
         setProblem(QString::fromLatin1(kPlaylistsProblem));
         return QVariantList();
@@ -967,6 +979,9 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
     if (!m_playlists.waits.contains(path))
         m_playlists.waits << path;
     ensurePlaylistsFresh(false);
+    // The playlist opened is asked for next, ahead of those still waiting.
+    if (m_playlists.fetchQueue.removeOne(id))
+        m_playlists.fetchQueue.prepend(id);
     return QVariant();
 }
 

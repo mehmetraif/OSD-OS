@@ -4,6 +4,7 @@
 #include "modules/youtube/YouTubeBackend.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -567,9 +568,11 @@ private slots:
 
     // The playlists' videos from a stand-in yt-dlp (the data folder's
     // bin/yt-dlp, which writes down the playlists it is asked for): fetched
-    // as one is opened, every listed playlist at once, a removed video's
-    // tombstone left out, the name yt-dlp reports given to the folder the
-    // file doesn't name, and kept: opened again, nothing is asked for again.
+    // as one is opened, every listed playlist at once, the one opened
+    // answered as its own videos land (not once a slow one's have), a
+    // removed video's tombstone left out, the name yt-dlp reports given to
+    // the folder the file doesn't name, and kept: opened again, nothing is
+    // asked for again.
     void playlistsFromYtDlp() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -589,7 +592,7 @@ private slots:
               "#!/bin/sh\n"
               "for last; do :; done\n"
               "echo \"$last\" >> \"$(dirname \"$0\")/asked\"\n"
-              "case \"$last\" in *PLbroken) exit 1 ;; esac\n"
+              "case \"$last\" in *PLbroken) exit 1 ;; *PLfirst) sleep 3 ;; esac\n"
               "id=${last##*=}\n"
               "printf '{\"id\":\"one-%s\",\"title\":\"First of %s\",\"channel\":\"Chan\",\"playlist_title\":\"Title %s\"}\\n' \"$id\" \"$id\" \"$id\"\n"
               "printf '{\"id\":\"gone\",\"title\":\"[Deleted video]\"}\\n'\n"
@@ -614,6 +617,11 @@ private slots:
         QVERIFY(asked().isEmpty());
 
         QVERIFY(!youtube.listing(QStringLiteral("playlist/PLsecond")).isValid());
+        QElapsedTimer opened;
+        opened.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 1, 10000);
+        QVERIFY2(opened.elapsed() < 2500, qPrintable(QString::number(opened.elapsed())));
+        QCOMPARE(ready.count(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 2, 10000);
         QStringList answered;
         for (const QList<QVariant> &signal : ready)
