@@ -471,7 +471,7 @@ StandInRoot {
 
         // Keyboards & Remotes: all of them at once, then each one connected;
         // Not Connected: the controllers away. A pad opens its page, a
-        // keyboard or a remote its keys.
+        // keyboard or a remote its keys; none, back alone.
         function test_lists() {
             var page = open("Controllers.qml", { show: "keyboards" })
             compare(page.rows.map(function(r) { return r.label }),
@@ -491,9 +491,12 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(nav().path, "views/ControllerSettings.qml")
             compare(nav().params.key, root.awayKey)
-            // The last of them gone (reset from its page): said, and back works.
+            compare(findChild(page, "hintBar").text, "[ESC]:BACK [▲▼]:NAVIGATE [ENTER]:OPEN")
+            // The last of them gone (reset from its page): said, and back
+            // works, the hint bar offering nothing else.
             inputManager.controllers = inputManager.controllers.filter(function(c) { return c.present })
             compare(types(page), ["note"])
+            compare(findChild(page, "hintBar").text, "[ESC]:BACK")
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
         }
