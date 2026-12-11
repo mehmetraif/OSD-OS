@@ -296,17 +296,19 @@ else()
 endif()
 
 # BlueZ and NetworkManager over D-Bus for Settings → Network → Bluetooth and Wi-Fi
-# (src/bluetooth, src/wifi). Linux only: a Mac or a PC pairs devices and joins
-# networks in its own settings. Without Qt D-Bus the rows are left out.
+# (src/bluetooth, src/wifi). Linux only: a Mac, a PC or a BSD pairs devices and
+# joins networks in its own settings. Without Qt D-Bus the rows are left out.
+# Asked inside the Linux test: where Qt Gui is built with D-Bus (the BSDs'
+# packages too), finding Gui above has already found Qt D-Bus.
 if(OSDOS_LINUX)
     find_package(Qt6 QUIET COMPONENTS DBus)
-endif()
-if(Qt6DBus_FOUND)
-    target_sources(osdos PRIVATE src/bluetooth/BluetoothAgent.cpp)
-    target_compile_definitions(osdos PRIVATE OSDOS_BLUETOOTH=1 OSDOS_WIFI=1)
-    target_link_libraries(osdos PRIVATE Qt6::DBus)
-else()
-    message(STATUS "Qt D-Bus not found — Settings → Network → Bluetooth and Wi-Fi will be unavailable")
+    if(Qt6DBus_FOUND)
+        target_sources(osdos PRIVATE src/bluetooth/BluetoothAgent.cpp)
+        target_compile_definitions(osdos PRIVATE OSDOS_BLUETOOTH=1 OSDOS_WIFI=1)
+        target_link_libraries(osdos PRIVATE Qt6::DBus)
+    else()
+        message(STATUS "Qt D-Bus not found — Settings → Network → Bluetooth and Wi-Fi will be unavailable")
+    endif()
 endif()
 
 # openhi2txt, for the High Scores module's tables (src/modules/highscores): it
