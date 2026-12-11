@@ -6738,15 +6738,22 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
     }), [this, id](const QHash<QString, recomp::Verdict> &verdicts) {
         RecompEngine *engine = recompOf(id);
         engine->checking = false;
+        // The games list only what plays and why not: a check that found
+        // every set as it was leaves the list alone.
+        bool changed = false;
         // Taken away meanwhile: nothing of it holds.
         if (!recompInstalled(id)) {
+            changed = !engine->verdicts.isEmpty();
             engine->verdicts.clear();
         } else {
+            changed = verdicts.size() != engine->verdicts.size();
             for (auto it = verdicts.cbegin(); it != verdicts.cend(); ++it) {
                 const auto before = engine->verdicts.constFind(it.key());
-                if (before == engine->verdicts.constEnd() || before->ok != it->ok || before->problem != it->problem)
+                if (before == engine->verdicts.constEnd() || before->ok != it->ok || before->problem != it->problem) {
+                    changed = true;
                     qInfo("[Arcade] %s's check of %s: %s", qPrintable(engine->project.name), qPrintable(it.key()),
                           it->ok ? "it plays" : qPrintable(it->problem));
+                }
             }
             engine->verdicts = verdicts;
             // The copies of sets that are gone, or that now play from their
@@ -6761,8 +6768,10 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
                 recomp::dropCopies(recomp::copiesFolder(engine->project, m_dataRoot), keep);
             }
         }
-        invalidate();
-        emit gamesChanged();
+        if (changed) {
+            invalidate();
+            emit gamesChanged();
+        }
         emit recompChanged();
         if (std::exchange(engine->checkAgain, false))
             startRecompCheck(*engine);

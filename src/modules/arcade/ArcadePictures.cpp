@@ -390,6 +390,17 @@ QStringList ArcadePictures::picturesOf(const QString &set) const {
     return urls;
 }
 
+bool ArcadePictures::hasPictures(const QString &set) const {
+    // As picturesOf() would list any, without making the list: a title
+    // screen, a numbered picture, a snap or a snapshot, its own or its
+    // parent's.
+    const QStringList sets = m_catalog->setAndParent(set);
+    return std::any_of(sets.cbegin(), sets.cend(), [this](const QString &s) {
+        return !m_titles.value(s).isEmpty() || !m_numbered.value(s).isEmpty() || !m_snaps.value(s).isEmpty()
+               || !m_shots.value(s).isEmpty();
+    });
+}
+
 bool ArcadePictures::achievementsUsable() const {
     return m_catalog->achievementsKeyState() == QLatin1String("given");
 }
@@ -428,7 +439,7 @@ void ArcadePictures::wantSnaps(const QString &set) {
     if (!m_picturesSnaps || !m_catalog->recognized(set) || !m_catalog->snapWritable())
         return;
     // A picture of any kind, its own or its parent's, is enough.
-    if (!picturesOf(set).isEmpty())
+    if (hasPictures(set))
         return;
     loadRecord(m_snapRecord);
     if (snapsLooked(set))
@@ -444,7 +455,7 @@ void ArcadePictures::askSnaps() {
     // Still a game without a picture, and not asked about meanwhile (the
     // look through every game may have).
     if (set.isEmpty() || !m_picturesSnaps || !m_catalog->recognized(set) || !m_catalog->snapWritable()
-        || !picturesOf(set).isEmpty())
+        || hasPictures(set))
         return;
     loadRecord(m_snapRecord);
     if (snapsLooked(set))
@@ -691,7 +702,7 @@ void ArcadePictures::sweepPictures() {
         loadRecord(m_snapRecord);
         const QStringList games = m_catalog->games();
         for (const QString &set : games) {
-            if (picturesOf(set).isEmpty() && !snapsLooked(set))
+            if (!hasPictures(set) && !snapsLooked(set))
                 m_sweepSnaps << set;
         }
         m_sweepTotal = static_cast<int>(m_sweepSnaps.size());
@@ -709,7 +720,7 @@ void ArcadePictures::sweepPictures() {
         const QString set = m_sweepSnaps.takeFirst();
         ++m_sweepDone;
         // Had meanwhile (shown, and asked about then).
-        if (picturesOf(set).isEmpty() && !snapsLooked(set))
+        if (!hasPictures(set) && !snapsLooked(set))
             batch << set;
     }
     for (const QString &set : std::as_const(batch))
@@ -823,7 +834,7 @@ QVariantMap ArcadePictures::info() const {
     int withPictures = 0;
     const QStringList games = m_catalog->games();
     for (const QString &set : games) {
-        if (!picturesOf(set).isEmpty())
+        if (hasPictures(set))
             ++withPictures;
     }
     const QString key = m_catalog->achievementsKeyState();

@@ -6499,8 +6499,8 @@ private slots:
         QCOMPARE(asked, QStringList({ QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"),
                                       QStringLiteral("/API/API_GetGameLeaderboards.php?i=1 y=key1"),
                                       QStringLiteral("/API/API_GetLeaderboardEntries.php?i=12&c=3 y=key1") }));
-        QVERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(sf2));
-        QVERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(pacman));
+        QTRY_VERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(sf2));
+        QTRY_VERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(pacman));
         // The games with something to earn: those with achievements, or a
         // leaderboard alone; not one with neither, nor one it hasn't. Every
         // game it has known, one with neither too.
@@ -6569,7 +6569,7 @@ private slots:
         QVERIFY(readyKept.wait(5000));
         QCOMPARE(state(kept.board(QStringLiteral("sf2.zip"))), QStringLiteral("ready"));
         QCOMPARE(asked.first(), QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"));
-        QVERIFY(contents(older.path() + QStringLiteral("/retroachievements-games.json")).contains("\"boards\""));
+        QTRY_VERIFY(contents(older.path() + QStringLiteral("/retroachievements-games.json")).contains("\"boards\""));
 
         // A list kept as 0.0.13 kept it, of the games with achievements
         // alone: its games known meanwhile, and, wanted, the list read again
@@ -6588,7 +6588,7 @@ private slots:
         QVERIFY(listRead.wait(5000));
         QCOMPARE(asked, QStringList({ QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1") }));
         QVERIFY(keptAgain.hasGame(QStringLiteral("mslug.zip")));
-        QVERIFY(contents(oldList.path() + QStringLiteral("/retroachievements-games.json")).contains("\"achievements\""));
+        QTRY_VERIFY(contents(oldList.path() + QStringLiteral("/retroachievements-games.json")).contains("\"achievements\""));
 
         // A list kept without the games of neither achievements nor
         // leaderboards: its games as it says meanwhile, mslug's of a
@@ -6611,7 +6611,7 @@ private slots:
         QCOMPARE(asked.value(0), QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"));
         QVERIFY(keptThird.knowsGame(QStringLiteral("pacman.zip")));
         QVERIFY(!keptThird.listPending());
-        QVERIFY(contents(withoutNeither.path() + QStringLiteral("/retroachievements-games.json")).contains("\"version\":2"));
+        QTRY_VERIFY(contents(withoutNeither.path() + QStringLiteral("/retroachievements-games.json")).contains("\"version\":2"));
 
         // A list kept a week that can't be read again: the one kept used
         // meanwhile, and not wanted again until it is to be tried again, so

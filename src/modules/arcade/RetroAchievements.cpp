@@ -16,6 +16,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrlQuery>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
 
@@ -92,6 +93,11 @@ RetroAchievements::RetroAchievements(const QString &home, const QUrl &api, const
     m_wait->setSingleShot(true);
     m_wait->setInterval(kWaitMs);
     connect(m_wait, &QTimer::timeout, this, &RetroAchievements::readWanted);
+}
+
+RetroAchievements::~RetroAchievements() {
+    // The list kept whole.
+    m_listWrite.waitForFinished();
 }
 
 void RetroAchievements::setKey(const QString &key) {
@@ -419,26 +425,17 @@ void RetroAchievements::readList() {
                 QHash<QString, int> found;
                 QSet<int> achievements;
                 QSet<int> boards;
-                QJsonObject kept;
-                QJsonArray keptAchievements;
-                QJsonArray keptBoards;
                 for (const QJsonValue &value : games) {
                     const QJsonObject game = value.toObject();
                     const int id = game.value(QStringLiteral("ID")).toInt();
                     if (id <= 0)
                         continue;
-                    if (game.value(QStringLiteral("NumAchievements")).toInt() > 0) {
+                    if (game.value(QStringLiteral("NumAchievements")).toInt() > 0)
                         achievements.insert(id);
-                        keptAchievements.append(id);
-                    }
-                    if (game.value(QStringLiteral("NumLeaderboards")).toInt() > 0) {
+                    if (game.value(QStringLiteral("NumLeaderboards")).toInt() > 0)
                         boards.insert(id);
-                        keptBoards.append(id);
-                    }
-                    for (const QJsonValue &hash : game.value(QStringLiteral("Hashes")).toArray()) {
+                    for (const QJsonValue &hash : game.value(QStringLiteral("Hashes")).toArray())
                         found.insert(hash.toString().toLower(), id);
-                        kept.insert(hash.toString().toLower(), id);
-                    }
                 }
                 m_games = found;
                 m_gameIds.clear();
@@ -446,14 +443,7 @@ void RetroAchievements::readList() {
                 m_boardGames = boards;
                 m_listRead = now;
                 m_listRetry = QDateTime();
-                QDir().mkpath(m_home);
-                writeFileAtomically(listFile(m_home),
-                                    QJsonDocument(QJsonObject{ { QStringLiteral("version"), kListVersion },
-                                                               { QStringLiteral("read"), now.toString(Qt::ISODate) },
-                                                               { QStringLiteral("games"), kept },
-                                                               { QStringLiteral("achievements"), keptAchievements },
-                                                               { QStringLiteral("boards"), keptBoards } })
-                                        .toJson(QJsonDocument::Compact));
+                keepList();
                 emit listRead();
             } else {
                 // An answer that isn't the list keeps the one there was.
@@ -462,6 +452,34 @@ void RetroAchievements::readList() {
             }
             readWanted();
         });
+}
+
+void RetroAchievements::keepList() {
+    // Kept for the next start off the app's thread: thousands of hashes made
+    // into JSON one by one, and the file written whole with an fsync, which
+    // on a card is the longest part. One at a time, in turn.
+    QDir().mkpath(m_home);
+    m_listWrite.waitForFinished();
+    m_listWrite = QtConcurrent::run([file = listFile(m_home), read = m_listRead, games = m_games,
+                                     achievements = m_achievementGames, boards = m_boardGames]() {
+        QJsonObject kept;
+        for (auto it = games.cbegin(); it != games.cend(); ++it)
+            kept.insert(it.key(), it.value());
+        const auto inOrder = [](const QSet<int> &ids) {
+            QList<int> sorted(ids.cbegin(), ids.cend());
+            std::sort(sorted.begin(), sorted.end());
+            QJsonArray array;
+            for (const int id : std::as_const(sorted))
+                array.append(id);
+            return array;
+        };
+        writeFileAtomically(file, QJsonDocument(QJsonObject{ { QStringLiteral("version"), kListVersion },
+                                                             { QStringLiteral("read"), read.toString(Qt::ISODate) },
+                                                             { QStringLiteral("games"), kept },
+                                                             { QStringLiteral("achievements"), inOrder(achievements) },
+                                                             { QStringLiteral("boards"), inOrder(boards) } })
+                                      .toJson(QJsonDocument::Compact));
+    });
 }
 
 void RetroAchievements::readBoards(const QString &fileName, int game) {
