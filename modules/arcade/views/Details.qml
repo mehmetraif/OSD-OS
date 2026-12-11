@@ -215,15 +215,17 @@ FocusScope {
         width: root.sw * 0.75 - (detailsRoot.rows.length > 0 ? selectedBadge.width + root.sw * 0.0125 : 0) //480
         spacing: root.sh * 0.0041667 //2
 
-        Text {
+        // Scrolled through when it is too long for its room: which file
+        // Check ROMs or a recomp engine found wrong is told here alone, and
+        // cut short it was lost.
+        ScrolledText {
+            objectName: "detailsFacts"
             width: parent.width
             visible: text !== ""
             text: detailsRoot.facts
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
+            on: true
+            resting: moduleRoot.away
             color: root.primaryColor
-            font.family: root.globalFont
-            font.capitalization: Font.AllUppercase
             font.pixelSize: root.sh * 0.0333333 //16
         }
         Text {

@@ -2326,6 +2326,30 @@ StandInRoot {
             compare(root.backs, 1)
         }
 
+        // Game Details' line of facts, too long for its room with what a
+        // recomp engine found wrong of the set (the file and its CRC32s):
+        // scrolled through, the whole of it there to read; not while a game
+        // plays or the screen saver is up.
+        function test_detailsFactsScroll() {
+            var info = arcadeBackend.gameInfo
+            arcadeBackend.gameInfo = Object.assign({}, info, {
+                sf2: Object.assign({}, info.sf2, {
+                    recomp: "SF3comp: sfiii3_japan_nocd.29f400.u2 is not the file its program is made from "
+                            + "(CRC32 0a1b2c3d, expected 74205250)" }) })
+            arcadeBackend.achievementsData = { sf2: { state: "loading" } }
+            try {
+                var details = open("Details.qml", { game: "sf2", title: "Street Fighter II" })
+                var facts = findChild(details, "detailsFacts")
+                verify(facts !== null)
+                verify(String(facts.text).indexOf("expected 74205250") > 0)
+                tryVerify(function() { return facts.scrolls }, 1000)
+                tryVerify(function() { return facts.offset < -5 }, 4000, "scrolled after its pause")
+                verify(!facts.cut)
+            } finally {
+                arcadeBackend.gameInfo = info
+            }
+        }
+
         // Why there are none: no key, a key refused, RetroAchievements not
         // reached, a game it has none of; with no user to say which were
         // earned, all under one heading, each badge in colour.
