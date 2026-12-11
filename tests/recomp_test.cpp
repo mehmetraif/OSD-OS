@@ -1239,6 +1239,11 @@ private slots:
         writeFile(archive, "not a zip");
         QVERIFY(zipfiles::entries(archive, &error).isEmpty());
         QVERIFY(!error.isEmpty());
+        // In a folder whose name isn't ASCII, read through QFile as any other.
+        const QString named = dir.path() + QStringLiteral("/Oyunlar \u015f\u00fc\u011f\u0131");
+        QVERIFY(QDir().mkpath(named));
+        writeFile(named + QStringLiteral("/b.zip"), zip(items, dir.path()));
+        QCOMPARE(zipfiles::entries(named + QStringLiteral("/b.zip")).size(), 3);
     }
 
     // Settings → Arcade → CPS-2 Recomp's download on each system, from a

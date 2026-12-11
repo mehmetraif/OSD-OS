@@ -13,6 +13,54 @@ namespace zipfiles {
 
 namespace {
 
+// minizip's file calls over a QFile, the path handed through as UTF-8.
+voidpf ZCALLBACK openFile(voidpf, const void *path, int mode) {
+    QIODevice::OpenMode how = QIODevice::ReadOnly;
+    if ((mode & ZLIB_FILEFUNC_MODE_READWRITEFILTER) != ZLIB_FILEFUNC_MODE_READ)
+        how = (mode & ZLIB_FILEFUNC_MODE_EXISTING) ? QIODevice::ReadWrite : QIODevice::WriteOnly | QIODevice::Truncate;
+    auto *file = new QFile(QString::fromUtf8(static_cast<const char *>(path)));
+    if (!file->open(how)) {
+        delete file;
+        return nullptr;
+    }
+    return file;
+}
+
+uLong ZCALLBACK readFile(voidpf, voidpf stream, void *buffer, uLong size) {
+    const qint64 read = static_cast<QFile *>(stream)->read(static_cast<char *>(buffer), qint64(size));
+    return read < 0 ? 0 : uLong(read);
+}
+
+uLong ZCALLBACK writeFile(voidpf, voidpf stream, const void *buffer, uLong size) {
+    const qint64 written = static_cast<QFile *>(stream)->write(static_cast<const char *>(buffer), qint64(size));
+    return written < 0 ? 0 : uLong(written);
+}
+
+ZPOS64_T ZCALLBACK tellFile(voidpf, voidpf stream) {
+    return ZPOS64_T(static_cast<QFile *>(stream)->pos());
+}
+
+long ZCALLBACK seekFile(voidpf, voidpf stream, ZPOS64_T offset, int origin) {
+    auto *file = static_cast<QFile *>(stream);
+    qint64 to = qint64(offset);
+    if (origin == ZLIB_FILEFUNC_SEEK_CUR)
+        to += file->pos();
+    else if (origin == ZLIB_FILEFUNC_SEEK_END)
+        to += file->size();
+    else if (origin != ZLIB_FILEFUNC_SEEK_SET)
+        return -1;
+    return to >= 0 && file->seek(to) ? 0 : -1;
+}
+
+int ZCALLBACK closeFile(voidpf, voidpf stream) {
+    delete static_cast<QFile *>(stream);
+    return 0;
+}
+
+int ZCALLBACK fileError(voidpf, voidpf stream) {
+    return static_cast<QFile *>(stream)->error() == QFileDevice::NoError ? 0 : 1;
+}
+
 // What the archive says of its current entry: its name, sizes, and its Unix
 // mode where it was made on Unix (0 otherwise).
 struct Info {
@@ -44,7 +92,7 @@ bool currentInfo(unzFile zip, Info *info) {
 // The archive's entries one after another, fn for each; false where the
 // table couldn't be read whole (why in error).
 bool each(const QString &archive, QString *error, const std::function<bool(unzFile, const Info &)> &fn) {
-    unzFile zip = unzOpen64(QFile::encodeName(archive).constData());
+    unzFile zip = open(archive);
     if (!zip) {
         if (error)
             *error = QStringLiteral("%1 is not a zip").arg(QFileInfo(archive).fileName());
@@ -76,6 +124,18 @@ bool each(const QString &archive, QString *error, const std::function<bool(unzFi
 }
 
 } // namespace
+
+unzFile open(const QString &archive) {
+    zlib_filefunc64_def calls{};
+    calls.zopen64_file = openFile;
+    calls.zread_file = readFile;
+    calls.zwrite_file = writeFile;
+    calls.ztell64_file = tellFile;
+    calls.zseek64_file = seekFile;
+    calls.zclose_file = closeFile;
+    calls.zerror_file = fileError;
+    return unzOpen2_64(archive.toUtf8().constData(), &calls);
+}
 
 QStringList list(const QString &archive, QString *error) {
     QStringList names;

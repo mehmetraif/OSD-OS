@@ -2,6 +2,7 @@
 #include "../../util/FileText.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/SevenZip.h"
+#include "../../util/ZipFiles.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,9 +13,6 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
-#ifdef OSDOS_MINIZIP
-#include <minizip/unzip.h>
-#endif
 
 namespace {
 
@@ -98,7 +96,7 @@ Contents contentsOf(const QString &archive, bool *ok) {
         return contents;
     }
 #ifdef OSDOS_MINIZIP
-    unzFile zip = unzOpen64(QFile::encodeName(archive).constData());
+    unzFile zip = zipfiles::open(archive);
     if (!zip)
         return contents;
     int result = unzGoToFirstFile(zip);
