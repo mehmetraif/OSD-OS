@@ -105,6 +105,12 @@ fi
 if [ "$FAKE_MPV_MODE" = plays ]; then
   echo "VO: [null] 640x480 yuv420p"
 fi
+if [ "$FAKE_MPV_MODE" = refused ]; then
+  echo 'Error parsing option no-such-option (option not found)'
+  echo "Setting commandline option --no-such-option=1 failed."
+  echo 'Exiting... (Fatal error)'
+  exit 1
+fi
 if [ "$FAKE_MPV_MODE" = dies ]; then
   echo "VO: [null] 640x480 yuv420p"
   sleep 2
@@ -1881,6 +1887,20 @@ private slots:
         socket->flush();
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
         QCOMPARE(ended.first().at(2).toString(), QStringLiteral("stopped"));
+    }
+
+    // An mpv that refuses what it is started with (an option it doesn't
+    // know, in Video Arguments) exits with 1 before anything plays: its
+    // player hears it failed, with mpv's own line, not stopped.
+    void aRefusedOptionFailsTheVideo() {
+        qputenv("FAKE_MPV_MODE", "refused");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("failed"));
+        QCOMPARE(m_mpv->lastError(), QStringLiteral("mpv could not play it"));
+        QVERIFY2(m_mpv->lastErrorDetail().contains(QStringLiteral("Error parsing option")),
+                 qPrintable(m_mpv->lastErrorDetail()));
     }
 
     // How long a session's mpv has to open what it plays and show its first
