@@ -309,6 +309,7 @@ private:
     // its player was left mid-lookup starts on its own first item, not on
     // the one the player was waiting for (answerNext()).
     int m_nextRequest = 0;
+    void nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey);
     void answerNext(int request, const QVariantMap &detail);
     // The item's detail and the children asked for last (load_item_detail,
     // load_children): one answering after another was asked for is dropped,

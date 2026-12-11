@@ -143,7 +143,7 @@ Resume points are Plex's own, shared with every Plex app.
 
 ### Autoplay Next Episode
 
-With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one of the same season, with the same audio and subtitle languages. After the last episode of a season, the page returns.
+With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one, with the same audio and subtitle languages: the next of its season, and after a season's last the first of the next season (Specials passed over). After the show's last episode, or a special, the page returns.
 
 ### Audio and subtitles during playback
 
@@ -200,7 +200,7 @@ Settings → TV / Movie → Plex. Until you have signed in, every row but Enable
 | Libraries | each library, ON or OFF | all ON | Which libraries the home screen lists | `libraries` |
 | Video Quality | Direct Play, 1080p, 720p, 480p | Direct Play | Direct Play, or a transcode capped at 8, 4 or 2 Mbps | `video_quality` (`auto`, `8000`, `4000`, `2000`) |
 | Resume Playback | Ask, Always, Never | Ask | Whether a video with a resume point asks, carries on, or starts from the beginning | `resume_playback` |
-| Autoplay Next Episode | ON, OFF | OFF | Plays the season's next episode when one ends | `autoplay_next_episode` |
+| Autoplay Next Episode | ON, OFF | OFF | Plays the next episode when one ends, into the next season | `autoplay_next_episode` |
 | Scaling | Default, Letterbox, 14:9, Pan & Scan, Anamorphic | Default | How 16:9 fills the 4:3 screen in Plex; Default follows Settings → TV / Movie → Scaling | `video_scaling` |
 | Sign Out | (an action) | | Asks first, then signs out of Plex on this device. Dimmed while signed out | |
 

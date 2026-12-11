@@ -1651,6 +1651,75 @@ private slots:
         QCOMPARE(items.count(), 0);
     }
 
+    // Plex's Autoplay Next Episode at a season's last episode: the next
+    // season's first, from the show's episodes in order, Specials passed
+    // over; at the show's last, none. A special that ends goes nowhere.
+    void plexNextEpisodeCrossesIntoTheNextSeason() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        const auto episode = [](const char *key, int season, int index) {
+            const QJsonObject part{ { "key", QStringLiteral("/library/parts/%1").arg(key) },
+                                    { "file", QStringLiteral("/tv/%1.mkv").arg(key) } };
+            return QJsonObject{ { "ratingKey", key }, { "title", key }, { "type", "episode" },
+                                { "parentRatingKey", QStringLiteral("season%1").arg(season) },
+                                { "grandparentRatingKey", "show" },
+                                { "parentIndex", season }, { "index", index },
+                                { "Media", QJsonArray{ QJsonObject{ { "Part", QJsonArray{ part } } } } } };
+        };
+        const QJsonArray show{ episode("s1", 0, 1), episode("a1", 1, 1), episode("a2", 1, 2),
+                               episode("b2", 2, 2), episode("b1", 2, 1) };
+        // Every request answered as the server would: what was asked for.
+        const auto answer = [&]() {
+            QStringList asked;
+            for (int guard = 0; guard < 8; ++guard) {
+                Reply *reply = network->last();
+                if (reply->isFinished())
+                    break;
+                const QString path = reply->url().path();
+                asked << path.section(QLatin1Char('/'), -2);
+                if (path.endsWith(QLatin1String("/children"))) {
+                    const QString season = path.section(QLatin1Char('/'), -2, -2);
+                    QJsonArray its;
+                    for (const QJsonValue &e : show) {
+                        if (e.toObject().value("parentRatingKey").toString() == season)
+                            its.append(e);
+                    }
+                    reply->complete(plexContainer({ { "Metadata", its } }));
+                }
+                else if (path.endsWith(QLatin1String("/allLeaves")))
+                    reply->complete(plexContainer({ { "Metadata", show } }));
+                else {
+                    const QString key = path.section(QLatin1Char('/'), -1);
+                    for (const QJsonValue &e : show) {
+                        if (e.toObject().value("ratingKey").toString() == key)
+                            reply->complete(plexContainer({ { "Metadata", QJsonArray{ e } } }));
+                    }
+                }
+            }
+            return asked;
+        };
+
+        backend.load_next_episode(QStringLiteral("a1"));
+        answer();
+        QCOMPARE(next.count(), 1);
+        QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("a2"));
+        backend.load_next_episode(QStringLiteral("a2"));
+        QVERIFY(answer().contains(QStringLiteral("show/allLeaves")));
+        QCOMPARE(next.count(), 2);
+        QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("b1"));
+        backend.load_next_episode(QStringLiteral("b2"));
+        answer();
+        QCOMPARE(next.count(), 3);
+        QVERIFY(next.last().at(0).toMap().isEmpty());
+        backend.load_next_episode(QStringLiteral("s1"));
+        QVERIFY(!answer().contains(QStringLiteral("show/allLeaves")));
+        QCOMPARE(next.count(), 4);
+        QVERIFY(next.last().at(0).toMap().isEmpty());
+    }
+
     // The item a queue's player looked for as it was left (cancel_stream())
     // answers no one, though it comes before the queue played again asks
     // for its own first; that one is told.

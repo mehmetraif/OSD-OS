@@ -2301,6 +2301,8 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
 
         const QString seasonKey   = meta["parentRatingKey"].toString();
         const int     currentIndex = meta["index"].toInt();
+        const QString showKey     = meta["grandparentRatingKey"].toString();
+        const int     seasonIndex = meta["parentIndex"].toInt();
         // Server-side file of the episode that just finished. Stacked shows back
         // several episode entries with ONE physical file (e.g. an "E01-E02" file);
         // advancing into such a sibling would just replay the same file, so we
@@ -2315,7 +2317,8 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
         // and arbitrary ordering), skipping siblings backed by the same file.
         auto *childReply = plexGet(QUrl(uri + "/library/metadata/" + seasonKey + "/children"), token);
         connect(childReply, &QNetworkReply::finished, this,
-                [this, childReply, request, currentRatingKey, currentIndex, currentFile, uri, token]() {
+                [this, childReply, request, currentRatingKey, currentIndex, currentFile, showKey, seasonIndex,
+                 uri, token]() {
             childReply->deleteLater();
             if (childReply->error() != QNetworkReply::NoError) {
                 if (childReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
@@ -2343,16 +2346,20 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     nextKey   = e["ratingKey"].toString();
                 }
             }
-            if (nextKey.isEmpty()) { answerNext(request, {}); return; }
-
-            // Step 3: fetch the next episode's full metadata and build playable detail.
-            auto *detailReply = plexGet(QUrl(uri + "/library/metadata/" + nextKey), token);
-            connect(detailReply, &QNetworkReply::finished, this,
-                    [this, detailReply, request, currentRatingKey]() {
-                detailReply->deleteLater();
-                if (detailReply->error() != QNetworkReply::NoError) {
-                    if (detailReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
-                        // A lookup given up meanwhile isn't tried again.
+            if (!nextKey.isEmpty()) {
+                nextEpisodeDetail(request, currentRatingKey, nextKey);
+                return;
+            }
+            // The season's last: the next season's first episode, from the
+            // show's episodes in order (allLeaves). Specials (season 0) are
+            // passed over, and a special that ends goes nowhere.
+            if (showKey.isEmpty() || seasonIndex <= 0) { answerNext(request, {}); return; }
+            auto *leavesReply = plexGet(QUrl(uri + "/library/metadata/" + showKey + "/allLeaves"), token);
+            connect(leavesReply, &QNetworkReply::finished, this,
+                    [this, leavesReply, request, currentRatingKey, currentFile, seasonIndex]() {
+                leavesReply->deleteLater();
+                if (leavesReply->error() != QNetworkReply::NoError) {
+                    if (leavesReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                         handle498([this, request, currentRatingKey] {
                             if (request == m_nextRequest)
                                 load_next_episode(currentRatingKey);
@@ -2361,12 +2368,51 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     }
                     answerNext(request, {}); return;
                 }
-                QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
-                                 .object()["MediaContainer"].toObject()["Metadata"].toArray();
-                if (arr.isEmpty()) { answerNext(request, {}); return; }
-                answerNext(request, buildItemDetail(arr[0].toObject()));
+                const QJsonArray leaves = QJsonDocument::fromJson(leavesReply->readAll())
+                                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
+                QString firstKey;
+                int firstSeason = 0, firstIndex = 0;
+                for (const auto &lv : leaves) {
+                    const QJsonObject e = lv.toObject();
+                    const int season = e["parentIndex"].toInt();
+                    const int idx = e["index"].toInt();
+                    if (season <= seasonIndex) continue;
+                    if (!currentFile.isEmpty() && mediaFilePath(e) == currentFile) continue;
+                    if (firstKey.isEmpty() || season < firstSeason
+                        || (season == firstSeason && idx < firstIndex)) {
+                        firstKey = e["ratingKey"].toString();
+                        firstSeason = season;
+                        firstIndex = idx;
+                    }
+                }
+                if (firstKey.isEmpty()) { answerNext(request, {}); return; }
+                nextEpisodeDetail(request, currentRatingKey, firstKey);
             });
         });
+    });
+}
+
+// The episode load_next_episode() found, with the detail to play it.
+void PlexBackend::nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey) {
+    auto *detailReply = plexGet(QUrl(serverUrl() + "/library/metadata/" + nextKey), serverToken());
+    connect(detailReply, &QNetworkReply::finished, this,
+            [this, detailReply, request, currentRatingKey]() {
+        detailReply->deleteLater();
+        if (detailReply->error() != QNetworkReply::NoError) {
+            if (detailReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                // A lookup given up meanwhile isn't tried again.
+                handle498([this, request, currentRatingKey] {
+                    if (request == m_nextRequest)
+                        load_next_episode(currentRatingKey);
+                });
+                return;
+            }
+            answerNext(request, {}); return;
+        }
+        QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
+                         .object()["MediaContainer"].toObject()["Metadata"].toArray();
+        if (arr.isEmpty()) { answerNext(request, {}); return; }
+        answerNext(request, buildItemDetail(arr[0].toObject()));
     });
 }
 
