@@ -1039,6 +1039,27 @@ private slots:
         QThreadPool::globalInstance()->waitForDone();
     }
 
+    // Two reads that never end (a share gone dead) give their places up
+    // after the time limit, so the next folder is read; theirs are taken if
+    // they come in after all.
+    void stuckDirectoryReadsGiveTheirPlacesUp() {
+        AsyncDirectoryCache cache(this);
+        cache.giveUpMs = 300;
+        QSemaphore release;
+        QStringList ready;
+        cache.ready = [&](const QString &key) { ready << key; };
+        for (const QString &key : { QStringLiteral("dead1"), QStringLiteral("dead2") })
+            cache.fetch(key, [&release, key]() { release.acquire(); return QVariantList{ key }; });
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(!cache.fetch("alive", []() { return QVariantList{ "alive" }; }).isValid());
+        QTRY_COMPARE(ready, QStringList{ "alive" });
+        QVERIFY(clock.elapsed() >= 250);
+        release.release(2);
+        QTRY_COMPARE(ready.size(), 3);
+        QCOMPARE(cache.fetch("dead1", []() { return QVariantList(); }).toList(), QVariantList{ "dead1" });
+    }
+
     void serverDownload_data() {
         QTest::addColumn<bool>("failWrite");
         QTest::newRow("replace-complete-file") << false;
