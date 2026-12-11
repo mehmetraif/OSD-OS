@@ -9,9 +9,12 @@
 //     HintBar { text: root.hintLine(["back:BACK", "navigate:NAVIGATE", "select:SELECT"]) }
 
 // Whether a key event is back: Esc (a pad's back comes as Esc, by
-// InputManager), Backspace, or a remote's Back.
+// InputManager), Backspace, or a remote's Back. Not a held Backspace's
+// repeats (InputManager lets Backspace repeat, for the on-screen
+// keyboard): held, it goes back once, not up through every view.
 function isBack(event) {
-    return event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back
+    return event.key === Qt.Key_Escape || event.key === Qt.Key_Back
+        || (event.key === Qt.Key_Backspace && !event.isAutoRepeat)
 }
 
 // A hint bar's line from its parts, each "key:WHAT": the key's hint as

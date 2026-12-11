@@ -748,7 +748,8 @@ StandInRoot {
         // root.hintLine()): each key's hint and what it does, a space apart,
         // a part "" left out, what it does kept whole; a hint bar's line
         // following the hints from the keyboard's to a pad's and back. And
-        // the keys that are back (root.isBack()).
+        // the keys that are back (root.isBack()), a held Backspace's
+        // repeats not.
         function test_hintLineAndBack() {
             compare(Hints.line(root.keyboardHints, ["back:BACK", "navigate:NAVIGATE", "select:SELECT"]),
                     "[ESC]:BACK [▲▼]:NAVIGATE [ENTER]:SELECT")
@@ -764,6 +765,8 @@ StandInRoot {
             compare(page.hint.text, "[ESC]:BACK [ENTER]:OK")
             verify(root.isBack({ key: Qt.Key_Escape }))
             verify(root.isBack({ key: Qt.Key_Backspace }))
+            verify(root.isBack({ key: Qt.Key_Backspace, isAutoRepeat: false }))
+            verify(!root.isBack({ key: Qt.Key_Backspace, isAutoRepeat: true }))
             verify(root.isBack({ key: Qt.Key_Back }))
             verify(!root.isBack({ key: Qt.Key_Return }))
             verify(!root.isBack({ key: Qt.Key_Left }))
