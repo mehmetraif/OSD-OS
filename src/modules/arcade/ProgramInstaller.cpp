@@ -18,6 +18,35 @@
 
 namespace {
 
+// Both are folders of their own, not links.
+bool bothFolders(const QString &a, const QString &b) {
+    const QFileInfo one(a), two(b);
+    return one.isDir() && !one.isSymLink() && two.isDir() && !two.isSymLink();
+}
+
+// What of the folder `from` the folder `into` hasn't is moved into it,
+// folder by folder; a file both have stays where it is (`into`'s is the
+// one in use). True once nothing is left of `from`, which is then removed.
+bool mergeInto(const QString &from, const QString &into) {
+    bool all = true;
+    const QFileInfoList entries = QDir(from).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System
+                                                           | QDir::NoDotAndDotDot);
+    for (const QFileInfo &entry : entries) {
+        const QString there = into + QLatin1Char('/') + entry.fileName();
+        const QFileInfo target(there);
+        if (!target.exists() && !target.isSymLink()) {
+            if (!QDir().rename(entry.filePath(), there))
+                all = false;
+        } else if (bothFolders(entry.filePath(), there)) {
+            if (!mergeInto(entry.filePath(), there))
+                all = false;
+        } else {
+            all = false;
+        }
+    }
+    return all && QDir().rmdir(from);
+}
+
 // The versions every OSD/OS machine plays with (scripts/engines.env, which
 // CMake passes in): the OSD/OS image's, Debian trixie's mame and retroarch,
 // the lowest any distribution has, for the sets the games are made of and
@@ -352,6 +381,16 @@ void ProgramInstaller::unpack() {
             for (const QString &name : keep) {
                 const QString was = before + QLatin1Char('/') + name;
                 const QString now = target + QLatin1Char('/') + name;
+                // Both have it as a folder (a game played since made the
+                // user folder anew): what of the one set aside the one in
+                // place hasn't goes into it, and nothing is replaced while
+                // any of it is left.
+                if (bothFolders(was, now) && !mergeInto(was, now)) {
+                    done(QStringLiteral("%1 could not be moved from %2, which an earlier download kept, into %3:"
+                                        " nothing is replaced while it is there")
+                             .arg(name, before, target));
+                    return;
+                }
                 if (QFileInfo::exists(was) && !QFileInfo::exists(now) && !QDir().rename(was, now)) {
                     done(QStringLiteral("%1 could not be moved from %2, which an earlier download kept, into %3:"
                                         " nothing is replaced while it is there")
@@ -381,6 +420,12 @@ void ProgramInstaller::unpack() {
         for (const QString &name : keep) {
             const QString was = before + QLatin1Char('/') + name;
             const QString now = target + QLatin1Char('/') + name;
+            if (bothFolders(was, now) && !mergeInto(was, now)) {
+                qWarning("[Arcade] %s could not be moved into the new %s: the one before is kept as %s",
+                         qPrintable(name), qPrintable(target), qPrintable(before));
+                stayed << name;
+                continue;
+            }
             if (QFileInfo::exists(was) && !QFileInfo::exists(now) && !QDir().rename(was, now)) {
                 qWarning("[Arcade] %s could not be moved into the new %s: the one before is kept as %s",
                          qPrintable(name), qPrintable(target), qPrintable(before));

@@ -1453,6 +1453,29 @@ private slots:
             QCOMPARE(leftovers(data.path()), QStringList());
         }
 
+        // A folder set aside whose user folder the one in place has too (a
+        // game played since made it anew): what the one in place hasn't
+        // goes into it, the earlier games' saves kept. A file both have
+        // keeps the folder set aside, and nothing is replaced.
+        writeFile(before + QStringLiteral("/user/Old Game/save.dat"), "old\n");
+        serve("2.2.4");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.4"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Old Game/save.dat")), QByteArray("old\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "older\n");
+        serve("2.2.5");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.4"));
+        QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("older\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QVERIFY(QDir(before).removeRecursively());
+
         // Removed: all of it, and nothing of the engine after.
         changed.clear();
         arcade.removeRecomp(kCps2);
