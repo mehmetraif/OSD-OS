@@ -3076,6 +3076,20 @@ StandInRoot {
             verify(findText(page, "Watch Super Street Fighter II Turbo as Ann plays it online, in CPS-2 Recomp") !== null)
             keyClick(Qt.Key_Return)
             verify(root.navigations[1].params.online.watch)
+            // Read again with a line changed (a minute on): the cursor stays
+            // on the line it was on, and select there joins nothing.
+            var list = findChild(page, "roomLines")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            var under = page.lines[2].label
+            arcadeBackend.recompStore = { data: { 1073741825: Object.assign({}, info, { action: "watch", watching: true,
+                                                                                      minutes: info.minutes + 1 }) } }
+            arcadeBackend.roomsChanged()
+            wait(0)
+            compare(page.lines[2].label, under)
+            compare(list.currentIndex, 2)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
             // Gone: kept as it was, nothing to join.
             arcadeBackend.recompStore = { data: {} }
             arcadeBackend.roomsChanged()

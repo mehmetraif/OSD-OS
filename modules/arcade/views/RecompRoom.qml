@@ -35,7 +35,20 @@ FocusScope {
     readonly property var now: (revision, arcadeBackend ? arcadeBackend.recompRoom(roomId, lan) : ({}))
     // The room as last listed: kept, with nothing to join, once it is gone.
     property var room: ({})
+    // The line the cursor was on as the room was read again, until it is put
+    // back there (keepLine()).
+    property var heldLine: null
     onNowChanged: {
+        // The cursor on the line it was on, which the new lines take back to
+        // the first (Join): a minute on, How Long Ago differs. The line as it
+        // was before the first of the changes before keepLine() comes. Not
+        // once the Loader has let the view go.
+        var on = roomLines.currentIndex
+        var label = (lines[on] || {}).label
+        if (!heldLine && recompRoot.parent && label !== undefined) {
+            heldLine = { label: label, at: on }
+            Qt.callLater(keepLine)
+        }
         if (now && now.kind === "recomp") {
             room = now
         } else if (room.kind === "recomp" && room.joinable) {
@@ -46,6 +59,21 @@ FocusScope {
         }
     }
     readonly property var lines: room.kind === "recomp" ? Rooms.recompLines(room) : []
+
+    // The cursor on the line it was on (heldLine), by its label, else at
+    // the same place, or on the last. Deferred (Qt.callLater), it may come
+    // once the view is let go.
+    function keepLine() {
+        var held = heldLine
+        heldLine = null
+        if (!held || !recompRoot.parent)
+            return
+        var i = 0
+        while (i < lines.length && lines[i].label !== held.label)
+            ++i
+        roomLines.currentIndex = i < lines.length ? i : Math.max(0, Math.min(held.at, lines.length - 1))
+        roomLines.show(roomLines.currentIndex)
+    }
 
     function join() {
         if (!room.joinable)
@@ -119,6 +147,7 @@ FocusScope {
 
     MenuList {
         id: roomLines
+        objectName: "roomLines"
         focus: true
         model: recompRoot.lines
         // Under the line above, down to where every view's list ends over a
