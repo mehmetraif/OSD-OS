@@ -363,6 +363,22 @@ StandInRoot {
             compare(browser.columnW[0], third)
         }
 
+        // A drive plugged in: the top read again, on its way at first. The
+        // cursor stays where it is meanwhile, and goes back onto its entry,
+        // a row further down, once the folder is in.
+        function test_cursorKeepsItsEntryWhileTheFolderIsRead() {
+            browser.move(1)
+            compare(browser.selectedItem().path, "/films")
+            var listed = root.entries["/"]
+            root.entries["/"] = null
+            browser.refresh("/", true)
+            compare(browser.trailState()[0].sel, 1)
+            root.entries["/"] = [root.folder("usb", "/usb")].concat(listed)
+            browser.refresh("/")
+            compare(browser.trailState()[0].sel, 2)
+            compare(browser.selectedItem().path, "/films")
+        }
+
         // Names too long for a folder's column are cut in their middle, so
         // two that differ only at their end still tell apart.
         function test_longNamesCutInTheirMiddle() {

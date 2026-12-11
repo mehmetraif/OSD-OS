@@ -69,9 +69,14 @@ FocusScope {
         relayout()
     }
 
+    // The entry under an open folder's cursor as refresh() went to read it
+    // again (keepEntry), by the folder's path: the cursor goes back onto it
+    // once the folder is in, wherever it has moved to.
+    property var keptEntries: ({})
     // A folder's entries changed, or came in after fetch() returned null. Its
     // cursor keeps its row, or with keepEntry the entry it was on, while that
-    // is still there (entries came or went above it: a drive plugged in).
+    // is still there (entries came or went above it: a drive plugged in),
+    // also when the folder has to be read again first.
     function refresh(path, keepEntry) {
         var before = listings[path]
         delete listings[path]
@@ -79,17 +84,28 @@ FocusScope {
         if (!ready) return
         for (var i = 0; i < trail.count; ++i) {
             if (trail.get(i).path === path) {
-                var items = listing(path).items
+                var fresh = listing(path)
                 var sel = trail.get(i).sel
                 var was = keepEntry && before && !before.pending ? before.items[sel] : null
-                if (was) {
-                    for (var j = 0; j < items.length; ++j) {
-                        if (items[j].path === was.path) {
+                if (was)
+                    keptEntries[path] = was.path
+                // Still on its way (a drive's folder read again): the cursor
+                // stays where it is until the folder is in.
+                if (fresh.pending) {
+                    relayout()
+                    return
+                }
+                var keep = keptEntries[path]
+                delete keptEntries[path]
+                if (keep !== undefined) {
+                    for (var j = 0; j < fresh.items.length; ++j) {
+                        if (fresh.items[j].path === keep) {
                             sel = j
                             break
                         }
                     }
                 }
+                var items = fresh.items
                 sel = Math.max(0, Math.min(sel, items.length - 1))
                 trail.setProperty(i, "sel", sel)
                 remembered[path] = sel
