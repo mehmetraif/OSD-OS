@@ -3766,6 +3766,35 @@ StandInRoot {
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
         }
 
+        // Plex's main menu: back brings the cursor to the row it left by
+        // the row's key, as CONTINUE WATCHING comes or goes at the top in
+        // the meantime, not to the row now in its place.
+        function test_plexLibrariesCursorBackOnItsRow() {
+            var films = { key: "1", title: "FILMS", sectionId: "1", sectionType: "movie" }
+            var shows = { key: "2", title: "SHOWS", sectionId: "2", sectionType: "show" }
+            var watching = { key: "continue_watching", title: "CONTINUE WATCHING" }
+            var listOf = function(page) {
+                for (var i = 0; i < page.children.length; i++) {
+                    if (typeof page.children[i].positionViewAtIndex === "function")
+                        return page.children[i]
+                }
+                return null
+            }
+            var page = open("plex", "Libraries.qml", {})
+            plexBackend.librariesLoaded([films, shows])
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            var left = root.navigations[root.navigations.length - 1].listState
+            compare(left.currentKey, "2")
+
+            page = open("plex", "Libraries.qml", { navListState: left })
+            plexBackend.librariesLoaded([watching, films, shows])
+            compare(listOf(page).currentIndex, 2)
+            page = open("plex", "Libraries.qml", { navListState: { currentIndex: 2, currentKey: "2" } })
+            plexBackend.librariesLoaded([films, shows])
+            compare(listOf(page).currentIndex, 1)
+        }
+
         // Plex's show page: PLAY's Play Next Episode asks for the show's On
         // Deck, the button reading WAIT… and select left off the hints
         // meanwhile. With nothing on deck, the first season with episodes

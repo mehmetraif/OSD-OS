@@ -36,7 +36,16 @@ FocusScope {
             browseRoot.loaded = true
             browseRoot.libraries = items
             if (items.length > 0) {
+                // Back on the row left, by its key: CONTINUE WATCHING comes
+                // and goes at the top as the server has something in it, so
+                // the place alone could be the row above or below.
                 var restore = (navListState.currentIndex !== undefined) ? navListState.currentIndex : 0
+                for (var i = 0; navListState.currentKey && i < items.length; i++) {
+                    if (items[i].key === navListState.currentKey) {
+                        restore = i
+                        break
+                    }
+                }
                 libraryList.currentIndex = Math.min(restore, items.length - 1)
                 libraryList.positionViewAtIndex(libraryList.currentIndex, ListView.Contain)
             }
@@ -70,11 +79,17 @@ FocusScope {
         plexBackend.load_libraries()
     }
 
+    // Where the cursor is, for back to bring it to again.
+    function listState() {
+        var lib = libraries[libraryList.currentIndex]
+        return { currentIndex: libraryList.currentIndex, currentKey: lib ? String(lib.key) : "" }
+    }
+
     function openServerSwitch() {
         if (!canSwitchServer) return
         browseRoot.navigateTo("ServerSelect.qml",
                               { servers: switchableServers, switching: true },
-                              { currentIndex: libraryList.currentIndex })
+                              browseRoot.listState())
     }
 
     focus: true
@@ -149,17 +164,17 @@ FocusScope {
                     listType: "continue_watching",
                     title: "CONTINUE WATCHING",
                     libraryName: lib.title
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
             } else if (lib.key === "live_tv") {
                 browseRoot.navigateTo("LiveChannels.qml", {
                     libraryName: lib.title
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
             } else {
                 browseRoot.navigateTo("Library.qml", {
                     libraryName: lib.title,
                     sectionId: lib.sectionId,
                     sectionType: lib.sectionType
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
             }
         }
 
