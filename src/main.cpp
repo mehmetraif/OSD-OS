@@ -693,11 +693,12 @@ int main(int argc, char *argv[]) {
         win->winId(); // ensure native NSWindow is created
         forceWindowFullScreenOnScreen(reinterpret_cast<void *>(win->winId()), displayIndex);
     }
-#elif defined(Q_OS_UNIX)
+#elif defined(Q_OS_UNIX) || defined(Q_OS_WIN)
     // Desktop Linux (Steam Deck desktop mode, generic x86_64) and the BSDs'
     // desktops only: EGLFS has a single screen so displayIndex is already
     // clamped to 0 there, but gate on the platform name anyway so this can
-    // never disturb the Pi path.
+    // never disturb the Pi path. And Windows, where the menus stayed on the
+    // main display while mpv and the Arcade took the one chosen.
     // Wayland ignores setGeometry (clients can't self-position); re-issuing
     // FullScreen after setScreen makes QtWayland send
     // xdg_toplevel.set_fullscreen(output) for the target.  On xcb the geometry
@@ -706,9 +707,13 @@ int main(int argc, char *argv[]) {
     // window was made) the window only goes onto the display, in the middle
     // of its free area, as Main.qml places it the first time: made full
     // screen, F11 would keep the display's size as the window's.
-    if (displayIndex > 0 && targetScreen
-        && (QGuiApplication::platformName() == QLatin1String("xcb")
-            || QGuiApplication::platformName() == QLatin1String("wayland"))) {
+#ifdef Q_OS_WIN
+    const bool movable = true;
+#else
+    const bool movable = QGuiApplication::platformName() == QLatin1String("xcb")
+                         || QGuiApplication::platformName() == QLatin1String("wayland");
+#endif
+    if (displayIndex > 0 && targetScreen && movable) {
         if (QWindow *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
             win->setScreen(targetScreen);
             if (win->property("windowed").toBool()) {
@@ -718,6 +723,12 @@ int main(int argc, char *argv[]) {
                 win->setProperty("windowX", win->x());
                 win->setProperty("windowY", win->y());
             } else {
+#ifdef Q_OS_WIN
+                // Full screen already (Main.qml's showWindow()), it keeps
+                // its place whatever its geometry: a plain window moves, and
+                // full screen again takes the display it is then on.
+                win->setVisibility(QWindow::Windowed);
+#endif
                 win->setGeometry(screenGeo);
                 win->setVisibility(QWindow::FullScreen);
             }
