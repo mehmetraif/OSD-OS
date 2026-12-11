@@ -309,6 +309,7 @@ private:
     // its player was left mid-lookup starts on its own first item, not on
     // the one the player was waiting for (answerNext()).
     int m_nextRequest = 0;
+    void nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey);
     void answerNext(int request, const QVariantMap &detail);
     // The item's detail and the children asked for last (load_item_detail,
     // load_children): one answering after another was asked for is dropped,
@@ -333,23 +334,24 @@ private:
     int m_cardRequest = 0;
 
     // GETs a few at a time, in order: a collection of shows played as a
-    // queue, a shuffle's pool or a hub of seasons asks for every season's
-    // episodes at once, hundreds of requests for a big one.
-    void queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done);
+    // queue asks for every show's episodes at once, and a hub of seasons for
+    // every season's, hundreds of requests for a big one.
+    // One whose `wanted` says no by its turn (the card, the queue or the
+    // draw that asked for it given up) isn't sent: done() is told nullptr.
+    void queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done,
+                   std::function<bool()> wanted = {});
     void sendQueuedGets();
-    struct QueuedGet { QUrl url; std::function<void(QNetworkReply *)> done; };
+    struct QueuedGet { QUrl url; std::function<void(QNetworkReply *)> done; std::function<bool()> wanted; };
     QList<QueuedGet> m_queuedGets;
     int m_queuedGetsSent = 0;
 
     // NFC card resolution helpers.
-    void fetchChildren(const QString &ratingKey,
-                       std::function<void(const QVariantList &)> callback);
-    // Every episode under a show or season, in season/episode order. Works for
-    // both: flattenSeasons is a no-op when the children are already episodes.
-    // Empty, as for a show that could not be fetched, when any of its
-    // seasons could not be.
+    // Every episode under a show or season, in season/episode order, in one
+    // request (allLeaves). Empty when it could not be had, or was no longer
+    // `wanted` by its turn.
     void fetchEpisodePool(const QString &scopeRatingKey,
-                          std::function<void(const QVariantList &)> callback);
+                          std::function<void(const QVariantList &)> callback,
+                          std::function<bool()> wanted = {});
     // Chooses the episode a show/season card plays in on-deck mode: first
     // in-progress, else first unwatched, else the first episode.
     static QVariantMap pickOnDeckEpisode(const QVariantList &pool);
@@ -392,6 +394,9 @@ private:
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);
+    void activateUserNow(const QString &userId, const QString &pin,
+                         std::function<void(const QVariantList &accessibleServers)> callback);
+    bool jwtStale() const;
     void performUserSwitch(const QString &userId, const QString &pin,
                            std::function<void(const QVariantList &accessibleServers)> callback);
 

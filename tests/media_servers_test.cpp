@@ -451,6 +451,47 @@ class MediaServersTest : public QObject {
         QCOMPARE(errors.last().at(0).toString(), QStringLiteral("LOAD SEASONS FAILED: Connection refused"));
     }
 
+    // A season longer than a page (500 episodes, a daily show's): the next
+    // page is asked for from where the first ended, and the season listed
+    // whole. A server that doesn't skip to startIndex, giving the first
+    // page again, ends it with what came.
+    template <typename Backend> void seasonOverAPageIsListedWhole() {
+        QTemporaryDir tmp;
+        Backend backend(tmp.path());
+        Network *network = signIn(backend);
+        QSignalSpy episodes(&backend, &Backend::episodesLoaded);
+        const auto page = [](int from, int count, int total) {
+            QJsonArray items;
+            for (int i = from; i < from + count; ++i)
+                items.append(QJsonObject{ { "Id", QStringLiteral("e%1").arg(i) }, { "Name", QStringLiteral("E%1").arg(i) },
+                                          { "Type", "Episode" } });
+            QJsonObject answer{ { "Items", items } };
+            if (total > 0)
+                answer.insert("TotalRecordCount", total);
+            return QJsonDocument(answer).toJson();
+        };
+        const auto startOf = [](Reply *reply) {
+            return QUrlQuery(reply->url()).queryItemValue(QStringLiteral("startIndex")).toInt();
+        };
+
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
+        QCOMPARE(startOf(network->last()), 0);
+        network->last()->complete(page(0, 500, 502));
+        QCOMPARE(episodes.count(), 0);
+        QCOMPARE(startOf(network->last()), 500);
+        network->last()->complete(page(500, 2, 502));
+        QCOMPARE(episodes.count(), 1);
+        QCOMPARE(episodes.last().at(0).toList().size(), 502);
+        QCOMPARE(episodes.last().at(0).toList().last().toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("E501"));
+
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
+        network->last()->complete(page(0, 500, 0));
+        network->last()->complete(page(0, 500, 0));
+        QCOMPARE(episodes.count(), 2);
+        QCOMPARE(episodes.last().at(0).toList().size(), 500);
+    }
+
     // A season opened and left before its episodes came, another opened:
     // the first's, answering last, are dropped, and so are a show's seasons
     // left the same way. A show's PLAY left for another show's: the first
@@ -553,6 +594,8 @@ private slots:
     }
     void jellyfinShowOrSeasonLeftIsDropped() { showOrSeasonLeftIsDropped<JellyfinBackend>(); }
     void embyShowOrSeasonLeftIsDropped() { showOrSeasonLeftIsDropped<EmbyBackend>(); }
+    void jellyfinSeasonOverAPageIsListedWhole() { seasonOverAPageIsListedWhole<JellyfinBackend>(); }
+    void embySeasonOverAPageIsListedWhole() { seasonOverAPageIsListedWhole<EmbyBackend>(); }
     void jellyfinServerAddressChangedSignsOut() {
         serverAddressChangedSignsOut<JellyfinBackend>(QStringLiteral("com.osdos.jellyfin"));
     }
@@ -760,6 +803,45 @@ private slots:
         backend.getVideoQualities();                // the page opened again
         QCOMPARE(network->replies.size(), asked);
         QCOMPARE(capabilities().first, 2);
+    }
+
+    // A profile chosen on a JWT a week old (Plex unused for a week, its
+    // profile list opened before any library refreshed it): the token is
+    // refreshed first, and only then plex.tv asked about the profile.
+    void plexProfileSwitchRefreshesAStaleJwtFirst() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QFile key(tmp.path() + QStringLiteral("/plex_key.pem"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.close();
+        QFile auth(tmp.path() + QStringLiteral("/plex_auth.json"));
+        QVERIFY(auth.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        auth.write(QJsonDocument(QJsonObject{
+            { "auth_token", "token" }, { "active_server_uri", "http://server" }, { "active_user_id", "1" },
+            { "jwt_exp", double(QDateTime::currentSecsSinceEpoch() - 3600) },
+            { "users", QJsonArray{ QJsonObject{ { "id", "1" }, { "title", "Owner" } },
+                                   QJsonObject{ { "id", "2" }, { "title", "Kid" } } } } }).toJson());
+        auth.close();
+
+        backend.select_user(QStringLiteral("2"));
+        QVERIFY2(network->last()->url().path().endsWith(QLatin1String("/auth/nonce")),
+                 qPrintable(network->last()->url().path()));
+        network->last()->fail(500);
+        QVERIFY2(network->last()->url().path().endsWith(QLatin1String("/home/users")),
+                 qPrintable(network->last()->url().path()));
+
+        // Fresh, the profile is asked about at once.
+        QVERIFY(auth.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        auth.write(QJsonDocument(QJsonObject{
+            { "auth_token", "token" }, { "active_server_uri", "http://server" }, { "active_user_id", "1" },
+            { "jwt_exp", double(QDateTime::currentSecsSinceEpoch() + 5 * 86400) },
+            { "users", QJsonArray{ QJsonObject{ { "id", "1" }, { "title", "Owner" } },
+                                   QJsonObject{ { "id", "2" }, { "title", "Kid" } } } } }).toJson());
+        auth.close();
+        backend.select_user(QStringLiteral("2"));
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/home/users")));
     }
 
     // The PIN polled for every so often: no longer once plex.tv has
@@ -1651,6 +1733,75 @@ private slots:
         QCOMPARE(items.count(), 0);
     }
 
+    // Plex's Autoplay Next Episode at a season's last episode: the next
+    // season's first, from the show's episodes in order, Specials passed
+    // over; at the show's last, none. A special that ends goes nowhere.
+    void plexNextEpisodeCrossesIntoTheNextSeason() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        const auto episode = [](const char *key, int season, int index) {
+            const QJsonObject part{ { "key", QStringLiteral("/library/parts/%1").arg(key) },
+                                    { "file", QStringLiteral("/tv/%1.mkv").arg(key) } };
+            return QJsonObject{ { "ratingKey", key }, { "title", key }, { "type", "episode" },
+                                { "parentRatingKey", QStringLiteral("season%1").arg(season) },
+                                { "grandparentRatingKey", "show" },
+                                { "parentIndex", season }, { "index", index },
+                                { "Media", QJsonArray{ QJsonObject{ { "Part", QJsonArray{ part } } } } } };
+        };
+        const QJsonArray show{ episode("s1", 0, 1), episode("a1", 1, 1), episode("a2", 1, 2),
+                               episode("b2", 2, 2), episode("b1", 2, 1) };
+        // Every request answered as the server would: what was asked for.
+        const auto answer = [&]() {
+            QStringList asked;
+            for (int guard = 0; guard < 8; ++guard) {
+                Reply *reply = network->last();
+                if (reply->isFinished())
+                    break;
+                const QString path = reply->url().path();
+                asked << path.section(QLatin1Char('/'), -2);
+                if (path.endsWith(QLatin1String("/children"))) {
+                    const QString season = path.section(QLatin1Char('/'), -2, -2);
+                    QJsonArray its;
+                    for (const QJsonValue &e : show) {
+                        if (e.toObject().value("parentRatingKey").toString() == season)
+                            its.append(e);
+                    }
+                    reply->complete(plexContainer({ { "Metadata", its } }));
+                }
+                else if (path.endsWith(QLatin1String("/allLeaves")))
+                    reply->complete(plexContainer({ { "Metadata", show } }));
+                else {
+                    const QString key = path.section(QLatin1Char('/'), -1);
+                    for (const QJsonValue &e : show) {
+                        if (e.toObject().value("ratingKey").toString() == key)
+                            reply->complete(plexContainer({ { "Metadata", QJsonArray{ e } } }));
+                    }
+                }
+            }
+            return asked;
+        };
+
+        backend.load_next_episode(QStringLiteral("a1"));
+        answer();
+        QCOMPARE(next.count(), 1);
+        QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("a2"));
+        backend.load_next_episode(QStringLiteral("a2"));
+        QVERIFY(answer().contains(QStringLiteral("show/allLeaves")));
+        QCOMPARE(next.count(), 2);
+        QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("b1"));
+        backend.load_next_episode(QStringLiteral("b2"));
+        answer();
+        QCOMPARE(next.count(), 3);
+        QVERIFY(next.last().at(0).toMap().isEmpty());
+        backend.load_next_episode(QStringLiteral("s1"));
+        QVERIFY(!answer().contains(QStringLiteral("show/allLeaves")));
+        QCOMPARE(next.count(), 4);
+        QVERIFY(next.last().at(0).toMap().isEmpty());
+    }
+
     // The item a queue's player looked for as it was left (cancel_stream())
     // answers no one, though it comes before the queue played again asks
     // for its own first; that one is told.
@@ -2035,18 +2186,17 @@ private slots:
         QCOMPARE(item.count(), 1);
     }
 
-    // A show shuffled: its episodes are asked for once (its seasons, then
-    // each season's episodes) and the bag made of them is kept, so the next
+    // A show shuffled: its episodes are asked for once, every season's in one
+    // request (allLeaves), and the bag made of them is kept, so the next
     // draw asks for the episode drawn and nothing else; only a bag run out
-    // asks for the episodes again.
+    // asks for the episodes again. The episodes of a queue given up before
+    // their turn aren't asked for.
     void plexShuffleDrawsFromTheBagItKept() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
         QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
-        const QJsonArray seasons{ QJsonObject{ { "ratingKey", "s1" }, { "type", "season" } },
-                                  QJsonObject{ { "ratingKey", "s2" }, { "type", "season" } } };
         // An episode drawn for the show, every request it makes answered:
         // how many there were.
         const auto draw = [&]() {
@@ -2055,30 +2205,48 @@ private slots:
             for (qsizetype i = before; i < network->replies.size(); ++i) {
                 Reply *reply = network->replies.at(i);
                 const QString path = reply->url().path();
-                if (path.endsWith(QLatin1String("/show/children")))
-                    reply->complete(plexContainer({ { "Metadata", seasons } }));
-                else if (path.endsWith(QLatin1String("/s1/children")))
-                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "101", "102" }) } }));
-                else if (path.endsWith(QLatin1String("/s2/children")))
-                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
+                QVERIFY2(!path.endsWith(QLatin1String("/children")), qPrintable(path));
+                if (path.endsWith(QLatin1String("/show/allLeaves")))
+                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "101", "102", "201" }) } }));
                 else
                     reply->complete(plexContainer({ { "Metadata", plexFilms({ path.section(QLatin1Char('/'), -1) }) } }));
             }
-            return network->replies.size() - before;
         };
-        QCOMPARE(draw(), 4);    // the seasons, each one's episodes, the episode drawn
+        const auto drawn = [&]() { return network->replies.size(); };
+        qsizetype before = drawn();
+        draw();
+        QCOMPARE(drawn() - before, 2);    // the show's episodes, the episode drawn
         QCOMPARE(next.count(), 1);
-        QCOMPARE(draw(), 1);
-        QCOMPARE(draw(), 1);
+        before = drawn();
+        draw();
+        draw();
+        QCOMPARE(drawn() - before, 2);
         QCOMPARE(next.count(), 3);
-        QStringList drawn;
+        QStringList keys;
         for (const QList<QVariant> &told : next)
-            drawn << told.at(0).toMap().value(QStringLiteral("ratingKey")).toString();
-        drawn.sort();
-        QCOMPARE(drawn, QStringList({ QStringLiteral("101"), QStringLiteral("102"), QStringLiteral("201") }));
+            keys << told.at(0).toMap().value(QStringLiteral("ratingKey")).toString();
+        keys.sort();
+        QCOMPARE(keys, QStringList({ QStringLiteral("101"), QStringLiteral("102"), QStringLiteral("201") }));
         // The bag run out: made again of the show's episodes as they are now.
-        QCOMPARE(draw(), 4);
+        before = drawn();
+        draw();
+        QCOMPARE(drawn() - before, 2);
         QCOMPARE(next.count(), 4);
+
+        // A PLAY ALL of six shows given up before the last two's turn: they
+        // aren't asked for.
+        QSignalSpy queue(&backend, &PlexBackend::queueReady);
+        QVariantList shows;
+        for (int i = 0; i < 6; ++i)
+            shows << QVariantMap{ { "ratingKey", QStringLiteral("show%1").arg(i) }, { "type", "show" } };
+        before = drawn();
+        backend.expand_queue(shows);
+        QCOMPARE(drawn() - before, 4);
+        backend.cancel_stream();
+        for (qsizetype i = before; i < before + 4; ++i)
+            network->replies.at(i)->complete(plexContainer({ { "Metadata", plexFilms({ "1" }) } }));
+        QCOMPARE(drawn() - before, 4);
+        QCOMPARE(queue.count(), 0);
     }
 
     // A collection of two seasons whose second's episodes can't be had (a
@@ -2148,21 +2316,18 @@ private slots:
         QCOMPARE(items.count(), 4);
         QCOMPARE(titles(items, 3), QStringList({ "101", "102", "201" }));
 
-        // The show's card, on deck: its first season, the one in progress,
-        // can't be had, so no episode of the second is played in its place.
+        // The show's card, on deck: its episodes, every season's in one
+        // request, can't be had, so none is played.
         QSignalSpy cardItem(&backend, &PlexBackend::cardItemReady);
         QSignalSpy cardRows(&backend, &PlexBackend::cardQueueReady);
         QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
         backend.resolve_card(QStringLiteral("plex://show/x"), QString());
         network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
             QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
-        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/show/children")));
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/show/allLeaves")));
         asked = network->replies.size();
-        network->last()->complete(seasons);
-        QCOMPARE(network->replies.size(), asked + 2);
-        network->replies.at(asked)->fail(500);
-        network->replies.at(asked + 1)->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
-        QCOMPARE(network->replies.size(), asked + 2);
+        network->last()->fail(500);
+        QCOMPARE(network->replies.size(), asked);
         QCOMPARE(cardItem.count(), 0);
         QCOMPARE(cardErrors.count(), 1);
 
@@ -2236,6 +2401,12 @@ private slots:
         b->complete(inProgress("b1"));
         QCOMPARE(onDeck.count(), 1);
         QCOMPARE(onDeck.first().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("b1"));
+        // The episode on deck not started yet is the one to play next too.
+        backend.load_on_deck_for(QStringLiteral("showC"));
+        network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "c2" }, { "type", "episode" } } } } }));
+        QCOMPARE(onDeck.count(), 2);
+        QCOMPARE(onDeck.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("c2"));
     }
 
     // The audio and subtitle languages chosen last are the user's who chose

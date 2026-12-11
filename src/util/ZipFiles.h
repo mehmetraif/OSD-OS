@@ -3,6 +3,9 @@
 #include <QString>
 #include <QStringList>
 #include <functional>
+#ifdef OSDOS_MINIZIP
+#include <minizip/unzip.h>
+#endif
 
 // A zip archive's files, with minizip (OSDOS_MINIZIP, as the High Scores
 // module and FinalBurn Neo's download have it): what the recomp engines' Windows
@@ -14,6 +17,14 @@
 // on Linux), whose mode it carries. Without minizip, each says the build
 // can't read one.
 namespace zipfiles {
+
+#ifdef OSDOS_MINIZIP
+// The archive opened for minizip's unz* calls, read through QFile, so a path
+// Windows' code page can't spell (a name in another script) opens as any
+// other; nullptr for a file that can't be opened or isn't a zip. unzClose()
+// closes it.
+unzFile open(const QString &archive);
+#endif
 
 // The entries' names as the archive gives them, a folder's with "/" after
 // it; empty, with why in error where given, for a file that isn't a zip.

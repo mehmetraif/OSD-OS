@@ -395,9 +395,12 @@ public:
     QVariantMap addFavorites(const QStringList &sets);
     // The file's text of the sets, a title after each; and the sets a file
     // names (anything after a # left out, a line's set alone, MAME's names
-    // alone).
+    // and TAD reComp mods' alone: isFavoriteName()).
     QString favoritesText(const QStringList &sets) const;
     static QStringList setsOfFavoritesText(const QString &text);
+    // A name a favorites file or OSD/OS Setup may give: MAME's, or a TAD
+    // reComp mod's (libretro::tadModOf()) of [a-z0-9_.+-], no path.
+    static bool isFavoriteName(const QString &set);
     // RetroArch, the FinalBurn Neo core and its list of games are there.
     bool fbneoReady() const;
     // RetroArch and TAD reComp's core (libretro::tadCorePath()) are there.
@@ -1489,12 +1492,14 @@ private:
     // Each recomp engine downloaded before whose version is older than the
     // one this OSD/OS pins (scripts/engines.env), as after an update that
     // raised its pin, downloaded again at that version (downloadRecomp(),
-    // one at a time, the user's folder carried over), once a run, as the
-    // backend starts or, beside a game, once it ends; with the Arcade
-    // module on (else once it is turned on). Never one not installed, nor
-    // the programs a package brings, which rise with the package.
+    // one at a time, the user's folder carried over), as the backend
+    // starts or, beside a game, once it ends; with the Arcade module on
+    // (else once it is turned on). A download that failed (a cold boot's,
+    // before the network is up) is tried again at the next chance, the
+    // Arcade screen opened (refresh()) among them, a few times a run, and
+    // said in the log only: nobody asked for it. Never one not installed,
+    // nor the programs a package brings, which rise with the package.
     void raiseRecomps();
-    bool m_recompsRaised = false;
     // program's answer to arguments given to take as it ends, however it
     // does (it couldn't start, or was stopped after a while: timedOut), then
     // roomsChanged(); the process, till then.
@@ -1688,10 +1693,16 @@ private:
         // Its download asked for while another engine's was under way: it
         // starts as that one ends (startWaitingRecomp()).
         bool waiting = false;
-        // Why its download or removal failed, or what the user should know
-        // of a download that is in place (notice).
+        // Its download is a raise (raiseRecomps()), under way or waiting,
+        // and how many of its raises failed this run.
+        bool raising = false;
+        int raiseFailures = 0;
+        // Why its download or removal failed (removeFailed: the removal),
+        // or what the user should know of a download that is in place
+        // (notice).
         QString message;
         bool notice = false;
+        bool removeFailed = false;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
         bool verdictsLoaded = false;

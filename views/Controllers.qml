@@ -223,8 +223,12 @@ FocusScope {
     }
 
     HintBar {
+        objectName: "hintBar"
         property var currentRow: controllersRoot.rows[list.currentIndex]
-        text: root.hintLine(["back:BACK", "navigate:NAVIGATE",
-                             "select:" + (currentRow && currentRow.type === "players" ? "SET" : "OPEN")])
+        // Back alone on a list with nothing to move to or open (None).
+        text: currentRow && list.selectable(currentRow)
+              ? root.hintLine(["back:BACK", "navigate:NAVIGATE",
+                               "select:" + (currentRow.type === "players" ? "SET" : "OPEN")])
+              : root.hintLine(["back:BACK"])
     }
 }

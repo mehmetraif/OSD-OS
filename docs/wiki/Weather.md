@@ -9,8 +9,8 @@ The weather, shown the way a cable weather channel showed it in the 90s: current
 
 ## Setting it up
 
-1. Settings → TV / Movie → **WEATHER** → **Enabled**: On. Weather appears on the main menu.
-2. Settings → TV / Movie → **WEATHER** → **Location**: type your town, or its latitude and longitude. (Or write it in `weather_location.txt`, below, which also takes your other places.)
+1. Settings → TV / Movie → **Weather** → **Enabled**: On. Weather appears on the main menu.
+2. Settings → TV / Movie → **Weather** → **Location**: type your town, or its latitude and longitude. (Or write it in `weather_location.txt`, below, which also takes your other places.)
 3. Open **Weather** from the main menu.
 
 Until the file is there, the module says what is missing (see [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Weather#troubleshooting)).
@@ -23,7 +23,7 @@ Until the file is there, the module says what is missing (see [Troubleshooting](
 | macOS | `~/Library/Application Support/OSD-OS/weather_location.txt` |
 
 - The **first line** is your location, a place name or coordinates. With **Location** set in Settings that one is used instead, and applies at once.
-- **Each line after it** is another place for the Other Locations screen, which has room for about six. **Other Locations** in Settings lists them too, and its places come first.
+- **Each line after it** is another place for the Other Locations screen, which shows as many as fit at once and pages through the rest. **Other Locations** in Settings lists them too, and its places come first.
 - Blank lines are ignored. A line starting with `#` is a comment.
 - **After changing the file, restart OSD/OS.** Places are looked up once per run.
 - An extra place that can't be found is skipped.
@@ -69,15 +69,15 @@ The screens follow one another in a loop, each up for the **Time per Screen** (1
 |---|---|
 | **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. |
 | **Extended Forecast** | Today and the next two days: the day's name, the condition, LO and HI. |
-| **Other Locations** | Your other places: the name, the condition and the temperature. Only in the loop when the file lists extra places that were found. |
+| **Other Locations** | Your other places: the name, the condition and the temperature. More places than fit go round in pages every five seconds, the page shown at the top right. Only in the loop when the file lists extra places that were found. |
 | **Almanac** | Sunrise and sunset for today and tomorrow, then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
 
 A strip runs along the foot of every screen: the date and a clock in the place's own time, then one reading after another, every five seconds.
 
 | Action | Keyboard | Gamepad | What it does |
 |---|---|---|---|
-| Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there |
-| Pause or resume the loop | Enter | A | Stays on the screen you are on, or carries on |
+| Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there (**PAUSED** in the status bar) |
+| Pause or resume the loop | Enter | A | Stays on the screen you are on (**PAUSED** in the status bar), or carries on |
 | Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged |
 | Leave | Esc | B | Back to the main menu; the music stops |
 
@@ -86,7 +86,7 @@ While the module is open, the screen saver stays away. Once it is left the scree
 ## Where the numbers come from
 
 - **Open-Meteo**, for every place, fetched again every 10 minutes while the module is open.
-- **The National Weather Service**, for US places: the latest observation from a station within 25 km, if under 75 minutes old, replaces Open-Meteo's current values.
+- **The National Weather Service**, for US places: the latest observation from a station within 25 km, if under 75 minutes old, replaces Open-Meteo's current values; a station that reports neither weather nor sky leaves Open-Meteo's condition. A lookup the service couldn't answer (no network yet, its server failing) is tried again at the next refresh.
 - **The moon's phases** are worked out on the player.
 
 ## Units and the clock
@@ -109,7 +109,7 @@ With **Music** on (the default), music plays while the weather is up: shuffled o
 - Without a list of your own, it streams eight tracks from the Weatherscan collection on the Internet Archive, so it needs the network.
 - It plays on the card set in Settings → Sound → Audio Output. The menu music is held off meanwhile.
 
-To play your own, list them in Settings → TV / Movie → WEATHER → **Music List**, a line each, or in `weather_music.txt` in the data folder. Either replaces the built-in list, and Music List comes before the file:
+To play your own, list them in Settings → TV / Movie → Weather → **Music List**, a line each, or in `weather_music.txt` in the data folder. Either replaces the built-in list, and Music List comes before the file:
 
 - one track per line: a file, or an `http://` or `https://` URL;
 - a file is an absolute path, or a path relative to the data folder;
@@ -130,7 +130,7 @@ https://archive.org/download/weatherscancompletecollection/02 Beach Frolic.mp3
 
 ## Settings
 
-Settings → TV / Movie → **WEATHER**. The keys sit under `modules.com.osdos.weather`.
+Settings → TV / Movie → **Weather**. The keys sit under `modules.com.osdos.weather`.
 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
@@ -184,11 +184,11 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 
 ## Troubleshooting
 
-When the module can't start, it says why. Select on that screen opens Settings → TV / Movie → WEATHER with the cursor on **Location** (`[ENTER]:SET LOCATION`), and back from there opens Weather again with what you typed; without the network it looks again (`[ENTER]:TRY AGAIN`). The screen names the file too, as **Or write it in: …**.
+When the module can't start, it says why. Select on that screen opens Settings → TV / Movie → Weather with the cursor on **Location** (`[ENTER]:SET LOCATION`), and back from there opens Weather again with what you typed; without the network it looks again (`[ENTER]:TRY AGAIN`). The screen names the file too, as **Or write it in: …**.
 
 | Screen | Meaning | What to do |
 |---|---|---|
-| **NO LOCATION SET** | Location in Settings is empty and there is no `weather_location.txt` in the data folder. | Type it in Settings → TV / Movie → WEATHER → Location, or write the file, as [above](https://github.com/mehmetraif/OSD-OS/wiki/Weather#the-location-file). |
+| **NO LOCATION SET** | Location in Settings is empty and there is no `weather_location.txt` in the data folder. | Type it in Settings → TV / Movie → Weather → Location, or write the file, as [above](https://github.com/mehmetraif/OSD-OS/wiki/Weather#the-location-file). |
 | **LOCATION FILE IS EMPTY** | The file has no line that isn't blank or a comment. | Add your location on the first line. |
 | **LOCATION FILE COULD NOT BE READ** | The file can't be opened. | The user running OSD/OS must be able to read it. |
 | **LOCATION NOT FOUND** | The geocoder knows no place of that name. | Check the spelling of the part before the first comma, or use coordinates. |

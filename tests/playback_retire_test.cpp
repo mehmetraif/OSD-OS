@@ -105,6 +105,17 @@ fi
 if [ "$FAKE_MPV_MODE" = plays ]; then
   echo "VO: [null] 640x480 yuv420p"
 fi
+if [ "$FAKE_MPV_MODE" = refused ]; then
+  echo 'Error parsing option no-such-option (option not found)'
+  echo "Setting commandline option --no-such-option=1 failed."
+  echo 'Exiting... (Fatal error)'
+  exit 1
+fi
+if [ "$FAKE_MPV_MODE" = dies ]; then
+  echo "VO: [null] 640x480 yuv420p"
+  sleep 2
+  exit 1
+fi
 if [ "$FAKE_MPV_MODE" = ignore ]; then
   trap 'echo "term $media" >> "$log"' TERM
 else
@@ -1857,6 +1868,39 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
         QCOMPARE(ended.first().at(2).toString(), QStringLiteral("eof"));
         QVERIFY(m_mpv->lastError().isEmpty());
+    }
+
+    // A playlist's video played to its end, then mpv gone during the next
+    // (a crash): the session didn't end at its end, so its player hears it
+    // stopped, and keeps the list's place.
+    void anEarlierVideosEndIsNotTheSessions() {
+        qputenv("FAKE_MPV_MODE", "dies");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QLocalServer control;
+        QVERIFY(listen(control));
+        QTRY_VERIFY_WITH_TIMEOUT(control.hasPendingConnections(), 5000);
+        QScopedPointer<QLocalSocket> socket(control.nextPendingConnection());
+        socket->write("{\"event\":\"end-file\",\"reason\":\"eof\"}\n"
+                      "{\"event\":\"start-file\",\"playlist_entry_id\":2}\n");
+        socket->flush();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("stopped"));
+    }
+
+    // An mpv that refuses what it is started with (an option it doesn't
+    // know, in Video Arguments) exits with 1 before anything plays: its
+    // player hears it failed, with mpv's own line, not stopped.
+    void aRefusedOptionFailsTheVideo() {
+        qputenv("FAKE_MPV_MODE", "refused");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("failed"));
+        QCOMPARE(m_mpv->lastError(), QStringLiteral("mpv could not play it"));
+        QVERIFY2(m_mpv->lastErrorDetail().contains(QStringLiteral("Error parsing option")),
+                 qPrintable(m_mpv->lastErrorDetail()));
     }
 
     // How long a session's mpv has to open what it plays and show its first

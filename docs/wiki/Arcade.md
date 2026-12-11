@@ -271,6 +271,7 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 - The Game Pictures page and the picture's frame say how far it has got (`Downloading 120/900`).
 - Games whose pictures couldn't be had are tried again ten minutes later, up to three looks in a row.
 - A look cut short goes on at the next start. **Read the Games Again** starts the same look.
+- With nothing it could download, the row is dimmed and its help line says why: Source is Off, the Web API key is missing or refused while Source leaves progetto-SNAPS out, or the games folder's `snap` folder can't be written.
 
 ### Credits
 

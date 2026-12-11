@@ -90,6 +90,16 @@ jobs:
         id: release
         run: echo "release=$OPENBSD_RELEASE" >> "$GITHUB_OUTPUT"
 
+      # The commits the two cores below are built from, read from
+      # scripts/engines.env: each cache's key follows its own, not the other
+      # engines' pins.
+      - name: The cores' commits
+        id: pins
+        run: |
+          . scripts/engines.env
+          echo "fbneo=${FBNEO_COMMIT}-${FBNEO_DATE}" >> "$GITHUB_OUTPUT"
+          echo "tadrecomp=${TADRECOMP_COMMIT}" >> "$GITHUB_OUTPUT"
+
       # FinalBurn Neo's core takes longer to build than the app: kept from a
       # run before for the same commit, release and scripts, with the CV1000
       # LAN core beside it.
@@ -98,7 +108,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fbneo
-          key: fbneo-openbsd-${{ env.OPENBSD_RELEASE }}-${{ hashFiles('scripts/engines.env', 'scripts/build-fbneo-cores.sh', 'scripts/build-fbneo.sh', 'scripts/build-fbneo-lan.sh', 'scripts/fbneo-make.sh', 'scripts/fbneo-lan.patch') }}
+          key: fbneo-openbsd-${{ env.OPENBSD_RELEASE }}-${{ steps.pins.outputs.fbneo }}-${{ hashFiles('scripts/build-fbneo-cores.sh', 'scripts/build-fbneo.sh', 'scripts/build-fbneo-lan.sh', 'scripts/fbneo-make.sh', 'scripts/fbneo-lan.patch') }}
 
       # The commit scripts/engines.env names, both cores' source.
       - name: Download FinalBurn Neo's source
@@ -112,7 +122,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tadrecomp
-          key: tadrecomp-openbsd-${{ env.OPENBSD_RELEASE }}-${{ hashFiles('scripts/engines.env', 'scripts/build-tadrecomp.sh') }}
+          key: tadrecomp-openbsd-${{ env.OPENBSD_RELEASE }}-${{ steps.pins.outputs.tadrecomp }}-${{ hashFiles('scripts/build-tadrecomp.sh') }}
 
       # The commit scripts/engines.env names.
       - name: Download TAD reComp's source

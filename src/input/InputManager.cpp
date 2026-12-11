@@ -299,13 +299,15 @@ InputManager::InputManager(const QString &dataRoot, AppCore *appCore, QObject *p
     scanNodes();
 #endif
 
-    // Watch the data dir (not the file) so input.cfg can appear later and so
-    // replace-on-save editors are caught; mtime check filters unrelated writes
+    // Watch the data dir so input.cfg can appear later and so replace-on-save
+    // editors are caught, and the file itself for one saved in place (nano,
+    // `echo >>`, an SFTP upload); the mtime check filters unrelated writes
     // (e.g. config.json saves land in the same dir).
     m_cfgLastModified = QFileInfo(m_dataRoot + "/input.cfg").lastModified();
     m_watcher.addPath(m_dataRoot);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged,
-            this, &InputManager::onDataDirChanged);
+    watchCfg();
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &InputManager::onCfgMaybeChanged);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &InputManager::onCfgMaybeChanged);
 
     // App-wide filter: any real key press marks the keyboard as the active device.
     QCoreApplication::instance()->installEventFilter(this);
@@ -354,11 +356,25 @@ void InputManager::initSdl() {
 
     const QString dbPath = m_dataRoot + "/gamecontrollerdb.txt";
     if (QFile::exists(dbPath)) {
+        // The pads SDL didn't take for game controllers as it started.
+        QList<int> unmapped;
+        for (int i = 0, n = SDL_NumJoysticks(); i < n; ++i) {
+            if (!SDL_IsGameController(i))
+                unmapped << i;
+        }
         int added = SDL_GameControllerAddMappingsFromFile(dbPath.toUtf8().constData());
         if (added >= 0)
             qInfo("[input] loaded %d controller mappings from gamecontrollerdb.txt", added);
         else
             qWarning("[input] could not parse gamecontrollerdb.txt: %s", SDL_GetError());
+        // Those the file makes game controllers are opened here: SDL
+        // announces a pad as it starts (below) or as it is plugged in, not
+        // one a mapping added after makes a game controller, which did
+        // nothing until it was plugged in again.
+        for (int i : std::as_const(unmapped)) {
+            if (SDL_IsGameController(i))
+                openController(i);
+        }
     }
 
     // SDL emits CONTROLLERDEVICEADDED for already-connected pads on init,
@@ -402,6 +418,9 @@ void InputManager::followPadsInPoll() {
 }
 
 void InputManager::openController(int deviceIndex) {
+    // Open already: opened at start for its mapping, and announced too.
+    if (m_controllers.contains(SDL_JoystickGetDeviceInstanceID(deviceIndex)))
+        return;
     SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
     if (!gc) {
         qWarning("[input] could not open controller %d: %s", deviceIndex, SDL_GetError());
@@ -2733,10 +2752,23 @@ QString InputManager::evdevKeyName(int linuxCode) {
 #endif
 }
 
-void InputManager::onDataDirChanged(const QString &) {
-    const QFileInfo cfg(m_dataRoot + "/input.cfg");
+// input.cfg watched where it is: a file the watcher has dropped (replaced,
+// removed) is watched again once one is there.
+void InputManager::watchCfg() {
+    const QString path = m_dataRoot + "/input.cfg";
+    if (QFileInfo::exists(path) && !m_watcher.files().contains(path))
+        m_watcher.addPath(path);
+}
+
+void InputManager::onCfgMaybeChanged(const QString &path) {
+    watchCfg();
+    const QString file = m_dataRoot + "/input.cfg";
+    const QFileInfo cfg(file);
     const QDateTime modified = cfg.exists() ? cfg.lastModified() : QDateTime();
-    if (modified == m_cfgLastModified)
+    // The folder changes with any file in it, so there the time says whether
+    // input.cfg did; the file's own change always counts (two saves within
+    // the clock's tick share a time).
+    if (path != file && modified == m_cfgLastModified)
         return;
     m_cfgLastModified = modified;
     qInfo("[input] input.cfg changed — reloading mapping");
@@ -3098,16 +3130,20 @@ bool InputManager::windowActive() const {
     return m_window && m_window->isActive();
 }
 
-bool InputManager::takesCoin() const {
-    if (!windowActive())
+// The nearest item round the focus that has the property says.
+bool InputManager::focusSays(const char *property) const {
+    if (!m_window)
         return false;
-    // The nearest item round the focus that says.
     for (const QQuickItem *item = m_window->activeFocusItem(); item; item = item->parentItem()) {
-        const QVariant takes = item->property("takesCoin");
-        if (takes.isValid())
-            return takes.toBool();
+        const QVariant says = item->property(property);
+        if (says.isValid())
+            return says.toBool();
     }
     return false;
+}
+
+bool InputManager::takesCoin() const {
+    return windowActive() && focusSays("takesCoin");
 }
 
 // Post to the root QQuickWindow, not QGuiApplication::focusWindow(): Qt Quick
@@ -3392,11 +3428,15 @@ std::optional<bool> InputManager::oneShotKeyHeld(const KeyIn &key) {
 // (RPi/EGLFS). Same asymmetry as gamepads, minus their SDL workaround.
 // While a text field is focused, let Right Shift behave as an ordinary
 // modifier so the user can type shifted characters (e.g. ':' in a server
-// URL); only repurpose it as Back when nothing editable has focus. Falling
+// URL); only repurpose it as Back when nothing editable has focus. The
+// on-screen keyboard is typed on too, a keyboard's letters going into its
+// line, and holds no text field: it says so with a typesShift property
+// (focusSays()), or Right Shift closed it and lost what was typed. Falling
 // through (no return) lets the bare Shift event reach QML, where it's a
 // harmless no-op until the next character key arrives with the modifier.
 std::optional<bool> InputManager::rightShiftKey(const KeyIn &key) {
-    if (key.ke->key() != Qt::Key_Shift || !isRightShift(key.ke) || textInputHasFocus())
+    if (key.ke->key() != Qt::Key_Shift || !isRightShift(key.ke) || textInputHasFocus()
+        || focusSays("typesShift"))
         return std::nullopt;
     if (!key.ke->isAutoRepeat()) {
         if (key.type == QEvent::KeyPress)

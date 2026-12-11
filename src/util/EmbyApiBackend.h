@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QSet>
 #include <QHash>
 #include <QVariant>
 #include <QString>
@@ -293,6 +294,10 @@ protected:
     int m_seasonsRequest = 0;
     int m_episodesRequest = 0;
     int m_nextUpRequest = 0;
+    static constexpr int kEpisodePage = 500;
+    static constexpr int kMostEpisodes = 10000;
+    void loadEpisodesFrom(const QString &seriesId, const QString &seasonId, int request,
+                          int start, QVariantList found, QSet<QString> seen);
 
     KeptLists m_keptLists;
     int m_listRequest = 0;

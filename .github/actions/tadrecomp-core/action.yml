@@ -18,11 +18,17 @@ runs:
   using: composite
   steps:
     # The runner's image as well as its system and processor: a core built
-    # on a newer Linux than a package's asks for a newer glibc.
-    - name: The runner's image
+    # on a newer Linux than a package's asks for a newer glibc. And TAD
+    # reComp's commit, from scripts/engines.env: the key follows it rather
+    # than the whole file, so that another engine's pin rising doesn't build
+    # the core again.
+    - name: The runner's image and TAD reComp's commit
       id: image
       shell: bash
-      run: echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+      run: |
+        . scripts/engines.env
+        echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+        echo "commit=${TADRECOMP_COMMIT}" >> "$GITHUB_OUTPUT"
 
     # Kept from a run before for the same commit and script (and on Windows
     # the same MSYS2 environment).
@@ -31,7 +37,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: tadrecomp-core
-        key: tadrecomp-core-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ runner.os == 'Windows' && 'ucrt64-' || '' }}${{ hashFiles('scripts/engines.env', 'scripts/build-tadrecomp.sh') }}
+        key: tadrecomp-core-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ runner.os == 'Windows' && 'ucrt64-' || '' }}${{ steps.image.outputs.commit }}-${{ hashFiles('scripts/build-tadrecomp.sh') }}
 
     - name: Download TAD reComp's source
       if: steps.cache.outputs.cache-hit != 'true'

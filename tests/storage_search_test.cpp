@@ -116,6 +116,25 @@ private slots:
         QVERIFY(backend.search("search/holiday", "holiday").toList().isEmpty());
     }
 
+    // A playlist in a folder of its own name (X.m3u/X.m3u, the folder the
+    // tree opens as the playlist) is found once.
+    void playlistFolderFoundOnce() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString media = tmp.path() + "/media";
+        QVERIFY(QDir().mkpath(media + "/Series.m3u"));
+        QVERIFY(writeFileAtomically(media + "/Series.m3u/Series.m3u", "part1.mp4\n"));
+        LocalFilesBackend backend(tmp.path(), tmp.path(), nullptr);
+        backend.setMediaRoot(media);
+        QSignalSpy ready(&backend, &LocalFilesBackend::searchReady);
+        QVERIFY(!backend.search("search/series", "series").isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 10000);
+        const QVariantList results = backend.search("search/series", "series").toList();
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().toMap().value("path").toString(), media + "/Series.m3u/Series.m3u");
+        QCOMPARE(results.first().toMap().value("isFolder").toBool(), false);
+    }
+
     void supersededSearchDoesNotPublish() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

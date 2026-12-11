@@ -34,6 +34,8 @@ KeyedPage {
     // in place (info.notice: the folder before kept, what of the user's it
     // holds not moved into the new one).
     readonly property string failure: info.message || ""
+    // The failure is the removal's: said on Remove's line, not Download's.
+    readonly property bool removeFailed: !!info.removeFailed
     readonly property bool removing: !!info.removing
     // Its download waiting for another engine's to end: one at a time.
     readonly property bool waiting: !!info.waiting
@@ -71,7 +73,8 @@ KeyedPage {
         switch (key) {
         case "recomp": return removing ? "Removing" : !info.installed ? "Not Installed" : info.version || "Installed"
         case "download": return waiting ? "Waiting" : downloading ? progress + "%"
-                                : failure !== "" ? (info.notice ? "Note" : "Failed") : ""
+                                : failure !== "" && !removeFailed ? (info.notice ? "Note" : "Failed") : ""
+        case "remove": return removeFailed ? "Failed" : ""
         case "games": return info.checking ? "Checking" : String(info.games || 0)
         }
         return ""
@@ -87,7 +90,7 @@ KeyedPage {
         case "download":
             return waiting ? "Starts once " + (info.waitingFor || "the other engine") + "'s download has ended: one"
                              + " engine downloads at a time"
-                 : failure !== "" ? failure
+                 : failure !== "" && !removeFailed ? failure
                  : name + " " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"
                    + " games' translated code: " + info.archive + (info.size ? ", " + info.size : "")
                    + ", into OSD/OS's own folder" + (info.installed ? ", its settings and saves kept" : "")
@@ -98,7 +101,7 @@ KeyedPage {
                                                                                      : " sets of its games don't pass:")
                                         + " its Game Details say which file" : "")
         case "remove":
-            return "Its programs taken away, with the settings and saves they keep in its folder: the games play in"
+            return removeFailed ? failure : "Its programs taken away, with the settings and saves they keep in its folder: the games play in"
                    + " MAME or FinalBurn Neo again"
         }
         return ""

@@ -134,6 +134,8 @@ FocusScope {
         var at = list.currentIndex
         rows = items
         list.currentIndex = at >= 0 && at < items.length && list.selectable(items[at]) ? at : list.selectableFrom(0, 1)
+        // New rows put the list back at its top: the cursor's row in view.
+        list.show(list.currentIndex)
     }
 
     // 2 for a pad that plays as player 2, or is chosen for player 2 while

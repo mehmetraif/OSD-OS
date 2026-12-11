@@ -1,6 +1,6 @@
 {
   "id": "com.osdos.weather",
-  "name": "WEATHER",
+  "name": "Weather",
   "menu_order": 100,
   "icon": "assets/images/logo.svg",
   "entry_point_qml": "views/Root.qml",

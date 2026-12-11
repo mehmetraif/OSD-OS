@@ -477,6 +477,11 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
     }
     if (!downloadedPath(key).isEmpty())
         return QStringLiteral("ready");
+    if (downloadAway(key)) {
+        *reason = QStringLiteral("its folder isn't there: ") + QFileInfo(m_downloads.value(key)
+                      .value(QStringLiteral("path")).toString()).absolutePath();
+        return QStringLiteral("missing");
+    }
     const QJsonObject download = m_downloads.value(key);
     if (download.value(QStringLiteral("state")).toString() == QLatin1String("failed")) {
         *reason = download.value(QStringLiteral("reason")).toString();
@@ -679,6 +684,14 @@ QString PlaylistsBackend::downloadedPath(const QString &key) const {
                ? path : QString();
 }
 
+// A finished download whose folder isn't there: the drive it is on away.
+bool PlaylistsBackend::downloadAway(const QString &key) const {
+    const QJsonObject download = m_downloads.value(key);
+    const QString path = download.value(QStringLiteral("path")).toString();
+    return download.value(QStringLiteral("state")).toString() == QLatin1String("done") && !path.isEmpty()
+           && !QFileInfo::exists(path) && !QFileInfo::exists(QFileInfo(path).absolutePath());
+}
+
 QList<QJsonObject> PlaylistsBackend::offlineItems() const {
     QList<QJsonObject> items;
     for (const QJsonObject &p : m_playlists) {
@@ -763,8 +776,11 @@ void PlaylistsBackend::retryFailed() {
 bool PlaylistsBackend::enqueue(const QString &key) {
     if (m_active.key == key || m_queue.contains(key))
         return true;
-    // On the device already, for another list: never fetched twice.
-    if (!downloadedPath(key).isEmpty())
+    // On the device already, for another list: never fetched twice. Nor
+    // one whose folder is away (a drive not mounted yet, or taken out):
+    // fetched again it failed for the folder, and its finished file was
+    // forgotten, though it is there once the drive is back.
+    if (!downloadedPath(key).isEmpty() || downloadAway(key))
         return false;
     m_queue << key;
     QTimer::singleShot(0, this, &PlaylistsBackend::startNext);
@@ -829,6 +845,11 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     args << QStringLiteral("--newline") << QStringLiteral("--no-playlist") << QStringLiteral("--no-mtime")
          // exFAT's rules for names, which are Windows'.
          << QStringLiteral("--windows-filenames")
+         // The finished file's path in UTF-8, as it is read: piped on
+         // Windows, yt-dlp writes the system's code page and drops what
+         // that can't spell, so a title in another script was never found
+         // and its download, though whole, retried for ever.
+         << QStringLiteral("--encoding") << QStringLiteral("utf-8")
          << QStringLiteral("-o") << folder + QStringLiteral("/%(title).80B [%(id)s].%(ext)s")
          // The file's path once it is complete; quiet otherwise, but for the progress.
          << QStringLiteral("--print") << QStringLiteral("after_move:filepath")

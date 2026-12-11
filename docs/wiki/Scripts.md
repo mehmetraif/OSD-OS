@@ -32,10 +32,10 @@ Each row shows the script's name and its mode (CONSOLE or TAKEOVER), with a `*` 
 |---|---|---|---|
 | Move | ▲ ▼ | D-pad, left stick | Up and down the list (it wraps) |
 | Run | Enter | A | Runs the script (after **Run script?**, Cancel under the cursor, if its `.txt` asks for it) |
-| On Main Menu | ► | D-pad right | Puts the script on the main menu as a row of its own, or takes it off. The hint bar reads `[►]:ON MAIN MENU` (`OFF MAIN MENU` for one that is on it) |
+| On Main Menu | ► | D-pad right | Puts the script on the main menu as a row of its own, or takes it off. The hint bar reads `[►]:ON MAIN MENU` (`OFF MAIN MENU` for one that is on it). Held, it changes it once. Where the scripts folder can't be written to, a window says **Not saved** |
 | Back | Esc | B | Back to the main menu |
 
-With no scripts in the folder, the screen says **No scripts found: Add .sh files to the scripts folder**, and the hint bar has back alone.
+With no scripts in the folder, the screen says **No scripts found: Add .sh files to the scripts folder**, with the folder's path under it as it is written, and the hint bar has back alone.
 
 ## The .txt beside each script
 

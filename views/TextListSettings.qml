@@ -53,6 +53,7 @@ FocusScope {
             return false
         lines = next
         list.currentIndex = Math.max(0, Math.min(at, next.length))
+        list.show(list.currentIndex)
         if (applySlot !== "")
             appCore.invoke_module_action(moduleId, applySlot)
         return true

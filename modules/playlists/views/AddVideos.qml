@@ -185,6 +185,9 @@ FocusScope {
     HelpLine {
         id: helpLine
         visible: !osk.visible
+        // What became of a video selected shows with Help Line off too:
+        // there is no other sign of it.
+        always: addRoot.outcome !== ""
         text: addRoot.outcome !== "" ? addRoot.outcome
               : tree.currentEntry && tree.currentEntry.kind === "video"
                 ? (addRoot.offline && tree.currentEntry.module !== addRoot.kLocal

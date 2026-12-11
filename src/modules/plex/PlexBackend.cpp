@@ -414,11 +414,6 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
         return;
     }
 
-    // Check expiry
-    qint64 exp = static_cast<qint64>(auth["jwt_exp"].toDouble());
-    if (exp == 0) exp = jwtExpClaim(token);
-    qint64 now = QDateTime::currentSecsSinceEpoch();
-
     // After the JWT is confirmed valid (fresh or freshly refreshed), verify the
     // device is still registered with plex.tv. A 401 from the resources endpoint
     // means the device was deauthorized via the Plex admin UI. Check runs once
@@ -439,7 +434,7 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
         });
     };
 
-    if (exp == 0 || now >= exp - 86400) {
+    if (jwtStale()) {
         // Expired or within 24h — refresh proactively, then verify
         refreshJwt([proceed](bool) { proceed(); });
     } else {
@@ -603,6 +598,32 @@ static bool switchNeedsPin(int status, const QByteArray &body) {
 // userPinRequired.  It goes on the wire and is never written to disk.
 void PlexBackend::activateUser(const QString &userId, const QString &pin,
                                 std::function<void(const QVariantList &)> callback) {
+    if (cachedUser(userId).isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
+    // The account's token is a JWT good for a week, refreshed as the
+    // libraries load. A profile chosen first, before any library (the
+    // profile list Plex opens on, Settings → Current User), went to plex.tv
+    // on a token a week old, refused, and the switch failed every time:
+    // refreshed first, then.
+    if (jwtStale()) {
+        refreshJwt([this, userId, pin, callback](bool) { activateUserNow(userId, pin, callback); });
+        return;
+    }
+    activateUserNow(userId, pin, callback);
+}
+
+// The account's JWT is out of date, or will be within a day.
+bool PlexBackend::jwtStale() const {
+    const QJsonObject auth = loadAuth();
+    const QString token = auth["auth_token"].toString();
+    if (token.isEmpty() || !QFile::exists(m_dataRoot + "/plex_key.pem"))
+        return false;
+    qint64 exp = static_cast<qint64>(auth["jwt_exp"].toDouble());
+    if (exp == 0) exp = jwtExpClaim(token);
+    return exp == 0 || QDateTime::currentSecsSinceEpoch() >= exp - 86400;
+}
+
+void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
+                                   std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
 
@@ -952,8 +973,9 @@ QVariantList PlexBackend::formatItems(const QJsonArray &metadata) {
     return items;
 }
 
-void PlexBackend::queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done) {
-    m_queuedGets.append({ url, std::move(done) });
+void PlexBackend::queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done,
+                            std::function<bool()> wanted) {
+    m_queuedGets.append({ url, std::move(done), std::move(wanted) });
     sendQueuedGets();
 }
 
@@ -963,6 +985,11 @@ void PlexBackend::sendQueuedGets() {
     constexpr int kAtOnce = 4;
     while (m_queuedGetsSent < kAtOnce && !m_queuedGets.isEmpty()) {
         QueuedGet get = m_queuedGets.takeFirst();
+        // Its asker gone meanwhile: not asked, so the next go sooner.
+        if (get.wanted && !get.wanted()) {
+            get.done(nullptr);
+            continue;
+        }
         ++m_queuedGetsSent;
         auto *reply = plexGet(get.url, serverToken());
         connect(reply, &QNetworkReply::finished, this, [this, reply, done = std::move(get.done)]() {
@@ -2253,11 +2280,14 @@ void PlexBackend::load_on_deck_for(const QString &ratingKey) {
             }
             emit inProgressEpisodeLoaded(QVariantMap{}); return;
         }
+        // The show's On Deck is the episode to watch next, whether started or
+        // not: the server's own pick, which passes over Specials. Only an
+        // empty one leaves the choice to the page.
         QJsonArray metadata = QJsonDocument::fromJson(reply->readAll())
                               .object()["MediaContainer"].toObject()["Metadata"].toArray();
         for (const auto &mv : metadata) {
             QJsonObject m = mv.toObject();
-            if (m["viewOffset"].toInt() > 0) {
+            if (!m["ratingKey"].toString().isEmpty()) {
                 emit inProgressEpisodeLoaded(formatItem(m));
                 return;
             }
@@ -2292,6 +2322,8 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
 
         const QString seasonKey   = meta["parentRatingKey"].toString();
         const int     currentIndex = meta["index"].toInt();
+        const QString showKey     = meta["grandparentRatingKey"].toString();
+        const int     seasonIndex = meta["parentIndex"].toInt();
         // Server-side file of the episode that just finished. Stacked shows back
         // several episode entries with ONE physical file (e.g. an "E01-E02" file);
         // advancing into such a sibling would just replay the same file, so we
@@ -2306,7 +2338,8 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
         // and arbitrary ordering), skipping siblings backed by the same file.
         auto *childReply = plexGet(QUrl(uri + "/library/metadata/" + seasonKey + "/children"), token);
         connect(childReply, &QNetworkReply::finished, this,
-                [this, childReply, request, currentRatingKey, currentIndex, currentFile, uri, token]() {
+                [this, childReply, request, currentRatingKey, currentIndex, currentFile, showKey, seasonIndex,
+                 uri, token]() {
             childReply->deleteLater();
             if (childReply->error() != QNetworkReply::NoError) {
                 if (childReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
@@ -2334,16 +2367,20 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     nextKey   = e["ratingKey"].toString();
                 }
             }
-            if (nextKey.isEmpty()) { answerNext(request, {}); return; }
-
-            // Step 3: fetch the next episode's full metadata and build playable detail.
-            auto *detailReply = plexGet(QUrl(uri + "/library/metadata/" + nextKey), token);
-            connect(detailReply, &QNetworkReply::finished, this,
-                    [this, detailReply, request, currentRatingKey]() {
-                detailReply->deleteLater();
-                if (detailReply->error() != QNetworkReply::NoError) {
-                    if (detailReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
-                        // A lookup given up meanwhile isn't tried again.
+            if (!nextKey.isEmpty()) {
+                nextEpisodeDetail(request, currentRatingKey, nextKey);
+                return;
+            }
+            // The season's last: the next season's first episode, from the
+            // show's episodes in order (allLeaves). Specials (season 0) are
+            // passed over, and a special that ends goes nowhere.
+            if (showKey.isEmpty() || seasonIndex <= 0) { answerNext(request, {}); return; }
+            auto *leavesReply = plexGet(QUrl(uri + "/library/metadata/" + showKey + "/allLeaves"), token);
+            connect(leavesReply, &QNetworkReply::finished, this,
+                    [this, leavesReply, request, currentRatingKey, currentFile, seasonIndex]() {
+                leavesReply->deleteLater();
+                if (leavesReply->error() != QNetworkReply::NoError) {
+                    if (leavesReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                         handle498([this, request, currentRatingKey] {
                             if (request == m_nextRequest)
                                 load_next_episode(currentRatingKey);
@@ -2352,12 +2389,51 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     }
                     answerNext(request, {}); return;
                 }
-                QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
-                                 .object()["MediaContainer"].toObject()["Metadata"].toArray();
-                if (arr.isEmpty()) { answerNext(request, {}); return; }
-                answerNext(request, buildItemDetail(arr[0].toObject()));
+                const QJsonArray leaves = QJsonDocument::fromJson(leavesReply->readAll())
+                                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
+                QString firstKey;
+                int firstSeason = 0, firstIndex = 0;
+                for (const auto &lv : leaves) {
+                    const QJsonObject e = lv.toObject();
+                    const int season = e["parentIndex"].toInt();
+                    const int idx = e["index"].toInt();
+                    if (season <= seasonIndex) continue;
+                    if (!currentFile.isEmpty() && mediaFilePath(e) == currentFile) continue;
+                    if (firstKey.isEmpty() || season < firstSeason
+                        || (season == firstSeason && idx < firstIndex)) {
+                        firstKey = e["ratingKey"].toString();
+                        firstSeason = season;
+                        firstIndex = idx;
+                    }
+                }
+                if (firstKey.isEmpty()) { answerNext(request, {}); return; }
+                nextEpisodeDetail(request, currentRatingKey, firstKey);
             });
         });
+    });
+}
+
+// The episode load_next_episode() found, with the detail to play it.
+void PlexBackend::nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey) {
+    auto *detailReply = plexGet(QUrl(serverUrl() + "/library/metadata/" + nextKey), serverToken());
+    connect(detailReply, &QNetworkReply::finished, this,
+            [this, detailReply, request, currentRatingKey]() {
+        detailReply->deleteLater();
+        if (detailReply->error() != QNetworkReply::NoError) {
+            if (detailReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                // A lookup given up meanwhile isn't tried again.
+                handle498([this, request, currentRatingKey] {
+                    if (request == m_nextRequest)
+                        load_next_episode(currentRatingKey);
+                });
+                return;
+            }
+            answerNext(request, {}); return;
+        }
+        QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
+                         .object()["MediaContainer"].toObject()["Metadata"].toArray();
+        if (arr.isEmpty()) { answerNext(request, {}); return; }
+        answerNext(request, buildItemDetail(arr[0].toObject()));
     });
 }
 
@@ -2383,37 +2459,28 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
 // they appear in the item's Guid[] array — only plex:// guids work.
 // ---------------------------------------------------------------------------
 
-// Fetches an item's children as formatItem maps. Errors yield an empty list —
-// every caller here treats "no children" and "couldn't fetch children" the same.
-// A stale token (498) is refreshed and the children asked for again first.
-void PlexBackend::fetchChildren(const QString &ratingKey,
-                                std::function<void(const QVariantList &)> callback) {
-    queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
-              [this, ratingKey, callback](QNetworkReply *reply) {
+// Every episode under a show or season, in season/episode order: its
+// allLeaves, one request whatever the seasons, where asking for the show's
+// seasons and then each one's episodes was a request per season (a PLAY ALL
+// of a collection of shows, hundreds). Errors yield an empty pool, which
+// every caller here treats as "nothing to play": it is never short of a
+// season, as an on-deck card would then play the wrong episode and a
+// shuffle keep a bag short of it for a whole cycle. A stale token (498) is
+// refreshed and the episodes asked for again first.
+void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
+                                   std::function<void(const QVariantList &)> callback,
+                                   std::function<bool()> wanted) {
+    queuedGet(QUrl(serverUrl() + "/library/metadata/" + scopeRatingKey + "/allLeaves"),
+              [this, scopeRatingKey, callback, wanted](QNetworkReply *reply) {
+        if (!reply) { callback({}); return; }
         if (reply->error() != QNetworkReply::NoError
             && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
-            handle498([this, ratingKey, callback] { fetchChildren(ratingKey, callback); });
+            handle498([this, scopeRatingKey, callback, wanted] { fetchEpisodePool(scopeRatingKey, callback, wanted); });
             return;
         }
         callback(reply->error() == QNetworkReply::NoError ? readMetadata(reply->readAll())
                                                           : QVariantList());
-    });
-}
-
-// Every episode under a show or season, in season/episode order. flattenSeasons
-// is a no-op when the children are already episodes, so one path serves both.
-// A season that could not be had fails the whole pool, as the show's own
-// request failing does: without it an on-deck card could play the wrong
-// episode (one past the season missing), and a shuffle would keep a bag
-// short of it for a whole cycle.
-void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
-                                   std::function<void(const QVariantList &)> callback) {
-    fetchChildren(scopeRatingKey, [this, callback](const QVariantList &children) {
-        if (children.isEmpty()) { callback({}); return; }
-        flattenSeasons(children, [callback](const QVariantList &pool, bool complete) {
-            callback(complete ? pool : QVariantList());
-        });
-    });
+    }, wanted);
 }
 
 // Picks the episode an on-deck (default) show/season card should play.
@@ -2524,9 +2591,9 @@ void PlexBackend::load_random_episode(const QString &scopeRatingKey) {
     const int request = ++m_nextRequest;
     if (scopeRatingKey.isEmpty()) { answerNext(request, {}); return; }
     // The bag kept for this show or season still has episodes in it: the
-    // next is drawn from it as it is. Only a new bag is made of the pool,
-    // and asking for that at every episode was a request for each season of
-    // the show, to draw from a bag that didn't need them.
+    // next is drawn from it as it is. Only a new bag is made of the pool:
+    // asking for that at every episode was a request to the server for a
+    // bag that didn't need it.
     if (m_shuffleScope == scopeRatingKey && !m_shuffleBag.isEmpty()) {
         m_lastShuffledKey = m_shuffleBag.takeLast();
         emitNextEpisode(request, m_lastShuffledKey);
@@ -2536,7 +2603,7 @@ void PlexBackend::load_random_episode(const QString &scopeRatingKey) {
         // Nothing drawn from the bag for a draw no longer waited for.
         if (request == m_nextRequest)
             emitNextEpisode(request, takeFromShuffleBag(scopeRatingKey, pool));
-    });
+    }, [this, request] { return request == m_nextRequest; });
 }
 
 // A guard, not a policy: a queue is just a list of ratingKeys, but a very large
@@ -2553,9 +2620,8 @@ static constexpr int kMaxQueueItems = 2000;
 //
 // The shows fan out in parallel into ordered slots, so a collection's episodes
 // stay grouped by show, in season/episode order, however the replies land. A
-// show whose fetch fails, or one of its seasons', contributes nothing and
-// never stalls the queue: fetchEpisodePool reports an empty pool on error
-// rather than not reporting.
+// show whose fetch fails contributes nothing and never stalls the queue:
+// fetchEpisodePool reports an empty pool on error rather than not reporting.
 void PlexBackend::expand_queue(const QVariantList &items) {
     const int request = ++m_queueRequest;
     int showCount = 0;
@@ -2607,7 +2673,7 @@ void PlexBackend::expand_queue(const QVariantList &items) {
                 }
                 emit queueReady(result);
             }
-        });
+        }, [this, request] { return request == m_queueRequest; });
     }
 }
 
@@ -2704,7 +2770,7 @@ void PlexBackend::resolve_card(const QString &guid, const QString &mode) {
             const QVariantMap pick = pickOnDeckEpisode(pool);
             if (pick.isEmpty()) { emit cardError(QStringLiteral("NO EPISODES FOUND")); return; }
             emitCardDetail(request, pick["ratingKey"].toString(), trackProgress, QString());
-        });
+        }, [this, request] { return request == m_cardRequest; });
     });
 }
 

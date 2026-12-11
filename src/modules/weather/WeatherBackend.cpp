@@ -198,9 +198,10 @@ int skyRank(int code) {
 }
 
 int codeForSky(const QJsonArray &layers) {
-    // No layers at all is a clear sky: METAR omits the group rather than
-    // reporting zero coverage.
-    int best = 0;
+    // -1 for no layer it knows: a station that reports no sky (none at all,
+    // or none known), whose record says nothing of it. A clear sky comes as
+    // its own layer, CLR or SKC.
+    int best = -1;
     for (const QJsonValue &v : layers) {
         const QString amount = v.toObject()[QStringLiteral("amount")].toString();
         int code = -1;
@@ -329,9 +330,10 @@ QVariantMap parseObservation(const QJsonObject &props) {
     const bool haveVis = obs["visibility"].isValid();
     const int  pwCode  = codeForPresentWeather(props[QStringLiteral("presentWeather")].toArray(),
                                                obs["visibility"].toDouble(), haveVis);
-    obs["conditionCode"] = (pwCode >= 0)
-        ? pwCode
-        : codeForSky(props[QStringLiteral("cloudLayers")].toArray());
+    // Neither weather nor sky reported: no condition, and the model's stands.
+    const int code = pwCode >= 0 ? pwCode : codeForSky(props[QStringLiteral("cloudLayers")].toArray());
+    if (code >= 0)
+        obs["conditionCode"] = code;
     return obs;
 }
 
@@ -856,6 +858,7 @@ void WeatherBackend::resolveOthers(const QStringList &lines) {
     // not polled while this list is geocoded, where an answer would land on
     // this list's row of the same index.
     m_otherStations.clear();
+    m_otherStationsUnsettled.clear();
     m_otherObs.clear();
     m_otherObsTime.clear();
     if (lines.isEmpty()) { fetchOthers(); return; }
@@ -1003,9 +1006,9 @@ void WeatherBackend::fetchWeather() {
 // Two hops: the grid point names a station list, the list is ordered
 // nearest-first. Answers with an empty list for anywhere the NWS doesn't cover
 // or doesn't have a station close enough — never with an error, because neither
-// is one.
+// is one — and with an empty list not settled where it couldn't be asked.
 void WeatherBackend::resolveStationsFor(double lat, double lon,
-                                        const std::function<void(const QStringList &)> &done) {
+                                        const std::function<void(const QStringList &, bool)> &done) {
     const QUrl url(QStringLiteral("%1/%2,%3")
                        .arg(QString::fromLatin1(kNwsPointsUrl))
                        .arg(lat, 0, 'f', 4)
@@ -1016,23 +1019,26 @@ void WeatherBackend::resolveStationsFor(double lat, double lon,
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             // Expected for anywhere the NWS doesn't cover — a 404 here is the
-            // normal non-US path, not a problem worth warning about.
-            qInfo("[Weather] no NWS coverage for %.4f,%.4f (%s) — using model data",
-                  lat, lon, qPrintable(reply->errorString()));
-            done({});
+            // normal non-US path, not a problem worth warning about. Any other
+            // failure (no network yet, the server failing) is asked again.
+            const bool uncovered = reply->error() == QNetworkReply::ContentNotFoundError;
+            qInfo("[Weather] %s for %.4f,%.4f (%s) — using model data",
+                  uncovered ? "no NWS coverage" : "NWS not reached", lat, lon,
+                  qPrintable(reply->errorString()));
+            done({}, uncovered);
             return;
         }
         const QJsonObject props =
             QJsonDocument::fromJson(reply->readAll()).object()["properties"].toObject();
         const QString stationsUrl = props["observationStations"].toString();
-        if (stationsUrl.isEmpty()) { done({}); return; }
+        if (stationsUrl.isEmpty()) { done({}, true); return; }
 
         QNetworkReply *sr = m_nam->get(nwsRequest(QUrl(stationsUrl)));
         connect(sr, &QNetworkReply::finished, this, [sr, lat, lon, done]() {
             sr->deleteLater();
             if (sr->error() != QNetworkReply::NoError) {
                 qWarning("[Weather] station list failed: %s", qPrintable(sr->errorString()));
-                done({});
+                done({}, false);
                 return;
             }
             const QJsonArray features =
@@ -1056,7 +1062,7 @@ void WeatherBackend::resolveStationsFor(double lat, double lon,
             if (stations.isEmpty())
                 qInfo("[Weather] no reporting station within %.0f km of %.4f,%.4f — "
                       "using model data", kMaxStationKm, lat, lon);
-            done(stations);
+            done(stations, true);
         });
     });
 }
@@ -1104,12 +1110,16 @@ void WeatherBackend::fetchObservationChain(
 
 void WeatherBackend::resolveStations() {
     if (m_stationsResolved || !m_resolved) return;
-    m_stationsResolved = true;   // one attempt per location, however it ends
+    // One answer per location: none outside the US, asked again only where
+    // the NWS couldn't be asked (the next refresh, fetchObservation()).
+    m_stationsResolved = true;
 
     const quint64 generation = m_locationGeneration;
-    resolveStationsFor(m_lat, m_lon, [this, generation](const QStringList &stations) {
+    resolveStationsFor(m_lat, m_lon, [this, generation](const QStringList &stations, bool settled) {
         // Found for a place since changed: not this one's.
         if (generation != m_locationGeneration) return;
+        if (!settled)
+            m_stationsResolved = false;
         m_stations = stations;
         if (m_stations.isEmpty()) return;
         qInfo("[Weather] observation stations: %s", qPrintable(m_stations.join(", ")));
@@ -1118,7 +1128,10 @@ void WeatherBackend::resolveStations() {
 }
 
 void WeatherBackend::fetchObservation() {
-    if (m_stations.isEmpty()) return;
+    if (m_stations.isEmpty()) {
+        resolveStations();
+        return;
+    }
     const quint64 generation = m_locationGeneration;
     fetchObservationChain(m_stations, 0,
                           [this, generation](const QVariantMap &obs, const QDateTime &stamp,
@@ -1131,7 +1144,8 @@ void WeatherBackend::fetchObservation() {
         m_obsStation = station;
         qInfo("[Weather] observations from %s (%s) -> %s", qPrintable(station),
               qPrintable(stamp.toString(Qt::ISODate)),
-              qPrintable(conditionForCode(obs["conditionCode"].toInt())));
+              qPrintable(obs.contains("conditionCode") ? conditionForCode(obs["conditionCode"].toInt())
+                                                       : QStringLiteral("no sky reported")));
 
         applyObservation();
         emit dataChanged();
@@ -1425,42 +1439,55 @@ void WeatherBackend::fetchOthers() {
 // because /points 404s once and is never asked again.
 void WeatherBackend::resolveOtherStations() {
     m_otherStations.clear();
+    m_otherStationsUnsettled.clear();
     m_otherObs.clear();
     m_otherObsTime.clear();
+    for (int i = 0; i < m_otherPoints.size(); ++i)
+        resolveOtherStation(i);
+}
 
+void WeatherBackend::resolveOtherStation(int i) {
     // An answer for a list since changed is dropped: its index is another
     // place's row now.
     const quint64 generation = m_extraLocationGeneration;
-    for (int i = 0; i < m_otherPoints.size(); ++i) {
-        const QVariantMap p = m_otherPoints.at(i).toMap();
-        const QString name  = p["name"].toString();
-        resolveStationsFor(p["lat"].toDouble(), p["lon"].toDouble(),
-                           [this, i, name, generation](const QStringList &stations) {
+    const QVariantMap p = m_otherPoints.at(i).toMap();
+    const QString name  = p["name"].toString();
+    m_otherStationsUnsettled.remove(i);
+    resolveStationsFor(p["lat"].toDouble(), p["lon"].toDouble(),
+                       [this, i, name, generation](const QStringList &stations, bool settled) {
+        if (generation != m_extraLocationGeneration) return;
+        if (!settled)
+            m_otherStationsUnsettled.insert(i);   // asked again at the next refresh
+        if (stations.isEmpty()) return;   // international, or nothing close
+        m_otherStations.insert(i, stations);
+        qInfo("[Weather] %s observation stations: %s",
+              qPrintable(name), qPrintable(stations.join(", ")));
+        fetchObservationChain(stations, 0,
+                              [this, i, name, generation](const QVariantMap &obs,
+                                                          const QDateTime &stamp,
+                                                          const QString &station) {
             if (generation != m_extraLocationGeneration) return;
-            if (stations.isEmpty()) return;   // international, or nothing close
-            m_otherStations.insert(i, stations);
-            qInfo("[Weather] %s observation stations: %s",
-                  qPrintable(name), qPrintable(stations.join(", ")));
-            fetchObservationChain(stations, 0,
-                                  [this, i, name, generation](const QVariantMap &obs,
-                                                              const QDateTime &stamp,
-                                                              const QString &station) {
-                if (generation != m_extraLocationGeneration) return;
-                if (obs.isEmpty()) return;
-                m_otherObs.insert(i, obs);
-                m_otherObsTime.insert(i, stamp);
-                qInfo("[Weather] %s observations from %s -> %s", qPrintable(name),
-                      qPrintable(station),
-                      qPrintable(conditionShortForCode(obs["conditionCode"].toInt(),
-                                                       m_otherIsDay.value(i, true))));
-                applyOtherObservations();
-                emit dataChanged();
-            });
+            if (obs.isEmpty()) return;
+            m_otherObs.insert(i, obs);
+            m_otherObsTime.insert(i, stamp);
+            qInfo("[Weather] %s observations from %s -> %s", qPrintable(name),
+                  qPrintable(station),
+                  qPrintable(obs.contains("conditionCode")
+                                 ? conditionShortForCode(obs["conditionCode"].toInt(),
+                                                         m_otherIsDay.value(i, true))
+                                 : QStringLiteral("no sky reported")));
+            applyOtherObservations();
+            emit dataChanged();
         });
-    }
+    });
 }
 
 void WeatherBackend::fetchOtherObservations() {
+    // The extras whose stations couldn't be looked up last time.
+    for (const int i : QList<int>(m_otherStationsUnsettled.cbegin(), m_otherStationsUnsettled.cend())) {
+        if (i < m_otherPoints.size())
+            resolveOtherStation(i);
+    }
     // As in resolveOtherStations(): not for a list since changed.
     const quint64 generation = m_extraLocationGeneration;
     for (auto it = m_otherStations.cbegin(); it != m_otherStations.cend(); ++it) {
@@ -1496,8 +1523,9 @@ void WeatherBackend::applyOtherObservations() {
         // columns are a third of the screen wide. Daylight comes from the model
         // row underneath: the observation reports sky and weather, never
         // whether the sun is up.
-        r["condition"] = conditionShortForCode(obs["conditionCode"].toInt(),
-                                               m_otherIsDay.value(i, true));
+        if (obs.contains("conditionCode"))
+            r["condition"] = conditionShortForCode(obs["conditionCode"].toInt(),
+                                                   m_otherIsDay.value(i, true));
         if (obs["temperature"].isValid())
             r["temp"] = QString::number(qRound(localTemp(obs["temperature"].toDouble(), us)));
         m_otherLocations[row] = r;

@@ -178,6 +178,7 @@ Sign-in messages are listed [above](#what-the-sign-in-screen-can-say).
 |---|---|
 | **CONNECTION FAILED: …** | Check the address has `http://` or `https://` and the port. From the device, `curl http://192.168.1.30:8096/System/Info/Public` (with your address) should answer with the server's name |
 | The home screen stays on **LOADING...** | The server didn't answer (the log has `LOAD LIBRARIES FAILED`), or no library is ON in Settings → TV / Movie → Emby → Libraries |
+| **Can't load it**, **Can't load the show** or **Can't load the season** | The server didn't send the page, for the reason under it (a server restarting, the network gone). Select asks again, back leaves |
 | Back on the sign-in screen by itself | The device was removed on the server. Sign in again |
 | No intro or credits are skipped | The server hasn't detected markers in that episode |
 | Offline playlist says **Not Allowed** | An administrator must allow your Emby user to download media. Then **Retry Downloads** on the playlist's page |

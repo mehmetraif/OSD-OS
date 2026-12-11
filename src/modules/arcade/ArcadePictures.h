@@ -96,6 +96,8 @@ public:
     // clone's own, else its parent's. As read with the folder (takeRead()),
     // till the list opens again, and those downloaded since.
     QStringList picturesOf(const QString &set) const;
+    // Whether picturesOf() has any.
+    bool hasPictures(const QString &set) const;
     // ArcadeBackend::wantPictures().
     void want(const QString &set);
     // ArcadeBackend::picturesInfo() and picturesProgress().

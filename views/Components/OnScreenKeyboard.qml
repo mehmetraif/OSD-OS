@@ -38,6 +38,9 @@ FocusScope {
     property bool revealed: false
     property bool shifted: false
     property bool inline: false
+    // Typed on from a keyboard too: Right Shift is Shift here, not back
+    // (InputManager reads it), which closed the keyboard and lost the line.
+    readonly property bool typesShift: true
     property bool allowEmpty: false
     property string alphabet: ""
     // What the line shows of what is typed; as typed where unset.
@@ -176,8 +179,9 @@ FocusScope {
     }
 
     Keys.onPressed: function(event) {
-        // Ctrl+Q and the rest go on to Main.qml.
-        if (event.modifiers & Qt.ControlModifier)
+        // Ctrl+Q and the rest go on to Main.qml. Ctrl with Alt is AltGr on
+        // Windows (@, € and { on many layouts): typed as any other key.
+        if ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier))
             return
         event.accepted = true
         switch (event.key) {

@@ -61,7 +61,9 @@ Item {
     property bool marks: true
     // The rows glide after the cursor as ▲ ▼ step it past an edge, as the
     // ListView follows its current row by itself (its highlightMoveVelocity,
-    // 400 pixels a second), rather than jump to it: a media server's A–Z
+    // 400 pixels a second at 480 lines, as many rows a second at any other,
+    // so a key held keeps the cursor in view on a tall screen too), rather
+    // than jump to it: a media server's A–Z
     // lists (LetterList), as Plex's list moved before it was one. Round the
     // ends, and in Flat Panel's pages, it jumps as any list does.
     property bool glides: false
@@ -216,6 +218,7 @@ Item {
             y: -wholeRows.y
             width: menu.width
             height: menu.height
+            highlightMoveVelocity: 400 * root.sh / 480
             // The mouse stops on the rows the cursor does (Hover.js).
             function selectable(row) {
                 return menu.selectable(row)

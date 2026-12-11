@@ -112,6 +112,12 @@ KeyedPage {
         function onScanningChanged() { fbneoRoot.revision++ }
     }
 
+    // A line whose download is under way: dimmed, its help line saying so,
+    // select doing nothing on it, as it did while the line looked usable.
+    function offOf(key) {
+        return ((key === "download" || key === "own") && downloading)
+               || (key === "retroarch_download" && retroarchDownloading) ? "Downloading" : ""
+    }
     function selectWord(key) {
         return (key === "download" && !downloading) || (key === "retroarch_download" && !retroarchDownloading) ? "DOWNLOAD"
              : key === "own" && !downloading ? "SELECT" : ""

@@ -2153,6 +2153,17 @@ private slots:
         again.afterReadTakeSetupFavorites();
         QVERIFY(!QFileInfo::exists(setup));
         QCOMPARE(again.favoriteSets(), QStringList({ QStringLiteral("galaga") }));
+        // A TAD reComp mod, as its zip is named, from the file and from
+        // OSD/OS Setup; no path, and none of another set's.
+        QVERIFY(ArcadeBackend::isFavoriteName(QStringLiteral("cabal-hack-1.2")));
+        for (const char *bad : { "cabal-../x", "cabal-a b", "cabal-", "pacman-hack", "cabal-a:b", "cabal-a\\b" })
+            QVERIFY2(!ArcadeBackend::isFavoriteName(QString::fromLatin1(bad)), bad);
+        QCOMPARE(ArcadeBackend::setsOfFavoritesText(QStringLiteral("Cabal-Hack-1.2   # Cabal\ntoki-../../etc\n")),
+                 QStringList({ QStringLiteral("cabal-hack-1.2") }));
+        writeFile(setup, R"({"favorites": ["bloodbro-six-1.0", "toki-a/b"]})");
+        again.afterReadTakeSetupFavorites();
+        QVERIFY(!QFileInfo::exists(setup));
+        QCOMPARE(again.favoriteSets(), QStringList({ QStringLiteral("bloodbro-six-1.0"), QStringLiteral("galaga") }));
         // One that names only games there already has nothing to save.
         writeFile(lists, "{ not JSON");
         writeFile(setup, R"({"favorites": []})");
@@ -5561,6 +5572,32 @@ private slots:
                  QStringList({ QStringLiteral("verifyroms ") + m_games, QStringLiteral("verifyroms pacman sf2") }));
     }
 
+    // A MAME that can't start: the check ends at once, once, saying so, and
+    // nothing of it is left to end a later one.
+    void romCheckMameThatCannotStart() {
+        RomCheck::Job job;
+        job.mame = m_data.path() + QStringLiteral("/no-such-mame");
+        job.rompath = m_games;
+        job.workDir = m_data.path();
+        job.mameFrom = QStringLiteral("a mame");
+        job.mameSets = QStringList{ QStringLiteral("pacman") };
+        RomCheck check;
+        QSignalSpy done(&check, &RomCheck::done);
+        check.start(job, false);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QCOMPARE(check.progress().value(QStringLiteral("result")).toString(), QStringLiteral("MAME Could Not Check"));
+        const QList<QTimer *> timers = check.findChildren<QTimer *>();
+        QVERIFY(!timers.isEmpty());
+        for (QTimer *timer : timers) {
+            QVERIFY(!timer->isActive());
+            // As if its time had come: nothing.
+            timer->start(0);
+        }
+        QTest::qWait(100);
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(check.progress().value(QStringLiteral("result")).toString(), QStringLiteral("MAME Could Not Check"));
+    }
+
     // The pictures' records (RecordFile): read by folder, written whole off
     // the GUI thread, their names in order, only once they have changed and
     // only where there is a folder.
@@ -6175,6 +6212,23 @@ private slots:
             return found;
         };
 
+        // What a download cut short by the app closing left: gone as the
+        // app starts, nothing else of the folder's with it.
+        {
+            const QString target = source("/x").target;
+            QVERIFY(QDir().mkpath(target + QStringLiteral(".part/RetroArch-Win64")));
+            writeFile(target + QStringLiteral(".part/RetroArch-Win64/retroarch.exe"), "half");
+            writeFile(target + QStringLiteral(".7z.part"), "half an archive");
+            writeFile(target + QStringLiteral(".zip.part"), "half an archive");
+            QVERIFY(QDir().mkpath(target + QStringLiteral(".old")));
+            writeFile(target + QStringLiteral(".7z.kept"), "the user's");
+            ProgramInstaller::removeLeftovers(target);
+            QCOMPARE(leftovers(), QStringList({ target + QStringLiteral(".old") }));
+            QVERIFY(QFileInfo::exists(target + QStringLiteral(".7z.kept")));
+            QVERIFY(QDir(target + QStringLiteral(".old")).removeRecursively());
+            QVERIFY(QFile::remove(target + QStringLiteral(".7z.kept")));
+        }
+
         ProgramInstaller installer;
         QSignalSpy finished(&installer, &ProgramInstaller::finished);
         QSignalSpy progressed(&installer, &ProgramInstaller::progressChanged);
@@ -6499,8 +6553,8 @@ private slots:
         QCOMPARE(asked, QStringList({ QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"),
                                       QStringLiteral("/API/API_GetGameLeaderboards.php?i=1 y=key1"),
                                       QStringLiteral("/API/API_GetLeaderboardEntries.php?i=12&c=3 y=key1") }));
-        QVERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(sf2));
-        QVERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(pacman));
+        QTRY_VERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(sf2));
+        QTRY_VERIFY(contents(data.path() + QStringLiteral("/retroachievements-games.json")).contains(pacman));
         // The games with something to earn: those with achievements, or a
         // leaderboard alone; not one with neither, nor one it hasn't. Every
         // game it has known, one with neither too.
@@ -6569,7 +6623,7 @@ private slots:
         QVERIFY(readyKept.wait(5000));
         QCOMPARE(state(kept.board(QStringLiteral("sf2.zip"))), QStringLiteral("ready"));
         QCOMPARE(asked.first(), QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"));
-        QVERIFY(contents(older.path() + QStringLiteral("/retroachievements-games.json")).contains("\"boards\""));
+        QTRY_VERIFY(contents(older.path() + QStringLiteral("/retroachievements-games.json")).contains("\"boards\""));
 
         // A list kept as 0.0.13 kept it, of the games with achievements
         // alone: its games known meanwhile, and, wanted, the list read again
@@ -6588,7 +6642,7 @@ private slots:
         QVERIFY(listRead.wait(5000));
         QCOMPARE(asked, QStringList({ QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1") }));
         QVERIFY(keptAgain.hasGame(QStringLiteral("mslug.zip")));
-        QVERIFY(contents(oldList.path() + QStringLiteral("/retroachievements-games.json")).contains("\"achievements\""));
+        QTRY_VERIFY(contents(oldList.path() + QStringLiteral("/retroachievements-games.json")).contains("\"achievements\""));
 
         // A list kept without the games of neither achievements nor
         // leaderboards: its games as it says meanwhile, mslug's of a
@@ -6611,7 +6665,7 @@ private slots:
         QCOMPARE(asked.value(0), QStringLiteral("/API/API_GetGameList.php?i=27&h=1 y=key1"));
         QVERIFY(keptThird.knowsGame(QStringLiteral("pacman.zip")));
         QVERIFY(!keptThird.listPending());
-        QVERIFY(contents(withoutNeither.path() + QStringLiteral("/retroachievements-games.json")).contains("\"version\":2"));
+        QTRY_VERIFY(contents(withoutNeither.path() + QStringLiteral("/retroachievements-games.json")).contains("\"version\":2"));
 
         // A list kept a week that can't be read again: the one kept used
         // meanwhile, and not wanted again until it is to be tried again, so

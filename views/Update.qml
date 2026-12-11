@@ -131,9 +131,10 @@ FocusScope {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.topMargin: root.listY //120
-            // The pane's, its text in line with the title's.
+            // The pane's, its text in line with the title's, and its right
+            // end the pane's too.
             anchors.leftMargin: root.paneX + root.sw * 0.009375 //80
-            width: root.paneWidth
+            width: root.paneWidth - root.sw * 0.009375
             spacing: root.sh * 0.0291667 //14
 
             // Version summary
@@ -201,14 +202,14 @@ FocusScope {
                 }
             }
 
-            // Release notes: in a monitor layout's frame, down to its
-            // pane's foot.
+            // Release notes: down to the pane's foot, in every layout, so a
+            // status of several lines (a check's error, Windows' install by
+            // hand) leaves the box above the hint bar rather than through it.
             Rectangle {
+                objectName: "releaseNotesBox"
                 visible: updateRoot.releaseNotes !== ""
                 width: parent.width
-                height: root.monitorFramed === true
-                        ? Math.max(root.sh * 0.1166667, root.paneBottom - root.listY - y) //56
-                        : root.sh * 0.3291667 + root.hintRoom //158
+                height: Math.max(root.sh * 0.1166667, root.paneBottom - root.listY - y) //56
                 color: "transparent"
                 border.width: root.px
                 border.color: root.primaryColor

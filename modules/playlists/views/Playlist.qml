@@ -4,7 +4,7 @@ import Components
 // A playlist's page: PLAY, its ORDER (in order, or shuffled), ADD VIDEOS,
 // RENAME, DELETE PLAYLIST, then its videos, each with where it comes from or,
 // on an offline list, how its download is going. Select on a video offers to
-// play the list from it, move it, or take it off.
+// play the list from it, move it, or take it off (after asking).
 FocusScope {
     id: pageRoot
     // In the layout's frame (Main.qml): its tree or list in the pane, beside
@@ -231,7 +231,7 @@ FocusScope {
     }
 
     HelpLine {
-        visible: !osk.visible && !itemOptions.visible && !confirm.visible
+        visible: !osk.visible && !itemOptions.visible && !confirm.visible && !removeConfirm.visible
         readonly property var row: pageRoot.currentRow
         text: !row ? ""
             : row.type === "play" ? (pageRoot.offline
@@ -243,14 +243,14 @@ FocusScope {
                 : "From Local Files, YouTube, Jellyfin or Emby")
             : row.type === "retry" ? "Downloads that failed, once more"
             : row.type === "delete" ? (pageRoot.offline ? "Its downloads go too, unless another offline playlist has them" : "")
-            : row.type === "item" ? (row.item.state === "failed" && row.item.reason
+            : row.type === "item" ? ((row.item.state === "failed" || row.item.state === "missing") && row.item.reason
                 ? row.item.title + ": " + (row.item.reason === "not allowed" ? "the server doesn't let this user download it" : row.item.reason)
                 : row.item.title)
             : ""
     }
 
     HintBar {
-        visible: !osk.visible && !itemOptions.visible && !confirm.visible
+        visible: !osk.visible && !itemOptions.visible && !confirm.visible && !removeConfirm.visible
         text: root.hintLine(["back:BACK", "navigate:NAVIGATE",
                              pageRoot.currentRow && pageRoot.currentRow.type === "order" ? "change:CHANGE" : "",
                              "select:SELECT"])
@@ -276,7 +276,30 @@ FocusScope {
                 playlistsBackend.moveItem(pageRoot.playlistId, item.id, -1)
             else if (action === "down")
                 playlistsBackend.moveItem(pageRoot.playlistId, item.id, 1)
-            else if (action === "remove")
+            else if (action === "remove") {
+                removeConfirm.item = item
+                removeConfirm.open()
+            }
+        }
+        onClosed: list.forceActiveFocus()
+    }
+
+    // Taking a video off asks first, Cancel under the cursor: on an offline
+    // list its download goes with it.
+    ChoiceOverlay {
+        id: removeConfirm
+        objectName: "removeConfirm"
+        anchors.fill: parent
+        property var item: null
+        readonly property bool download: pageRoot.offline && !!item
+                                         && item.module !== "com.osdos.local_files"
+        promptText: "Remove from playlist?"
+        subtitleText: item ? item.title : ""
+        choices: [{ label: "Cancel", action: "cancel" },
+                  { label: "Remove", action: "remove",
+                    description: download ? "Its download goes too, unless another offline playlist has it" : "" }]
+        onActivated: function(action) {
+            if (action === "remove" && item)
                 playlistsBackend.removeItem(pageRoot.playlistId, item.id)
         }
         onClosed: list.forceActiveFocus()

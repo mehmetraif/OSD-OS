@@ -143,7 +143,9 @@ QString paxPath(const QByteArray &records) {
             break;
         bool ok = false;
         const qsizetype length = records.mid(at, space - at).toLongLong(&ok);
-        if (!ok || length <= 0 || at + length > records.size())
+        // At least "<length> " and the "\n" after the record, and no further
+        // than the records go.
+        if (!ok || length < space - at + 2 || length > records.size() - at)
             break;
         const QByteArray record = records.mid(space + 1, length - (space - at) - 2);
         if (record.startsWith("path="))
@@ -323,7 +325,10 @@ QString extract(const QString &archive, const QString &folder, qint64 mostTotalB
             if (progress && !progress(reader.gz().position(), total))
                 return QStringLiteral("Stopped");
         }
+        // close() writes out what is left; error() says if that, or closing, failed.
         out.close();
+        if (out.error() != QFileDevice::NoError)
+            return QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
         // The owner's executable bit, for a program and a library, on the
         // systems that keep one.
         QFileDevice::Permissions permissions = QFileDevice::ReadOwner | QFileDevice::WriteOwner

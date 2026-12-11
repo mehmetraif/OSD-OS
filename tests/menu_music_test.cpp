@@ -46,7 +46,10 @@ if [ "$FAKE_MPV_MODE" = stubborn ]; then trap '' TERM; fi
 if [ "$FAKE_MPV_MODE" = card ] && ! grep -q '^ *[0-9]' "$OSDOS_ASOUND_DIR/cards"; then exit 2; fi
 case "$media" in *.xm) if [ "$FAKE_MPV_MODULE" = fail ]; then exit 2; fi ;; esac
 i=0
-while [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done
+while [ $i -lt 600 ]; do
+  sleep 0.05; i=$((i+1))
+  if [ "$FAKE_MPV_MODE" = card ] && ! grep -q '^ *[0-9]' "$OSDOS_ASOUND_DIR/cards"; then exit 2; fi
+done
 )";
 
 // FluidSynth's (-F file) and openmpt123's (-o file) stand-in: the file it
@@ -245,6 +248,25 @@ private slots:
         m_music->setSource(m_tune);
         m_music->setWanted(true);
         QTRY_COMPARE_WITH_TIMEOUT(starts().size(), 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!m_music->playing(), 2000);
+        QTest::qWait(2500);
+        QCOMPARE(starts().size(), 1);
+        QVERIFY(soundCard(true));
+        TRY_PLAYING_ON_RECORD(2, 5000);
+    }
+
+    // The card gone while the tune has long played (a USB card pulled out):
+    // mpv ends, and the tune plays again once a card is back.
+    void cardGoneWhilePlaying() {
+        qputenv("FAKE_MPV_MODE", "card");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
+                                               "^\\[MenuMusic\\] no sound card to play .*/tune\\.ogg through")));
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("couldn't play")));
+        m_music->setSource(m_tune);
+        m_music->setWanted(true);
+        TRY_PLAYING_ON_RECORD(1, 3000);
+        QTest::qWait(3200);
+        QVERIFY(soundCard(false));
         QTRY_VERIFY_WITH_TIMEOUT(!m_music->playing(), 2000);
         QTest::qWait(2500);
         QCOMPARE(starts().size(), 1);

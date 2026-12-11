@@ -15,6 +15,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
@@ -1045,6 +1046,18 @@ private slots:
         QVERIFY(cfg.commit());
         QTRY_VERIFY(changed.count() > 0);
         QCOMPARE(rowValue(im.controllerPage(key), "select"), QString("A, X"));
+
+        // Then saved in place, as nano or `echo >>` writes it: read too, and
+        // again after that.
+        for (const QByteArray &line : { QByteArray("y select\n"), QByteArray("b select\n") }) {
+            changed.clear();
+            QFile inPlace(m_data.path() + "/input.cfg");
+            QVERIFY(inPlace.open(QIODevice::Append));
+            QCOMPARE(inPlace.write(line), line.size());
+            inPlace.close();
+            QTRY_VERIFY(changed.count() > 0);
+        }
+        QCOMPARE(rowValue(im.controllerPage(key), "select"), QString("A, B, X, Y"));
     }
 
     // An input let go ends what its press began, whatever it does by then,
@@ -2455,8 +2468,8 @@ private slots:
 
     // A key that stands for an action is let go as the action's key too, as
     // the Arcade screen plays its game once select is let go: keypad Enter as
-    // Return, a key bound to Down as Down, Right Shift as Escape, and on the
-    // console a left click as Return.
+    // Return, a key bound to Down as Down, Right Shift as Escape (Shift where
+    // it is typed on), and on the console a left click as Return.
     void standInLetGo() {
         AppCore core(m_app.path(), m_data.path());
         InputManager im(m_data.path(), &core);
@@ -2502,6 +2515,20 @@ private slots:
 #ifdef Q_OS_LINUX
         QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
                  (QList<QList<int>>{ { Qt::Key_Escape }, { Qt::Key_Escape } }));
+        // In what is typed on (the on-screen keyboard: typesShift on the
+        // nearest item round the focus that says), Right Shift is Shift.
+        {
+            QQuickItem keyboard(window.contentItem());
+            keyboard.setProperty("typesShift", true);
+            QQuickItem keys(&keyboard);
+            keys.forceActiveFocus();
+            QTRY_COMPARE(window.activeFocusItem(), &keys);
+            QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
+                     (QList<QList<int>>{ { Qt::Key_Shift }, { Qt::Key_Shift } }));
+            keyboard.setProperty("typesShift", false);
+            QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
+                     (QList<QList<int>>{ { Qt::Key_Escape }, { Qt::Key_Escape } }));
+        }
 #endif
         QCOMPARE(came([&] {
                      QMouseEvent press(QEvent::MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt::LeftButton,
@@ -2514,6 +2541,48 @@ private slots:
                  enter);
         window.removeEventFilter(&catcher);
         im.setTargetWindow(nullptr);
+    }
+
+    // A pad only the user's gamecontrollerdb.txt describes (here a stick
+    // SDL has no mapping of its own for) is opened at start, as a pad SDL
+    // knows is: SDL announces only those, and a mapping added after it has
+    // started makes a game controller without a word.
+    void padOnlyTheFileDescribes() {
+        QVERIFY(SDL_InitSubSystem(SDL_INIT_JOYSTICK) == 0);
+        SDL_VirtualJoystickDesc desc;
+        SDL_zero(desc);
+        desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        desc.type = SDL_JOYSTICK_TYPE_ARCADE_STICK;
+        desc.naxes = 2;
+        desc.nbuttons = 8;
+        desc.vendor_id = 0x1209;
+        desc.product_id = 0x0d1b;
+        desc.name = "OSD/OS File Stick";
+        const int index = SDL_JoystickAttachVirtualEx(&desc);
+        QVERIFY(index >= 0);
+        QVERIFY(!SDL_IsGameController(index));
+        char guid[64];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(index), guid, sizeof guid);
+        const QString db = m_data.path() + "/gamecontrollerdb.txt";
+        const auto removeDb = qScopeGuard([&db] { QFile::remove(db); });
+        QFile file(db);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QStringLiteral("%1,OSD/OS File Stick,a:b0,b:b1,x:b2,y:b3,back:b4,start:b5,"
+                                  "leftx:a0,lefty:a1,platform:%2,\n")
+                       .arg(QLatin1String(guid), QLatin1String(SDL_GetPlatform()))
+                       .toUtf8());
+        file.close();
+
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        QTRY_VERIFY(entry(im, "OSD/OS File Stick").value("present").toBool());
+        // Once, the announcement that may follow taken for the same pad.
+        QTest::qWait(100);
+        int lines = 0;
+        for (const QVariant &v : im.controllers())
+            lines += v.toMap().value("name").toString() == "OSD/OS File Stick";
+        QCOMPARE(lines, 1);
+        QCOMPARE(entry(im, "OSD/OS File Stick").value("count").toInt(), 1);
     }
 
     // The same model twice is one line, and one set of settings for both.

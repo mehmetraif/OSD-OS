@@ -44,6 +44,8 @@ public:
     // The entries whose files are still there (a list kept by AppCore can
     // name a file since deleted, or on a drive taken out).
     Q_INVOKABLE QVariantList existing(const QVariantList &entries) const;
+    // The entries whose file is there, on any thread.
+    static QVariantList keptExisting(const QVariantList &entries);
 
     Q_INVOKABLE QVariantMap getSavedPosition(const QString &filePath);
     Q_INVOKABLE void        savePosition(const QString &filePath, int positionMs, int playlistPos);
@@ -94,6 +96,9 @@ private:
     // The last search to finish.
     QString      m_foundPath;
     QVariantList m_found;
+    // What was found, and a search under way, let go of: run again as the
+    // search is next asked for.
+    void forgetSearch();
     static QVariantMap entryFor(const QString &dirPath, const QString &name, bool isDir);
 
     // Where each file was stopped (local_files_history.json): { pos, plPos }

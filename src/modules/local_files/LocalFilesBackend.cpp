@@ -66,9 +66,13 @@ LocalFilesBackend::LocalFilesBackend(const QString &appRoot, const QString &data
       m_history(dataRoot + "/local_files_history.json", kMaxResumePoints)
 {
     m_directories = new AsyncDirectoryCache(this);
-    m_directories->ready = [this](const QString &path) { emit entriesReady(path); };
+    // A list's key carries its files after a NUL (requestEntries()).
+    m_directories->ready = [this](const QString &key) { emit entriesReady(key.section(QChar(0), 0, 0)); };
     m_drives = new RemovableDrives(this);
     connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::clearDirectoryCache);
+    // What was found may be on a drive taken out, and one plugged in wasn't
+    // looked through: before the views are told, so they ask again.
+    connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::forgetSearch);
     connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::drivesChanged);
     // The configured media directory, else the default, made if it isn't
     // there (the image's Movies, on a card fresh from its first boot).
@@ -185,8 +189,18 @@ QVariant LocalFilesBackend::entries(const QString &path) {
 void LocalFilesBackend::clearDirectoryCache() { m_directories->clear(); }
 
 QVariant LocalFilesBackend::requestEntries(const QString &path) {
-    if (path == QLatin1String("recent") || path == QLatin1String("favorites")
-            || path.startsWith(QLatin1String("search/"))) return entries(path);
+    if (path == QLatin1String("recent") || path == QLatin1String("favorites")) {
+        // Whether each file is still there is asked off the app's thread, as
+        // a folder is read: a drive that sleeps or a NAS would hold the
+        // menus up file by file. Kept under the list's files, so a list that
+        // changed is asked again.
+        const QVariantList list = m_appCore ? m_appCore->get_list(kModuleId, path) : QVariantList();
+        QString key = path;
+        for (const QVariant &v : list)
+            key += QChar(0) + v.toMap().value(QStringLiteral("path")).toString();
+        return m_directories->fetch(key, [list]() { return keptExisting(list); });
+    }
+    if (path.startsWith(QLatin1String("search/"))) return entries(path);
     if (!allowedDirectory(path)) return QVariantList();
     const QVariant result = m_directories->fetch(path, [path]() { return readDirectory(path); });
     if (!result.isValid()) return {};
@@ -236,12 +250,16 @@ void LocalFilesBackend::setMediaRoot(const QString &path) {
     QDir().mkpath(m_mediaRoot);
     m_drives->setMediaRoot(m_mediaRoot);
     // What was found was found in the old folder.
+    forgetSearch();
+    qDebug("[LocalFiles] media root: %s", qPrintable(m_mediaRoot));
+}
+
+void LocalFilesBackend::forgetSearch() {
     if (m_search)
         m_search->cancelled = true;
     m_search.reset();
     m_foundPath.clear();
     m_found.clear();
-    qDebug("[LocalFiles] media root: %s", qPrintable(m_mediaRoot));
 }
 
 void LocalFilesBackend::onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value) {
@@ -353,6 +371,11 @@ QVariant LocalFilesBackend::search(const QString &path, const QString &words, bo
                 if (underSystemFolder(it.filePath().mid(root.size())))
                     continue;
                 const QFileInfo info = it.fileInfo();
+                // X.m3u in a folder X.m3u is the folder's entry (entryFor()),
+                // found as the folder was.
+                if (info.isFile() && kPlaylistExts.contains(info.suffix().toLower())
+                        && info.dir().dirName() == info.fileName())
+                    continue;
                 const QString name = info.fileName().toLower();
                 if (terms.isEmpty() || !std::all_of(terms.cbegin(), terms.cend(),
                         [&name](const QString &term) { return name.contains(term); }))
@@ -380,6 +403,10 @@ QVariant LocalFilesBackend::search(const QString &path, const QString &words, bo
 }
 
 QVariantList LocalFilesBackend::existing(const QVariantList &entries) const {
+    return keptExisting(entries);
+}
+
+QVariantList LocalFilesBackend::keptExisting(const QVariantList &entries) {
     QVariantList kept;
     for (const QVariant &v : entries) {
         if (QFileInfo::exists(v.toMap().value("path").toString()))

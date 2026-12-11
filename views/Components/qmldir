@@ -10,6 +10,7 @@ PixelIcon PixelIcon.qml
 ArcadePanel ArcadePanel.qml
 Dither Dither.qml
 MenuRow MenuRow.qml
+FolderPath FolderPath.qml
 ScrolledText ScrolledText.qml
 ScrolledLines ScrolledLines.qml
 HelpLine HelpLine.qml

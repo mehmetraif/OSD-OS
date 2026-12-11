@@ -68,7 +68,7 @@ Select on a video opens its choices:
 |---|---|
 | **Play from Here** | Plays the list starting with this video, without asking about where it stopped |
 | **Move Up** / **Move Down** | Moves it one place in the list; the cursor stays on it |
-| **Remove from Playlist** | Takes it off; the cursor is then on the video that took its place. On an offline list its download is stopped or deleted, unless another offline playlist has the video |
+| **Remove from Playlist** | Asks first (**Remove from playlist?**, Cancel under the cursor), then takes it off; the cursor is then on the video that took its place. On an offline list its download is stopped or deleted, unless another offline playlist has the video |
 
 ## Adding videos
 
@@ -94,7 +94,7 @@ Select on a video opens its choices:
 
 - The tree works as Local Files' does ([The tree](https://github.com/mehmetraif/OSD-OS/wiki/Local-Files#the-tree)).
 - Select on a video adds it and leaves the cursor where it is, so several go on in a row.
-- The help line says what became of it: `Added: <title>`, `Added, to download: <title>` (an offline list), `Already on <NAME>: <title>`, or `This one can't go on a playlist`.
+- The help line says what became of it, with Settings' Help Line off too: `Added: <title>`, `Added, to download: <title>` (an offline list), `Already on <NAME>: <title>`, or `This one can't go on a playlist`.
 
 ### From another module
 

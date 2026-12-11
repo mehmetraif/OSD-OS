@@ -1898,7 +1898,12 @@ void MpvController::onIpcReadyRead() {
             // mpv reports why playback ended: "eof" (played to the end),
             // "quit"/"stop" (user exited), "error", etc. Remember the last one
             // so onProcessFinished can distinguish a natural finish from a quit.
-            if (event == "end-file") {
+            // A playlist's next video: an earlier one's end isn't the
+            // session's, should mpv go before this one ends.
+            if (event == "start-file") {
+                m_lastEndFileReason.clear();
+                m_lastEndFileError.clear();
+            } else if (event == "end-file") {
                 m_lastEndFileReason = obj["reason"].toString();
                 if (m_lastEndFileReason == QLatin1String("error"))
                     m_lastEndFileError = obj["file_error"].toString();
@@ -2061,6 +2066,7 @@ void MpvController::onProcessFinished() {
     // Classify why mpv exited, once, so both the headless and desktop paths emit
     // the same playbackEnded reason:
     //   exit code 2          -> "failed"  (file could not be played; up to the module as to what to do. As an example: Plex attemps a retry in this case)
+    //   another non-zero exit before it played, an error said -> "failed"
     //   end-file reason "eof"-> "eof"     (natural end; up to the module as to what to do. As an example: Plex autoplays next)
     //   anything else        -> "stopped" (user quit/stop, crash, or kill; a safe default)
     //   quit for its player's menu (backFromProcess) -> "menu", once the
@@ -2071,9 +2077,14 @@ void MpvController::onProcessFinished() {
     // playedWithoutSound().
     const bool neverStarted = std::exchange(m_startFailed, false);
     const bool silent = !neverStarted && exitCode == 2 && playedWithoutSound();
+    // An mpv that refused what it was started with (an option it doesn't
+    // know in Settings → TV / Movie → Video Arguments) exits with 1 before
+    // anything plays, its error said: failed too, not stopped, which left
+    // every video ending at once with nothing said.
+    const bool refused = exitCode != 0 && exitCode != 2 && !m_started && !m_firstMpvError.isEmpty();
     QString reason;
     if (silent)                            reason = endOfSilent(pos, dur);
-    else if (exitCode == 2 || neverStarted) reason = QStringLiteral("failed");
+    else if (exitCode == 2 || neverStarted || refused) reason = QStringLiteral("failed");
     else if (m_lastEndFileReason == "eof") reason = QStringLiteral("eof");
     else if (m_menuOnExit)                 reason = QStringLiteral("menu");
     else                                   reason = QStringLiteral("stopped");

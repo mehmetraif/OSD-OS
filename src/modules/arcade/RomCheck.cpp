@@ -2,6 +2,7 @@
 #include "../../util/FileText.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/SevenZip.h"
+#include "../../util/ZipFiles.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,9 +13,6 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <utility>
-#ifdef OSDOS_MINIZIP
-#include <minizip/unzip.h>
-#endif
 
 namespace {
 
@@ -98,7 +96,7 @@ Contents contentsOf(const QString &archive, bool *ok) {
         return contents;
     }
 #ifdef OSDOS_MINIZIP
-    unzFile zip = unzOpen64(QFile::encodeName(archive).constData());
+    unzFile zip = zipfiles::open(archive);
     if (!zip)
         return contents;
     int result = unzGoToFirstFile(zip);
@@ -326,14 +324,16 @@ RomCheck::RomCheck(QObject *parent) : QObject(parent) {
     m_watchdog->setSingleShot(true);
     m_watchdog->setInterval(kVerifyBatchMs);
     connect(m_watchdog, &QTimer::timeout, this, [this] {
+        // A batch's MAME alone: with none (it ended as it started, a check
+        // ended since) there is nothing to end, and no later check is.
+        if (!m_process)
+            return;
         qWarning("[Arcade] Check ROMs: MAME took too long over a batch of games");
-        if (m_process) {
-            m_process->disconnect(this);
-            m_process->kill();
-            m_process->waitForFinished(1000);
-            m_process->deleteLater();
-            m_process = nullptr;
-        }
+        m_process->disconnect(this);
+        m_process->kill();
+        m_process->waitForFinished(1000);
+        m_process->deleteLater();
+        m_process = nullptr;
         finish(QStringLiteral("MAME Took Too Long"));
     });
 }
@@ -435,9 +435,11 @@ void RomCheck::verifyNext() {
     m_process->setStandardErrorFile(QProcess::nullDevice());
     connect(m_process, &QProcess::readyReadStandardOutput, this, &RomCheck::verifyRead);
     whenOver(m_process, this, [this](const ProcessEnd &end) { verifyFinished(end); });
+    // Before it starts: one that can't start (Windows says so inside
+    // start()) ends the batch, and the check, there, stopping it.
+    m_watchdog->start();
     m_process->start(m_job.mame, QStringList{ QStringLiteral("-rompath"), m_job.rompath, QStringLiteral("-verifyroms") }
                                      + m_batch);
-    m_watchdog->start();
 }
 
 void RomCheck::verifyRead() {

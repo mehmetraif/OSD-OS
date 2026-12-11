@@ -23,11 +23,17 @@ runs:
   using: composite
   steps:
     # The runner's image as well as its system and processor: a core built
-    # on a newer Linux than a package's asks for a newer glibc.
-    - name: The runner's image
+    # on a newer Linux than a package's asks for a newer glibc. And FinalBurn
+    # Neo's commit and its list's date, from scripts/engines.env: the key
+    # follows them rather than the whole file, so that another engine's pin
+    # rising doesn't build the cores again.
+    - name: The runner's image and FinalBurn Neo's commit
       id: image
       shell: bash
-      run: echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+      run: |
+        . scripts/engines.env
+        echo "image=${ImageOS:-$RUNNER_OS}" >> "$GITHUB_OUTPUT"
+        echo "commit=${FBNEO_COMMIT}-${FBNEO_DATE}" >> "$GITHUB_OUTPUT"
 
     # Kept from a run before for the same commit, patch and scripts (and on
     # Windows the same MSYS2 environment).
@@ -36,7 +42,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: fbneo-cores
-        key: fbneo-cores-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ runner.os == 'Windows' && 'ucrt64-' || '' }}${{ hashFiles('scripts/engines.env', 'scripts/build-fbneo-cores.sh', 'scripts/build-fbneo.sh', 'scripts/build-fbneo-lan.sh', 'scripts/fbneo-make.sh', 'scripts/fbneo-lan.patch') }}
+        key: fbneo-cores-${{ steps.image.outputs.image }}-${{ runner.arch }}-${{ runner.os == 'Windows' && 'ucrt64-' || '' }}${{ steps.image.outputs.commit }}-${{ hashFiles('scripts/build-fbneo-cores.sh', 'scripts/build-fbneo.sh', 'scripts/build-fbneo-lan.sh', 'scripts/fbneo-make.sh', 'scripts/fbneo-lan.patch') }}
 
     - name: Download FinalBurn Neo's source
       if: steps.cache.outputs.cache-hit != 'true'

@@ -20,6 +20,14 @@
 <link rel="icon" href="img/icon-256.png" sizes="256x256" type="image/png">
 <link rel="preload" href="fonts/VCR_OSD_MONO_1.001.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
+<!-- Without JavaScript the tabs can't be chosen: every panel is shown, one
+     under another (each says what it is for), and the tabs are left out. -->
+<noscript><style>
+.install-tabs, .hardware-tabs { display: none; }
+.install-panel, .install-panel[hidden] { grid-area: auto; display: flex !important; visibility: visible; }
+.install-panel + .install-panel { border-top: 1px solid var(--card-line); }
+.hardware-panel[hidden] { display: grid !important; }
+</style></noscript>
 <script src="js/home.js" defer></script>
 <script type="module" src="js/live.mjs"></script>
 </head>

@@ -82,8 +82,9 @@ KeyedPage {
         }
         return ""
     }
-    // What the look is up to: the pass it is on and how far, the games
-    // still to try again, or how the last one ended.
+    // What the look is up to: how far its pass is (the pass named in the
+    // help line: beside it on the row, the label was cut to DOWN…), the
+    // games still to try again, or how the last one ended.
     function progressValue() {
         if (!active)
             return progress.result || ""
@@ -91,7 +92,7 @@ KeyedPage {
             return "Trying Again Soon"
         if (!progress.total)
             return "Starting"
-        return progress.source + " " + Math.min(progress.done, progress.total) + "/" + progress.total
+        return Math.min(progress.done, progress.total) + "/" + progress.total
     }
     function valueOf(key) {
         switch (key) {
@@ -135,7 +136,10 @@ KeyedPage {
         case "snaps":
             return "A screenshot in play and the title screen of nearly every MAME game, from progetto-SNAPS through ArcadeDB (adb.arcadeitalia.net), for the games still without a picture • Source, above, says whether it is used"
         case "download":
-            return active ? "Every game's pictures are being looked for in the background, a game a second; a game played holds it until the game ends"
+            return active ? (progress.source && progress.total && !progress.again
+                             ? "Every game's pictures from " + progress.source + " being looked for"
+                             : "Every game's pictures being looked for")
+                            + " in the background, a game a second; a game played holds it until the game ends"
                           : "Look for every game's pictures: RetroAchievements' first, then progetto-SNAPS' for the games still without any, a game a second in the background; a look cut short goes on at the next start"
         }
         return ""
@@ -149,6 +153,21 @@ KeyedPage {
         function onGamesChanged() { picturesRoot.revision++ }
     }
 
+    // Download Pictures with nothing it could download: why, the line
+    // dimmed and select doing nothing, where it did nothing without a word.
+    function offOf(key) {
+        if (key !== "download" || active)
+            return ""
+        if (info.writable === false)
+            return "The games folder's snap folder can't be written"
+        if ((info.achievements && (info.key === "works" || info.key === "given")) || info.snaps)
+            return ""
+        if (!info.achievements)
+            return "Source is Off"
+        return (info.key === "refused" ? "RetroAchievements refused the Web API key"
+                                       : "No Web API key for RetroAchievements")
+               + ", and Source leaves progetto-SNAPS out"
+    }
     function selectWord(key) {
         return key === "download" && !active ? "DOWNLOAD" : ""
     }

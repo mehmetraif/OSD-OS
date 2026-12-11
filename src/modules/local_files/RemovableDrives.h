@@ -41,7 +41,12 @@ signals:
 
 private:
     void rescan();
-    QList<Drive> scan() const;
+    // rescan() on a worker thread, one at a time (the polled systems).
+    void rescanInBackground();
+    void apply(const QList<Drive> &now);
+    // The drives as they are now, none of them the media folder's, on any
+    // thread.
+    static QList<Drive> scan(const QString &mediaRoot);
 
     QList<Drive> m_drives;
     QString m_mediaRoot;
@@ -49,4 +54,5 @@ private:
     QSocketNotifier *m_notifier = nullptr;
     QFileSystemWatcher *m_watcher = nullptr;
     QTimer *m_settle = nullptr;
+    bool m_scanning = false;
 };

@@ -38,6 +38,7 @@ public:
     }
     void abort() override {}
     void complete(QByteArray body) { m_body = body; setFinished(true); emit readyRead(); emit finished(); }
+    void fail(NetworkError code) { setError(code, QStringLiteral("failed")); setFinished(true); emit finished(); }
     qint64 bytesAvailable() const override { return m_body.size() + QNetworkReply::bytesAvailable(); }
 protected:
     qint64 readData(char *data, qint64 max) override {
@@ -299,6 +300,79 @@ private slots:
         request("gridpoints/LOT")->complete(stations("KMDW", -87.75, 41.79));
         QVERIFY(backend.m_otherStations.isEmpty());
         QVERIFY(backend.m_otherObs.isEmpty());
+    }
+
+    // A station lookup the NWS couldn't answer (no network yet, its server
+    // failing) is asked again at the next refresh, for the place and for an
+    // Other Place; one it answered with no coverage (404) is not. A station
+    // that reports neither weather nor sky leaves the model's condition.
+    void weatherStationsAskedAgainAfterAFailure() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        QVERIFY(core.save_setting("com.osdos.weather", "location", "41.88, -87.63, Chicago"));
+        WeatherBackend backend(tmp.path(), tmp.path(), &core);
+        delete backend.m_nam;
+        auto *network = new Network(&backend); backend.m_nam = network;
+        const auto request = [network](const QString &part) -> Reply * {
+            for (qsizetype i = network->replies.size() - 1; i >= 0; --i) {
+                if (network->replies.at(i)->url().toString().contains(part))
+                    return network->replies.at(i);
+            }
+            return nullptr;
+        };
+        const auto asked = [network](const QString &part) {
+            int times = 0;
+            for (const Reply *reply : network->replies)
+                times += reply->url().toString().contains(part);
+            return times;
+        };
+        const auto json = [](const QJsonObject &object) { return QJsonDocument(object).toJson(); };
+        const QByteArray points = json({ { "properties", QJsonObject{ { "observationStations",
+            "https://api.weather.gov/gridpoints/LOT/1,1/stations" } } } });
+        const QJsonObject station{ { "geometry", QJsonObject{ { "coordinates", QJsonArray{ -87.75, 41.79 } } } },
+                                   { "properties", QJsonObject{ { "stationIdentifier", "KMDW" } } } };
+        const QByteArray stations = json({ { "features", QJsonArray{ station } } });
+        const auto observation = [&json](const QJsonArray &layers) {
+            return json({ { "properties", QJsonObject{
+                { "timestamp", QDateTime::currentDateTimeUtc().toString(Qt::ISODate) },
+                { "temperature", QJsonObject{ { "value", 30 } } }, { "cloudLayers", layers } } } });
+        };
+
+        backend.resolveLocation();
+        QVERIFY(request("/points/41.8800,-87.6300"));
+        request("/points/41.8800,-87.6300")->fail(QNetworkReply::ServiceUnavailableError);
+        QVERIFY(backend.m_stations.isEmpty());
+        backend.fetchObservation();
+        QCOMPARE(asked("/points/41.8800,-87.6300"), 2);
+        request("/points/41.8800,-87.6300")->complete(points);
+        request("gridpoints/LOT")->complete(stations);
+        QCOMPARE(backend.m_stations, QStringList({ "KMDW" }));
+        // Rain in the model; the station reports no sky: rain it stays.
+        request("api.open-meteo.com")->complete(json({ { "utc_offset_seconds", 0 },
+            { "current", QJsonObject{ { "temperature_2m", 10 }, { "weather_code", 61 }, { "is_day", 1 } } },
+            { "daily", QJsonObject() } }));
+        const QString rain = backend.current().value("condition").toString();
+        QVERIFY(!rain.isEmpty());
+        request("stations/KMDW/observations")->complete(observation({}));
+        QCOMPARE(backend.current().value("temperature").toString(), QString("30°"));
+        QCOMPARE(backend.current().value("condition").toString(), rain);
+        // A clear sky reported is the station's.
+        backend.fetchObservation();
+        request("stations/KMDW/observations")->complete(observation({ QJsonObject{ { "amount", "CLR" } } }));
+        QVERIFY(backend.current().value("condition").toString() != rain);
+
+        // An Other Place: asked again after a failure, not after a 404.
+        backend.resolveOthers({ "51.50, -0.12, London", "41.88, -87.63, Chicago" });
+        request("/points/51.5000,-0.1200")->fail(QNetworkReply::ContentNotFoundError);
+        request("/points/41.8800,-87.6300")->fail(QNetworkReply::TimeoutError);
+        const int london = asked("/points/51.5000,-0.1200");
+        const int chicago = asked("/points/41.8800,-87.6300");
+        backend.fetchOtherObservations();
+        QCOMPARE(asked("/points/51.5000,-0.1200"), london);
+        QCOMPARE(asked("/points/41.8800,-87.6300"), chicago + 1);
+        request("/points/41.8800,-87.6300")->complete(points);
+        request("gridpoints/LOT")->complete(stations);
+        QCOMPARE(backend.m_otherStations.value(1), QStringList({ "KMDW" }));
     }
 
     // Weather asks again every ten minutes while it is open, and only then:
@@ -1037,6 +1111,27 @@ private slots:
         QTRY_COMPARE(ready, QStringList{"new"});
         QCOMPARE(cache.fetch("new", []() { return QVariantList(); }).toList(), QVariantList{"new"});
         QThreadPool::globalInstance()->waitForDone();
+    }
+
+    // Two reads that never end (a share gone dead) give their places up
+    // after the time limit, so the next folder is read; theirs are taken if
+    // they come in after all.
+    void stuckDirectoryReadsGiveTheirPlacesUp() {
+        AsyncDirectoryCache cache(this);
+        cache.giveUpMs = 300;
+        QSemaphore release;
+        QStringList ready;
+        cache.ready = [&](const QString &key) { ready << key; };
+        for (const QString &key : { QStringLiteral("dead1"), QStringLiteral("dead2") })
+            cache.fetch(key, [&release, key]() { release.acquire(); return QVariantList{ key }; });
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(!cache.fetch("alive", []() { return QVariantList{ "alive" }; }).isValid());
+        QTRY_COMPARE(ready, QStringList{ "alive" });
+        QVERIFY(clock.elapsed() >= 250);
+        release.release(2);
+        QTRY_COMPARE(ready.size(), 3);
+        QCOMPARE(cache.fetch("dead1", []() { return QVariantList(); }).toList(), QVariantList{ "dead1" });
     }
 
     void serverDownload_data() {
@@ -1904,17 +1999,18 @@ private slots:
         QCOMPARE(setup.account, QJsonDocument::fromJson(R"({"user": "a", "token": "Tok1"})").object());
         QVERIFY(setupfile::parse(R"({"osdos_setup": 1, "retroachievements": {"user": "a", "token": "../x"}})", &setup, &why));
         QVERIFY(setup.account.isEmpty());
-        // The Arcade's favourites: MAME's names alone, each once, in small
-        // letters; another module's left out.
-        QVERIFY(setupfile::parse(R"({"osdos_setup": 1, "favorites": {"com.osdos.arcade": ["SF2", "1942", "sf2", "../x", 3],
+        // The Arcade's favourites: MAME's names and TAD reComp mods' alone,
+        // each once, in small letters; another module's left out.
+        QVERIFY(setupfile::parse(R"({"osdos_setup": 1, "favorites": {"com.osdos.arcade": ["SF2", "1942", "sf2", "../x", 3,
+                                                                       "Cabal-Hack-1.2", "cabal-a/b", "cabal-a b"],
                                                                        "com.osdos.plex": ["a"]}})", &setup, &why));
-        QCOMPARE(setup.favorites, QStringList({ "sf2", "1942" }));
+        QCOMPARE(setup.favorites, QStringList({ "sf2", "1942", "cabal-hack-1.2" }));
         QTemporaryDir favoritesData;
         QVERIFY(setupfile::writeFavorites(setup.favorites, favoritesData.path(), &why));
         QFile written(favoritesData.path() + "/arcade/favorites-setup.json");
         QVERIFY(written.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(written.readAll()).object(),
-                 QJsonDocument::fromJson(R"({"favorites": ["sf2", "1942"]})").object());
+                 QJsonDocument::fromJson(R"({"favorites": ["sf2", "1942", "cabal-hack-1.2"]})").object());
         QCOMPARE(setupfile::favoritesLine(2), QString("Arcade favorites: 2, added as the games are read"));
         // Objects key by key, anything else in place of what was there.
         const QJsonObject into = QJsonDocument::fromJson(R"({"a": {"x": 1, "y": [1]}, "b": 2})").object();

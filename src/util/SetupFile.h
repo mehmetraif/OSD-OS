@@ -26,7 +26,7 @@ struct Setup {
     // both, as the card's retroachievements() keeps them.
     QJsonObject account;
     // The Arcade's favourites, by set (favorites."com.osdos.arcade", MAME's
-    // names alone), added to the list once the games are read
+    // names and TAD reComp mods' alone), added to the list once the games are read
     // (ArcadeBackend::takeSetupFavorites()).
     QStringList favorites;
     // The parts of the file only a card sets, by name, in the file's order.

@@ -884,6 +884,10 @@ StandInRoot {
             var games = open("Games.qml")
             tryVerify(function() { return findText(games, "No games found") !== null })
             verify(findText(games, "Put MAME's ROM sets") !== null)
+            // The folder as it is written, not in capitals.
+            var folder = findText(games, "/media/OSD-OS/Games/Arcade", true)
+            verify(folder !== null)
+            compare(folder.font.capitalization, Font.MixedCase)
             compare(findText(games, "On Test OS"), null)
             arcadeBackend.problem = "MAME is not installed"
             verify(findText(games, "MAME is not installed", true) !== null)
@@ -1456,6 +1460,9 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.downloads, 1)
             tryVerify(function() { return findText(page, "40%") !== null }, 1000)
+            // Dimmed while it goes on, the help line saying so.
+            compare(page.offOf("download"), "Downloading")
+            verify(findText(page, "Downloading\n") !== null)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.downloads, 1)
             arcadeBackend.fbneoDownloading = false
@@ -1619,6 +1626,16 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Remove CPS-2 Recomp?") !== null }, 1000)
             page.confirmed("remove")
             compare(arcadeBackend.recompRemovals, 1)
+            // A removal that failed: said on Remove's line, not Download's.
+            arcadeBackend.recompMessage = "/data/arcade/cps2recomp could not be removed whole"
+            arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { removeFailed: true })
+            tryCompare(page, "removeFailed", true)
+            compare(page.valueOf("remove"), "Failed")
+            compare(page.valueOf("download"), "")
+            compare(page.descriptionOf("remove"), arcadeBackend.recompMessage)
+            verify(page.descriptionOf("download").indexOf("could not be removed") < 0)
+            arcadeBackend.recompMessage = ""
+            arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { removeFailed: false })
             compare(root.backs, 0)
             keyClick(Qt.Key_Escape)
             keyClick(Qt.Key_Escape)
@@ -1761,6 +1778,8 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.mameDownloads, 1)
             tryVerify(function() { return findText(page, "20%") !== null }, 1000)
+            compare(page.offOf("download"), "Downloading")
+            verify(findText(page, "Downloading\n") !== null)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.mameDownloads, 1)
             arcadeBackend.mameDownloading = false
@@ -1826,7 +1845,10 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Starting") !== null }, 1000)
             arcadeBackend.picturesProgress = { active: true, source: "progetto-SNAPS", done: 12, total: 40, asked: 12,
                                                failed: 0, again: false, result: "" }
-            tryVerify(function() { return findText(page, "progetto-SNAPS 12/40") !== null }, 1000)
+            tryVerify(function() { return findText(page, "12/40", true) !== null }, 1000)
+            // Its label whole beside it, the pass named in the help line.
+            verify(findText(page, "Download Pictures", true) !== null)
+            verify(findText(page, "Every game's pictures from progetto-SNAPS being looked for") !== null)
             // Select while it goes on starts nothing anew.
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.pictureDownloads, 1)
@@ -1842,6 +1864,31 @@ StandInRoot {
             verify(page.labelOf("achievements").length + page.valueOf("achievements").length <= 24)
             verify(page.descriptionOf("achievements").indexOf("Web API key refused") === 0)
             verify(findText(page, "Off") !== null)
+            // Nothing it could download: why, and select does nothing. The
+            // key refused with progetto-SNAPS left out, Source Off, the snap
+            // folder read-only.
+            page.currentIndex = page.keys.indexOf("download")
+            compare(page.offOf("download"), "RetroAchievements refused the Web API key, and Source leaves progetto-SNAPS out")
+            verify(findText(page, "RetroAchievements refused the Web API key, and Source leaves progetto-SNAPS out") !== null)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.pictureDownloads, 1)
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: false, snaps: false, key: "works",
+                                          writable: true }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "Source is Off")
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: true, key: "works",
+                                          writable: false }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "The games folder's snap folder can't be written")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.pictureDownloads, 1)
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: false, key: "works",
+                                          writable: true }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "")
             compare(root.backs, 0)
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
@@ -2320,6 +2367,61 @@ StandInRoot {
             compare(root.navigations[0].params.game, "sf2")
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
+        }
+
+        // Game Details after a game played from it: its achievements read
+        // again, none listed meanwhile, the cursor back on the one it was on,
+        // though the one just earned moved up under Earned.
+        function test_detailsCursorKeptAfterAGame() {
+            var ready = function(earned) {
+                return { state: "ready", progress: true, achievements: [
+                    { id: 1, title: "Hadouken", description: "", points: 5, badge: "101", earned: earned, hardcore: false },
+                    { id: 2, title: "World Warrior", description: "", points: 25, badge: "102", earned: "2026-03-14",
+                      hardcore: true },
+                    { id: 3, title: "Bonus Stage", description: "", points: 10, badge: "103", earned: "", hardcore: false },
+                    { id: 4, title: "Perfect", description: "", points: 10, badge: "104", earned: "", hardcore: false }] }
+            }
+            arcadeBackend.achievementsData = { sf2: ready("") }
+            var details = open("Details.qml", { game: "sf2", title: "Street Fighter II" })
+            var list = findChild(details, "achievementList")
+            tryVerify(function() { return details.rows.length === 6 && list.currentIndex === 1 }, 1000)
+            // Earned: World Warrior; Not Earned: Hadouken, Bonus Stage,
+            // Perfect (the headings passed over).
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            compare(details.rows[list.currentIndex].id, 3)
+            arcadeBackend.achievementsData = { sf2: { state: "loading" } }
+            arcadeBackend.gameAchievementsReady("sf2")
+            tryCompare(details.rows, "length", 0)
+            wait(0)
+            arcadeBackend.achievementsData = { sf2: ready("2026-12-01") }
+            arcadeBackend.gameAchievementsReady("sf2")
+            tryVerify(function() { return details.rows.length === 6 }, 1000)
+            tryVerify(function() { return (details.rows[list.currentIndex] || {}).id === 3 }, 1000)
+        }
+
+        // Game Details' line of facts, too long for its room with what a
+        // recomp engine found wrong of the set (the file and its CRC32s):
+        // scrolled through, the whole of it there to read; not while a game
+        // plays or the screen saver is up.
+        function test_detailsFactsScroll() {
+            var info = arcadeBackend.gameInfo
+            arcadeBackend.gameInfo = Object.assign({}, info, {
+                sf2: Object.assign({}, info.sf2, {
+                    recomp: "SF3comp: sfiii3_japan_nocd.29f400.u2 is not the file its program is made from "
+                            + "(CRC32 0a1b2c3d, expected 74205250)" }) })
+            arcadeBackend.achievementsData = { sf2: { state: "loading" } }
+            try {
+                var details = open("Details.qml", { game: "sf2", title: "Street Fighter II" })
+                var facts = findChild(details, "detailsFacts")
+                verify(facts !== null)
+                verify(String(facts.text).indexOf("expected 74205250") > 0)
+                tryVerify(function() { return facts.scrolls }, 1000)
+                tryVerify(function() { return facts.offset < -5 }, 4000, "scrolled after its pause")
+                verify(!facts.cut)
+            } finally {
+                arcadeBackend.gameInfo = info
+            }
         }
 
         // Why there are none: no key, a key refused, RetroAchievements not
@@ -3072,6 +3174,20 @@ StandInRoot {
             verify(findText(page, "Watch Super Street Fighter II Turbo as Ann plays it online, in CPS-2 Recomp") !== null)
             keyClick(Qt.Key_Return)
             verify(root.navigations[1].params.online.watch)
+            // Read again with a line changed (a minute on): the cursor stays
+            // on the line it was on, and select there joins nothing.
+            var list = findChild(page, "roomLines")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            var under = page.lines[2].label
+            arcadeBackend.recompStore = { data: { 1073741825: Object.assign({}, info, { action: "watch", watching: true,
+                                                                                      minutes: info.minutes + 1 }) } }
+            arcadeBackend.roomsChanged()
+            wait(0)
+            compare(page.lines[2].label, under)
+            compare(list.currentIndex, 2)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 2)
             // Gone: kept as it was, nothing to join.
             arcadeBackend.recompStore = { data: {} }
             arcadeBackend.roomsChanged()

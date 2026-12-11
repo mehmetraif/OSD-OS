@@ -40,7 +40,7 @@ The rows wrap, so SHUFFLE is one ◄ from each row's first choice.
 
 ▲ ▼ move between the rows. ◄ ►, or a gamepad's shoulder buttons, change the video or the audio. Select plays from any row, the cursor's first one (Video) too, and back leaves. The hint bar reads `[ENTER]:START`.
 
-With no video in the folder, the screen says **No items found: Add videos to the Ambient:Mode media folder**, and the hint bar has back alone. Audio files alone don't count.
+With no video in the folder, the screen says **No items found: Add videos to the Ambient:Mode media folder**, with the folder's path under it as it is written, and the hint bar has back alone. Audio files alone don't count.
 
 ## How it plays
 

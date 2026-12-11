@@ -2791,6 +2791,7 @@ StandInRoot {
         id: updatePage
         Item {
             property alias page: updateLoader.item
+            property alias manager: updateManager
             anchors.fill: parent
             QtObject {
                 id: updateManager
@@ -2877,6 +2878,35 @@ StandInRoot {
             verify(held !== null && held.page !== null, "loaded Update.qml")
             compare(held.page.statusText, "<b>The server</b> could not be reached")
             asWritten(held.page, 2)
+        }
+
+        // The release notes' box stays above the hint bar and inside the
+        // pane under a status of several lines (Windows' install by hand
+        // after every check), with and without the hint bar.
+        function test_updateNotesInThePane() {
+            var held = createTemporaryObject(updatePage, root)
+            var manager = held.manager
+            manager.releaseNotes = "Notes\nmore notes"
+            manager.errorMessage = "v9.9.9 is out: download osdos-v9.9.9-windows-x64.zip from "
+                    + "github.com/mehmetraif/OSD-OS/releases and put its osdos folder in place of this one. "
+                    + "Your settings stay as they are."
+            try {
+                for (var bar = 0; bar < 2; bar++) {
+                    root.hintBar = bar === 0
+                    // The column lays its lines out as it is next drawn.
+                    waitForRendering(held.page)
+                    var box = findChild(held.page, "releaseNotesBox")
+                    verify(box.visible)
+                    var at = box.mapToItem(root, 0, 0)
+                    verify(at.y + box.height <= root.paneBottom + 0.5, "box ends " + (at.y + box.height)
+                           + ", the pane " + root.paneBottom)
+                    verify(at.x + box.width <= root.paneX + root.paneWidth + 0.5, "box's right "
+                           + (at.x + box.width) + ", the pane's " + (root.paneX + root.paneWidth))
+                    verify(box.height >= root.sh * 0.1166667 - 0.5)
+                }
+            } finally {
+                root.hintBar = true
+            }
         }
 
         // Bluetooth's details.

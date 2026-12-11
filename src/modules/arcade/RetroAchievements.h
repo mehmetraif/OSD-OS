@@ -1,6 +1,7 @@
 #pragma once
 #include "Http.h"
 #include <QDateTime>
+#include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -45,6 +46,7 @@ public:
     // home: where the list of games is kept. api, media:
     // kApi and kMedia, or a stand-in's.
     RetroAchievements(const QString &home, const QUrl &api, const QUrl &media, QObject *parent = nullptr);
+    ~RetroAchievements() override;
 
     // The Web API's and the media server's addresses: a stand-in's.
     void setServers(const QUrl &api, const QUrl &media) { m_api = api; m_media = media; }
@@ -176,6 +178,8 @@ private:
     // A game's id, by its file's hash: 0 for none.
     int gameOf(const QString &fileName) const;
     void readList();
+    // The list as read (m_games and the sets of ids) written to its file.
+    void keepList();
     void readBoards(const QString &fileName, int game);
     void readEntries(const QString &fileName, int leaderboard, const QString &title);
     void readAchievements(const QString &fileName, int game);
@@ -221,6 +225,7 @@ private:
     QSet<int> m_achievementGames;       // the games with achievements
     QSet<int> m_boardGames;             // the games with leaderboards
     QDateTime m_listRead;               // when the list was read
+    QFuture<void> m_listWrite;          // the list being kept (keepList())
     QDateTime m_listRetry;              // after a list that couldn't be read, when to try again
     bool m_listLoaded = false;          // the list kept has been looked for
     // The media server's files, downloaded one at a time.

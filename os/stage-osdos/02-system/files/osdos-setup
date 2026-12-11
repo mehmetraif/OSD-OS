@@ -93,8 +93,9 @@ KEY_LINE = re.compile(r"(?:^|\s)" + KEY_TYPE + r" [A-Za-z0-9+/=]{16,}")
 ZONE = re.compile(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*")
 LAYOUT = re.compile(r"[a-z]{2,5}")
 RA_KEY = re.compile(r"[A-Za-z0-9]{1,64}")
-# A game's set, as MAME names it.
-SET_NAME = re.compile(r"[a-z0-9_]{1,64}")
+# A game's set, as MAME names it, or a TAD reComp mod's (<set>-<mod>), which
+# the Arcade tells apart.
+SET_NAME = re.compile(r"[a-z0-9_]{1,64}(-[a-z0-9_.+-]{1,128})?")
 # A RetroAchievements token, as RetroArch keeps one (cheevos_token).
 RA_TOKEN = re.compile(r"[A-Za-z0-9]{1,128}")
 # The boards, as the app tells them apart (src/util/Board.cpp: the device

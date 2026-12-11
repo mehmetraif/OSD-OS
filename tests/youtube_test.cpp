@@ -4,6 +4,7 @@
 #include "modules/youtube/YouTubeBackend.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -106,7 +107,8 @@ private slots:
     }
 
     // SIGN IN's state: signed in while SIGN IN's browser keeps its profile,
-    // signed out once Sign Out has deleted it, which says so.
+    // signed out once Sign Out has moved it aside, which says so, and the
+    // profile, and one left aside before, then removed.
     void signedInWhileTheProfileIsKept() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -114,9 +116,13 @@ private slots:
         QSignalSpy changed(&youtube, &YouTubeBackend::authStateChanged);
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
         QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser/Default")));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser.removed-1/Default")));
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("authed"));
         youtube.signOut();
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
+        QCOMPARE(changed.count(), 1);
+        QTRY_COMPARE(QDir(data.path() + QStringLiteral("/youtube")).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+                     QStringList());
         QCOMPARE(changed.count(), 1);
     }
 
@@ -374,6 +380,7 @@ private slots:
         QFile script(data.path() + QStringLiteral("/bin/yt-dlp"));
         QVERIFY(script.open(QIODevice::WriteOnly));
         script.write("#!/bin/sh\n"
+                     "echo \"$@\" > \"$(dirname \"$0\")/args\"\n"
                      "while [ $# -gt 0 ]; do [ \"$1\" = -I ] && range=$2; shift; done\n"
                      "first=${range%%:*}; last=${range##*:}\n"
                      "i=$first; end=$last\n"
@@ -403,12 +410,21 @@ private slots:
         QVERIFY(!youtube.listing(cats).isValid());
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
         QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("More…"));
+        // Its output asked for in UTF-8, as it is read (Windows' pipes are
+        // in the system's code page otherwise).
+        QFile args(data.path() + QStringLiteral("/bin/args"));
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        QVERIFY(args.readAll().startsWith("--encoding utf-8 "));
+        // While the page is on its way, the line says so, and the folder is
+        // told at once to show it.
         youtube.loadMore(cats);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("Loading…"));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
-        QCOMPARE(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"));
-        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"), 5000);
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
-        QCOMPARE(ids(youtube.listing(cats)), videos(1, 44));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ids(youtube.listing(cats)), videos(1, 44), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 5, 5000);
     }
 
     // Where a web player's title opens, against a stand-in for TMDB and
@@ -545,6 +561,81 @@ private slots:
         QCOMPARE(summary(2), QStringLiteral("A story."));
     }
 
+    // A web player's catalogue against a stand-in for TMDB whose first
+    // look for the service's provider fails: what waited goes on with the
+    // service's usual id, and the next list asks again and is given the
+    // region's own. MORE on a list reads Loading… while its page is on
+    // its way, the folder told at once.
+    void webProviderLookupAskedAgainAfterAFailure() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        int lookups = 0;
+        QStringList providers;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&lookups, &providers, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                QByteArray status = "200 OK", body;
+                if (request.startsWith("GET /3/watch/providers")) {
+                    if (++lookups == 1)
+                        status = "500 Internal Server Error";
+                    else
+                        body = R"({"results":[{"provider_name":"Stand-in","provider_id":42}]})";
+                } else {
+                    const QByteArray line = request.left(request.indexOf("\r\n"));
+                    const QRegularExpression with(QStringLiteral("with_watch_providers=(\\d+)"));
+                    providers << with.match(QString::fromLatin1(line)).captured(1);
+                    body = R"({"page":1,"total_pages":3,"results":[{"id":7,"title":"Dune","name":"Dune"}]})";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName       = QStringLiteral("Stand-in");
+        service.fallbackProviderId = 1;
+        service.homeLabel          = QStringLiteral("Home");
+        TmdbCatalog catalog(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        QSignalSpy ready(&catalog, &TmdbCatalog::listingReady);
+        const auto names = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("name")).toString();
+            return out;
+        };
+
+        const QString movies = QStringLiteral("movie/popular"), shows = QStringLiteral("tv/popular");
+        QVERIFY(!catalog.listing(movies).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QCOMPARE(lookups, 1);
+        QCOMPARE(providers, QStringList{ QStringLiteral("1") });
+        QVERIFY(!catalog.listing(shows).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
+        QCOMPARE(lookups, 2);
+        QCOMPARE(providers.last(), QStringLiteral("42"));
+
+        QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("More…") }));
+        catalog.loadMore(shows);
+        QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("Loading…") }));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(names(catalog.listing(shows)),
+                                  (QStringList{ QStringLiteral("Dune"), QStringLiteral("Dune"), QStringLiteral("More…") }), 5000);
+        QCOMPARE(lookups, 2);
+    }
+
     // A web player's catalogue with no TMDB key says so, and says that it
     // is the key (keyMissing), for the browser to offer the module's
     // settings; a visit starting again clears both.
@@ -567,9 +658,11 @@ private slots:
 
     // The playlists' videos from a stand-in yt-dlp (the data folder's
     // bin/yt-dlp, which writes down the playlists it is asked for): fetched
-    // as one is opened, every listed playlist at once, a removed video's
-    // tombstone left out, the name yt-dlp reports given to the folder the
-    // file doesn't name, and kept: opened again, nothing is asked for again.
+    // as one is opened, every listed playlist at once, the one opened
+    // answered as its own videos land (not once a slow one's have), a
+    // removed video's tombstone left out, the name yt-dlp reports given to
+    // the folder the file doesn't name, and kept: opened again, nothing is
+    // asked for again.
     void playlistsFromYtDlp() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -589,7 +682,7 @@ private slots:
               "#!/bin/sh\n"
               "for last; do :; done\n"
               "echo \"$last\" >> \"$(dirname \"$0\")/asked\"\n"
-              "case \"$last\" in *PLbroken) exit 1 ;; esac\n"
+              "case \"$last\" in *PLbroken) exit 1 ;; *PLfirst) sleep 3 ;; esac\n"
               "id=${last##*=}\n"
               "printf '{\"id\":\"one-%s\",\"title\":\"First of %s\",\"channel\":\"Chan\",\"playlist_title\":\"Title %s\"}\\n' \"$id\" \"$id\" \"$id\"\n"
               "printf '{\"id\":\"gone\",\"title\":\"[Deleted video]\"}\\n'\n"
@@ -614,6 +707,11 @@ private slots:
         QVERIFY(asked().isEmpty());
 
         QVERIFY(!youtube.listing(QStringLiteral("playlist/PLsecond")).isValid());
+        QElapsedTimer opened;
+        opened.start();
+        QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 1, 10000);
+        QVERIFY2(opened.elapsed() < 2500, qPrintable(QString::number(opened.elapsed())));
+        QCOMPARE(ready.count(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 2, 10000);
         QStringList answered;
         for (const QList<QVariant> &signal : ready)

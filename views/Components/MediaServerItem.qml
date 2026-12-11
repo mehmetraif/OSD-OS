@@ -132,9 +132,13 @@ FocusScope {
 
         function onErrorOccurred(msg) {
             console.log("[" + moduleRoot.moduleName + " Item] Error: " + msg)
-            // The stream PLAY asked for won't come: said so.
+            // The stream PLAY asked for won't come: said so. Nor will the
+            // page, with nothing of it come yet (a server restarting): said
+            // so too, where it read LOADING... for good.
             if (detailRoot.isLaunching)
                 failure.show("The server could not stream it", msg, false)
+            else if (!detailRoot.detail && !loadFailed.visible)
+                loadFailed.show("The server did not send its details", msg, true)
             detailRoot.isLaunching = false
         }
     }
@@ -671,5 +675,15 @@ FocusScope {
     PlaybackNotice {
         id: failure
         z: 101
+    }
+
+    // The page that didn't come: why, select to ask again, back to leave.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load it"
+        z: 101
+        onRetried: if (detailRoot.item.itemId) detailRoot.backend.load_item_detail(detailRoot.item.itemId)
+        onDismissed: detailRoot.goBack()
     }
 }

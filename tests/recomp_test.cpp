@@ -1210,6 +1210,12 @@ private slots:
         QVERIFY(!error.isEmpty());
         writeFile(archive, "not an archive at all");
         QVERIFY(!targz::extract(archive, dir.path() + QStringLiteral("/none"), 1 << 20).isEmpty());
+        // A pax header whose second record says it is longer than anything:
+        // its records passed over, the file keeping its own name.
+        const QByteArray records = QByteArray("10 a=bcde\n") + "9223372036854775807 path=elsewhere\n";
+        writeFile(archive, gzip(header("PaxHeader", records.size(), 0644, 'x') + padded(records)
+                                + tar({ Item{ QStringLiteral("plain.txt"), "plain\n", 0644 } })));
+        QCOMPARE(targz::list(archive, &error), QStringList{ QStringLiteral("plain.txt") });
     }
 
     // A zip made on Unix (ZipFiles): its files with their CRC-32, an
@@ -1239,6 +1245,15 @@ private slots:
         writeFile(archive, "not a zip");
         QVERIFY(zipfiles::entries(archive, &error).isEmpty());
         QVERIFY(!error.isEmpty());
+        // In a folder whose name isn't ASCII, read through QFile as any other.
+        const QString named = dir.path() + QStringLiteral("/Oyunlar \u015f\u00fc\u011f\u0131");
+        QVERIFY(QDir().mkpath(named));
+        writeFile(named + QStringLiteral("/b.zip"), zip(items, dir.path()));
+        QCOMPARE(zipfiles::entries(named + QStringLiteral("/b.zip")).size(), 3);
+        // A name longer than any path: the table taken as damaged.
+        writeFile(archive, zip({ Item{ QString(5000, QLatin1Char('n')), "long\n", 0644 } }, dir.path()));
+        QVERIFY(zipfiles::entries(archive, &error).isEmpty());
+        QVERIFY(error.endsWith(QStringLiteral("is damaged")));
     }
 
     // Settings → Arcade → CPS-2 Recomp's download on each system, from a
@@ -1438,6 +1453,29 @@ private slots:
             QCOMPARE(leftovers(data.path()), QStringList());
         }
 
+        // A folder set aside whose user folder the one in place has too (a
+        // game played since made it anew): what the one in place hasn't
+        // goes into it, the earlier games' saves kept. A file both have
+        // keeps the folder set aside, and nothing is replaced.
+        writeFile(before + QStringLiteral("/user/Old Game/save.dat"), "old\n");
+        serve("2.2.4");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.4"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Old Game/save.dat")), QByteArray("old\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(leftovers(data.path()), QStringList());
+        writeFile(before + QStringLiteral("/user/Test Fighter/settings.ini"), "older\n");
+        serve("2.2.5");
+        arcade.downloadRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY2(message(arcade).contains(before), qPrintable(message(arcade)));
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.2.4"));
+        QCOMPARE(contents(before + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("older\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QVERIFY(QDir(before).removeRecursively());
+
         // Removed: all of it, and nothing of the engine after.
         changed.clear();
         arcade.removeRecomp(kCps2);
@@ -1471,10 +1509,10 @@ private slots:
 
     // An OSD/OS update that raised an engine's pin: the engine downloaded
     // before, of an older version, downloaded again at the version pinned
-    // as the backend starts, the user's folder and portable.txt kept, once
-    // a run; one of the version pinned or newer left as it is, as is one
-    // with the Arcade module off, and nothing downloaded for one not
-    // installed.
+    // as the backend starts, the user's folder and portable.txt kept; one
+    // of the version pinned or newer left as it is, as is one with the
+    // Arcade module off, and nothing downloaded for one not installed. A
+    // download that failed is tried again, saying nothing.
     void raiseWithUpdate() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -1557,6 +1595,31 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
         QVERIFY(!QFileInfo::exists(marker));
         QCOMPARE(message(arcade), QString());
+
+        // The download failing as the backend starts (a cold boot's, the
+        // network not up yet): the engine's row says nothing of it, and
+        // the Arcade screen opened (refresh()) tries again.
+        installed("2.1.0");
+        {
+            AppCore core(data.path(), data.path());
+            core.save_setting(module, QStringLiteral("enabled"), true);
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QStringLiteral("/release/not-there.tar.gz")),
+                                    sha256(m_served.value(path)));
+            QTest::qWait(300);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QCOMPARE(message(arcade), QString());
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+            QVERIFY(QFileInfo::exists(marker));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+            arcade.refresh();
+            QTRY_COMPARE_WITH_TIMEOUT(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(),
+                                      QString::fromLatin1(pinned), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QVERIFY(!QFileInfo::exists(marker));
+            QCOMPARE(message(arcade), QString());
+        }
     }
 
     // One engine's download at a time: another asked for meanwhile waits,

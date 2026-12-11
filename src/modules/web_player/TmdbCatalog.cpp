@@ -152,9 +152,10 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
         const TitleList list = m_lists.value(path);
         if (list.pages > 0) {
             QVariantList entries = list.titles;
+            // While the next page is on its way, the line says so.
             if (list.pages < list.totalPages)
-                entries.append(action(QStringLiteral("More…"), QStringLiteral("more"),
-                                      path + QStringLiteral("#more")));
+                entries.append(action(list.loading ? QStringLiteral("Loading…") : QStringLiteral("More…"),
+                                      QStringLiteral("more"), path + QStringLiteral("#more")));
             return entries;
         }
         fetchPage(path);
@@ -165,8 +166,12 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
 
 void TmdbCatalog::loadMore(const QString &path) {
     const TitleList list = m_lists.value(path);
-    if (list.pages > 0 && list.pages < list.totalPages)
-        fetchPage(path);
+    if (list.pages == 0 || list.pages >= list.totalPages)
+        return;
+    fetchPage(path);
+    // The folder again at once, its last line reading Loading….
+    if (m_lists.value(path).loading)
+        QTimer::singleShot(0, this, [this, path]() { emit listingReady(path); });
 }
 
 void TmdbCatalog::get(const QString &endpoint, QList<QPair<QString, QString>> query,
@@ -224,6 +229,11 @@ void TmdbCatalog::withProvider(std::function<void()> then) {
         { { QStringLiteral("watch_region"), m_region }, { QStringLiteral("language"), m_language } },
         [this](const QVariantMap &json) {
             m_providerLookup = false;
+            // A lookup that failed (no network yet, a key refused) settles
+            // nothing: what waited goes on with the service's usual id, and
+            // the next request asks again rather than keeping that id for
+            // the run.
+            const bool answered = !json.isEmpty();
             int id = 0;
             for (const QVariant &v : json.value(QStringLiteral("results")).toList()) {
                 const QVariantMap provider = v.toMap();
@@ -237,6 +247,8 @@ void TmdbCatalog::withProvider(std::function<void()> then) {
             const auto waiting = std::exchange(m_waitingForProvider, {});
             for (const auto &f : waiting)
                 f();
+            if (!answered)
+                m_providerId = 0;
         });
 }
 

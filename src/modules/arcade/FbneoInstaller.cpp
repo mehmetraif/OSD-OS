@@ -3,6 +3,7 @@
 #include "Libretro.h"
 #include "Mame.h"
 #include "../../util/DurableFile.h"
+#include "../../util/ZipFiles.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -14,9 +15,6 @@
 #include <cerrno>
 #include <cstdio>
 #include <system_error>
-#ifdef OSDOS_MINIZIP
-#include <minizip/unzip.h>
-#endif
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -62,7 +60,7 @@ QString putInPlace(const QString &from, const QString &to) {
 // The core out of its zip, into place: "" once it is, else why not.
 QString unpackCore(const QString &zip, const QString &core) {
 #ifdef OSDOS_MINIZIP
-    unzFile archive = unzOpen64(QFile::encodeName(zip).constData());
+    unzFile archive = zipfiles::open(zip);
     if (!archive)
         return QStringLiteral("The core's download isn't a zip");
     const QByteArray entry = QFileInfo(core).fileName().toUtf8();

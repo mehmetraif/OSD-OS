@@ -754,23 +754,33 @@ void EmbyApiBackend::load_episodes(const QString &seriesId, const QString &seaso
         emit errorOccurred("NOT AUTHENTICATED");
         return;
     }
+    const int request = ++m_episodesRequest;
+    loadEpisodesFrom(seriesId, seasonId, request, 0, {}, {});
+}
 
+// A season's episodes a page at a time: a season of a daily show runs past
+// the 500 one page holds, and was cut there. Pages go on while each comes
+// whole and the server counts more; one that gives nothing new (a server
+// that doesn't skip to startIndex) ends it, as does kMostEpisodes.
+void EmbyApiBackend::loadEpisodesFrom(const QString &seriesId, const QString &seasonId, int request,
+                                      int start, QVariantList found, QSet<QString> seen) {
     QUrl url(m_serverUrl + "/Shows/" + seriesId + "/Episodes");
     QUrlQuery q;
     q.addQueryItem("userId", m_userId);
     q.addQueryItem("seasonId", seasonId);
     q.addQueryItem("fields", "MediaSources,MediaStreams,Overview,Genres,UserData");
     q.addQueryItem("enableUserData", "true");
-    q.addQueryItem("limit", "500");
+    q.addQueryItem("startIndex", QString::number(start));
+    q.addQueryItem("limit", QString::number(kEpisodePage));
     if (!episodeOrder().isEmpty())
         q.addQueryItem("sortBy", episodeOrder());
     url.setQuery(q);
 
     // As the detail page's item: a season's page without its episodes says
     // nothing, the log does.
-    const int request = ++m_episodesRequest;
     auto *reply = serverGet(url);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, seasonId, request]() {
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, seriesId, seasonId, request, start, found, seen]() mutable {
         reply->deleteLater();
         // Another season's episodes asked for since: this one was left.
         if (request != m_episodesRequest) return;
@@ -783,11 +793,24 @@ void EmbyApiBackend::load_episodes(const QString &seriesId, const QString &seaso
         if (!answer.contains(QLatin1String("Items")))
             serverlog::loadFailed(m_tag, "the episodes of season " + seasonId, reply,
                                   QStringLiteral("the answer is not a list"));
-        QJsonArray items = answer["Items"].toArray();
-        QVariantList result;
-        for (const QJsonValue &v : items)
-            result.append(formatItem(v.toObject()));
-        emit episodesLoaded(result);
+        const QJsonArray items = answer["Items"].toArray();
+        bool fresh = false;
+        for (const QJsonValue &v : items) {
+            const QJsonObject item = v.toObject();
+            const QString id = item["Id"].toString();
+            if (seen.contains(id))
+                continue;
+            seen.insert(id);
+            found.append(formatItem(item));
+            fresh = true;
+        }
+        const int total = answer["TotalRecordCount"].toInt();
+        const int next = start + int(items.size());
+        if (fresh && items.size() == kEpisodePage && (total == 0 || next < total) && next < kMostEpisodes) {
+            loadEpisodesFrom(seriesId, seasonId, request, next, found, seen);
+            return;
+        }
+        emit episodesLoaded(found);
     });
 }
 
@@ -875,7 +898,7 @@ void EmbyApiBackend::load_series_next_up(const QString &seriesId) {
         // was left, and opens nothing from that show's page.
         if (request != m_nextUpRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
-            // The show's PLAY then does nothing, with nothing said: the log does.
+            // The show's page says so (Can't play), the log why.
             serverlog::loadFailed(m_tag, "the next episode of show " + seriesId, reply);
             emit errorOccurred("LOAD SERIES NEXT UP FAILED: " + serverlog::why(reply));
             return;

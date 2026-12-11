@@ -191,10 +191,17 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             verify(!question.visible)
             compare(bluetoothManager.calls.length, 2)
-            // FORGET forgets it.
+            // A pairing's prompt over the question gives the keys back to
+            // the question as it goes.
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
+            verify(question.visible)
+            bluetoothManager.prompt = { kind: "confirm", code: "123456", name: "Pad" }
+            verify(!question.activeFocus)
+            bluetoothManager.prompt = {}
+            verify(question.activeFocus)
+            // FORGET forgets it.
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(bluetoothManager.calls, ["pair /org/bluez/hci0/dev_Remote", "connect /org/bluez/hci0/dev_Pad",

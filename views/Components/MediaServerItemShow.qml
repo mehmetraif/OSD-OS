@@ -69,13 +69,21 @@ FocusScope {
             showRoot.playPending = false
             if (eps.length > 0)
                 showRoot.navigateTo("Item.qml", { item: eps[0], libraryName: showRoot.libraryName }, {})
+            else
+                playFailed.show("This show has no episodes", "", false)
         }
 
+        // Said, not only logged: the seasons that didn't come (LOADING...
+        // for good), or the episode PLAY looked for (PLAY did nothing).
         function onErrorOccurred(msg) {
+            console.log("[" + moduleRoot.moduleName + " Show] Error: " + msg)
+            if (showRoot.isLoading && !loadFailed.visible)
+                loadFailed.show("The server did not send its seasons", msg, true)
+            else if (showRoot.playPending)
+                playFailed.show("The server did not say which episode is next", msg, false)
             showRoot.isLoading = false
             showRoot.playPending = false
             showRoot.fallbackPlay = false
-            console.log("[" + moduleRoot.moduleName + " Show] Error: " + msg)
         }
     }
 
@@ -303,5 +311,26 @@ FocusScope {
     HintBar {
         id: footer
         text: root.hintLine(["back:BACK", "navigate:NAVIGATE", "select:SELECT"])
+    }
+
+    // The seasons that didn't come: why, select to ask again, back to leave.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load the show"
+        z: 100
+        onRetried: {
+            showRoot.isLoading = true
+            showRoot.backend.load_seasons(showRoot.item.itemId)
+        }
+        onDismissed: showRoot.goBack()
+    }
+
+    // PLAY that found nothing to play: why, and back to the show.
+    PlaybackNotice {
+        id: playFailed
+        objectName: "playFailed"
+        title: "Can't play"
+        z: 100
     }
 }

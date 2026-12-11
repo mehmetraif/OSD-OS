@@ -403,6 +403,18 @@ StandInRoot {
             compare(canceledSpy.count, 2)
         }
 
+        // A key typed with AltGr, which Windows sends as Ctrl+Alt, types its
+        // character; Ctrl alone goes on to Main.qml (Ctrl+Q).
+        function test_altGrTypes() {
+            var keyboard = keyboardWith({ caseSensitive: true })
+            keyboard.open("")
+            keyClick("@", Qt.ControlModifier | Qt.AltModifier)
+            compare(keyboard.text, "@")
+            keyClick("q", Qt.ControlModifier)
+            compare(keyboard.text, "@")
+            keyboard.close()
+        }
+
         // In another view's window (the Arcade screen's Search), back is the
         // view's to act on: Backspace with nothing typed says so and leaves
         // the keys up, as Esc does.

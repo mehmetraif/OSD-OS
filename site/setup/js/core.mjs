@@ -468,11 +468,11 @@ export function buildSetup(state) {
 }
 
 // A module's favourites as a file carries them: games' sets, MAME's names
-// alone, each once.
+// and TAD reComp mods' (<set>-<mod>) alone, each once.
 export function favoriteSets(list) {
     const out = [];
     for (const name of Array.isArray(list) ? list : []) {
-        if (typeof name === "string" && /^[a-z0-9_]{1,64}$/.test(name.toLowerCase()) && !out.includes(name.toLowerCase()))
+        if (typeof name === "string" && /^[a-z0-9_]{1,64}(-[a-z0-9_.+-]{1,128})?$/.test(name.toLowerCase()) && !out.includes(name.toLowerCase()))
             out.push(name.toLowerCase());
     }
     return out;

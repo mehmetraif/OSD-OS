@@ -493,8 +493,10 @@ void YouTubeBackend::runYtDlp(const QStringList &args, std::function<void(QProce
     });
     QTimer::singleShot(kPlaylistFetchTimeoutMs, proc, [proc]() { proc->kill(); });
     // The same user-updatable yt-dlp mpv's ytdl_hook will use at playback
-    // time (data-dir drop-in → sibling → PATH), so app and mpv agree.
-    proc->start(ytdlp::locate(m_dataRoot), args);
+    // time (data-dir drop-in → sibling → PATH), so app and mpv agree. Its
+    // output in UTF-8, as it is read: piped on Windows, yt-dlp writes the
+    // system's code page, and drops what that can't spell.
+    proc->start(ytdlp::locate(m_dataRoot), QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
 }
 
 void YouTubeBackend::spawnNextPlaylistFetch() {
@@ -538,8 +540,14 @@ void YouTubeBackend::spawnNextPlaylistFetch() {
             // failures on huge lists) — same "partial parses kept" stance as RSS.
             const bool ok = proc->exitStatus() == QProcess::NormalExit
                             && (proc->exitCode() == 0 || !videos.isEmpty());
-            if (ok)
+            if (ok) {
                 m_playlists.store(playlistId, title, videos);
+                // The playlist opened is answered as its own videos land, not
+                // once the slowest of the others has (as a channel is).
+                const QString path = QStringLiteral("playlist/") + playlistId;
+                if (m_playlists.waits.removeAll(path) > 0)
+                    answerLater({ path });
+            }
             // On failure: keep any previously cached videos (stale beats empty)
 
             if (m_playlists.landed())
@@ -956,8 +964,14 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
     for (const PlaylistFileRef &ref : refs)
         ids << ref.id;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString id = path.section(QLatin1Char('/'), 1);
     if (m_playlists.fresh(ids, now))
-        return videoEntries(m_playlists.sources.value(path.section(QLatin1Char('/'), 1)).videos);
+        return videoEntries(m_playlists.sources.value(id).videos);
+    // A playlist whose own videos are fresh is listed as they are, the
+    // others perhaps still being asked for.
+    const Source entry = m_playlists.sources.value(id);
+    if (entry.ok && now - entry.fetchedMs < kCacheTtlMs)
+        return videoEntries(entry.videos);
     if (now - m_playlists.failedMs < kRetryAfterMs) {
         setProblem(QString::fromLatin1(kPlaylistsProblem));
         return QVariantList();
@@ -967,6 +981,9 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
     if (!m_playlists.waits.contains(path))
         m_playlists.waits << path;
     ensurePlaylistsFresh(false);
+    // The playlist opened is asked for next, ahead of those still waiting.
+    if (m_playlists.fetchQueue.removeOne(id))
+        m_playlists.fetchQueue.prepend(id);
     return QVariant();
 }
 
@@ -974,9 +991,11 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
     const Search search = m_searches.value(path);
     if (search.requested > 0) {
         QVariantList entries = videoEntries(search.videos);
+        // While the next page is on its way, the line says so (yt-dlp
+        // takes seconds on a Pi), and select on it again asks nothing more.
         if (!search.exhausted)
-            entries << treeAction(QStringLiteral("More…"), QStringLiteral("more"),
-                                  path + QStringLiteral("#more"));
+            entries << treeAction(search.loading ? QStringLiteral("Loading…") : QStringLiteral("More…"),
+                                  QStringLiteral("more"), path + QStringLiteral("#more"));
         return entries;
     }
     if (QDateTime::currentMSecsSinceEpoch() - search.failedMs < kRetryAfterMs) {
@@ -989,8 +1008,12 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
 }
 
 void YouTubeBackend::loadMore(const QString &path) {
-    if (m_searches.value(path).requested > 0)
-        searchPage(path);
+    if (m_searches.value(path).requested == 0)
+        return;
+    searchPage(path);
+    // The folder again at once, its last line reading Loading….
+    if (m_searches.value(path).loading)
+        answerLater({ path });
 }
 
 void YouTubeBackend::forgetSearches() {
