@@ -356,11 +356,25 @@ void InputManager::initSdl() {
 
     const QString dbPath = m_dataRoot + "/gamecontrollerdb.txt";
     if (QFile::exists(dbPath)) {
+        // The pads SDL didn't take for game controllers as it started.
+        QList<int> unmapped;
+        for (int i = 0, n = SDL_NumJoysticks(); i < n; ++i) {
+            if (!SDL_IsGameController(i))
+                unmapped << i;
+        }
         int added = SDL_GameControllerAddMappingsFromFile(dbPath.toUtf8().constData());
         if (added >= 0)
             qInfo("[input] loaded %d controller mappings from gamecontrollerdb.txt", added);
         else
             qWarning("[input] could not parse gamecontrollerdb.txt: %s", SDL_GetError());
+        // Those the file makes game controllers are opened here: SDL
+        // announces a pad as it starts (below) or as it is plugged in, not
+        // one a mapping added after makes a game controller, which did
+        // nothing until it was plugged in again.
+        for (int i : std::as_const(unmapped)) {
+            if (SDL_IsGameController(i))
+                openController(i);
+        }
     }
 
     // SDL emits CONTROLLERDEVICEADDED for already-connected pads on init,
@@ -404,6 +418,9 @@ void InputManager::followPadsInPoll() {
 }
 
 void InputManager::openController(int deviceIndex) {
+    // Open already: opened at start for its mapping, and announced too.
+    if (m_controllers.contains(SDL_JoystickGetDeviceInstanceID(deviceIndex)))
+        return;
     SDL_GameController *gc = SDL_GameControllerOpen(deviceIndex);
     if (!gc) {
         qWarning("[input] could not open controller %d: %s", deviceIndex, SDL_GetError());

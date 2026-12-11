@@ -15,6 +15,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThread>
@@ -2540,6 +2541,48 @@ private slots:
                  enter);
         window.removeEventFilter(&catcher);
         im.setTargetWindow(nullptr);
+    }
+
+    // A pad only the user's gamecontrollerdb.txt describes (here a stick
+    // SDL has no mapping of its own for) is opened at start, as a pad SDL
+    // knows is: SDL announces only those, and a mapping added after it has
+    // started makes a game controller without a word.
+    void padOnlyTheFileDescribes() {
+        QVERIFY(SDL_InitSubSystem(SDL_INIT_JOYSTICK) == 0);
+        SDL_VirtualJoystickDesc desc;
+        SDL_zero(desc);
+        desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+        desc.type = SDL_JOYSTICK_TYPE_ARCADE_STICK;
+        desc.naxes = 2;
+        desc.nbuttons = 8;
+        desc.vendor_id = 0x1209;
+        desc.product_id = 0x0d1b;
+        desc.name = "OSD/OS File Stick";
+        const int index = SDL_JoystickAttachVirtualEx(&desc);
+        QVERIFY(index >= 0);
+        QVERIFY(!SDL_IsGameController(index));
+        char guid[64];
+        SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(index), guid, sizeof guid);
+        const QString db = m_data.path() + "/gamecontrollerdb.txt";
+        const auto removeDb = qScopeGuard([&db] { QFile::remove(db); });
+        QFile file(db);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QStringLiteral("%1,OSD/OS File Stick,a:b0,b:b1,x:b2,y:b3,back:b4,start:b5,"
+                                  "leftx:a0,lefty:a1,platform:%2,\n")
+                       .arg(QLatin1String(guid), QLatin1String(SDL_GetPlatform()))
+                       .toUtf8());
+        file.close();
+
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        QTRY_VERIFY(entry(im, "OSD/OS File Stick").value("present").toBool());
+        // Once, the announcement that may follow taken for the same pad.
+        QTest::qWait(100);
+        int lines = 0;
+        for (const QVariant &v : im.controllers())
+            lines += v.toMap().value("name").toString() == "OSD/OS File Stick";
+        QCOMPARE(lines, 1);
+        QCOMPARE(entry(im, "OSD/OS File Stick").value("count").toInt(), 1);
     }
 
     // The same model twice is one line, and one set of settings for both.
