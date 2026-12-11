@@ -351,7 +351,7 @@ private slots:
     void pollSdl();
     void onRepeatDelayElapsed();
     void onRepeatTick();
-    void onDataDirChanged(const QString &path);
+    void onCfgMaybeChanged(const QString &path);
     void onAppSettingChanged(const QString &key, const QString &value);
 #ifdef Q_OS_LINUX
     // Defined in the Q_OS_LINUX section of InputManager.cpp; the ifdef keeps
@@ -450,6 +450,7 @@ private:
     void captureHeldOut();
     static QString buttonToken(int button);
     static QString axisToken(int axis, int sign);
+    void watchCfg();
 #ifdef Q_OS_LINUX
     struct Node;
     void watchNodes();

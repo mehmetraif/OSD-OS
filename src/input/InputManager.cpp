@@ -299,13 +299,15 @@ InputManager::InputManager(const QString &dataRoot, AppCore *appCore, QObject *p
     scanNodes();
 #endif
 
-    // Watch the data dir (not the file) so input.cfg can appear later and so
-    // replace-on-save editors are caught; mtime check filters unrelated writes
+    // Watch the data dir so input.cfg can appear later and so replace-on-save
+    // editors are caught, and the file itself for one saved in place (nano,
+    // `echo >>`, an SFTP upload); the mtime check filters unrelated writes
     // (e.g. config.json saves land in the same dir).
     m_cfgLastModified = QFileInfo(m_dataRoot + "/input.cfg").lastModified();
     m_watcher.addPath(m_dataRoot);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged,
-            this, &InputManager::onDataDirChanged);
+    watchCfg();
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &InputManager::onCfgMaybeChanged);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, &InputManager::onCfgMaybeChanged);
 
     // App-wide filter: any real key press marks the keyboard as the active device.
     QCoreApplication::instance()->installEventFilter(this);
@@ -2733,10 +2735,23 @@ QString InputManager::evdevKeyName(int linuxCode) {
 #endif
 }
 
-void InputManager::onDataDirChanged(const QString &) {
-    const QFileInfo cfg(m_dataRoot + "/input.cfg");
+// input.cfg watched where it is: a file the watcher has dropped (replaced,
+// removed) is watched again once one is there.
+void InputManager::watchCfg() {
+    const QString path = m_dataRoot + "/input.cfg";
+    if (QFileInfo::exists(path) && !m_watcher.files().contains(path))
+        m_watcher.addPath(path);
+}
+
+void InputManager::onCfgMaybeChanged(const QString &path) {
+    watchCfg();
+    const QString file = m_dataRoot + "/input.cfg";
+    const QFileInfo cfg(file);
     const QDateTime modified = cfg.exists() ? cfg.lastModified() : QDateTime();
-    if (modified == m_cfgLastModified)
+    // The folder changes with any file in it, so there the time says whether
+    // input.cfg did; the file's own change always counts (two saves within
+    // the clock's tick share a time).
+    if (path != file && modified == m_cfgLastModified)
         return;
     m_cfgLastModified = modified;
     qInfo("[input] input.cfg changed — reloading mapping");

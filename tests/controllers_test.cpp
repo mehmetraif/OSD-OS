@@ -1045,6 +1045,18 @@ private slots:
         QVERIFY(cfg.commit());
         QTRY_VERIFY(changed.count() > 0);
         QCOMPARE(rowValue(im.controllerPage(key), "select"), QString("A, X"));
+
+        // Then saved in place, as nano or `echo >>` writes it: read too, and
+        // again after that.
+        for (const QByteArray &line : { QByteArray("y select\n"), QByteArray("b select\n") }) {
+            changed.clear();
+            QFile inPlace(m_data.path() + "/input.cfg");
+            QVERIFY(inPlace.open(QIODevice::Append));
+            QCOMPARE(inPlace.write(line), line.size());
+            inPlace.close();
+            QTRY_VERIFY(changed.count() > 0);
+        }
+        QCOMPARE(rowValue(im.controllerPage(key), "select"), QString("A, B, X, Y"));
     }
 
     // An input let go ends what its press began, whatever it does by then,
