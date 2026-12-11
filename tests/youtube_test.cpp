@@ -555,6 +555,81 @@ private slots:
         QCOMPARE(summary(2), QStringLiteral("A story."));
     }
 
+    // A web player's catalogue against a stand-in for TMDB whose first
+    // look for the service's provider fails: what waited goes on with the
+    // service's usual id, and the next list asks again and is given the
+    // region's own. MORE on a list reads Loading… while its page is on
+    // its way, the folder told at once.
+    void webProviderLookupAskedAgainAfterAFailure() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        int lookups = 0;
+        QStringList providers;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&lookups, &providers, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                QByteArray status = "200 OK", body;
+                if (request.startsWith("GET /3/watch/providers")) {
+                    if (++lookups == 1)
+                        status = "500 Internal Server Error";
+                    else
+                        body = R"({"results":[{"provider_name":"Stand-in","provider_id":42}]})";
+                } else {
+                    const QByteArray line = request.left(request.indexOf("\r\n"));
+                    const QRegularExpression with(QStringLiteral("with_watch_providers=(\\d+)"));
+                    providers << with.match(QString::fromLatin1(line)).captured(1);
+                    body = R"({"page":1,"total_pages":3,"results":[{"id":7,"title":"Dune","name":"Dune"}]})";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName       = QStringLiteral("Stand-in");
+        service.fallbackProviderId = 1;
+        service.homeLabel          = QStringLiteral("Home");
+        TmdbCatalog catalog(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        QSignalSpy ready(&catalog, &TmdbCatalog::listingReady);
+        const auto names = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("name")).toString();
+            return out;
+        };
+
+        const QString movies = QStringLiteral("movie/popular"), shows = QStringLiteral("tv/popular");
+        QVERIFY(!catalog.listing(movies).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QCOMPARE(lookups, 1);
+        QCOMPARE(providers, QStringList{ QStringLiteral("1") });
+        QVERIFY(!catalog.listing(shows).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
+        QCOMPARE(lookups, 2);
+        QCOMPARE(providers.last(), QStringLiteral("42"));
+
+        QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("More…") }));
+        catalog.loadMore(shows);
+        QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("Loading…") }));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(names(catalog.listing(shows)),
+                                  (QStringList{ QStringLiteral("Dune"), QStringLiteral("Dune"), QStringLiteral("More…") }), 5000);
+        QCOMPARE(lookups, 2);
+    }
+
     // A web player's catalogue with no TMDB key says so, and says that it
     // is the key (keyMissing), for the browser to offer the module's
     // settings; a visit starting again clears both.

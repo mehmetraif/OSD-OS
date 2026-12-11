@@ -229,6 +229,11 @@ void TmdbCatalog::withProvider(std::function<void()> then) {
         { { QStringLiteral("watch_region"), m_region }, { QStringLiteral("language"), m_language } },
         [this](const QVariantMap &json) {
             m_providerLookup = false;
+            // A lookup that failed (no network yet, a key refused) settles
+            // nothing: what waited goes on with the service's usual id, and
+            // the next request asks again rather than keeping that id for
+            // the run.
+            const bool answered = !json.isEmpty();
             int id = 0;
             for (const QVariant &v : json.value(QStringLiteral("results")).toList()) {
                 const QVariantMap provider = v.toMap();
@@ -242,6 +247,8 @@ void TmdbCatalog::withProvider(std::function<void()> then) {
             const auto waiting = std::exchange(m_waitingForProvider, {});
             for (const auto &f : waiting)
                 f();
+            if (!answered)
+                m_providerId = 0;
         });
 }
 
