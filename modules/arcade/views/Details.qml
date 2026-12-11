@@ -59,19 +59,35 @@ FocusScope {
             made = made.concat([{ type: "section", label: knowsEarned ? "Not Earned" : "Achievements" }], rest)
         return made
     }
+    // The achievement the cursor was last on, by its id; and whether rows
+    // made again are still to have the cursor put back (firstRow()), the
+    // list's own moves meanwhile not the user's.
+    property var cursorId: undefined
+    property bool placing: false
     // The first row that isn't a heading, once there are rows: after the
-    // list has taken them. Rows made again with the cursor on one (the
-    // game played from here, its achievements read again) keep it there.
-    // Not once the Loader has let the view go (out of its parent, deleted
-    // when the event loop gets to it): a call deferred then would run on a
-    // list already destroyed.
+    // list has taken them. Rows made again keep the cursor on the
+    // achievement it was on: the game played from here, its achievements
+    // are read again, none listed meanwhile, and the list took the cursor
+    // back to the first. Not once the Loader has let the view go (out of
+    // its parent, deleted when the event loop gets to it): a call deferred
+    // then would run on a list already destroyed.
     onRowsChanged: {
-        if (detailsRoot.parent)
+        if (detailsRoot.parent) {
+            placing = true
             Qt.callLater(firstRow)
+        }
     }
     function firstRow() {
         if (!detailsRoot.parent)
             return
+        placing = false
+        for (var i = 0; cursorId !== undefined && i < rows.length; ++i) {
+            if (rows[i].type !== "section" && rows[i].id === cursorId) {
+                list.currentIndex = i
+                list.show(i)
+                return
+            }
+        }
         var at = rows[list.currentIndex]
         if (at && at.type !== "section")
             return
@@ -241,8 +257,16 @@ FocusScope {
 
     MenuList {
         id: list
+        objectName: "achievementList"
         focus: true
         model: detailsRoot.rows
+        onCurrentIndexChanged: {
+            if (detailsRoot.placing)
+                return
+            var at = detailsRoot.rows[currentIndex]
+            if (at && at.type !== "section")
+                detailsRoot.cursorId = at.id
+        }
         // Under the two lines, with room for its ▲ between, down to where
         // every view's list ends.
         anchors.topMargin: root.sh * 0.3166667 //152

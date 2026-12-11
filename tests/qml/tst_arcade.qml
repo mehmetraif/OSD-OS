@@ -2354,6 +2354,37 @@ StandInRoot {
             compare(root.backs, 1)
         }
 
+        // Game Details after a game played from it: its achievements read
+        // again, none listed meanwhile, the cursor back on the one it was on,
+        // though the one just earned moved up under Earned.
+        function test_detailsCursorKeptAfterAGame() {
+            var ready = function(earned) {
+                return { state: "ready", progress: true, achievements: [
+                    { id: 1, title: "Hadouken", description: "", points: 5, badge: "101", earned: earned, hardcore: false },
+                    { id: 2, title: "World Warrior", description: "", points: 25, badge: "102", earned: "2026-03-14",
+                      hardcore: true },
+                    { id: 3, title: "Bonus Stage", description: "", points: 10, badge: "103", earned: "", hardcore: false },
+                    { id: 4, title: "Perfect", description: "", points: 10, badge: "104", earned: "", hardcore: false }] }
+            }
+            arcadeBackend.achievementsData = { sf2: ready("") }
+            var details = open("Details.qml", { game: "sf2", title: "Street Fighter II" })
+            var list = findChild(details, "achievementList")
+            tryVerify(function() { return details.rows.length === 6 && list.currentIndex === 1 }, 1000)
+            // Earned: World Warrior; Not Earned: Hadouken, Bonus Stage,
+            // Perfect (the headings passed over).
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            compare(details.rows[list.currentIndex].id, 3)
+            arcadeBackend.achievementsData = { sf2: { state: "loading" } }
+            arcadeBackend.gameAchievementsReady("sf2")
+            tryCompare(details.rows, "length", 0)
+            wait(0)
+            arcadeBackend.achievementsData = { sf2: ready("2026-12-01") }
+            arcadeBackend.gameAchievementsReady("sf2")
+            tryVerify(function() { return details.rows.length === 6 }, 1000)
+            tryVerify(function() { return (details.rows[list.currentIndex] || {}).id === 3 }, 1000)
+        }
+
         // Game Details' line of facts, too long for its room with what a
         // recomp engine found wrong of the set (the file and its CRC32s):
         // scrolled through, the whole of it there to read; not while a game
