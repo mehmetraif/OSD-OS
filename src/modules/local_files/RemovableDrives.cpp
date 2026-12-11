@@ -5,9 +5,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QFutureWatcher>
 #include <QSet>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 
 #ifdef Q_OS_LINUX
@@ -110,13 +112,15 @@ RemovableDrives::RemovableDrives(QObject *parent) : QObject(parent) {
 #elif defined(Q_OS_WIN) || defined(Q_OS_BSD4)
     // Nothing says when a drive comes or goes (on the BSDs, a mount under
     // /media or /mnt, by hand or by automount): the volumes are looked at
-    // every few seconds instead.
+    // every few seconds instead, off the app's thread, as a volume that
+    // doesn't answer (a reader without its card, a network drive gone)
+    // would hold the menus up each time.
     auto *poll = new QTimer(this);
     poll->setInterval(3000);
-    connect(poll, &QTimer::timeout, this, &RemovableDrives::rescan);
+    connect(poll, &QTimer::timeout, this, &RemovableDrives::rescanInBackground);
     poll->start();
 #endif
-    m_drives = scan();
+    m_drives = scan(m_mediaRoot);
 }
 
 RemovableDrives::~RemovableDrives() {
@@ -140,7 +144,7 @@ void RemovableDrives::setMediaRoot(const QString &path) {
     rescan();
 }
 
-QList<RemovableDrives::Drive> RemovableDrives::scan() const {
+QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
     QList<Drive> found;
 #ifdef Q_OS_LINUX
     QFile f(mountinfoPath());
@@ -199,7 +203,7 @@ QList<RemovableDrives::Drive> RemovableDrives::scan() const {
     QList<Drive> drives;
     for (const Drive &d : found) {
         // Local Files shows the media folder, and what it holds, already.
-        if (d.name.isEmpty() || within(d.path, m_mediaRoot) || within(m_mediaRoot, d.path))
+        if (d.name.isEmpty() || within(d.path, mediaRoot) || within(mediaRoot, d.path))
             continue;
         // One mounted over another, or twice: once.
         if (std::none_of(drives.cbegin(), drives.cend(), [&d](const Drive &o) { return o.path == d.path; }))
@@ -218,7 +222,25 @@ void RemovableDrives::rescan() {
     if (m_watcher && m_watcher->files().isEmpty() && QFileInfo::exists(mountinfoPath()))
         m_watcher->addPath(mountinfoPath());
 #endif
-    const QList<Drive> now = scan();
+    apply(scan(m_mediaRoot));
+}
+
+void RemovableDrives::rescanInBackground() {
+    if (m_scanning)
+        return;
+    m_scanning = true;
+    auto *watcher = new QFutureWatcher<QList<Drive>>(this);
+    connect(watcher, &QFutureWatcher<QList<Drive>>::finished, this, [this, watcher, root = m_mediaRoot]() {
+        m_scanning = false;
+        watcher->deleteLater();
+        // Looked at again for a media folder changed meanwhile (setMediaRoot()).
+        if (root == m_mediaRoot)
+            apply(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(&RemovableDrives::scan, m_mediaRoot));
+}
+
+void RemovableDrives::apply(const QList<Drive> &now) {
     if (now == m_drives)
         return;
     QStringList gone;

@@ -44,6 +44,8 @@ public:
     // The entries whose files are still there (a list kept by AppCore can
     // name a file since deleted, or on a drive taken out).
     Q_INVOKABLE QVariantList existing(const QVariantList &entries) const;
+    // The entries whose file is there, on any thread.
+    static QVariantList keptExisting(const QVariantList &entries);
 
     Q_INVOKABLE QVariantMap getSavedPosition(const QString &filePath);
     Q_INVOKABLE void        savePosition(const QString &filePath, int positionMs, int playlistPos);
