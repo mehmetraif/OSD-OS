@@ -681,6 +681,9 @@ FocusScope {
             // to auto-advance when the user has autoplay enabled.
             reportStopped(finalPositionMs, finalDurationMs)
             if (reason === "eof" && autoplayNext) {
+                // The loading screen while the next episode is looked for,
+                // not the black under it.
+                playbackStarted = false
                 pendingNextEpisode = true
                 backend.load_next_episode(itemId)
                 return

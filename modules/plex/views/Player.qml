@@ -303,6 +303,8 @@ FocusScope {
     function requestNextQueueItem() {
         if (queue.length === 0 || queueIndex + 1 >= queue.length) return false
         queueIndex++
+        // The loading screen while it is looked for, not the black under it.
+        playbackStarted = false
         pendingNextEpisode = true
         plexBackend.load_queue_item(queue[queueIndex])
         return true
@@ -414,6 +416,9 @@ FocusScope {
                 return
             }
             if (reason === "eof" && autoplayNext) {
+                // The loading screen while the next episode is looked for,
+                // not the black under it.
+                playbackStarted = false
                 pendingNextEpisode = true
                 // Same advance machinery either way — only the source of the next
                 // episode differs, and both report through nextEpisodeReady.

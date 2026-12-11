@@ -657,6 +657,19 @@ StandInRoot {
                                                 title: "Episode 1" })
         }
 
+        // The player's loading screen (LoadingScreen), wherever it lies.
+        function tapeOf(item) {
+            for (var i = 0; i < item.children.length; i++) {
+                var child = item.children[i]
+                if (child.startMs !== undefined && child.durationMs !== undefined)
+                    return child
+                var found = tapeOf(child)
+                if (found)
+                    return found
+            }
+            return null
+        }
+
         // The view's notice of a video that failed (PlaybackNotice).
         function noticeOf(item) {
             for (var i = 0; i < item.children.length; i++) {
@@ -712,8 +725,13 @@ StandInRoot {
         function test_plexNextEpisodeFailureGoesBack() {
             appCore.settings = { autoplay_next_episode: true }
             var player = openPlexPlayer()
+            player.playbackStarted = true
+            verify(!tapeOf(player).visible)
             mpvController.playbackEnded(60000, 60000, "eof")
             compare(plexBackend.nextAsks, 1)
+            // The loading screen while the next episode is looked for, not
+            // the black under it.
+            verify(tapeOf(player).visible)
             plexBackend.nextEpisodeReady({ ratingKey: "11", partKey: "/library/parts/11", title: "Episode 2",
                                            forceTranscode: true, audioStreams: [], subtitleStreams: [] })
             compare(plexBackend.transcodes, 1)
@@ -1737,10 +1755,13 @@ StandInRoot {
         function test_serverNextEpisodeFailureGoesBack(data) {
             var backend = data.module === "emby" ? embyBackend : jellyfinBackend
             appCore.settings = { autoplay_next_episode: true }
-            openJellyfinPlayer(data.module)
+            var player = openJellyfinPlayer(data.module)
             compare(mpvController.loads, 1)
+            player.playbackStarted = true
+            verify(!tapeOf(player).visible)
             mpvController.playbackEnded(60000, 60000, "eof")
             compare(backend.nextAsks, 1)
+            verify(tapeOf(player).visible)
             var stops = backend.stops
             backend.nextEpisodeReady({ itemId: "e2", mediaSourceId: "e2", title: "Episode 2",
                                        audioStreams: [], subtitleStreams: [] })
