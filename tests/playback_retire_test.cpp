@@ -105,6 +105,11 @@ fi
 if [ "$FAKE_MPV_MODE" = plays ]; then
   echo "VO: [null] 640x480 yuv420p"
 fi
+if [ "$FAKE_MPV_MODE" = dies ]; then
+  echo "VO: [null] 640x480 yuv420p"
+  sleep 2
+  exit 1
+fi
 if [ "$FAKE_MPV_MODE" = ignore ]; then
   trap 'echo "term $media" >> "$log"' TERM
 else
@@ -1857,6 +1862,25 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
         QCOMPARE(ended.first().at(2).toString(), QStringLiteral("eof"));
         QVERIFY(m_mpv->lastError().isEmpty());
+    }
+
+    // A playlist's video played to its end, then mpv gone during the next
+    // (a crash): the session didn't end at its end, so its player hears it
+    // stopped, and keeps the list's place.
+    void anEarlierVideosEndIsNotTheSessions() {
+        qputenv("FAKE_MPV_MODE", "dies");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QLocalServer control;
+        QVERIFY(listen(control));
+        QTRY_VERIFY_WITH_TIMEOUT(control.hasPendingConnections(), 5000);
+        QScopedPointer<QLocalSocket> socket(control.nextPendingConnection());
+        socket->write("{\"event\":\"end-file\",\"reason\":\"eof\"}\n"
+                      "{\"event\":\"start-file\",\"playlist_entry_id\":2}\n");
+        socket->flush();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("stopped"));
     }
 
     // How long a session's mpv has to open what it plays and show its first

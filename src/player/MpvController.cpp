@@ -1898,7 +1898,12 @@ void MpvController::onIpcReadyRead() {
             // mpv reports why playback ended: "eof" (played to the end),
             // "quit"/"stop" (user exited), "error", etc. Remember the last one
             // so onProcessFinished can distinguish a natural finish from a quit.
-            if (event == "end-file") {
+            // A playlist's next video: an earlier one's end isn't the
+            // session's, should mpv go before this one ends.
+            if (event == "start-file") {
+                m_lastEndFileReason.clear();
+                m_lastEndFileError.clear();
+            } else if (event == "end-file") {
                 m_lastEndFileReason = obj["reason"].toString();
                 if (m_lastEndFileReason == QLatin1String("error"))
                     m_lastEndFileError = obj["file_error"].toString();

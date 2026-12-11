@@ -1060,6 +1060,11 @@ void EmbeddedMpv::drainEvents() {
             }
             break;
         }
+        // A playlist's next video: an earlier one's end isn't the session's.
+        case MPV_EVENT_START_FILE:
+            m_lastEndReason.clear();
+            m_lastEndError.clear();
+            break;
         case MPV_EVENT_END_FILE: {
             const auto *end = static_cast<mpv_event_end_file *>(event->data);
             m_lastEndReason = endReasonName(end->reason);
