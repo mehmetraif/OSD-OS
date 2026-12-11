@@ -394,6 +394,9 @@ private:
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);
+    void activateUserNow(const QString &userId, const QString &pin,
+                         std::function<void(const QVariantList &accessibleServers)> callback);
+    bool jwtStale() const;
     void performUserSwitch(const QString &userId, const QString &pin,
                            std::function<void(const QVariantList &accessibleServers)> callback);
 

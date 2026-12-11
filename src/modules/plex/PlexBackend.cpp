@@ -414,11 +414,6 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
         return;
     }
 
-    // Check expiry
-    qint64 exp = static_cast<qint64>(auth["jwt_exp"].toDouble());
-    if (exp == 0) exp = jwtExpClaim(token);
-    qint64 now = QDateTime::currentSecsSinceEpoch();
-
     // After the JWT is confirmed valid (fresh or freshly refreshed), verify the
     // device is still registered with plex.tv. A 401 from the resources endpoint
     // means the device was deauthorized via the Plex admin UI. Check runs once
@@ -439,7 +434,7 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
         });
     };
 
-    if (exp == 0 || now >= exp - 86400) {
+    if (jwtStale()) {
         // Expired or within 24h — refresh proactively, then verify
         refreshJwt([proceed](bool) { proceed(); });
     } else {
@@ -603,6 +598,32 @@ static bool switchNeedsPin(int status, const QByteArray &body) {
 // userPinRequired.  It goes on the wire and is never written to disk.
 void PlexBackend::activateUser(const QString &userId, const QString &pin,
                                 std::function<void(const QVariantList &)> callback) {
+    if (cachedUser(userId).isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
+    // The account's token is a JWT good for a week, refreshed as the
+    // libraries load. A profile chosen first, before any library (the
+    // profile list Plex opens on, Settings → Current User), went to plex.tv
+    // on a token a week old, refused, and the switch failed every time:
+    // refreshed first, then.
+    if (jwtStale()) {
+        refreshJwt([this, userId, pin, callback](bool) { activateUserNow(userId, pin, callback); });
+        return;
+    }
+    activateUserNow(userId, pin, callback);
+}
+
+// The account's JWT is out of date, or will be within a day.
+bool PlexBackend::jwtStale() const {
+    const QJsonObject auth = loadAuth();
+    const QString token = auth["auth_token"].toString();
+    if (token.isEmpty() || !QFile::exists(m_dataRoot + "/plex_key.pem"))
+        return false;
+    qint64 exp = static_cast<qint64>(auth["jwt_exp"].toDouble());
+    if (exp == 0) exp = jwtExpClaim(token);
+    return exp == 0 || QDateTime::currentSecsSinceEpoch() >= exp - 86400;
+}
+
+void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
+                                   std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
 

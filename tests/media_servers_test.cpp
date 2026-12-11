@@ -805,6 +805,45 @@ private slots:
         QCOMPARE(capabilities().first, 2);
     }
 
+    // A profile chosen on a JWT a week old (Plex unused for a week, its
+    // profile list opened before any library refreshed it): the token is
+    // refreshed first, and only then plex.tv asked about the profile.
+    void plexProfileSwitchRefreshesAStaleJwtFirst() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QFile key(tmp.path() + QStringLiteral("/plex_key.pem"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.close();
+        QFile auth(tmp.path() + QStringLiteral("/plex_auth.json"));
+        QVERIFY(auth.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        auth.write(QJsonDocument(QJsonObject{
+            { "auth_token", "token" }, { "active_server_uri", "http://server" }, { "active_user_id", "1" },
+            { "jwt_exp", double(QDateTime::currentSecsSinceEpoch() - 3600) },
+            { "users", QJsonArray{ QJsonObject{ { "id", "1" }, { "title", "Owner" } },
+                                   QJsonObject{ { "id", "2" }, { "title", "Kid" } } } } }).toJson());
+        auth.close();
+
+        backend.select_user(QStringLiteral("2"));
+        QVERIFY2(network->last()->url().path().endsWith(QLatin1String("/auth/nonce")),
+                 qPrintable(network->last()->url().path()));
+        network->last()->fail(500);
+        QVERIFY2(network->last()->url().path().endsWith(QLatin1String("/home/users")),
+                 qPrintable(network->last()->url().path()));
+
+        // Fresh, the profile is asked about at once.
+        QVERIFY(auth.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        auth.write(QJsonDocument(QJsonObject{
+            { "auth_token", "token" }, { "active_server_uri", "http://server" }, { "active_user_id", "1" },
+            { "jwt_exp", double(QDateTime::currentSecsSinceEpoch() + 5 * 86400) },
+            { "users", QJsonArray{ QJsonObject{ { "id", "1" }, { "title", "Owner" } },
+                                   QJsonObject{ { "id", "2" }, { "title", "Kid" } } } } }).toJson());
+        auth.close();
+        backend.select_user(QStringLiteral("2"));
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/home/users")));
+    }
+
     // The PIN polled for every so often: no longer once plex.tv has
     // forgotten it (404), nor once the sign-in is left, whose PIN still on
     // its way is dropped.
