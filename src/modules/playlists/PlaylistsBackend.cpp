@@ -845,6 +845,11 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     args << QStringLiteral("--newline") << QStringLiteral("--no-playlist") << QStringLiteral("--no-mtime")
          // exFAT's rules for names, which are Windows'.
          << QStringLiteral("--windows-filenames")
+         // The finished file's path in UTF-8, as it is read: piped on
+         // Windows, yt-dlp writes the system's code page and drops what
+         // that can't spell, so a title in another script was never found
+         // and its download, though whole, retried for ever.
+         << QStringLiteral("--encoding") << QStringLiteral("utf-8")
          << QStringLiteral("-o") << folder + QStringLiteral("/%(title).80B [%(id)s].%(ext)s")
          // The file's path once it is complete; quiet otherwise, but for the progress.
          << QStringLiteral("--print") << QStringLiteral("after_move:filepath")

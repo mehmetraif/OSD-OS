@@ -380,6 +380,7 @@ private slots:
         QFile script(data.path() + QStringLiteral("/bin/yt-dlp"));
         QVERIFY(script.open(QIODevice::WriteOnly));
         script.write("#!/bin/sh\n"
+                     "echo \"$@\" > \"$(dirname \"$0\")/args\"\n"
                      "while [ $# -gt 0 ]; do [ \"$1\" = -I ] && range=$2; shift; done\n"
                      "first=${range%%:*}; last=${range##*:}\n"
                      "i=$first; end=$last\n"
@@ -409,6 +410,11 @@ private slots:
         QVERIFY(!youtube.listing(cats).isValid());
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
         QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("More…"));
+        // Its output asked for in UTF-8, as it is read (Windows' pipes are
+        // in the system's code page otherwise).
+        QFile args(data.path() + QStringLiteral("/bin/args"));
+        QVERIFY(args.open(QIODevice::ReadOnly));
+        QVERIFY(args.readAll().startsWith("--encoding utf-8 "));
         // While the page is on its way, the line says so, and the folder is
         // told at once to show it.
         youtube.loadMore(cats);

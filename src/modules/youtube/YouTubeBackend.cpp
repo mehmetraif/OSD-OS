@@ -493,8 +493,10 @@ void YouTubeBackend::runYtDlp(const QStringList &args, std::function<void(QProce
     });
     QTimer::singleShot(kPlaylistFetchTimeoutMs, proc, [proc]() { proc->kill(); });
     // The same user-updatable yt-dlp mpv's ytdl_hook will use at playback
-    // time (data-dir drop-in → sibling → PATH), so app and mpv agree.
-    proc->start(ytdlp::locate(m_dataRoot), args);
+    // time (data-dir drop-in → sibling → PATH), so app and mpv agree. Its
+    // output in UTF-8, as it is read: piped on Windows, yt-dlp writes the
+    // system's code page, and drops what that can't spell.
+    proc->start(ytdlp::locate(m_dataRoot), QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
 }
 
 void YouTubeBackend::spawnNextPlaylistFetch() {
