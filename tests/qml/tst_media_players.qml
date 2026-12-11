@@ -445,9 +445,20 @@ StandInRoot {
         signal nextEpisodeReady(var detail)
         signal segmentsReady(string itemId, var segments)
         signal itemLoaded(var detail)
+        // What a page asked the server for: ["detail", item], ["seasons",
+        // show], ["episodes", show, season], ["nextUp", show].
+        property var loads: []
         // An item's page (Item.qml): its detail, answered by the test with
         // itemLoaded, and the server's track languages, never answered.
-        function load_item_detail(itemId) {}
+        function load_item_detail(itemId) { loads = loads.concat([["detail", itemId]]) }
+        // A show's page (ItemShow.qml) and a season's (ItemSeason.qml),
+        // answered by the test.
+        signal seasonsLoaded(var items)
+        signal episodesLoaded(var items)
+        signal seriesNextUpReady(var detail)
+        function load_seasons(seriesId) { loads = loads.concat([["seasons", seriesId]]) }
+        function load_episodes(seriesId, seasonId) { loads = loads.concat([["episodes", seriesId, seasonId]]) }
+        function load_series_next_up(seriesId) { loads = loads.concat([["nextUp", seriesId]]) }
         function load_server_preferences() {}
         signal serverLanguagePreferencesReady(string audioLang, string subLang, string subMode)
         function cancel_playback_url() { cancels++ }
@@ -3864,6 +3875,70 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             plexBackend.inProgressEpisodeLoaded({})
             compare(plexBackend.childrenAsks[plexBackend.childrenAsks.length - 1], "s0")
+        }
+
+        // Jellyfin's and Emby's pages say what didn't come, where they read
+        // LOADING... for good: an item's details, a show's seasons, a
+        // season's episodes; select asks again, back leaves. A show's PLAY
+        // that found nothing says so too, and stays on the show.
+        function test_mediaServerPagesSayWhatDidNotCome_data() {
+            return [{ tag: "jellyfin", module: "jellyfin" }, { tag: "emby", module: "emby" }]
+        }
+        function test_mediaServerPagesSayWhatDidNotCome(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            var pages = [
+                { view: "Item.qml", params: { item: { itemId: "f1", title: "Film" } },
+                  title: "Can't load it", ask: ["detail", "f1"] },
+                { view: "ItemShow.qml", params: { item: { itemId: "sh1", title: "Show" } },
+                  title: "Can't load the show", ask: ["seasons", "sh1"] },
+                { view: "ItemSeason.qml", params: { item: { itemId: "se1", title: "Season 1" }, seriesId: "sh1" },
+                  title: "Can't load the season", ask: ["episodes", "sh1", "se1"] }
+            ]
+            for (var i = 0; i < pages.length; i++) {
+                backend.loads = []
+                var page = open(data.module, pages[i].view, pages[i].params)
+                compare(backend.loads, [pages[i].ask], pages[i].view)
+                var failed = findChild(page, "loadFailed")
+                verify(!failed.visible)
+                backend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible, pages[i].view)
+                compare(failed.title, pages[i].title)
+                compare(failed.detail, "LOAD FAILED: Connection refused")
+                keyClick(Qt.Key_Return)
+                verify(!failed.visible)
+                compare(backend.loads, [pages[i].ask, pages[i].ask], pages[i].view)
+                backend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible)
+                compare(root.backs, 0)
+                keyClick(Qt.Key_Escape)
+                compare(root.backs, 1, pages[i].view)
+                root.backs = 0
+            }
+
+            // A show's PLAY: the next episode that didn't come, and a show
+            // with no episodes.
+            page = open(data.module, "ItemShow.qml", { item: { itemId: "sh1", title: "Show" } })
+            backend.seasonsLoaded([{ itemId: "se1", title: "Season 1", index: 1 }])
+            var played = findChild(page, "playFailed")
+            backend.loads = []
+            keyClick(Qt.Key_Return)
+            compare(backend.loads, [["nextUp", "sh1"]])
+            backend.errorOccurred("LOAD SERIES NEXT UP FAILED: timeout")
+            verify(played.visible)
+            compare(played.title, "Can't play")
+            verify(!findChild(page, "loadFailed").visible)
+            keyClick(Qt.Key_Return)
+            verify(!played.visible)
+            compare(root.backs, 0)
+            keyClick(Qt.Key_Return)
+            backend.seriesNextUpReady({})
+            compare(backend.loads[backend.loads.length - 1], ["episodes", "sh1", "se1"])
+            backend.episodesLoaded([])
+            verify(played.visible)
+            compare(played.reason, "This show has no episodes")
+            keyClick(Qt.Key_Escape)
+            verify(!played.visible)
+            compare(root.backs, 0)
         }
 
         // Add Videos: what became of a video selected shows on its help

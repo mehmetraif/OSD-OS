@@ -898,7 +898,7 @@ void EmbyApiBackend::load_series_next_up(const QString &seriesId) {
         // was left, and opens nothing from that show's page.
         if (request != m_nextUpRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
-            // The show's PLAY then does nothing, with nothing said: the log does.
+            // The show's page says so (Can't play), the log why.
             serverlog::loadFailed(m_tag, "the next episode of show " + seriesId, reply);
             emit errorOccurred("LOAD SERIES NEXT UP FAILED: " + serverlog::why(reply));
             return;

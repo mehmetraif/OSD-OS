@@ -42,9 +42,13 @@ FocusScope {
             }
         }
 
+        // The episodes that didn't come: said, where it read LOADING... for
+        // good.
         function onErrorOccurred(msg) {
-            seasonRoot.isLoading = false
             console.log("[" + moduleRoot.moduleName + " Season] Error: " + msg)
+            if (seasonRoot.isLoading && !loadFailed.visible)
+                loadFailed.show("The server did not send its episodes", msg, true)
+            seasonRoot.isLoading = false
         }
     }
 
@@ -267,5 +271,18 @@ FocusScope {
     HintBar {
         id: footer
         text: root.hintLine(["back:BACK", "navigate:NAVIGATE", "select:SELECT"])
+    }
+
+    // The episodes that didn't come: why, select to ask again, back to leave.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load the season"
+        z: 100
+        onRetried: {
+            seasonRoot.isLoading = true
+            seasonRoot.backend.load_episodes(seasonRoot.seriesId, seasonRoot.item.itemId)
+        }
+        onDismissed: seasonRoot.goBack()
     }
 }
