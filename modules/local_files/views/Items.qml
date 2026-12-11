@@ -161,6 +161,12 @@ FocusScope {
             tree.refresh(itemsRoot.rootPath, true)
             tree.refresh("recent", true)
             tree.refresh("favorites", true)
+            // A search open is run again, over the drives there now.
+            var open = tree.trailState()
+            for (var j = 0; j < open.length; ++j) {
+                if (String(open[j].path).indexOf("search/") === 0)
+                    tree.refresh(open[j].path, true)
+            }
         }
     }
 

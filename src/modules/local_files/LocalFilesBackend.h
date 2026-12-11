@@ -96,6 +96,9 @@ private:
     // The last search to finish.
     QString      m_foundPath;
     QVariantList m_found;
+    // What was found, and a search under way, let go of: run again as the
+    // search is next asked for.
+    void forgetSearch();
     static QVariantMap entryFor(const QString &dirPath, const QString &name, bool isDir);
 
     // Where each file was stopped (local_files_history.json): { pos, plPos }

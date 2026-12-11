@@ -70,6 +70,9 @@ LocalFilesBackend::LocalFilesBackend(const QString &appRoot, const QString &data
     m_directories->ready = [this](const QString &key) { emit entriesReady(key.section(QChar(0), 0, 0)); };
     m_drives = new RemovableDrives(this);
     connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::clearDirectoryCache);
+    // What was found may be on a drive taken out, and one plugged in wasn't
+    // looked through: before the views are told, so they ask again.
+    connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::forgetSearch);
     connect(m_drives, &RemovableDrives::changed, this, &LocalFilesBackend::drivesChanged);
     // The configured media directory, else the default, made if it isn't
     // there (the image's Movies, on a card fresh from its first boot).
@@ -247,12 +250,16 @@ void LocalFilesBackend::setMediaRoot(const QString &path) {
     QDir().mkpath(m_mediaRoot);
     m_drives->setMediaRoot(m_mediaRoot);
     // What was found was found in the old folder.
+    forgetSearch();
+    qDebug("[LocalFiles] media root: %s", qPrintable(m_mediaRoot));
+}
+
+void LocalFilesBackend::forgetSearch() {
     if (m_search)
         m_search->cancelled = true;
     m_search.reset();
     m_foundPath.clear();
     m_found.clear();
-    qDebug("[LocalFiles] media root: %s", qPrintable(m_mediaRoot));
 }
 
 void LocalFilesBackend::onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value) {
@@ -364,6 +371,11 @@ QVariant LocalFilesBackend::search(const QString &path, const QString &words, bo
                 if (underSystemFolder(it.filePath().mid(root.size())))
                     continue;
                 const QFileInfo info = it.fileInfo();
+                // X.m3u in a folder X.m3u is the folder's entry (entryFor()),
+                // found as the folder was.
+                if (info.isFile() && kPlaylistExts.contains(info.suffix().toLower())
+                        && info.dir().dirName() == info.fileName())
+                    continue;
                 const QString name = info.fileName().toLower();
                 if (terms.isEmpty() || !std::all_of(terms.cbegin(), terms.cend(),
                         [&name](const QString &term) { return name.contains(term); }))
