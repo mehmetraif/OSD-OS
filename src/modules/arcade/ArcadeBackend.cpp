@@ -459,6 +459,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         resumeMame();
         // Not raised beside the game, as it started.
         QTimer::singleShot(0, this, &ArcadeBackend::raiseRecomps);
+        QTimer::singleShot(0, this, &ArcadeBackend::raiseOwnDownloads);
     });
     // A recomp game's way back: Coin and Start held, which asks its program
     // to close, as its menu's Quit does (SIGTERM, which its SDL turns into
@@ -1235,6 +1236,11 @@ void ArcadeBackend::onRead() {
         m_cacheLoaded = true;
         m_identity = read.identity;
         m_build = read.build;
+        // MAME's version known from the cache, as from its first answer:
+        // a download of it older than this OSD/OS's rises (after this read
+        // is done with, as a download stops the asking).
+        if (!m_build.isEmpty())
+            QTimer::singleShot(0, this, &ArcadeBackend::raiseOwnDownloads);
         m_machines = std::move(read.machines);
         // The saves' copy of them, before any save.
         m_unsaved.clear();
@@ -5701,9 +5707,11 @@ void ArcadeBackend::raiseOwnDownloads() {
               qPrintable(m_retroarchVersion), qPrintable(retroarch.version));
         downloadRetroArch();
     }
+    // MAME's version as the MAME there said it (games.json's of another,
+    // replaced since, is not this one's).
     const ProgramInstaller::Source mame = ProgramInstaller::mame(m_dataRoot);
     if (!m_mameRaised && mame.available && !m_build.isEmpty()
-        && mamePath() == mame::downloadedMame(m_dataRoot) && older(m_build, mame.version)) {
+        && mamePath() == mame::downloadedMame(m_dataRoot) && m_identity == mameIdentity() && older(m_build, mame.version)) {
         m_mameRaised = true;
         qInfo("[Arcade] MAME %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_build), qPrintable(mame.version));
