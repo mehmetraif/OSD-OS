@@ -451,6 +451,47 @@ class MediaServersTest : public QObject {
         QCOMPARE(errors.last().at(0).toString(), QStringLiteral("LOAD SEASONS FAILED: Connection refused"));
     }
 
+    // A season longer than a page (500 episodes, a daily show's): the next
+    // page is asked for from where the first ended, and the season listed
+    // whole. A server that doesn't skip to startIndex, giving the first
+    // page again, ends it with what came.
+    template <typename Backend> void seasonOverAPageIsListedWhole() {
+        QTemporaryDir tmp;
+        Backend backend(tmp.path());
+        Network *network = signIn(backend);
+        QSignalSpy episodes(&backend, &Backend::episodesLoaded);
+        const auto page = [](int from, int count, int total) {
+            QJsonArray items;
+            for (int i = from; i < from + count; ++i)
+                items.append(QJsonObject{ { "Id", QStringLiteral("e%1").arg(i) }, { "Name", QStringLiteral("E%1").arg(i) },
+                                          { "Type", "Episode" } });
+            QJsonObject answer{ { "Items", items } };
+            if (total > 0)
+                answer.insert("TotalRecordCount", total);
+            return QJsonDocument(answer).toJson();
+        };
+        const auto startOf = [](Reply *reply) {
+            return QUrlQuery(reply->url()).queryItemValue(QStringLiteral("startIndex")).toInt();
+        };
+
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
+        QCOMPARE(startOf(network->last()), 0);
+        network->last()->complete(page(0, 500, 502));
+        QCOMPARE(episodes.count(), 0);
+        QCOMPARE(startOf(network->last()), 500);
+        network->last()->complete(page(500, 2, 502));
+        QCOMPARE(episodes.count(), 1);
+        QCOMPARE(episodes.last().at(0).toList().size(), 502);
+        QCOMPARE(episodes.last().at(0).toList().last().toMap().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("E501"));
+
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
+        network->last()->complete(page(0, 500, 0));
+        network->last()->complete(page(0, 500, 0));
+        QCOMPARE(episodes.count(), 2);
+        QCOMPARE(episodes.last().at(0).toList().size(), 500);
+    }
+
     // A season opened and left before its episodes came, another opened:
     // the first's, answering last, are dropped, and so are a show's seasons
     // left the same way. A show's PLAY left for another show's: the first
@@ -553,6 +594,8 @@ private slots:
     }
     void jellyfinShowOrSeasonLeftIsDropped() { showOrSeasonLeftIsDropped<JellyfinBackend>(); }
     void embyShowOrSeasonLeftIsDropped() { showOrSeasonLeftIsDropped<EmbyBackend>(); }
+    void jellyfinSeasonOverAPageIsListedWhole() { seasonOverAPageIsListedWhole<JellyfinBackend>(); }
+    void embySeasonOverAPageIsListedWhole() { seasonOverAPageIsListedWhole<EmbyBackend>(); }
     void jellyfinServerAddressChangedSignsOut() {
         serverAddressChangedSignsOut<JellyfinBackend>(QStringLiteral("com.osdos.jellyfin"));
     }
