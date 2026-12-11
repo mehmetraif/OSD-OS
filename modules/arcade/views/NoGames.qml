@@ -67,15 +67,31 @@ Column {
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         font.pixelSize: root.sh * 0.0375 //18
     }
-    Text {
+    // The folder under the sentence, as it is written: in capitals it would
+    // name another folder on a system whose names tell case apart.
+    Column {
         visible: !noGames.reading && noGames.folderReadable
         width: parent.width
-        text: "Put MAME's ROM sets, a zip file for each game, in " + noGames.gamesFolder
-        color: root.primaryColor
-        font.family: root.globalFont
-        font.capitalization: Font.AllUppercase
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-        font.pixelSize: root.sh * 0.0375 //18
+        Text {
+            width: parent.width
+            text: "Put MAME's ROM sets, a zip file for each game, in"
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+            font.pixelSize: root.sh * 0.0375 //18
+        }
+        Text {
+            objectName: "gamesFolder"
+            width: parent.width
+            text: noGames.gamesFolder
+            textFormat: Text.PlainText
+            color: root.primaryColor
+            font.family: root.globalFont
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WrapAnywhere
+            font.pixelSize: root.sh * 0.0375 //18
+        }
     }
 }

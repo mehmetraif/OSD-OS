@@ -392,6 +392,7 @@ StandInRoot {
         property var audios: []
         function getVideoFiles() { return videos }
         function getAudioFiles() { return audios }
+        function mediaRoot() { return "/media/Ambient Mode" }
     }
 
     // ScriptsBackend as the Scripts module's list uses it: one script that
@@ -405,6 +406,7 @@ StandInRoot {
                     { basename: "hello.sh", name: "Hello", mode: "console", confirm: false, favorite: false }]
         }
         function setFavorite(basename, favorite) { return false }
+        function scriptsFolder() { return "/home/pi/Scripts" }
     }
 
     // JellyfinBackend and EmbyBackend (the same) as the views use them:
@@ -2450,6 +2452,9 @@ StandInRoot {
             verify(bar !== null)
             tryVerify(function() { return findText(list, "No items found") !== null }, 1000)
             compare(bar.text, root.hints.back + ":BACK")
+            // The media folder named, as it is written.
+            compare(findChild(list, "emptyFolder").text, "/films")
+            verify(findChild(list, "emptyFolder").visible)
             loader.source = ""
             localFilesBackend.folder = [{ name: "More", path: "/films/More", isFolder: true }]
             list = open("local_files", "Items.qml", {})
@@ -3201,6 +3206,9 @@ StandInRoot {
             }
             var view = open("ambient_mode", "Items.qml", {})
             compare(footer(view), h.back + ":BACK")
+            // Its folder named, as it is written.
+            compare(findChild(view, "emptyFolder").text, "/media/Ambient Mode")
+            verify(findChild(view, "emptyFolder").visible)
             keyClick(Qt.Key_Return)
             compare(root.navigations.length, 0)
 
@@ -3312,6 +3320,8 @@ StandInRoot {
             scriptsBackend.none = true
             items = open("scripts", "Items.qml", {})
             compare(footer(items), h.back + ":BACK")
+            compare(findChild(items, "emptyFolder").text, "/home/pi/Scripts")
+            verify(findChild(items, "emptyFolder").visible)
             root.hints = root.keyboardHints
         }
 

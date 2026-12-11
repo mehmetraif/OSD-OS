@@ -112,6 +112,8 @@ public:
     Q_INVOKABLE bool runScript(const QString &basename);
     Q_INVOKABLE void stopScript();
     Q_INVOKABLE QString lastError() const { return m_lastError; }
+    // Where the scripts are read from, for the list's empty screen.
+    Q_INVOKABLE QString scriptsFolder() const { return m_scriptsDir; }
     // Run mode for a script ("console" | "takeover"), so a view can route before
     // starting anything.
     Q_INVOKABLE QString modeFor(const QString &basename);

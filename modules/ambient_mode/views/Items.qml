@@ -141,6 +141,11 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: root.sh * 0.0333333 //16
         }
+        FolderPath {
+            objectName: "emptyFolder"
+            path: ambientModeBackend ? ambientModeBackend.mediaRoot() : ""
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
     }
 
     // Body

@@ -99,6 +99,11 @@ FocusScope {
             wrapMode: Text.WordWrap
             font.pixelSize: root.sh * 0.0333333 //16
         }
+        FolderPath {
+            objectName: "emptyFolder"
+            path: itemsRoot.rootPath
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
     }
 
     TreeBrowser {

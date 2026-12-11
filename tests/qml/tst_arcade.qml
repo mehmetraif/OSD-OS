@@ -884,6 +884,10 @@ StandInRoot {
             var games = open("Games.qml")
             tryVerify(function() { return findText(games, "No games found") !== null })
             verify(findText(games, "Put MAME's ROM sets") !== null)
+            // The folder as it is written, not in capitals.
+            var folder = findText(games, "/media/OSD-OS/Games/Arcade", true)
+            verify(folder !== null)
+            compare(folder.font.capitalization, Font.MixedCase)
             compare(findText(games, "On Test OS"), null)
             arcadeBackend.problem = "MAME is not installed"
             verify(findText(games, "MAME is not installed", true) !== null)
