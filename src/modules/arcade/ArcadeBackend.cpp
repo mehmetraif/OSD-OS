@@ -513,6 +513,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             refresh();
         emit fbneoChanged();
     });
+    // What downloads stopped by the app closing left, before any starts.
+    ProgramInstaller::removeLeftovers(ProgramInstaller::retroarch(m_dataRoot).target);
+    ProgramInstaller::removeLeftovers(ProgramInstaller::mame(m_dataRoot).target);
     m_retroarchInstaller = new ProgramInstaller(this);
     connect(m_retroarchInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::fbneoProgressChanged);
     connect(m_retroarchInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
@@ -561,6 +564,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             // (OSDOS_LOBBY_URL).
             engine->service = legacy::env(QByteArray(project.pins.toLatin1() + "_ONLINE_URL").constData(),
                                           project.online);
+            ProgramInstaller::removeLeftovers(recomp::installFolder(project, m_dataRoot));
             engine->installer = new ProgramInstaller(this);
             connect(engine->installer, &ProgramInstaller::progressChanged, this, &ArcadeBackend::recompProgressChanged);
             connect(engine->installer, &ProgramInstaller::finished, this,

@@ -108,6 +108,10 @@ public:
     // The name of the 64-bit Windows build in mamedev's release of a
     // version: mame0276b_64bit.exe up to 0.280, mame0281b_x64.exe from 0.281.
     static QString mameWindowsFile(const QString &version);
+    // What a download stopped by the app closing or a power cut left beside
+    // target (its archive and the folder it was being unpacked in, hundreds
+    // of megabytes): removed while none of it downloads, as the app starts.
+    static void removeLeftovers(const QString &target);
 
     explicit ProgramInstaller(QObject *parent = nullptr);
 

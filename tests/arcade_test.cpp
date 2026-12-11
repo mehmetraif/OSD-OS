@@ -6186,6 +6186,23 @@ private slots:
             return found;
         };
 
+        // What a download cut short by the app closing left: gone as the
+        // app starts, nothing else of the folder's with it.
+        {
+            const QString target = source("/x").target;
+            QVERIFY(QDir().mkpath(target + QStringLiteral(".part/RetroArch-Win64")));
+            writeFile(target + QStringLiteral(".part/RetroArch-Win64/retroarch.exe"), "half");
+            writeFile(target + QStringLiteral(".7z.part"), "half an archive");
+            writeFile(target + QStringLiteral(".zip.part"), "half an archive");
+            QVERIFY(QDir().mkpath(target + QStringLiteral(".old")));
+            writeFile(target + QStringLiteral(".7z.kept"), "the user's");
+            ProgramInstaller::removeLeftovers(target);
+            QCOMPARE(leftovers(), QStringList({ target + QStringLiteral(".old") }));
+            QVERIFY(QFileInfo::exists(target + QStringLiteral(".7z.kept")));
+            QVERIFY(QDir(target + QStringLiteral(".old")).removeRecursively());
+            QVERIFY(QFile::remove(target + QStringLiteral(".7z.kept")));
+        }
+
         ProgramInstaller installer;
         QSignalSpy finished(&installer, &ProgramInstaller::finished);
         QSignalSpy progressed(&installer, &ProgramInstaller::progressChanged);
