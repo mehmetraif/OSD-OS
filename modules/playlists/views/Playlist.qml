@@ -243,7 +243,7 @@ FocusScope {
                 : "From Local Files, YouTube, Jellyfin or Emby")
             : row.type === "retry" ? "Downloads that failed, once more"
             : row.type === "delete" ? (pageRoot.offline ? "Its downloads go too, unless another offline playlist has them" : "")
-            : row.type === "item" ? (row.item.state === "failed" && row.item.reason
+            : row.type === "item" ? ((row.item.state === "failed" || row.item.state === "missing") && row.item.reason
                 ? row.item.title + ": " + (row.item.reason === "not allowed" ? "the server doesn't let this user download it" : row.item.reason)
                 : row.item.title)
             : ""

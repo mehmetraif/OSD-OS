@@ -379,6 +379,37 @@ private slots:
         QVERIFY(playlists.enqueue(QStringLiteral("jellyfin:gone")));
         QCOMPARE(playlists.m_queue, QStringList({ QStringLiteral("jellyfin:gone") }));
     }
+
+    // A finished download whose folder is away (its drive not mounted yet,
+    // or taken out): not fetched again, which failed for the folder and
+    // forgot the file, but missing, saying why; back with its drive, it
+    // plays.
+    void downloadOnADriveAwayIsKept() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString drive = data.path() + QStringLiteral("/drive/Playlists/Jellyfin");
+        const QString film = drive + QStringLiteral("/Film [abc123].mp4");
+        const QByteArray file = QStringLiteral(R"({
+            "downloads": { "jellyfin:abc123": { "path": "%1", "state": "done" } },
+            "playlists": [ { "id": "list", "name": "Away", "kind": "offline", "order": "inorder", "items": [
+                { "id": "one", "key": "jellyfin:abc123", "module": "com.osdos.jellyfin",
+                  "source": { "itemId": "abc123" }, "title": "Film" } ] } ]
+        })").arg(film).toUtf8();
+        QVERIFY(writeFileAtomically(data.path() + QStringLiteral("/playlists.json"), file));
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+        QVERIFY(!playlists.enqueue(QStringLiteral("jellyfin:abc123")));
+        QVERIFY(playlists.m_queue.isEmpty());
+        QVariantMap item = playlists.playlist(QStringLiteral("list")).value(QStringLiteral("items")).toList().value(0).toMap();
+        QCOMPARE(item.value(QStringLiteral("state")).toString(), QStringLiteral("missing"));
+        QVERIFY(item.value(QStringLiteral("reason")).toString().contains(drive));
+
+        QVERIFY(QDir().mkpath(drive));
+        QVERIFY(writeFileAtomically(film, "film"));
+        item = playlists.playlist(QStringLiteral("list")).value(QStringLiteral("items")).toList().value(0).toMap();
+        QCOMPARE(item.value(QStringLiteral("state")).toString(), QStringLiteral("ready"));
+        QCOMPARE(playlists.m_downloads.value(QStringLiteral("jellyfin:abc123")).value(QStringLiteral("state")).toString(),
+                 QStringLiteral("done"));
+    }
 };
 
 QTEST_GUILESS_MAIN(PlaylistsTest)
