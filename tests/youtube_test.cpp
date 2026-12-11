@@ -409,12 +409,16 @@ private slots:
         QVERIFY(!youtube.listing(cats).isValid());
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
         QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("More…"));
+        // While the page is on its way, the line says so, and the folder is
+        // told at once to show it.
         youtube.loadMore(cats);
+        QCOMPARE(ids(youtube.listing(cats)), videos(1, 20) << QStringLiteral("Loading…"));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
-        QCOMPARE(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"));
-        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ids(youtube.listing(cats)), videos(1, 39) << QStringLiteral("More…"), 5000);
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
-        QCOMPARE(ids(youtube.listing(cats)), videos(1, 44));
+        youtube.loadMore(cats);
+        QTRY_COMPARE_WITH_TIMEOUT(ids(youtube.listing(cats)), videos(1, 44), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 5, 5000);
     }
 
     // Where a web player's title opens, against a stand-in for TMDB and

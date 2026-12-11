@@ -152,9 +152,10 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
         const TitleList list = m_lists.value(path);
         if (list.pages > 0) {
             QVariantList entries = list.titles;
+            // While the next page is on its way, the line says so.
             if (list.pages < list.totalPages)
-                entries.append(action(QStringLiteral("More…"), QStringLiteral("more"),
-                                      path + QStringLiteral("#more")));
+                entries.append(action(list.loading ? QStringLiteral("Loading…") : QStringLiteral("More…"),
+                                      QStringLiteral("more"), path + QStringLiteral("#more")));
             return entries;
         }
         fetchPage(path);
@@ -165,8 +166,12 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
 
 void TmdbCatalog::loadMore(const QString &path) {
     const TitleList list = m_lists.value(path);
-    if (list.pages > 0 && list.pages < list.totalPages)
-        fetchPage(path);
+    if (list.pages == 0 || list.pages >= list.totalPages)
+        return;
+    fetchPage(path);
+    // The folder again at once, its last line reading Loading….
+    if (m_lists.value(path).loading)
+        QTimer::singleShot(0, this, [this, path]() { emit listingReady(path); });
 }
 
 void TmdbCatalog::get(const QString &endpoint, QList<QPair<QString, QString>> query,

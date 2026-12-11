@@ -989,9 +989,11 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
     const Search search = m_searches.value(path);
     if (search.requested > 0) {
         QVariantList entries = videoEntries(search.videos);
+        // While the next page is on its way, the line says so (yt-dlp
+        // takes seconds on a Pi), and select on it again asks nothing more.
         if (!search.exhausted)
-            entries << treeAction(QStringLiteral("More…"), QStringLiteral("more"),
-                                  path + QStringLiteral("#more"));
+            entries << treeAction(search.loading ? QStringLiteral("Loading…") : QStringLiteral("More…"),
+                                  QStringLiteral("more"), path + QStringLiteral("#more"));
         return entries;
     }
     if (QDateTime::currentMSecsSinceEpoch() - search.failedMs < kRetryAfterMs) {
@@ -1004,8 +1006,12 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
 }
 
 void YouTubeBackend::loadMore(const QString &path) {
-    if (m_searches.value(path).requested > 0)
-        searchPage(path);
+    if (m_searches.value(path).requested == 0)
+        return;
+    searchPage(path);
+    // The folder again at once, its last line reading Loading….
+    if (m_searches.value(path).loading)
+        answerLater({ path });
 }
 
 void YouTubeBackend::forgetSearches() {

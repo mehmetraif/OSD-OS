@@ -89,7 +89,7 @@ The catalogue uses the same tree, with the same keys, as Local Files ([Using OSD
 | **Series** | The same, for series. |
 | **Netflix Home** / **Prime Video Home** | The service's own home page (`https://www.netflix.com/browse`, `https://www.primevideo.com`). |
 
-A list shows 20 titles, the most popular first, with **More…** for the next page, up to 500 pages. Titles carry their year: `Spirited Away (2001)`.
+A list shows 20 titles, the most popular first, with **More…** for the next page (it reads **Loading…** until the page comes), up to 500 pages. Titles carry their year: `Spirited Away (2001)`.
 
 ### Info screens
 

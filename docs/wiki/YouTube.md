@@ -162,7 +162,7 @@ On a video, ► opens its info screen and select plays it.
 
 ### Search
 
-Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20. Live streams that have not started are left out.
+Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20 (it reads **Loading…** until they come). Live streams that have not started are left out.
 
 ### Info screens
 
