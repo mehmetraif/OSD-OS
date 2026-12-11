@@ -3759,6 +3759,28 @@ StandInRoot {
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
         }
 
+        // Add Videos: what became of a video selected shows on its help
+        // line with Settings' Help Line off too, the only sign of it.
+        function test_addVideosSaysWhatBecameOfAVideo() {
+            var page = open("playlists", "AddVideos.qml", { playlistId: "p1", playlistName: "Night" })
+            var help = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].frameRole === "help")
+                    help = page.children[i]
+            }
+            verify(help !== null)
+            root.helpLine = false
+            try {
+                verify(!help.shown)
+                page.add({ module: "com.osdos.local_files", entry: { title: "Film A" } })
+                compare(page.outcome, "Added: Film A")
+                verify(help.shown)
+                compare(help.text, "Added: Film A")
+            } finally {
+                root.helpLine = true
+            }
+        }
+
         // Remove from Playlist asks first, Cancel under the cursor: back
         // and Cancel keep the video, with the cursor on it. On an offline
         // list, Remove says the download goes too; a Local Files video has

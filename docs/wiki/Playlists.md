@@ -94,7 +94,7 @@ Select on a video opens its choices:
 
 - The tree works as Local Files' does ([The tree](https://github.com/mehmetraif/OSD-OS/wiki/Local-Files#the-tree)).
 - Select on a video adds it and leaves the cursor where it is, so several go on in a row.
-- The help line says what became of it: `Added: <title>`, `Added, to download: <title>` (an offline list), `Already on <NAME>: <title>`, or `This one can't go on a playlist`.
+- The help line says what became of it, with Settings' Help Line off too: `Added: <title>`, `Added, to download: <title>` (an offline list), `Already on <NAME>: <title>`, or `This one can't go on a playlist`.
 
 ### From another module
 
