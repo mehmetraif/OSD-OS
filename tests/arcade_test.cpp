@@ -5572,6 +5572,32 @@ private slots:
                  QStringList({ QStringLiteral("verifyroms ") + m_games, QStringLiteral("verifyroms pacman sf2") }));
     }
 
+    // A MAME that can't start: the check ends at once, once, saying so, and
+    // nothing of it is left to end a later one.
+    void romCheckMameThatCannotStart() {
+        RomCheck::Job job;
+        job.mame = m_data.path() + QStringLiteral("/no-such-mame");
+        job.rompath = m_games;
+        job.workDir = m_data.path();
+        job.mameFrom = QStringLiteral("a mame");
+        job.mameSets = QStringList{ QStringLiteral("pacman") };
+        RomCheck check;
+        QSignalSpy done(&check, &RomCheck::done);
+        check.start(job, false);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 10000);
+        QCOMPARE(check.progress().value(QStringLiteral("result")).toString(), QStringLiteral("MAME Could Not Check"));
+        const QList<QTimer *> timers = check.findChildren<QTimer *>();
+        QVERIFY(!timers.isEmpty());
+        for (QTimer *timer : timers) {
+            QVERIFY(!timer->isActive());
+            // As if its time had come: nothing.
+            timer->start(0);
+        }
+        QTest::qWait(100);
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(check.progress().value(QStringLiteral("result")).toString(), QStringLiteral("MAME Could Not Check"));
+    }
+
     // The pictures' records (RecordFile): read by folder, written whole off
     // the GUI thread, their names in order, only once they have changed and
     // only where there is a folder.
