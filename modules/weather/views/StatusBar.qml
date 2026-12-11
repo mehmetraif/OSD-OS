@@ -16,6 +16,9 @@ Item {
     // Short strings to cycle through on the second row.
     property var    lines: []
     property int    lineIntervalMs: 5000
+    // The screens' loop is held (Enter, or a step with ◄ / ►): PAUSED in
+    // the middle of the first row says so, and select carries it on.
+    property bool   paused: false
 
     property int _lineIndex: 0
     property string _date: ""
@@ -83,6 +86,15 @@ Item {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             text: statusBar._date
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0375//18
+        }
+        Text {
+            objectName: "weatherPaused"
+            anchors.centerIn: parent
+            visible: statusBar.paused
+            text: "PAUSED"
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: root.sh * 0.0375//18

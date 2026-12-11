@@ -2204,6 +2204,58 @@ StandInRoot {
             compare(shown(), "Almanac.qml")
         }
 
+        // Other Locations takes up to twelve places, more than its screen
+        // holds: they go round in pages of what fits, each row inside the
+        // screen, with the page shown. A step with ◄ / ► holds the loop and
+        // PAUSED says so; select carries it on and PAUSED goes.
+        function test_weatherOtherLocationsPagesAndPause() {
+            moduleRoot.moduleId = "com.osdos.weather"
+            var places = []
+            for (var p = 0; p < 12; p++)
+                places.push({ name: "PLACE " + p, condition: "SUNNY", temp: String(p) })
+            weatherBackend.otherLocations = places
+            weatherBackend.hasOtherLocations = true
+            weatherBackend.hasData = true
+            var view = open("weather", "Weather.qml", {})
+            var screen = null
+            for (var i = 0; i < view.children.length; i++) {
+                if (view.children[i].sourceComponent !== undefined)
+                    screen = view.children[i]
+            }
+            var paused = findChild(view, "weatherPaused")
+            verify(paused)
+            verify(!paused.visible)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            verify(String(screen.source).indexOf("OtherLocations.qml") >= 0)
+            verify(paused.visible)
+            var others = screen.item
+            var rows = findChild(others, "otherLocationsRows")
+            var shownRows = function() {
+                var out = []
+                for (var r = 0; r < rows.children.length; r++) {
+                    if (rows.children[r].children.length)
+                        out.push(rows.children[r])
+                }
+                return out
+            }
+            verify(others.perPage < 12)
+            verify(others.pages > 1)
+            var first = shownRows()
+            compare(first.length, others.perPage)
+            compare(first[0].children[0].text, "PLACE 0")
+            var last = first[first.length - 1]
+            verify(rows.y + last.y + last.height <= others.height)
+            compare(findChild(others, "otherLocationsPage").text, "1/" + others.pages)
+            others.page = 1
+            compare(shownRows()[0].children[0].text, "PLACE " + others.perPage)
+            compare(findChild(others, "otherLocationsPage").text, "2/" + others.pages)
+            keyClick(Qt.Key_Return)
+            verify(!paused.visible)
+            weatherBackend.otherLocations = []
+            weatherBackend.hasOtherLocations = false
+        }
+
         // A sign-in that failed offers TRY AGAIN on select, which asks
         // again on the page itself: Plex's PIN, a new code from plex.tv;
         // Jellyfin's Quick Connect, a new code from the server. Back still

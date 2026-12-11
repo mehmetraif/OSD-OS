@@ -18,6 +18,31 @@ Item {
     readonly property real wxWidth:   width * 0.4375
     readonly property real tempWidth: width * 0.125
 
+    // More places than the screen holds (Other Locations takes up to twelve)
+    // go round in pages of what fits, as the status bar's lines do, rather
+    // than running down over it.
+    readonly property real rowSpacing: root.sh * 0.0138021 //6.625
+    readonly property int perPage: {
+        var room = height - rowsArea.y + rowSpacing
+        return Math.max(1, Math.floor(room / (rowFont.height + rowSpacing)))
+    }
+    readonly property int pages: Math.max(1, Math.ceil(rows.length / perPage))
+    property int page: 0
+    onPagesChanged: if (page >= pages) page = 0
+
+    FontMetrics {
+        id: rowFont
+        font.family: root.globalFont
+        font.pixelSize: screen.lineSize
+    }
+
+    Timer {
+        interval: 5000
+        running: screen.pages > 1 && screen.visible
+        repeat: true
+        onTriggered: screen.page = (screen.page + 1) % screen.pages
+    }
+
     Text {
         id: title
         anchors.top: parent.top
@@ -59,15 +84,30 @@ Item {
         }
     }
 
+    // Which page is up, while there is more than one.
+    Text {
+        objectName: "otherLocationsPage"
+        anchors.verticalCenter: title.verticalCenter
+        anchors.right: parent.right
+        visible: screen.pages > 1
+        text: (screen.page + 1) + "/" + screen.pages
+        color: root.primaryColor
+        font.family: root.globalFont
+        font.pixelSize: screen.headerSize
+    }
+
     Column {
+        id: rowsArea
+        objectName: "otherLocationsRows"
         anchors.top: header.bottom
         anchors.topMargin: root.sh * 0.0085 // 4.08
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: root.sh * 0.0138021 //6.625
+        spacing: screen.rowSpacing
 
         Repeater {
-            model: screen.rows
+            model: screen.rows.slice(screen.page * screen.perPage,
+                                     (screen.page + 1) * screen.perPage)
 
             Row {
                 Text {

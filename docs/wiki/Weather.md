@@ -23,7 +23,7 @@ Until the file is there, the module says what is missing (see [Troubleshooting](
 | macOS | `~/Library/Application Support/OSD-OS/weather_location.txt` |
 
 - The **first line** is your location, a place name or coordinates. With **Location** set in Settings that one is used instead, and applies at once.
-- **Each line after it** is another place for the Other Locations screen, which has room for about six. **Other Locations** in Settings lists them too, and its places come first.
+- **Each line after it** is another place for the Other Locations screen, which shows as many as fit at once and pages through the rest. **Other Locations** in Settings lists them too, and its places come first.
 - Blank lines are ignored. A line starting with `#` is a comment.
 - **After changing the file, restart OSD/OS.** Places are looked up once per run.
 - An extra place that can't be found is skipped.
@@ -69,15 +69,15 @@ The screens follow one another in a loop, each up for the **Time per Screen** (1
 |---|---|
 | **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. |
 | **Extended Forecast** | Today and the next two days: the day's name, the condition, LO and HI. |
-| **Other Locations** | Your other places: the name, the condition and the temperature. Only in the loop when the file lists extra places that were found. |
+| **Other Locations** | Your other places: the name, the condition and the temperature. More places than fit go round in pages every five seconds, the page shown at the top right. Only in the loop when the file lists extra places that were found. |
 | **Almanac** | Sunrise and sunset for today and tomorrow, then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
 
 A strip runs along the foot of every screen: the date and a clock in the place's own time, then one reading after another, every five seconds.
 
 | Action | Keyboard | Gamepad | What it does |
 |---|---|---|---|
-| Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there |
-| Pause or resume the loop | Enter | A | Stays on the screen you are on, or carries on |
+| Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there (**PAUSED** in the status bar) |
+| Pause or resume the loop | Enter | A | Stays on the screen you are on (**PAUSED** in the status bar), or carries on |
 | Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged |
 | Leave | Esc | B | Back to the main menu; the music stops |
 

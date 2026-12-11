@@ -203,6 +203,7 @@ FocusScope {
 
         utcOffsetSeconds: weatherBackend.utcOffsetSeconds
         twelveHour: weatherRoot.twelveHour
+        paused: weatherRoot.paused
         lines: {
             var c = weatherBackend.current
             if (!weatherBackend.hasData) return []
