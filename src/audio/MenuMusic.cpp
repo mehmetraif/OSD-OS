@@ -338,13 +338,18 @@ void MenuMusic::play(const QString &file) {
         m_ipc.stopConnecting();
         m_ipc.abort();
         emit playingChanged();
-        if (clock.elapsed() >= kFailedWithinMs)
-            return;
-        // Without a sound card mpv ends as fast as on a file it can't play:
-        // the file isn't blamed, and is played once a card is there.
+        // Without a sound card mpv ends as fast as on a file it can't play,
+        // and at any time once the card goes (a USB card pulled out): the
+        // file isn't blamed, and is played once a card is there.
         if (!card || !AudioOutput::hasPlaybackCard()) {
             qWarning("[MenuMusic] no sound card to play %s through: waiting for one", qPrintable(path()));
             m_cardWait.start();
+            return;
+        }
+        // The tune loops, so mpv over on its own after a while is something
+        // else gone wrong: it is started again.
+        if (clock.elapsed() >= kFailedWithinMs) {
+            reconsider();
             return;
         }
         // A file it couldn't play isn't tried again until the source changes.
