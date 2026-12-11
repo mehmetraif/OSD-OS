@@ -1060,6 +1060,13 @@ FocusScope {
         objectName: "hintBar"
         property var currentRow: (moduleSettingsRoot.revision, moduleSettingsRoot.schemaItems[settingsList.currentIndex])
         text: root.hintLine(moduleSettingsRoot.hintParts(currentRow, moduleSettingsRoot.editIndex >= 0, root.twoStep))
+        // In a monitor's layout, its key guide as Settings' pages word it:
+        // the row's own keys (those after back's and the cursor's).
+        guide: root.studioLayout || root.broadcastLayout || root.flatLayout
+               ? Hints.settingsGuide(root.hints, root.studioLayout ? "studio" : root.broadcastLayout ? "broadcast" : "flat",
+                                     moduleSettingsRoot.editIndex >= 0,
+                                     moduleSettingsRoot.hintParts(currentRow, false, root.twoStep).slice(2))
+               : []
     }
 
     // An action row's question (its "confirm"), what it does under it, and

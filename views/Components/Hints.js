@@ -25,3 +25,21 @@ function line(hints, parts) {
         return hints[part.slice(0, colon)] + part.slice(colon)
     }).join(" ")
 }
+
+// A settings page's key guide in a monitor layout (HintBar's `guide`, as
+// Settings and a module's settings page give it): Studio Monitor's
+// MENU/ITEM, the row's own keys (rowParts, as line() takes them) and BACK;
+// Broadcast's three lines, a value's second step (editing) its own; Flat
+// Panel's the same in its own words. layout: "studio", "broadcast" or
+// "flat".
+function settingsGuide(hints, layout, editing, rowParts) {
+    var h = hints
+    if (layout === "studio")
+        return [h.navigate + ":MENU/ITEM"].concat(rowParts.map(function(part) { return line(h, [part]) }),
+                                                 [h.back + ":BACK"])
+    if (layout === "broadcast")
+        return editing ? ["TO CHANGE  :" + h.navigate, "TO CONFIRM :" + h.select, "TO CANCEL  :" + h.back]
+                       : ["TO SELECT  :" + h.navigate, "TO ENTER   :" + h.select, "TO CANCEL  :" + h.back]
+    return editing ? [h.navigate + " Change", h.select + " Confirm", h.back + " Cancel"]
+                   : [h.navigate + " Select", h.browse + "/" + h.select + " Open", h.left + "/" + h.back + " Back"]
+}

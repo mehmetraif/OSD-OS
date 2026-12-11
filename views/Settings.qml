@@ -196,18 +196,8 @@ FocusScope {
     }
     // Its key guide, as a monitor's: Broadcast's three lines, a value's
     // second step its own.
-    readonly property var monitorGuide: {
-        var h = root.hints
-        if (studio)
-            return [h.navigate + ":MENU/ITEM"].concat(inIcons() ? [h.browse + ":ENTER"]
-                                                      : rowHints.map(function(part) { return root.hintLine([part]) }),
-                                                      [h.back + ":BACK"])
-        if (broadcast)
-            return editIndex >= 0 ? ["TO CHANGE  :" + h.navigate, "TO CONFIRM :" + h.select, "TO CANCEL  :" + h.back]
-                                  : ["TO SELECT  :" + h.navigate, "TO ENTER   :" + h.select, "TO CANCEL  :" + h.back]
-        return editIndex >= 0 ? [h.navigate + " Change", h.select + " Confirm", h.back + " Cancel"]
-                              : [h.navigate + " Select", h.browse + "/" + h.select + " Open", h.left + "/" + h.back + " Back"]
-    }
+    readonly property var monitorGuide: Hints.settingsGuide(root.hints, studio ? "studio" : broadcast ? "broadcast" : "flat",
+                                                            editIndex >= 0, inIcons() ? ["browse:ENTER"] : rowHints)
 
     // Back: a value being changed left as it was; from the rows to the
     // icons; else out of the page.

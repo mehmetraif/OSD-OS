@@ -2257,7 +2257,8 @@ StandInRoot {
         // changes a value in place with ◄ ►. Broadcast and Flat Panel change
         // one in two steps, as Settings does there: select starts it, ▲ ▼
         // step it with nothing saved and the cursor held, back leaves it,
-        // select saves it; ► changes nothing.
+        // select saves it; ► changes nothing. The hint bar's key guide is
+        // the layout's, as Settings' pages word it.
         function test_monitorLayouts_data() {
             return [{ tag: "Studio Monitor", layout: "Studio Monitor", twoStep: false },
                     { tag: "Broadcast", layout: "Broadcast", twoStep: true },
@@ -2278,6 +2279,15 @@ StandInRoot {
             compare(menuRow(page, 1).value, "50%")
             compare(menuRow(page, 1).parent.height, menuRow(page, 0).height)
             compare(root.twoStep, data.twoStep)
+            var bar = findChild(page, "hintBar")
+            var guides = {
+                "Studio Monitor": [["[▲▼]:MENU/ITEM", "[◄►]:CHANGE", "[ESC]:BACK"]],
+                "Broadcast": [["TO SELECT  :[▲▼]", "TO ENTER   :[ENTER]", "TO CANCEL  :[ESC]"],
+                              ["TO CHANGE  :[▲▼]", "TO CONFIRM :[ENTER]", "TO CANCEL  :[ESC]"]],
+                "Flat Panel": [["[▲▼] Select", "[►]/[ENTER] Open", "[◄]/[ESC] Back"],
+                               ["[▲▼] Change", "[ENTER] Confirm", "[ESC] Cancel"]]
+            }[data.layout]
+            compare(bar.guide, guides[0])
             if (!data.twoStep) {
                 keyClick(Qt.Key_Right)
                 compare(appCore.values.mode, "B")
@@ -2291,6 +2301,7 @@ StandInRoot {
             compare(appCore.values.mode, undefined)
             keyClick(Qt.Key_Return)
             compare(page.editIndex, 0)
+            compare(bar.guide, guides[1])
             keyClick(Qt.Key_Up)
             compare(cursorIndex(page), 0, "the cursor stays on the row")
             compare(menuRow(page, 0).value, "B")
