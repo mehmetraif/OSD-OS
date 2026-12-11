@@ -3113,16 +3113,20 @@ bool InputManager::windowActive() const {
     return m_window && m_window->isActive();
 }
 
-bool InputManager::takesCoin() const {
-    if (!windowActive())
+// The nearest item round the focus that has the property says.
+bool InputManager::focusSays(const char *property) const {
+    if (!m_window)
         return false;
-    // The nearest item round the focus that says.
     for (const QQuickItem *item = m_window->activeFocusItem(); item; item = item->parentItem()) {
-        const QVariant takes = item->property("takesCoin");
-        if (takes.isValid())
-            return takes.toBool();
+        const QVariant says = item->property(property);
+        if (says.isValid())
+            return says.toBool();
     }
     return false;
+}
+
+bool InputManager::takesCoin() const {
+    return windowActive() && focusSays("takesCoin");
 }
 
 // Post to the root QQuickWindow, not QGuiApplication::focusWindow(): Qt Quick
@@ -3407,11 +3411,15 @@ std::optional<bool> InputManager::oneShotKeyHeld(const KeyIn &key) {
 // (RPi/EGLFS). Same asymmetry as gamepads, minus their SDL workaround.
 // While a text field is focused, let Right Shift behave as an ordinary
 // modifier so the user can type shifted characters (e.g. ':' in a server
-// URL); only repurpose it as Back when nothing editable has focus. Falling
+// URL); only repurpose it as Back when nothing editable has focus. The
+// on-screen keyboard is typed on too, a keyboard's letters going into its
+// line, and holds no text field: it says so with a typesShift property
+// (focusSays()), or Right Shift closed it and lost what was typed. Falling
 // through (no return) lets the bare Shift event reach QML, where it's a
 // harmless no-op until the next character key arrives with the modifier.
 std::optional<bool> InputManager::rightShiftKey(const KeyIn &key) {
-    if (key.ke->key() != Qt::Key_Shift || !isRightShift(key.ke) || textInputHasFocus())
+    if (key.ke->key() != Qt::Key_Shift || !isRightShift(key.ke) || textInputHasFocus()
+        || focusSays("typesShift"))
         return std::nullopt;
     if (!key.ke->isAutoRepeat()) {
         if (key.type == QEvent::KeyPress)

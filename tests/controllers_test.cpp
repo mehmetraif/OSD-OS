@@ -2467,8 +2467,8 @@ private slots:
 
     // A key that stands for an action is let go as the action's key too, as
     // the Arcade screen plays its game once select is let go: keypad Enter as
-    // Return, a key bound to Down as Down, Right Shift as Escape, and on the
-    // console a left click as Return.
+    // Return, a key bound to Down as Down, Right Shift as Escape (Shift where
+    // it is typed on), and on the console a left click as Return.
     void standInLetGo() {
         AppCore core(m_app.path(), m_data.path());
         InputManager im(m_data.path(), &core);
@@ -2514,6 +2514,20 @@ private slots:
 #ifdef Q_OS_LINUX
         QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
                  (QList<QList<int>>{ { Qt::Key_Escape }, { Qt::Key_Escape } }));
+        // In what is typed on (the on-screen keyboard: typesShift on the
+        // nearest item round the focus that says), Right Shift is Shift.
+        {
+            QQuickItem keyboard(window.contentItem());
+            keyboard.setProperty("typesShift", true);
+            QQuickItem keys(&keyboard);
+            keys.forceActiveFocus();
+            QTRY_COMPARE(window.activeFocusItem(), &keys);
+            QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
+                     (QList<QList<int>>{ { Qt::Key_Shift }, { Qt::Key_Shift } }));
+            keyboard.setProperty("typesShift", false);
+            QCOMPARE(came([&] { key(Qt::Key_Shift, KEY_RIGHTSHIFT + 8); }),
+                     (QList<QList<int>>{ { Qt::Key_Escape }, { Qt::Key_Escape } }));
+        }
 #endif
         QCOMPARE(came([&] {
                      QMouseEvent press(QEvent::MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt::LeftButton,

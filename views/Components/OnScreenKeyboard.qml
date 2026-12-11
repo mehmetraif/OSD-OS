@@ -38,6 +38,9 @@ FocusScope {
     property bool revealed: false
     property bool shifted: false
     property bool inline: false
+    // Typed on from a keyboard too: Right Shift is Shift here, not back
+    // (InputManager reads it), which closed the keyboard and lost the line.
+    readonly property bool typesShift: true
     property bool allowEmpty: false
     property string alphabet: ""
     // What the line shows of what is typed; as typed where unset.

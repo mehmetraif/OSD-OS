@@ -570,6 +570,9 @@ private:
     std::optional<bool> keyToViews(const KeyIn &key);
     void postKey(int qtKey, QEvent::Type type, bool autoRepeat);
     bool windowActive() const;
+    // A property of the item with the focus, or of the nearest item round
+    // it that has one: false where none has.
+    bool focusSays(const char *property) const;
     // The item with the focus takes a coin (see the class's comment).
     bool takesCoin() const;
     void setLastInputDevice(const QString &device);
