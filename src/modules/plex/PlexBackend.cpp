@@ -952,8 +952,9 @@ QVariantList PlexBackend::formatItems(const QJsonArray &metadata) {
     return items;
 }
 
-void PlexBackend::queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done) {
-    m_queuedGets.append({ url, std::move(done) });
+void PlexBackend::queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done,
+                            std::function<bool()> wanted) {
+    m_queuedGets.append({ url, std::move(done), std::move(wanted) });
     sendQueuedGets();
 }
 
@@ -963,6 +964,11 @@ void PlexBackend::sendQueuedGets() {
     constexpr int kAtOnce = 4;
     while (m_queuedGetsSent < kAtOnce && !m_queuedGets.isEmpty()) {
         QueuedGet get = m_queuedGets.takeFirst();
+        // Its asker gone meanwhile: not asked, so the next go sooner.
+        if (get.wanted && !get.wanted()) {
+            get.done(nullptr);
+            continue;
+        }
         ++m_queuedGetsSent;
         auto *reply = plexGet(get.url, serverToken());
         connect(reply, &QNetworkReply::finished, this, [this, reply, done = std::move(get.done)]() {
@@ -2383,37 +2389,28 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
 // they appear in the item's Guid[] array — only plex:// guids work.
 // ---------------------------------------------------------------------------
 
-// Fetches an item's children as formatItem maps. Errors yield an empty list —
-// every caller here treats "no children" and "couldn't fetch children" the same.
-// A stale token (498) is refreshed and the children asked for again first.
-void PlexBackend::fetchChildren(const QString &ratingKey,
-                                std::function<void(const QVariantList &)> callback) {
-    queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
-              [this, ratingKey, callback](QNetworkReply *reply) {
+// Every episode under a show or season, in season/episode order: its
+// allLeaves, one request whatever the seasons, where asking for the show's
+// seasons and then each one's episodes was a request per season (a PLAY ALL
+// of a collection of shows, hundreds). Errors yield an empty pool, which
+// every caller here treats as "nothing to play": it is never short of a
+// season, as an on-deck card would then play the wrong episode and a
+// shuffle keep a bag short of it for a whole cycle. A stale token (498) is
+// refreshed and the episodes asked for again first.
+void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
+                                   std::function<void(const QVariantList &)> callback,
+                                   std::function<bool()> wanted) {
+    queuedGet(QUrl(serverUrl() + "/library/metadata/" + scopeRatingKey + "/allLeaves"),
+              [this, scopeRatingKey, callback, wanted](QNetworkReply *reply) {
+        if (!reply) { callback({}); return; }
         if (reply->error() != QNetworkReply::NoError
             && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
-            handle498([this, ratingKey, callback] { fetchChildren(ratingKey, callback); });
+            handle498([this, scopeRatingKey, callback, wanted] { fetchEpisodePool(scopeRatingKey, callback, wanted); });
             return;
         }
         callback(reply->error() == QNetworkReply::NoError ? readMetadata(reply->readAll())
                                                           : QVariantList());
-    });
-}
-
-// Every episode under a show or season, in season/episode order. flattenSeasons
-// is a no-op when the children are already episodes, so one path serves both.
-// A season that could not be had fails the whole pool, as the show's own
-// request failing does: without it an on-deck card could play the wrong
-// episode (one past the season missing), and a shuffle would keep a bag
-// short of it for a whole cycle.
-void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
-                                   std::function<void(const QVariantList &)> callback) {
-    fetchChildren(scopeRatingKey, [this, callback](const QVariantList &children) {
-        if (children.isEmpty()) { callback({}); return; }
-        flattenSeasons(children, [callback](const QVariantList &pool, bool complete) {
-            callback(complete ? pool : QVariantList());
-        });
-    });
+    }, wanted);
 }
 
 // Picks the episode an on-deck (default) show/season card should play.
@@ -2524,9 +2521,9 @@ void PlexBackend::load_random_episode(const QString &scopeRatingKey) {
     const int request = ++m_nextRequest;
     if (scopeRatingKey.isEmpty()) { answerNext(request, {}); return; }
     // The bag kept for this show or season still has episodes in it: the
-    // next is drawn from it as it is. Only a new bag is made of the pool,
-    // and asking for that at every episode was a request for each season of
-    // the show, to draw from a bag that didn't need them.
+    // next is drawn from it as it is. Only a new bag is made of the pool:
+    // asking for that at every episode was a request to the server for a
+    // bag that didn't need it.
     if (m_shuffleScope == scopeRatingKey && !m_shuffleBag.isEmpty()) {
         m_lastShuffledKey = m_shuffleBag.takeLast();
         emitNextEpisode(request, m_lastShuffledKey);
@@ -2536,7 +2533,7 @@ void PlexBackend::load_random_episode(const QString &scopeRatingKey) {
         // Nothing drawn from the bag for a draw no longer waited for.
         if (request == m_nextRequest)
             emitNextEpisode(request, takeFromShuffleBag(scopeRatingKey, pool));
-    });
+    }, [this, request] { return request == m_nextRequest; });
 }
 
 // A guard, not a policy: a queue is just a list of ratingKeys, but a very large
@@ -2553,9 +2550,8 @@ static constexpr int kMaxQueueItems = 2000;
 //
 // The shows fan out in parallel into ordered slots, so a collection's episodes
 // stay grouped by show, in season/episode order, however the replies land. A
-// show whose fetch fails, or one of its seasons', contributes nothing and
-// never stalls the queue: fetchEpisodePool reports an empty pool on error
-// rather than not reporting.
+// show whose fetch fails contributes nothing and never stalls the queue:
+// fetchEpisodePool reports an empty pool on error rather than not reporting.
 void PlexBackend::expand_queue(const QVariantList &items) {
     const int request = ++m_queueRequest;
     int showCount = 0;
@@ -2607,7 +2603,7 @@ void PlexBackend::expand_queue(const QVariantList &items) {
                 }
                 emit queueReady(result);
             }
-        });
+        }, [this, request] { return request == m_queueRequest; });
     }
 }
 
@@ -2704,7 +2700,7 @@ void PlexBackend::resolve_card(const QString &guid, const QString &mode) {
             const QVariantMap pick = pickOnDeckEpisode(pool);
             if (pick.isEmpty()) { emit cardError(QStringLiteral("NO EPISODES FOUND")); return; }
             emitCardDetail(request, pick["ratingKey"].toString(), trackProgress, QString());
-        });
+        }, [this, request] { return request == m_cardRequest; });
     });
 }
 

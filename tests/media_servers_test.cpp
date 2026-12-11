@@ -2035,18 +2035,17 @@ private slots:
         QCOMPARE(item.count(), 1);
     }
 
-    // A show shuffled: its episodes are asked for once (its seasons, then
-    // each season's episodes) and the bag made of them is kept, so the next
+    // A show shuffled: its episodes are asked for once, every season's in one
+    // request (allLeaves), and the bag made of them is kept, so the next
     // draw asks for the episode drawn and nothing else; only a bag run out
-    // asks for the episodes again.
+    // asks for the episodes again. The episodes of a queue given up before
+    // their turn aren't asked for.
     void plexShuffleDrawsFromTheBagItKept() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
         QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
-        const QJsonArray seasons{ QJsonObject{ { "ratingKey", "s1" }, { "type", "season" } },
-                                  QJsonObject{ { "ratingKey", "s2" }, { "type", "season" } } };
         // An episode drawn for the show, every request it makes answered:
         // how many there were.
         const auto draw = [&]() {
@@ -2055,30 +2054,48 @@ private slots:
             for (qsizetype i = before; i < network->replies.size(); ++i) {
                 Reply *reply = network->replies.at(i);
                 const QString path = reply->url().path();
-                if (path.endsWith(QLatin1String("/show/children")))
-                    reply->complete(plexContainer({ { "Metadata", seasons } }));
-                else if (path.endsWith(QLatin1String("/s1/children")))
-                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "101", "102" }) } }));
-                else if (path.endsWith(QLatin1String("/s2/children")))
-                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
+                QVERIFY2(!path.endsWith(QLatin1String("/children")), qPrintable(path));
+                if (path.endsWith(QLatin1String("/show/allLeaves")))
+                    reply->complete(plexContainer({ { "Metadata", plexFilms({ "101", "102", "201" }) } }));
                 else
                     reply->complete(plexContainer({ { "Metadata", plexFilms({ path.section(QLatin1Char('/'), -1) }) } }));
             }
-            return network->replies.size() - before;
         };
-        QCOMPARE(draw(), 4);    // the seasons, each one's episodes, the episode drawn
+        const auto drawn = [&]() { return network->replies.size(); };
+        qsizetype before = drawn();
+        draw();
+        QCOMPARE(drawn() - before, 2);    // the show's episodes, the episode drawn
         QCOMPARE(next.count(), 1);
-        QCOMPARE(draw(), 1);
-        QCOMPARE(draw(), 1);
+        before = drawn();
+        draw();
+        draw();
+        QCOMPARE(drawn() - before, 2);
         QCOMPARE(next.count(), 3);
-        QStringList drawn;
+        QStringList keys;
         for (const QList<QVariant> &told : next)
-            drawn << told.at(0).toMap().value(QStringLiteral("ratingKey")).toString();
-        drawn.sort();
-        QCOMPARE(drawn, QStringList({ QStringLiteral("101"), QStringLiteral("102"), QStringLiteral("201") }));
+            keys << told.at(0).toMap().value(QStringLiteral("ratingKey")).toString();
+        keys.sort();
+        QCOMPARE(keys, QStringList({ QStringLiteral("101"), QStringLiteral("102"), QStringLiteral("201") }));
         // The bag run out: made again of the show's episodes as they are now.
-        QCOMPARE(draw(), 4);
+        before = drawn();
+        draw();
+        QCOMPARE(drawn() - before, 2);
         QCOMPARE(next.count(), 4);
+
+        // A PLAY ALL of six shows given up before the last two's turn: they
+        // aren't asked for.
+        QSignalSpy queue(&backend, &PlexBackend::queueReady);
+        QVariantList shows;
+        for (int i = 0; i < 6; ++i)
+            shows << QVariantMap{ { "ratingKey", QStringLiteral("show%1").arg(i) }, { "type", "show" } };
+        before = drawn();
+        backend.expand_queue(shows);
+        QCOMPARE(drawn() - before, 4);
+        backend.cancel_stream();
+        for (qsizetype i = before; i < before + 4; ++i)
+            network->replies.at(i)->complete(plexContainer({ { "Metadata", plexFilms({ "1" }) } }));
+        QCOMPARE(drawn() - before, 4);
+        QCOMPARE(queue.count(), 0);
     }
 
     // A collection of two seasons whose second's episodes can't be had (a
@@ -2148,21 +2165,18 @@ private slots:
         QCOMPARE(items.count(), 4);
         QCOMPARE(titles(items, 3), QStringList({ "101", "102", "201" }));
 
-        // The show's card, on deck: its first season, the one in progress,
-        // can't be had, so no episode of the second is played in its place.
+        // The show's card, on deck: its episodes, every season's in one
+        // request, can't be had, so none is played.
         QSignalSpy cardItem(&backend, &PlexBackend::cardItemReady);
         QSignalSpy cardRows(&backend, &PlexBackend::cardQueueReady);
         QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
         backend.resolve_card(QStringLiteral("plex://show/x"), QString());
         network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
             QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
-        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/show/children")));
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/show/allLeaves")));
         asked = network->replies.size();
-        network->last()->complete(seasons);
-        QCOMPARE(network->replies.size(), asked + 2);
-        network->replies.at(asked)->fail(500);
-        network->replies.at(asked + 1)->complete(plexContainer({ { "Metadata", plexFilms({ "201" }) } }));
-        QCOMPARE(network->replies.size(), asked + 2);
+        network->last()->fail(500);
+        QCOMPARE(network->replies.size(), asked);
         QCOMPARE(cardItem.count(), 0);
         QCOMPARE(cardErrors.count(), 1);
 
