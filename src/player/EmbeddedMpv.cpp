@@ -374,6 +374,21 @@ public:
         m_render = nullptr;
     }
 
+    // A session ended (EmbeddedMpv::retire()): detached, and its last
+    // picture no longer the one shown. Here, after any picture drawn before
+    // it, not on the GUI thread: a render() queued as the session ended
+    // would publish its picture again, the next session showing it over its
+    // loading screen until its own first one.
+    void endSession() {
+        detach();
+        {
+            QMutexLocker lock(&m_owner->m_frameLock);
+            m_owner->m_gpuPublished = GpuFrame();
+            m_owner->m_gpuPublishedIndex = -1;
+        }
+        emit m_owner->frameReady();
+    }
+
     void cleanup() {
         detach();
         if (m_gl) {
@@ -862,7 +877,7 @@ void EmbeddedMpv::retire() {
         auto detached = std::make_shared<std::atomic<bool>>(false);
         m_gpuDetached = detached;
         QMetaObject::invokeMethod(renderer, [renderer, renderDown, detached] {
-            renderer->detach();
+            renderer->endSession();
             detached->store(true);
             renderDown->release();
         }, Qt::QueuedConnection);
