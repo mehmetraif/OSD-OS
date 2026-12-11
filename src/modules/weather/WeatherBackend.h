@@ -5,6 +5,8 @@
 #include <QVariantList>
 #include <QJsonObject>
 #include <QStringList>
+#include <QHash>
+#include <QSet>
 #include <functional>
 
 class AppCore;
@@ -136,8 +138,11 @@ private:
     // steps, so they are parameterised rather than duplicated: resolve nearby
     // stations for a point, then walk them until one answers with something
     // current.
+    // done's settled: false for an answer that may be different another time
+    // (no network, a timeout, the NWS's server failing), which is asked again
+    // at the next refresh; true for coverage or none (a 404 outside the US).
     void resolveStationsFor(double lat, double lon,
-                            const std::function<void(const QStringList &)> &done);
+                            const std::function<void(const QStringList &, bool settled)> &done);
     void fetchObservationChain(const QStringList &stations, int index,
                                const std::function<void(const QVariantMap &,
                                                         const QDateTime &,
@@ -148,6 +153,7 @@ private:
     void applyObservation();
 
     void resolveOtherStations();
+    void resolveOtherStation(int i);
     void fetchOtherObservations();
     void applyOtherObservations();
     void buildForecast(const QJsonObject &daily);
@@ -205,6 +211,8 @@ private:
     // Sparse on purpose: an international extra simply has no entry, and the
     // model's value for that row stands.
     QHash<int, QStringList> m_otherStations;
+    // Extras whose stations couldn't be looked up for now: asked again.
+    QSet<int>               m_otherStationsUnsettled;
     QHash<int, QVariantMap> m_otherObs;
     QHash<int, QDateTime>   m_otherObsTime;
     // Row → m_otherPoints index. The table skips extras the API returned

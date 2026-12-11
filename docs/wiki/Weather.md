@@ -86,7 +86,7 @@ While the module is open, the screen saver stays away. Once it is left the scree
 ## Where the numbers come from
 
 - **Open-Meteo**, for every place, fetched again every 10 minutes while the module is open.
-- **The National Weather Service**, for US places: the latest observation from a station within 25 km, if under 75 minutes old, replaces Open-Meteo's current values.
+- **The National Weather Service**, for US places: the latest observation from a station within 25 km, if under 75 minutes old, replaces Open-Meteo's current values; a station that reports neither weather nor sky leaves Open-Meteo's condition. A lookup the service couldn't answer (no network yet, its server failing) is tried again at the next refresh.
 - **The moon's phases** are worked out on the player.
 
 ## Units and the clock
