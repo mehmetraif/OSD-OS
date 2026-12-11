@@ -179,7 +179,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/modules/youtube/YouTubeBackend.cpp
         ../src/modules/web_player/WebPlayerBackend.cpp
         ../src/modules/web_player/TmdbCatalog.cpp)
-    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Network)
+    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Concurrent Qt6::Network)
 
     # One video handed over to the next (MpvController), against a stand-in
     # for mpv. Linux only: the stand-in is a shell script that looks in /proc.

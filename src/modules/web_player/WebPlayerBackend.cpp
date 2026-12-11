@@ -4,8 +4,10 @@
 #include "../../util/DisplayHandoff.h"
 #include "../../system/SystemLocale.h"
 #include "../../util/LegacyNames.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QLocale>
 #include <QTimeZone>
 #include <QProcess>
@@ -13,6 +15,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QDebug>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 
@@ -253,9 +256,34 @@ void WebPlayerBackend::signOut() {
                  qPrintable(m_service));
         return;
     }
-    if (QDir(browserProfile()).removeRecursively())
-        qInfo("[WebPlayer] Signed out of %s: browser profile removed", qPrintable(m_service));
-    emit authStateChanged();
+    const QString profile = browserProfile();
+    // Moved aside at once and removed off the app's thread: the profile is
+    // the browser's whole cache too, hundreds of megabytes on a card, and
+    // the menus would wait for every file of it. One left aside by a sign
+    // out cut short goes with it.
+    const QString aside = profile + QStringLiteral(".removed-")
+                          + QString::number(QDateTime::currentMSecsSinceEpoch());
+    const bool moved = QFileInfo(profile).isDir() && QDir().rename(profile, aside);
+    auto *watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, watcher, moved]() {
+        watcher->deleteLater();
+        if (watcher->result())
+            qInfo("[WebPlayer] Signed out of %s: browser profile removed", qPrintable(m_service));
+        if (!moved)
+            emit authStateChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([doomed = moved ? aside : profile, profile]() {
+        bool removed = QDir(doomed).removeRecursively();
+        const QFileInfo info(profile);
+        const QStringList left = info.dir().entryList({ info.fileName() + QStringLiteral(".removed-*") },
+                                                     QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QString &name : left)
+            removed = QDir(info.dir().filePath(name)).removeRecursively() && removed;
+        return removed;
+    }));
+    // Signed out as soon as the profile is out of the browser's way.
+    if (moved)
+        emit authStateChanged();
 }
 
 QString WebPlayerBackend::get_auth_state() const {

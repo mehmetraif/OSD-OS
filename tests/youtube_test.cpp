@@ -107,7 +107,8 @@ private slots:
     }
 
     // SIGN IN's state: signed in while SIGN IN's browser keeps its profile,
-    // signed out once Sign Out has deleted it, which says so.
+    // signed out once Sign Out has moved it aside, which says so, and the
+    // profile, and one left aside before, then removed.
     void signedInWhileTheProfileIsKept() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -115,9 +116,13 @@ private slots:
         QSignalSpy changed(&youtube, &YouTubeBackend::authStateChanged);
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
         QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser/Default")));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser.removed-1/Default")));
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("authed"));
         youtube.signOut();
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
+        QCOMPARE(changed.count(), 1);
+        QTRY_COMPARE(QDir(data.path() + QStringLiteral("/youtube")).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+                     QStringList());
         QCOMPARE(changed.count(), 1);
     }
 
