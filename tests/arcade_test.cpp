@@ -2153,6 +2153,17 @@ private slots:
         again.afterReadTakeSetupFavorites();
         QVERIFY(!QFileInfo::exists(setup));
         QCOMPARE(again.favoriteSets(), QStringList({ QStringLiteral("galaga") }));
+        // A TAD reComp mod, as its zip is named, from the file and from
+        // OSD/OS Setup; no path, and none of another set's.
+        QVERIFY(ArcadeBackend::isFavoriteName(QStringLiteral("cabal-hack-1.2")));
+        for (const char *bad : { "cabal-../x", "cabal-a b", "cabal-", "pacman-hack", "cabal-a:b", "cabal-a\\b" })
+            QVERIFY2(!ArcadeBackend::isFavoriteName(QString::fromLatin1(bad)), bad);
+        QCOMPARE(ArcadeBackend::setsOfFavoritesText(QStringLiteral("Cabal-Hack-1.2   # Cabal\ntoki-../../etc\n")),
+                 QStringList({ QStringLiteral("cabal-hack-1.2") }));
+        writeFile(setup, R"({"favorites": ["bloodbro-six-1.0", "toki-a/b"]})");
+        again.afterReadTakeSetupFavorites();
+        QVERIFY(!QFileInfo::exists(setup));
+        QCOMPARE(again.favoriteSets(), QStringList({ QStringLiteral("bloodbro-six-1.0"), QStringLiteral("galaga") }));
         // One that names only games there already has nothing to save.
         writeFile(lists, "{ not JSON");
         writeFile(setup, R"({"favorites": []})");

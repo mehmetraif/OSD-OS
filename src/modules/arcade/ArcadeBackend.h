@@ -395,9 +395,12 @@ public:
     QVariantMap addFavorites(const QStringList &sets);
     // The file's text of the sets, a title after each; and the sets a file
     // names (anything after a # left out, a line's set alone, MAME's names
-    // alone).
+    // and TAD reComp mods' alone: isFavoriteName()).
     QString favoritesText(const QStringList &sets) const;
     static QStringList setsOfFavoritesText(const QString &text);
+    // A name a favorites file or OSD/OS Setup may give: MAME's, or a TAD
+    // reComp mod's (libretro::tadModOf()) of [a-z0-9_.+-], no path.
+    static bool isFavoriteName(const QString &set);
     // RetroArch, the FinalBurn Neo core and its list of games are there.
     bool fbneoReady() const;
     // RetroArch and TAD reComp's core (libretro::tadCorePath()) are there.

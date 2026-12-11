@@ -145,7 +145,9 @@ bool parse(const QByteArray &data, Setup *setup, QString *why) {
             out.config[QLatin1String(part)] = value;
     }
     out.account = account(file.value(QLatin1String("retroachievements")).toObject());
-    static const QRegularExpression kSet(QStringLiteral("^[a-z0-9_]{1,64}$"));
+    // MAME's names, and a TAD reComp mod's (<set>-<mod>), which the Arcade
+    // tells apart (ArcadeBackend::isFavoriteName()).
+    static const QRegularExpression kSet(QStringLiteral("^[a-z0-9_]{1,64}(-[a-z0-9_.+-]{1,128})?$"));
     const QJsonArray favorites = file.value(QLatin1String("favorites")).toObject()
                                      .value(QLatin1String("com.osdos.arcade")).toArray();
     for (const QJsonValue &v : favorites) {

@@ -366,12 +366,13 @@ printf '{ "osdos_setup": 1, "retroachievements": { "user": "denplayer", "token":
 apply
 check "a token not like one: no account" "no" "$(there "$ra")"
 
-# The Arcade's favourites for the app, MAME's names alone, each once.
-printf '{ "osdos_setup": 1, "favorites": { "com.osdos.arcade": ["SF2", "1942", "sf2", "../x"], "com.osdos.plex": ["a"] } }\n' > "$BOOT/osdos-setup.json"
+# The Arcade's favourites for the app, MAME's names and TAD reComp mods'
+# alone, each once.
+printf '{ "osdos_setup": 1, "favorites": { "com.osdos.arcade": ["SF2", "1942", "sf2", "../x", "Cabal-Hack-1.2", "cabal-a/b"], "com.osdos.plex": ["a"] } }\n' > "$BOOT/osdos-setup.json"
 apply
 fav="$DATA/arcade/favorites-setup.json"
-check "the Arcade's favorites for the app" '["sf2", "1942"]' "$(json "$fav" favorites)"
-check "said" "1" "$(logged "Arcade favorites: 2, added as the games are read")"
+check "the Arcade's favorites for the app" '["sf2", "1942", "cabal-hack-1.2"]' "$(json "$fav" favorites)"
+check "said" "1" "$(logged "Arcade favorites: 3, added as the games are read")"
 rm -f "$fav"
 
 # A network's name of other letters, kept as its bytes; a semicolon escaped.

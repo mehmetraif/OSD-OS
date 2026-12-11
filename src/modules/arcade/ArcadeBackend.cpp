@@ -3577,13 +3577,22 @@ QString ArcadeBackend::favoritesText(const QStringList &sets) const {
     return text;
 }
 
+bool ArcadeBackend::isFavoriteName(const QString &set) {
+    // MAME's names, and a TAD reComp mod's as the games folder reads its zip
+    // ("<set>-<mod>-<version>", libretro::tadModOf()) in the letters OSD/OS
+    // Setup carries (SetupFile's, osdos-setup's and the site's alike): a
+    // file's name, never a path.
+    static const QRegularExpression kMod(QStringLiteral("^[a-z0-9_]{1,64}-[a-z0-9_.+-]{1,128}$"));
+    return mame::isShortName(set) || (!libretro::tadModOf(set).isEmpty() && kMod.match(set).hasMatch());
+}
+
 QStringList ArcadeBackend::setsOfFavoritesText(const QString &text) {
     QStringList sets;
     const QStringList lines = text.split(QLatin1Char('\n'));
     for (const QString &line : lines) {
         // A set alone before any #: a line of words is none.
         const QString set = line.section(QLatin1Char('#'), 0, 0).trimmed().toLower();
-        if (mame::isShortName(set) && !sets.contains(set))
+        if (isFavoriteName(set) && !sets.contains(set))
             sets << set;
     }
     return sets;
@@ -3681,7 +3690,7 @@ void ArcadeBackend::takeSetupFavorites() {
     QStringList sets;
     for (const QJsonValue &v : list) {
         const QString set = v.toString().toLower();
-        if (mame::isShortName(set))
+        if (isFavoriteName(set))
             sets << set;
     }
     const QVariantMap done = addFavorites(sets);
