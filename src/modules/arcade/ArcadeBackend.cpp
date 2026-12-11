@@ -6520,6 +6520,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("progress"), engine->installer->progress() },
              { QStringLiteral("message"), engine->message },
              { QStringLiteral("notice"), engine->notice && !engine->message.isEmpty() },
+             { QStringLiteral("removeFailed"), engine->removeFailed && !engine->message.isEmpty() },
              { QStringLiteral("removing"), engine->removing } };
 }
 
@@ -6553,6 +6554,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
     engine->message.clear();
+    engine->removeFailed = false;
     // One engine's download at a time: each needs room for its archive, its
     // files unpacked and the version before at once (some 1.5 GB for CPS-2
     // Recomp on a Pi), and two at once could fail where each alone passes.
@@ -6578,6 +6580,7 @@ void ArcadeBackend::removeRecomp(const QString &id) {
         return;
     engine->removing = true;
     engine->message.clear();
+    engine->removeFailed = false;
     emit recompChanged();
     // Hundreds of megabytes of files: off the app's thread.
     const QString folder = recompFolder(*engine);
@@ -6593,6 +6596,7 @@ void ArcadeBackend::removeRecomp(const QString &id) {
         } else {
             engine->message = QStringLiteral("%1 could not be removed whole").arg(folder);
             engine->notice = false;
+            engine->removeFailed = true;
             qWarning("[Arcade] %s", qPrintable(engine->message));
         }
         forgetPrograms();

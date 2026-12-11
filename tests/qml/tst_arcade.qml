@@ -1460,6 +1460,9 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.downloads, 1)
             tryVerify(function() { return findText(page, "40%") !== null }, 1000)
+            // Dimmed while it goes on, the help line saying so.
+            compare(page.offOf("download"), "Downloading")
+            verify(findText(page, "Downloading\n") !== null)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.downloads, 1)
             arcadeBackend.fbneoDownloading = false
@@ -1623,6 +1626,16 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Remove CPS-2 Recomp?") !== null }, 1000)
             page.confirmed("remove")
             compare(arcadeBackend.recompRemovals, 1)
+            // A removal that failed: said on Remove's line, not Download's.
+            arcadeBackend.recompMessage = "/data/arcade/cps2recomp could not be removed whole"
+            arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { removeFailed: true })
+            tryCompare(page, "removeFailed", true)
+            compare(page.valueOf("remove"), "Failed")
+            compare(page.valueOf("download"), "")
+            compare(page.descriptionOf("remove"), arcadeBackend.recompMessage)
+            verify(page.descriptionOf("download").indexOf("could not be removed") < 0)
+            arcadeBackend.recompMessage = ""
+            arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { removeFailed: false })
             compare(root.backs, 0)
             keyClick(Qt.Key_Escape)
             keyClick(Qt.Key_Escape)
@@ -1765,6 +1778,8 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.mameDownloads, 1)
             tryVerify(function() { return findText(page, "20%") !== null }, 1000)
+            compare(page.offOf("download"), "Downloading")
+            verify(findText(page, "Downloading\n") !== null)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.mameDownloads, 1)
             arcadeBackend.mameDownloading = false

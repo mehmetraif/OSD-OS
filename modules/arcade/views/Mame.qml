@@ -75,6 +75,11 @@ KeyedPage {
         function onScanningChanged() { mameRoot.revision++ }
     }
 
+    // Its download under way: the line dimmed, its help line saying so,
+    // select doing nothing on it, as it did while the line looked usable.
+    function offOf(key) {
+        return key === "download" && downloading ? "Downloading" : ""
+    }
     function selectWord(key) {
         return key === "download" && !downloading ? "DOWNLOAD" : ""
     }

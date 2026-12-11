@@ -1694,10 +1694,12 @@ private:
         // and how many of its raises failed this run.
         bool raising = false;
         int raiseFailures = 0;
-        // Why its download or removal failed, or what the user should know
-        // of a download that is in place (notice).
+        // Why its download or removal failed (removeFailed: the removal),
+        // or what the user should know of a download that is in place
+        // (notice).
         QString message;
         bool notice = false;
+        bool removeFailed = false;
         mutable std::optional<recomp::Catalog> catalog;
         QHash<QString, recomp::Verdict> verdicts;
         bool verdictsLoaded = false;
