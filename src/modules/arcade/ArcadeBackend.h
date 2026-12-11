@@ -1489,12 +1489,14 @@ private:
     // Each recomp engine downloaded before whose version is older than the
     // one this OSD/OS pins (scripts/engines.env), as after an update that
     // raised its pin, downloaded again at that version (downloadRecomp(),
-    // one at a time, the user's folder carried over), once a run, as the
-    // backend starts or, beside a game, once it ends; with the Arcade
-    // module on (else once it is turned on). Never one not installed, nor
-    // the programs a package brings, which rise with the package.
+    // one at a time, the user's folder carried over), as the backend
+    // starts or, beside a game, once it ends; with the Arcade module on
+    // (else once it is turned on). A download that failed (a cold boot's,
+    // before the network is up) is tried again at the next chance, the
+    // Arcade screen opened (refresh()) among them, a few times a run, and
+    // said in the log only: nobody asked for it. Never one not installed,
+    // nor the programs a package brings, which rise with the package.
     void raiseRecomps();
-    bool m_recompsRaised = false;
     // program's answer to arguments given to take as it ends, however it
     // does (it couldn't start, or was stopped after a while: timedOut), then
     // roomsChanged(); the process, till then.
@@ -1688,6 +1690,10 @@ private:
         // Its download asked for while another engine's was under way: it
         // starts as that one ends (startWaitingRecomp()).
         bool waiting = false;
+        // Its download is a raise (raiseRecomps()), under way or waiting,
+        // and how many of its raises failed this run.
+        bool raising = false;
+        int raiseFailures = 0;
         // Why its download or removal failed, or what the user should know
         // of a download that is in place (notice).
         QString message;

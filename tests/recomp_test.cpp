@@ -1509,10 +1509,10 @@ private slots:
 
     // An OSD/OS update that raised an engine's pin: the engine downloaded
     // before, of an older version, downloaded again at the version pinned
-    // as the backend starts, the user's folder and portable.txt kept, once
-    // a run; one of the version pinned or newer left as it is, as is one
-    // with the Arcade module off, and nothing downloaded for one not
-    // installed.
+    // as the backend starts, the user's folder and portable.txt kept; one
+    // of the version pinned or newer left as it is, as is one with the
+    // Arcade module off, and nothing downloaded for one not installed. A
+    // download that failed is tried again, saying nothing.
     void raiseWithUpdate() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -1595,6 +1595,31 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
         QVERIFY(!QFileInfo::exists(marker));
         QCOMPARE(message(arcade), QString());
+
+        // The download failing as the backend starts (a cold boot's, the
+        // network not up yet): the engine's row says nothing of it, and
+        // the Arcade screen opened (refresh()) tries again.
+        installed("2.1.0");
+        {
+            AppCore core(data.path(), data.path());
+            core.save_setting(module, QStringLiteral("enabled"), true);
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QStringLiteral("/release/not-there.tar.gz")),
+                                    sha256(m_served.value(path)));
+            QTest::qWait(300);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QCOMPARE(message(arcade), QString());
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+            QVERIFY(QFileInfo::exists(marker));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+            arcade.refresh();
+            QTRY_COMPARE_WITH_TIMEOUT(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(),
+                                      QString::fromLatin1(pinned), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QVERIFY(!QFileInfo::exists(marker));
+            QCOMPARE(message(arcade), QString());
+        }
     }
 
     // One engine's download at a time: another asked for meanwhile waits,

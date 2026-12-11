@@ -566,8 +566,19 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                     [this, id = project.id](bool ok, const QString &message) {
                 RecompEngine *engine = recompOf(id);
                 forgetPrograms();
-                engine->message = message;
-                engine->notice = ok;
+                // A raise that failed, which nobody asked for: the log says
+                // why, not the engine's row (nor an error on its games), and
+                // it is tried again at the next chance (raiseRecomps()).
+                if (std::exchange(engine->raising, false) && !ok) {
+                    ++engine->raiseFailures;
+                    qWarning("[Arcade] %s not raised to %s: %s", qPrintable(engine->project.name),
+                             qPrintable(engine->project.version), qPrintable(message));
+                    engine->message.clear();
+                    engine->notice = false;
+                } else {
+                    engine->message = message;
+                    engine->notice = ok;
+                }
                 // In use at once: the games read again, their sets checked
                 // for it.
                 if (ok) {
@@ -1351,6 +1362,8 @@ void ArcadeBackend::refresh() {
     // network's, for LAN Games.
     refreshRooms();
     refreshLanRooms();
+    // An engine whose raise failed (no network yet), tried again.
+    raiseRecomps();
     // Read before, and nothing known to have changed since: the list stays
     // as it is, on the screen at once, while a look at the folders' names
     // says whether it has to be read again (lookAtNames()). With a full set
@@ -5689,24 +5702,35 @@ void ArcadeBackend::raiseOwnDownloads() {
     }
 }
 
+// How many times a run an engine's raise may fail before it is left till the
+// next run.
+static constexpr int kRecompRaiseTries = 3;
+
 void ArcadeBackend::raiseRecomps() {
     // An update raised the versions this OSD/OS plays with; what it
     // downloaded before rises with them. Not beside a game, which may be
-    // playing in one, or about to (running()): once it has ended.
-    if (m_recompsRaised || running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
+    // playing in one, or about to (running()): once it has ended. An engine
+    // risen is of the version pinned, and asked no more; one whose download
+    // failed, or couldn't start (a game of its own playing), at the next
+    // chance: the image starts the network only once the app is up, so a
+    // cold boot's first try fails.
+    if (running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
         return;
-    m_recompsRaised = true;
     for (const auto &engine : m_recomps) {
         const recomp::Project &project = engine->project;
-        if (!recompInstalled(project.id) || programs().recompPackaged.contains(project.id)
-            || !recompDownloadable(*engine))
+        if (engine->raising || engine->raiseFailures >= kRecompRaiseTries || engine->installer->running()
+            || engine->waiting || engine->removing || !recompInstalled(project.id)
+            || programs().recompPackaged.contains(project.id) || !recompDownloadable(*engine))
             continue;
         const QString have = recomp::installedVersion(project, recompFolder(*engine), recompSystem());
         if (!recomp::olderVersion(have, project.version))
             continue;
         qInfo("[Arcade] %s %s downloaded before: %s in its place, as this OSD/OS plays with",
               qPrintable(project.name), qPrintable(have), qPrintable(project.version));
+        engine->raising = true;
         downloadRecomp(project.id);
+        if (!engine->installer->running() && !engine->waiting)
+            engine->raising = false;
     }
 }
 
@@ -6514,6 +6538,9 @@ void ArcadeBackend::startWaitingRecomp() {
         downloadRecomp(engine->project.id);
         if (engine->installer->running())
             return;
+        // Not started (a game of its own playing): a raise is tried again
+        // at the next chance.
+        engine->raising = false;
     }
     emit recompChanged();
 }
