@@ -2259,11 +2259,14 @@ void PlexBackend::load_on_deck_for(const QString &ratingKey) {
             }
             emit inProgressEpisodeLoaded(QVariantMap{}); return;
         }
+        // The show's On Deck is the episode to watch next, whether started or
+        // not: the server's own pick, which passes over Specials. Only an
+        // empty one leaves the choice to the page.
         QJsonArray metadata = QJsonDocument::fromJson(reply->readAll())
                               .object()["MediaContainer"].toObject()["Metadata"].toArray();
         for (const auto &mv : metadata) {
             QJsonObject m = mv.toObject();
-            if (m["viewOffset"].toInt() > 0) {
+            if (!m["ratingKey"].toString().isEmpty()) {
                 emit inProgressEpisodeLoaded(formatItem(m));
                 return;
             }

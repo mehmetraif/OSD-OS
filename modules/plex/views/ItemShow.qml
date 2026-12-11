@@ -73,31 +73,53 @@ FocusScope {
         }
 
         function onErrorOccurred(msg) {
+            // Told only of what this page waits for: the seasons, or the
+            // episode PLAY looks for.
+            var waited = showRoot.isLoading || showRoot.findingEpisode
+            var title = showRoot.findingEpisode ? "Can't play" : "Can't load the show"
             showRoot.isLoading = false
             showRoot.playOnLoad = false
             showRoot.waitingForOnDeck = false
             console.log("[ShowItem] Error: " + msg)
+            if (waited)
+                playFailed.tell(title, msg)
         }
     }
 
+    // With nothing on deck: the first season with an episode not watched,
+    // the numbered seasons before Specials (season 0, which the server
+    // lists first); with all watched, the first numbered season.
     function startPlayFallback() {
-        if (seasons.length === 0) return
-        var targetSeason = null
-        for (var i = 0; i < seasons.length; i++) {
-            if (seasons[i].viewedLeafCount < seasons[i].leafCount) {
-                targetSeason = seasons[i]; break
-            }
+        if (seasons.length === 0) {
+            playFailed.tell("Can't play", "This show has no episodes")
+            return
         }
-        if (!targetSeason) targetSeason = seasons[0]
+        var unwatched = function(s) { return s.viewedLeafCount < s.leafCount }
+        var numbered = function(s) { return (s.index || 0) > 0 }
+        var pick = function(test) {
+            for (var i = 0; i < seasons.length; i++) {
+                if (test(seasons[i]))
+                    return seasons[i]
+            }
+            return null
+        }
+        var targetSeason = pick(function(s) { return numbered(s) && unwatched(s) })
+                           || pick(unwatched) || pick(numbered) || seasons[0]
         showRoot.playOnLoad = true
         plexBackend.load_children(targetSeason.ratingKey)
     }
 
     function playBestEpisodeFromList(epList) {
         var target = Episodes.best(epList, function(ep) { return ep.viewCount > 0 })
-        if (!target) return
+        if (!target) {
+            playFailed.tell("Can't play", "This season has no episodes")
+            return
+        }
         showRoot.navigateTo("Item.qml", { item: target, libraryName: libraryName }, {})
     }
+
+    // The episode to play is being looked for (PLAY's Play Next Episode).
+    readonly property bool findingEpisode: waitingForOnDeck || playOnLoad
 
     Component.onCompleted: {
         isLoading = true
@@ -175,7 +197,7 @@ FocusScope {
     }
     Keys.onReturnPressed: {
         if (focusRow === 0) {
-            if (seasons.length === 0) return
+            if (seasons.length === 0 || findingEpisode) return
             playChoice.open()
         } else if (focusRow === 4) {
             cardWriter.open()
@@ -252,7 +274,9 @@ FocusScope {
 
                     Text {
                         anchors.centerIn: parent
-                        text: showRoot.resumeAvailable ? "RSUM \u25BA" : "PLAY \u25BA"
+                        // While PLAY looks for the episode.
+                        text: showRoot.findingEpisode ? "WAIT\u2026"
+                              : showRoot.resumeAvailable ? "RSUM \u25BA" : "PLAY \u25BA"
                         color: focusRow === 0 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
                         font.pixelSize: root.sh * 0.05 //24
@@ -406,7 +430,8 @@ FocusScope {
     // Footer
     HintBar {
         id: footer
-        text: root.hintLine(["back:BACK", "navigate:NAVIGATE", "select:SELECT"])
+        text: root.hintLine(["back:BACK", "navigate:NAVIGATE",
+                             showRoot.findingEpisode ? "" : "select:SELECT"])
     }
     // PLAY prompt. Shuffle plays as a jukebox — endless random episodes drawn
     // from this show, reporting no timeline — so it must be a deliberate choice,
@@ -434,6 +459,23 @@ FocusScope {
                 plexBackend.load_on_deck_for(item.ratingKey)
             }
         }
+    }
+
+    // What stood in the way of the page or of PLAY: the server's error, or
+    // no episode to play.
+    ChoiceOverlay {
+        id: playFailed
+        objectName: "playFailed"
+        anchors.fill: parent
+        z: 100
+        promptKind: "notice"
+        choices: [{ label: "OK", action: "ok" }]
+        function tell(title, why) {
+            promptText = title
+            subtitleText = why
+            open()
+        }
+        onClosed: showRoot.forceActiveFocus()
     }
 
     NfcCardWriter {

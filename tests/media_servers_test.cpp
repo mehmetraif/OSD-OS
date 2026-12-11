@@ -2250,6 +2250,12 @@ private slots:
         b->complete(inProgress("b1"));
         QCOMPARE(onDeck.count(), 1);
         QCOMPARE(onDeck.first().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("b1"));
+        // The episode on deck not started yet is the one to play next too.
+        backend.load_on_deck_for(QStringLiteral("showC"));
+        network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "c2" }, { "type", "episode" } } } } }));
+        QCOMPARE(onDeck.count(), 2);
+        QCOMPARE(onDeck.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("c2"));
     }
 
     // The audio and subtitle languages chosen last are the user's who chose

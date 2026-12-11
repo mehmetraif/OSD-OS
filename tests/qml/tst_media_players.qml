@@ -298,6 +298,13 @@ StandInRoot {
         function load_item_detail(ratingKey) {}
         function load_extras(ratingKey) {}
         function load_show_year(ratingKey) {}
+        // A show's page: its seasons, and what PLAY looks for.
+        signal childrenLoaded(var items)
+        signal inProgressEpisodeLoaded(var episode)
+        property var childrenAsks: []
+        function load_children(ratingKey) { childrenAsks = childrenAsks.concat([ratingKey]) }
+        property int onDeckAsks: 0
+        function load_on_deck_for(ratingKey) { onDeckAsks++ }
         function reset_device_check() {}
         function get_auth_state() { return authState }
         function pending_pin_user() { return "" }
@@ -3757,6 +3764,56 @@ StandInRoot {
             verify(cursorInView(menu))
             // And the list not left scrolled past its new end.
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
+        }
+
+        // Plex's show page: PLAY's Play Next Episode asks for the show's On
+        // Deck, the button reading WAIT… and select left off the hints
+        // meanwhile. With nothing on deck, the first season with episodes
+        // not watched, the numbered ones before Specials. A failure says
+        // so, as the server put it.
+        function test_plexShowPlayNextEpisode() {
+            plexBackend.childrenAsks = []
+            plexBackend.onDeckAsks = 0
+            var page = open("plex", "ItemShow.qml", { item: { ratingKey: "show", title: "Show" } })
+            compare(plexBackend.childrenAsks, ["show"])
+            plexBackend.childrenLoaded([
+                { ratingKey: "s0", title: "Specials", index: 0, leafCount: 3, viewedLeafCount: 0 },
+                { ratingKey: "s1", title: "Season 1", index: 1, leafCount: 10, viewedLeafCount: 10 },
+                { ratingKey: "s2", title: "Season 2", index: 2, leafCount: 10, viewedLeafCount: 2 }])
+            verify(!page.isLoading)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.onDeckAsks, 1)
+            verify(page.findingEpisode)
+            var hints = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].objectName === "" && page.children[i].text !== undefined
+                        && String(page.children[i].text).indexOf(":BACK") >= 0)
+                    hints = page.children[i]
+            }
+            verify(hints !== null)
+            verify(String(hints.text).indexOf("SELECT") < 0)
+            plexBackend.inProgressEpisodeLoaded({})
+            compare(plexBackend.childrenAsks, ["show", "s2"])
+            verify(page.findingEpisode)
+            var failed = findChild(page, "playFailed")
+            plexBackend.errorOccurred("LOAD CHILDREN FAILED: no answer")
+            verify(!page.findingEpisode)
+            verify(failed.visible)
+            compare(failed.promptText, "Can't play")
+            compare(failed.subtitleText, "LOAD CHILDREN FAILED: no answer")
+            keyClick(Qt.Key_Return)
+            verify(!failed.visible)
+            verify(String(hints.text).indexOf("SELECT") >= 0)
+
+            // Every numbered season watched: Specials, which are not.
+            plexBackend.childrenLoaded([
+                { ratingKey: "s0", title: "Specials", index: 0, leafCount: 3, viewedLeafCount: 0 },
+                { ratingKey: "s1", title: "Season 1", index: 1, leafCount: 10, viewedLeafCount: 10 }])
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
+            plexBackend.inProgressEpisodeLoaded({})
+            compare(plexBackend.childrenAsks[plexBackend.childrenAsks.length - 1], "s0")
         }
 
         // Add Videos: what became of a video selected shows on its help

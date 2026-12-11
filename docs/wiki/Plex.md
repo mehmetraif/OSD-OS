@@ -104,7 +104,7 @@ A show's page has **PLAY ►** (**RSUM ►** with a resume point), **VIEW EXTRAS
 
 | Choice | What it does |
 |---|---|
-| **Play Next Episode** (**Resume Next Episode** when one is part-watched) | Opens the page of the part-watched episode; failing that, the first unwatched one; failing that, the first. On a season, within that season |
+| **Play Next Episode** (**Resume Next Episode** when one is part-watched) | Opens the page of the show's episode on deck, as the server picks it (part-watched, else the next one); failing that, the first unwatched one, Specials last; failing that, the first. On a season, within that season. **PLAY** reads **WAIT…** while the episode is looked for, and a failure says why |
 | **Shuffle Episodes** | Plays random episodes from the show or season, each from its beginning |
 
 **Shuffle Episodes** reports nothing to Plex: watched marks and Continue Watching stay as they were. It goes on to another episode only while **Autoplay Next Episode** is on.
