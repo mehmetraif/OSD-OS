@@ -54,6 +54,8 @@ FocusScope {
             var loaded = scriptsBackend.getScripts()
             scriptList.model = loaded
             scriptList.currentIndex = Math.min(keep, loaded.length - 1)
+        } else {
+            favoriteFailed.open()
         }
     }
 
@@ -63,8 +65,9 @@ FocusScope {
             event.accepted = true
         } else if (event.key === Qt.Key_Right) {
             // Right, not Space: a USB remote reliably has a d-pad but often no
-            // space key.
-            toggleFavorite()
+            // space key. Held, it changes it once, not ten times a second.
+            if (!event.isAutoRepeat)
+                toggleFavorite()
             event.accepted = true
         }
     }
@@ -288,6 +291,20 @@ FocusScope {
             }
         }
         onCanceled: confirmOverlay.dismiss()
+    }
+
+    // ► that couldn't be saved (the scripts folder can't be written to):
+    // said, rather than nothing happening.
+    ChoiceOverlay {
+        id: favoriteFailed
+        objectName: "favoriteFailed"
+        anchors.fill: parent
+        z: 100
+        promptKind: "notice"
+        promptText: "Not saved"
+        subtitleText: "The scripts folder can't be written to"
+        choices: [{ label: "OK", action: "ok" }]
+        onClosed: scriptList.forceActiveFocus()
     }
 
     // Footer: with no script, back alone. ► puts the script on the main

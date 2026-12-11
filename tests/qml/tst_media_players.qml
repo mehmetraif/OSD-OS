@@ -405,7 +405,9 @@ StandInRoot {
             return none ? [] : [{ basename: "backup.sh", name: "Backup", mode: "console", confirm: true, favorite: false },
                     { basename: "hello.sh", name: "Hello", mode: "console", confirm: false, favorite: false }]
         }
-        function setFavorite(basename, favorite) { return false }
+        // ► asked for, and saved or not (a folder that can't be written).
+        property int favoriteAsks: 0
+        function setFavorite(basename, favorite) { favoriteAsks++; return false }
         function scriptsFolder() { return "/home/pi/Scripts" }
     }
 
@@ -3323,6 +3325,22 @@ StandInRoot {
             compare(findChild(items, "emptyFolder").text, "/home/pi/Scripts")
             verify(findChild(items, "emptyFolder").visible)
             root.hints = root.keyboardHints
+        }
+
+        // ► that couldn't be saved says so; OK gives the list the keys back.
+        function test_scriptsFavoriteNotSaved() {
+            var items = open("scripts", "Items.qml", {})
+            var asks = scriptsBackend.favoriteAsks
+            var notice = findChild(items, "favoriteFailed")
+            verify(!notice.visible)
+            keyClick(Qt.Key_Right)
+            compare(scriptsBackend.favoriteAsks, asks + 1)
+            verify(notice.visible)
+            compare(notice.promptKind, "notice")
+            keyClick(Qt.Key_Return)
+            verify(!notice.visible)
+            keyClick(Qt.Key_Down)
+            compare(items.currentScript.name, "Hello")
         }
 
         // The Scripts module's Run script? asks as the players do: Cancel
