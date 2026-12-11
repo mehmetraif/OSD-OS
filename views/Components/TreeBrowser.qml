@@ -872,9 +872,10 @@ FocusScope {
                     height: row.height
                 }
 
-                // The name, cut short with "…" when it is too long for its
-                // column; the cursor row's whole, and scrolled through
-                // instead. A column's width settles only after its rows are
+                // The name, cut short with "…" in its middle when it is too
+                // long for its column, so names that differ at their end (a
+                // year, an episode's number) still tell apart; the cursor
+                // row's whole, and scrolled through instead. A column's width settles only after its rows are
                 // made (placeColumns()): ScrolledText starts the scroll once
                 // it has, to the settled distance.
                 ScrolledText {
@@ -883,6 +884,7 @@ FocusScope {
                     height: row.height
                     clip: row.cursor
                     on: row.cursor
+                    elideMode: Text.ElideMiddle
                     text: row.label
                     color: row.cursor ? cursorBox.ink : root.primaryColor
                     font.pixelSize: tree.fontSize

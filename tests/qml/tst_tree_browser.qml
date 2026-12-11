@@ -363,6 +363,21 @@ StandInRoot {
             compare(browser.columnW[0], third)
         }
 
+        // Names too long for a folder's column are cut in their middle, so
+        // two that differ only at their end still tell apart.
+        function test_longNamesCutInTheirMiddle() {
+            root.entries["/"] = [root.file("home video from the summer of 1990", "/1990"),
+                                 root.file("home video from the summer of 1991", "/1991"),
+                                 root.folder("films", "/films")]
+            browser.refresh("/")
+            browser.relayout()
+            browser.move(2)
+            var cut = textIn(browser, "home video from the summer of 1991")
+            verify(cut !== null)
+            verify(cut.textItem.truncated, "too long for the column")
+            compare(cut.textItem.elide, Text.ElideMiddle)
+        }
+
         function test_longNameScrollsAsFarAsItOverflows() {
             var first = "a film whose name runs past its end"
             var second = "a film whose name runs on past its end"

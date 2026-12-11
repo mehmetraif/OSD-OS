@@ -39,6 +39,9 @@ Item {
     // Cut short with "…" while it isn't `on`; false, it is cut at its room's
     // edge instead (a list's rows).
     property bool elides: true
+    // Where the "…" goes: at the end, or in the middle for names that tell
+    // apart at their end (a tree's files: HOME VIDEO 1990, HOME VIDEO 1991).
+    property int elideMode: Text.ElideRight
     readonly property alias textItem: letters
     // Not while it is hidden (a list under a keyboard or a page), or under a
     // ground laid over its view (a dialog's, Main.qml's underCover()): a
@@ -73,7 +76,7 @@ Item {
         id: letters
         anchors.verticalCenter: parent.verticalCenter
         width: scrolled.on || !scrolled.elides ? implicitWidth : Math.min(implicitWidth, scrolled.width)
-        elide: scrolled.elides ? Text.ElideRight : Text.ElideNone
+        elide: scrolled.elides ? scrolled.elideMode : Text.ElideNone
         // As it is: a name such as "<B>" (a file's, a server's) isn't markup.
         textFormat: Text.PlainText
         font.family: root.globalFont
