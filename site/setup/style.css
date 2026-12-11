@@ -198,7 +198,13 @@ main {
     z-index: 30;
     transform: translateX(-50%);
     display: flex;
+    /* As wide as its buttons, up to the page's sides; should they not fit
+       in one row after all (a wider face than the deck's), the last go to a
+       second, within the bar. */
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
+    width: max-content;
     max-width: calc(100% - 2 * var(--side));
     padding: 10px;
     background: rgba(0, 6, 110, 0.8);
@@ -293,6 +299,16 @@ details[open] > summary::before { content: "▼"; }
     color: var(--surface);
 }
 .row:focus-within .dots { border-color: var(--surface); }
+/* A line's own buttons (SHOW / HIDE, ↺) inverted with it: in the page's ink
+   on its white, not white on white. */
+.row:focus-within button.secondary {
+    color: var(--surface);
+    border-color: var(--surface);
+}
+.row:focus-within button.secondary:hover {
+    color: var(--primary);
+    background: var(--surface);
+}
 .row.changed > label::before, .row.changed > .label::before {
     content: "• ";
     color: var(--accent);
@@ -423,13 +439,16 @@ footer {
 }
 
 /* The bar of actions in the page, under the opening, where it would cover
-   too much of a narrow screen. */
-@media (max-width: 900px) {
+   too much of a narrow screen, or not fit across it in one row (its buttons
+   take about 1000 pixels): over the page's foot, a second row would run
+   under what the bar last said (.status). */
+@media (max-width: 1080px) {
     main { padding-bottom: 64px; }
     .toolbar {
         position: static;
         transform: none;
-        flex-wrap: wrap;
+        width: auto;
+        justify-content: flex-start;
         max-width: none;
         margin: 0 0 16px;
     }

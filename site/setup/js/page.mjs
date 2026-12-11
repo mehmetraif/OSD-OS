@@ -78,6 +78,7 @@ function line(label, control, { help = "", changed = false, onReset = null, id =
         el("span", { class: "dots", "aria-hidden": "true" }),
         control,
         onReset ? el("button", { type: "button", class: "reset secondary", title: "Leave it as the card has it",
+                                 id: changed && id ? `${id}-reset` : null, "data-focus-after": id || null,
                                  "aria-label": `${label}: leave it as the card has it`, onclick: onReset }, "↺")
                 : el("span", { class: "reset", "aria-hidden": "true" }));
     const wrap = el("div", { class: "line" }, row);
@@ -121,7 +122,7 @@ function secret(value, oninput, { id, placeholder = "", autocomplete = "off" } =
     const shown = shownSecrets.has(id);
     const input = el("input", { type: shown ? "text" : "password", id, value, placeholder, autocomplete,
                                 spellcheck: "false", oninput: e => oninput(e.target.value) });
-    const button = el("button", { type: "button", class: "secondary", "aria-pressed": String(shown),
+    const button = el("button", { type: "button", class: "secondary", id: `${id}-show`, "aria-pressed": String(shown),
                                   "aria-controls": id, text: shown ? "Hide" : "Show" });
     button.addEventListener("click", () => {
         const show = input.type === "password";
@@ -160,7 +161,8 @@ function say(message, ok = false) {
 function chooser(name, label, choices, chosen, onchoose) {
     return el("div", { class: "kinds", role: "radiogroup", "aria-label": label },
         choices.map(([value, title, about]) => el("label", { class: "kind" + (chosen === value ? " chosen" : "") },
-            el("input", { type: "radio", name, value, checked: chosen === value, onchange: () => onchoose(value) }),
+            el("input", { type: "radio", name, value, id: idFor(name, value), checked: chosen === value,
+                          onchange: () => onchoose(value) }),
             el("span", { class: "kind-name", text: title }),
             el("span", { class: "kind-about", text: about }))));
 }
@@ -434,7 +436,8 @@ function settingLine(scope, row) {
         const current = core.isPlainObject(value) ? value : {};
         control = el("span", { class: "multi", id },
             row.options.map(([label, v]) => el("label", { class: "pick" },
-                checkbox(current[v] !== false, checked => setValue(scope, row.key, { ...current, [v]: checked })),
+                checkbox(current[v] !== false, checked => setValue(scope, row.key, { ...current, [v]: checked }),
+                         { id: `${id}-${String(v).replace(/[^A-Za-z0-9_-]/g, "_")}` }),
                 " " + label)));
         break;
     }
@@ -610,16 +613,23 @@ function osdos() {
 function render() {
     const form = document.getElementById("form");
     const scroll = window.scrollY;
-    const focused = document.activeElement && document.activeElement.id;
+    // Every control has an id, the same each time, so that focus finds its
+    // line again (a radio moved to with the arrow keys, which redraws the
+    // form, included); a ↺ goes with what it took out of the file, and focus
+    // then goes to its line's control (data-focus-after).
+    const active = document.activeElement;
+    const focused = active && active.id;
+    const after = active && active.dataset ? active.dataset.focusAfter : "";
     form.replaceChildren(...[views(), device(), raspberryPi(), displayOutput(), network(), system(), osdos()].filter(Boolean));
     preview.update(previewSettings());
     refreshWifiHelp();
     window.scrollTo(0, scroll);
-    if (focused) {
-        const again = document.getElementById(focused);
-        if (again)
-            again.focus({ preventScroll: true });
-    }
+    const found = (focused && document.getElementById(focused)) || (after && document.getElementById(after));
+    // A line whose control is several (a list of boxes): the first of them.
+    const controls = "input, select, textarea, button";
+    const again = found && !found.matches(controls) ? found.querySelector(controls) : found;
+    if (again)
+        again.focus({ preventScroll: true });
 }
 
 // --- The file.
