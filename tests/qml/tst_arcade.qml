@@ -1830,7 +1830,10 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Starting") !== null }, 1000)
             arcadeBackend.picturesProgress = { active: true, source: "progetto-SNAPS", done: 12, total: 40, asked: 12,
                                                failed: 0, again: false, result: "" }
-            tryVerify(function() { return findText(page, "progetto-SNAPS 12/40") !== null }, 1000)
+            tryVerify(function() { return findText(page, "12/40", true) !== null }, 1000)
+            // Its label whole beside it, the pass named in the help line.
+            verify(findText(page, "Download Pictures", true) !== null)
+            verify(findText(page, "Every game's pictures from progetto-SNAPS being looked for") !== null)
             // Select while it goes on starts nothing anew.
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.pictureDownloads, 1)
@@ -1846,6 +1849,31 @@ StandInRoot {
             verify(page.labelOf("achievements").length + page.valueOf("achievements").length <= 24)
             verify(page.descriptionOf("achievements").indexOf("Web API key refused") === 0)
             verify(findText(page, "Off") !== null)
+            // Nothing it could download: why, and select does nothing. The
+            // key refused with progetto-SNAPS left out, Source Off, the snap
+            // folder read-only.
+            page.currentIndex = page.keys.indexOf("download")
+            compare(page.offOf("download"), "RetroAchievements refused the Web API key, and Source leaves progetto-SNAPS out")
+            verify(findText(page, "RetroAchievements refused the Web API key, and Source leaves progetto-SNAPS out") !== null)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.pictureDownloads, 1)
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: false, snaps: false, key: "works",
+                                          writable: true }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "Source is Off")
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: true, key: "works",
+                                          writable: false }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "The games folder's snap folder can't be written")
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.pictureDownloads, 1)
+            arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: false, key: "works",
+                                          writable: true }
+            arcadeBackend.gamesChanged()
+            tryCompare(page, "info", arcadeBackend.pictureInfo)
+            compare(page.offOf("download"), "")
             compare(root.backs, 0)
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
