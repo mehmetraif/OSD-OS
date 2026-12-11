@@ -381,7 +381,12 @@ FocusScope {
             if (bluetoothManager)
                 bluetoothManager.cancelPairing()
         }
-        // The keys back to what it came over: a device's options, if open.
-        onVisibleChanged: if (!visible) (options.visible ? options : list).forceActiveFocus()
+        // The keys back to what it came over: Forget's question, the
+        // details or a device's options, whichever is open.
+        onVisibleChanged: {
+            if (!visible)
+                (forgetQuestion.visible ? forgetQuestion : details.visible ? details
+                                        : options.visible ? options : list).forceActiveFocus()
+        }
     }
 }
