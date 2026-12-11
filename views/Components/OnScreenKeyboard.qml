@@ -176,8 +176,9 @@ FocusScope {
     }
 
     Keys.onPressed: function(event) {
-        // Ctrl+Q and the rest go on to Main.qml.
-        if (event.modifiers & Qt.ControlModifier)
+        // Ctrl+Q and the rest go on to Main.qml. Ctrl with Alt is AltGr on
+        // Windows (@, € and { on many layouts): typed as any other key.
+        if ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier))
             return
         event.accepted = true
         switch (event.key) {
