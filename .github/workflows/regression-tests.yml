@@ -78,7 +78,9 @@ jobs:
       # The image's nftables rules given to the kernel's nftables to check, and
       # the firewall's loaded twice in a network namespace of its own: only
       # root may, and the tests above run as the runner's user, where they
-      # leave that part out ("note: ..."). Here it must not be left out.
+      # leave that part out ("note: ..."). Here it must not be left out. A
+      # test's output is shown whether it passes or fails: the step's -e
+      # would otherwise end it at a failing test before its output is.
       - name: Check the image's nftables rules
         run: |
           for t in "netplay_priority_test.sh src/modules/arcade/Libretro.h modules/arcade/recomp-projects.json" \
@@ -86,8 +88,13 @@ jobs:
             set -- $t
             test=$1
             shift
-            out=$(sudo bash "tests/$test" os/stage-osdos/02-system "$@")
+            status=0
+            out=$(sudo bash "tests/$test" os/stage-osdos/02-system "$@") || status=$?
             echo "$out"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::tests/$test failed (exit $status)"
+              exit "$status"
+            fi
             if grep -q '^note:' <<< "$out"; then exit 1; fi
           done
 
