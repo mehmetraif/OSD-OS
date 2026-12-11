@@ -3688,6 +3688,12 @@ StandInRoot {
                 keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
         }
+        // Remove from Playlist, then Remove on its question.
+        function removeVideo() {
+            chooseForVideo(3)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+        }
         function videos(ids, failed) {
             return ids.split("").map(function(id) {
                 return { id: id, key: "local:/films/" + id + ".mkv", title: "Film " + id.toUpperCase(),
@@ -3741,16 +3747,56 @@ StandInRoot {
 
             // Taken off: the next one in its place; the last: the new last.
             cursorTo(page, "c")
-            chooseForVideo(3)
+            removeVideo()
             compare(videoOrder(), "abdefghijkl")
             compare(videoUnderCursor(page), "d")
             cursorTo(page, "l")
-            chooseForVideo(3)
+            removeVideo()
             compare(videoOrder(), "abdefghijk")
             compare(videoUnderCursor(page), "k")
             verify(cursorInView(menu))
             // And the list not left scrolled past its new end.
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
+        }
+
+        // Remove from Playlist asks first, Cancel under the cursor: back
+        // and Cancel keep the video, with the cursor on it. On an offline
+        // list, Remove says the download goes too; a Local Files video has
+        // none, and an online list's videos none either.
+        function test_playlistPageAsksBeforeTakingAVideoOff() {
+            playlistsBackend.kind = "offline"
+            var list = videos("abc", "")
+            list[1].module = "com.osdos.youtube"
+            list[1].key = "youtube:b"
+            playlistsBackend.items = list
+            var page = open("playlists", "Playlist.qml", { playlistId: "p1" })
+            var ask = findChild(page, "removeConfirm")
+            cursorTo(page, "b")
+            chooseForVideo(3)
+            verify(ask.visible)
+            compare(ask.subtitleText, "Film B")
+            verify(ask.choices[1].description.indexOf("download") >= 0)
+            keyClick(Qt.Key_Escape)
+            verify(!ask.visible)
+            compare(videoOrder(), "abc")
+            compare(videoUnderCursor(page), "b")
+            chooseForVideo(3)
+            keyClick(Qt.Key_Return)
+            compare(videoOrder(), "abc")
+            compare(videoUnderCursor(page), "b")
+
+            cursorTo(page, "c")
+            chooseForVideo(3)
+            compare(ask.choices[1].description, "")
+            keyClick(Qt.Key_Escape)
+            playlistsBackend.kind = "online"
+            playlistsBackend.playlistsChanged()
+            cursorTo(page, "b")
+            chooseForVideo(3)
+            compare(ask.choices[1].description, "")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(videoOrder(), "ac")
         }
 
         // The lines above the videos come and go (Retry Downloads, with a
@@ -3768,7 +3814,7 @@ StandInRoot {
             compare(videoUnderCursor(page), "c")
 
             cursorTo(page, "b")
-            chooseForVideo(3)
+            removeVideo()
             compare(page.rows.length, rows - 1)
             compare(videoOrder(), "acd")
             compare(videoUnderCursor(page), "c")
@@ -3777,7 +3823,7 @@ StandInRoot {
             playlistsBackend.items = videos("a", "")
             playlistsBackend.playlistsChanged()
             cursorTo(page, "a")
-            chooseForVideo(3)
+            removeVideo()
             compare(videoOrder(), "")
             verify(page.currentRow !== undefined)
             compare(page.currentRow.type, "delete")
