@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QVersionNumber>
 #include <QSysInfo>
 #include <QSet>
 #include <algorithm>
@@ -398,6 +399,43 @@ QString installedVersion(const Project &project, const QString &installFolder, c
     return versionIn(system == kMacos ? installFolder + QLatin1Char('/') + project.app
                                             + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
                                       : installFolder + QStringLiteral("/SOURCE.txt"));
+}
+
+bool olderVersion(const QString &have, const QString &want) {
+    // Its numbers, then a pre-release's words after the dash: none (a
+    // release) after any; else each word in turn, a number's by its value
+    // and before any other, the rest by their letters, and the one with
+    // fewer words first where all the words they share are the same.
+    static const QRegularExpression version(QStringLiteral(R"(^([0-9]+(?:\.[0-9]+)*)(?:-([0-9A-Za-z.]+))?$)"));
+    const QRegularExpressionMatch a = version.match(have);
+    const QRegularExpressionMatch b = version.match(want);
+    if (!a.hasMatch() || !b.hasMatch())
+        return false;
+    if (const int numbers = QVersionNumber::compare(QVersionNumber::fromString(a.captured(1)),
+                                                    QVersionNumber::fromString(b.captured(1)));
+        numbers != 0)
+        return numbers < 0;
+    const QString pre = a.captured(2);
+    const QString wanted = b.captured(2);
+    if (pre.isEmpty() || wanted.isEmpty())
+        return !pre.isEmpty() && wanted.isEmpty();
+    const QStringList x = pre.split(QLatin1Char('.'));
+    const QStringList y = wanted.split(QLatin1Char('.'));
+    for (qsizetype i = 0; i < std::min(x.size(), y.size()); ++i) {
+        bool xNumber = false;
+        bool yNumber = false;
+        const qulonglong xValue = x[i].toULongLong(&xNumber);
+        const qulonglong yValue = y[i].toULongLong(&yNumber);
+        if (xNumber && yNumber) {
+            if (xValue != yValue)
+                return xValue < yValue;
+        } else if (xNumber != yNumber) {
+            return xNumber;
+        } else if (const int words = QString::compare(x[i], y[i]); words != 0) {
+            return words < 0;
+        }
+    }
+    return x.size() < y.size();
 }
 
 QString folderName(const QString &name, bool windows) {

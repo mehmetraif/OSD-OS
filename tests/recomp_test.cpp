@@ -1450,6 +1450,115 @@ private slots:
         QVERIFY(changed.size() >= 2);
     }
 
+    // The order of versions a raise goes by (recomp::olderVersion()): the
+    // tag's numbers, a pre-release before its release, its words in turn.
+    void versionOrder() {
+        QVERIFY(recomp::olderVersion(QStringLiteral("2.3.1"), QStringLiteral("2.4.0")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("0.9.0-beta.1"), QStringLiteral("0.10.4-beta.1")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("0.3.0-beta.1"), QStringLiteral("0.3.0")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("0.3.0-beta.1"), QStringLiteral("0.3.0-beta.2")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("0.3.0-beta.2"), QStringLiteral("0.3.0-beta.10")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("1.0.0-alpha"), QStringLiteral("1.0.0-beta")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("1.0.0-beta"), QStringLiteral("1.0.0-beta.1")));
+        QVERIFY(recomp::olderVersion(QStringLiteral("0.0.1"), QStringLiteral("0.0.2")));
+        QVERIFY(!recomp::olderVersion(QStringLiteral("2.4.0"), QStringLiteral("2.4.0")));
+        QVERIFY(!recomp::olderVersion(QStringLiteral("2.4.0"), QStringLiteral("2.4.0-beta.1")));
+        QVERIFY(!recomp::olderVersion(QStringLiteral("0.10.4-beta.1"), QStringLiteral("0.9.0-beta.1")));
+        QVERIFY(!recomp::olderVersion(QStringLiteral("9.9.9"), QStringLiteral("2.4.0")));
+        QVERIFY(!recomp::olderVersion(QString(), QStringLiteral("2.4.0")));
+        QVERIFY(!recomp::olderVersion(QStringLiteral("a version"), QStringLiteral("2.4.0")));
+    }
+
+    // An OSD/OS update that raised an engine's pin: the engine downloaded
+    // before, of an older version, downloaded again at the version pinned
+    // as the backend starts, the user's folder and portable.txt kept, once
+    // a run; one of the version pinned or newer left as it is, as is one
+    // with the Arcade module off, and nothing downloaded for one not
+    // installed.
+    void raiseWithUpdate() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeFile(data.path() + QStringLiteral("/modules/arcade/manifest.json"),
+                  R"({"id": "com.osdos.arcade", "name": "Arcade", "entry_point_qml": "views/Root.qml",
+                      "settings": [{"key": "enabled", "type": "toggle", "default": "ON"}]})");
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(cps2(), data.path());
+        const QByteArray path = "/release/" + recomp::archiveName(cps2(), system).toLatin1();
+        const QByteArray pinned = cps2().version.toLatin1();
+        m_served.insert(path, gzip(tar(release(QStringLiteral("CPS2Recomp"), QString(), pinned))));
+        const QString marker = folder + QStringLiteral("/as it was");
+        // The engine as a download of a version put it, with a file of its
+        // folder that a download again takes away.
+        const auto installed = [&](const QByteArray &version) {
+            for (const Item &item : release(QStringLiteral("CPS2Recomp"), QString(), version)) {
+                if (item.path.endsWith(QLatin1Char('/')))
+                    continue;
+                const QString file = folder + item.path.mid(QStringLiteral("CPS2Recomp").size());
+                writeFile(file, item.data);
+                QFile::setPermissions(file, QFile::Permissions(0x7755));
+            }
+            writeFile(marker, "\n");
+        };
+        // A backend's start: the version installed a second after it.
+        const auto started = [&](bool on) {
+            AppCore core(data.path(), data.path());
+            core.save_setting(QStringLiteral("com.osdos.arcade"), QStringLiteral("enabled"), on);
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+            QTest::qWait(300);
+            [&] {
+                QCOMPARE(core.is_module_enabled(QStringLiteral("com.osdos.arcade")), on);
+                QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+                QCOMPARE(message(arcade), QString());
+                QCOMPARE(leftovers(data.path()), QStringList());
+            }();
+            return arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString();
+        };
+
+        // Not installed: nothing downloaded.
+        QCOMPARE(started(true), QString());
+        QVERIFY(!QFileInfo::exists(folder));
+
+        // Older: the version pinned in its place, the user's kept.
+        installed("2.1.0");
+        writeFile(folder + QStringLiteral("/user/Test Fighter/settings.ini"), "widescreen=1\n");
+        writeFile(folder + QStringLiteral("/portable.txt"), "kept\n");
+        QCOMPARE(started(true), QString::fromLatin1(pinned));
+        QVERIFY(!QFileInfo::exists(marker));
+        QCOMPARE(contents(folder + QStringLiteral("/user/Test Fighter/settings.ini")), QByteArray("widescreen=1\n"));
+        QCOMPARE(contents(folder + QStringLiteral("/portable.txt")), QByteArray("kept\n"));
+
+        // The version pinned, and a newer one: as they are.
+        installed(pinned);
+        QCOMPARE(started(true), QString::fromLatin1(pinned));
+        QVERIFY(QFileInfo::exists(marker));
+        installed("99.0.0");
+        QCOMPARE(started(true), QStringLiteral("99.0.0"));
+        QVERIFY(QFileInfo::exists(marker));
+
+        // The Arcade module off: an older one as it is, until it is turned
+        // on.
+        installed("2.1.0");
+        QCOMPARE(started(false), QStringLiteral("2.1.0"));
+        QVERIFY(QFileInfo::exists(marker));
+        const QString module = QStringLiteral("com.osdos.arcade");
+        AppCore core(data.path(), data.path());
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        core.registerModule(module, QStringLiteral("arcadeBackend"), &arcade, nullptr);
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        arcade.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        QTest::qWait(300);
+        QVERIFY(!downloading(arcade));
+        QVERIFY(core.save_setting(module, QStringLiteral("enabled"), true));
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(),
+                                  QString::fromLatin1(pinned), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QVERIFY(!QFileInfo::exists(marker));
+        QCOMPARE(message(arcade), QString());
+    }
+
     // One engine's download at a time: another asked for meanwhile waits,
     // says for which, can't be asked for again nor removed, and starts as
     // the first ends, whether that one passed or failed.

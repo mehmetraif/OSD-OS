@@ -457,6 +457,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         m_playing.clear();
         emit finished(exitCode, reason, notice);
         resumeMame();
+        // Not raised beside the game, as it started.
+        QTimer::singleShot(0, this, &ArcadeBackend::raiseRecomps);
     });
     // A recomp game's way back: Coin and Start held, which asks its program
     // to close, as its menu's Quit does (SIGTERM, which its SDL turns into
@@ -690,6 +692,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     // favourites once the games have been read.
     QTimer::singleShot(0, this, &ArcadeBackend::takeSetupAccount);
     QTimer::singleShot(0, this, &ArcadeBackend::afterReadTakeSetupFavorites);
+    // The recomp engines downloaded before, raised to this OSD/OS's
+    // versions.
+    QTimer::singleShot(0, this, &ArcadeBackend::raiseRecomps);
 }
 
 ArcadeBackend::~ArcadeBackend() {
@@ -739,6 +744,10 @@ void ArcadeBackend::onSettingChanged(const QString &moduleId, const QString &key
         startFilterOptions();
     if (key == QLatin1String("online_name") || key == QLatin1String("lan_play"))
         onlineNameOptions();
+    // The module turned on: its engines downloaded before raised, as they
+    // would have been as it started.
+    if (key == QLatin1String("enabled"))
+        raiseRecomps();
 }
 
 void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
@@ -5677,6 +5686,27 @@ void ArcadeBackend::raiseOwnDownloads() {
         qInfo("[Arcade] MAME %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_build), qPrintable(mame.version));
         downloadMame();
+    }
+}
+
+void ArcadeBackend::raiseRecomps() {
+    // An update raised the versions this OSD/OS plays with; what it
+    // downloaded before rises with them. Not beside a game, which may be
+    // playing in one, or about to (running()): once it has ended.
+    if (m_recompsRaised || running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
+        return;
+    m_recompsRaised = true;
+    for (const auto &engine : m_recomps) {
+        const recomp::Project &project = engine->project;
+        if (!recompInstalled(project.id) || programs().recompPackaged.contains(project.id)
+            || !recompDownloadable(*engine))
+            continue;
+        const QString have = recomp::installedVersion(project, recompFolder(*engine), recompSystem());
+        if (!recomp::olderVersion(have, project.version))
+            continue;
+        qInfo("[Arcade] %s %s downloaded before: %s in its place, as this OSD/OS plays with",
+              qPrintable(project.name), qPrintable(have), qPrintable(project.version));
+        downloadRecomp(project.id);
     }
 }
 

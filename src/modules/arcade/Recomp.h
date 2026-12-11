@@ -205,6 +205,11 @@ QString archiveProgram(const Project &project, const QString &system);
 // The version installed, as its SOURCE.txt names its source's tag
 // (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
 QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
+// Whether the version have ("0.9.0-beta.1") comes before want
+// ("0.10.4-beta.1"), as a release's tags are ordered: by their numbers, and
+// a pre-release ("2.4.0-beta.2") before its release ("2.4.0"). False where
+// either isn't a version (an empty one: a SOURCE.txt that says none).
+bool olderVersion(const QString &have, const QString &want);
 
 // The programs OSD/OS's own package brings where the project has no release
 // for the system: FreeBSD's and OpenBSD's packages carry CPS-2 Recomp's,
