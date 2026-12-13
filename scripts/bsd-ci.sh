@@ -7,8 +7,9 @@
 # them there), TAD reComp's core built into tadrecomp/ from
 # tadrecomp-src.tar.gz (scripts/build-tadrecomp.sh, unless a run before kept
 # it there), CPS-2 Recomp's game programs, with no game code, built into
-# cps2recomp/ from cps2recomp-src.tar.gz and faac-src.tar.gz
-# (scripts/build-cps2recomp.sh, unless a run before kept them there), the
+# cps2recomp/ from cps2recomp-src.tar.gz, faac-src.tar.gz and
+# libarchive-src.tar.gz (scripts/build-cps2recomp.sh, unless a run before
+# kept them there), the
 # system's package made (scripts/bsd-package.sh), then installed as a user
 # installs it, the cores loaded, CPS-2 Recomp's programs and the app started
 # from it, and removed again.
