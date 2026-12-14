@@ -146,7 +146,8 @@ jobs:
           key: ${{ steps.recomp.outputs.key }}-${{ hashFiles('scripts/build-cps2recomp.sh', 'scripts/cps2recomp-bsd.patch') }}
 
       # The tag scripts/engines.env names, checked to be its commit, and the
-      # FAAC archive its build compiles in, checked against its SHA-256.
+      # FAAC and libarchive archives its build compiles in, checked against
+      # their SHA-256: downloaded once here, not once a game in the machine.
       - name: Download CPS-2 Recomp's source
         if: steps.recomp-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-cps2recomp.sh download

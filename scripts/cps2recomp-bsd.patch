@@ -1,5 +1,5 @@
-# OSD/OS's changes to CPS-2 Recomp 2.4.0 (tag v2.4.0, commit
-# ac493703db41cbaf4d3469bdc22db75b8977bdfa), which scripts/build-cps2recomp.sh
+# OSD/OS's changes to CPS-2 Recomp 2.6.0 (tag v2.6.0, commit
+# 0e3fc5a9586eaf257feae30ec02fe77283165094), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
 # it is, but for one header and the link; the rest is what it gets
@@ -30,7 +30,8 @@
 #    (EADDRNOTAVAIL, udp6_output.c), so the socket the game kept, IPv6
 #    alone, sent nothing to the relay, the STUN servers or any player with
 #    IPv4. A refusal now takes the IPv4 socket the function already falls
-#    back to. Nothing changes where the system lets the socket be both.
+#    back to; the port being another copy's is still told by the bind
+#    alone. Nothing changes where the system lets the socket be both.
 # 4. port/netplay.cpp, UdpSocket::Receive(): on that IPv4 socket, a
 #    sender's address is given in the form the socket that is both gives
 #    it, IPv4 as IPv6 sees it, the form UdpSocket::Resolve() gives every
@@ -41,8 +42,9 @@
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-03 for 2.1.0, and
-# again on 2026-12-05 for 2.2.0, on 2026-12-06 for 2.3.1 and on 2026-12-09
-# for 2.4.0, with diff -u against the tag; applied with patch -p1 --fuzz=0.
+# again on 2026-12-05 for 2.2.0, on 2026-12-06 for 2.3.1, on 2026-12-09
+# for 2.4.0 and on 2026-12-13 for 2.6.0, with diff -u against the tag;
+# applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -71,7 +73,7 @@
      endif ()
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -358,12 +358,14 @@
+@@ -366,16 +366,18 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -85,10 +87,16 @@
          any.sin6_addr = in6addr_any;
 -        if (bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
 +        if (!both || bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
+ #ifdef _WIN32
+-            const bool taken = WSAGetLastError() == WSAEADDRINUSE;
++            const bool taken = both && WSAGetLastError() == WSAEADDRINUSE;
+ #else
+-            const bool taken = errno == EADDRINUSE;
++            const bool taken = both && errno == EADDRINUSE;
+ #endif
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
-         }
-@@ -477,6 +479,24 @@
+@@ -497,6 +499,24 @@
          return -1;
      }
      from = NetAddress{};

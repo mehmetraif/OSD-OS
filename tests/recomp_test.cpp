@@ -3106,12 +3106,14 @@ private slots:
         QCOMPARE(cps2.tag, QStringLiteral("CPS2R"));
         QCOMPARE(sf3.tag, QStringLiteral("SF3C"));
         QCOMPARE(cave.tag, QStringLiteral("SPLK"));
-        // The protocol each release pinned speaks, its lobby's: CPS-2 Recomp
-        // 2.4.0's 28, SF3comp 0.3.0-beta.1's 3000 + 8 and Spelunkomp
-        // 0.10.4-beta.1's 4000 + 3, as their services count them.
-        QCOMPARE(cps2.onlineProtocol, 28);
-        QCOMPARE(sf3.onlineProtocol, 3008);
-        QCOMPARE(cave.onlineProtocol, 4003);
+        // The protocol each release pinned speaks, its lobby's, as their
+        // services count them: CPS-2 Recomp's own number, SF3comp's 3000
+        // more than its own and Spelunkomp's 4000 more. Each rises with its
+        // release (.github/workflows/engines.yml), so only the range is
+        // held here.
+        QVERIFY2(cps2.onlineProtocol > 0 && cps2.onlineProtocol < 1000, qPrintable(QString::number(cps2.onlineProtocol)));
+        QVERIFY2(sf3.onlineProtocol > 3000 && sf3.onlineProtocol < 4000, qPrintable(QString::number(sf3.onlineProtocol)));
+        QVERIFY2(cave.onlineProtocol > 4000 && cave.onlineProtocol < 5000, qPrintable(QString::number(cave.onlineProtocol)));
         for (const recomp::Project &p : { cps2, sf3, cave }) {
             QVERIFY2(recompnet::playsOnline(p), qPrintable(p.id));
             QVERIFY2(recompnet::playsOnLan(p), qPrintable(p.id));
@@ -3122,7 +3124,7 @@ private slots:
         QVERIFY(recompnet::canWatch(cps2, false) && recompnet::canWatch(cps2, true));
         QVERIFY(!recompnet::canWatch(sf3, false) && !recompnet::canWatch(sf3, true));
         QVERIFY(!recompnet::canWatch(cave, false) && !recompnet::canWatch(cave, true));
-        QCOMPARE(recompnet::lobbyUrl(cps2.online, cps2.onlineProtocol).toString(),
+        QCOMPARE(recompnet::lobbyUrl(cps2.online, 28).toString(),
                  QStringLiteral("https://cps2recomp-online.tmcleroy.workers.dev/v1/lobby?protocol=28"));
         QCOMPARE(recompnet::lobbyUrl(QStringLiteral("http://127.0.0.1:8/stand-in/"), 3007).toString(),
                  QStringLiteral("http://127.0.0.1:8/stand-in/v1/lobby?protocol=3007"));
