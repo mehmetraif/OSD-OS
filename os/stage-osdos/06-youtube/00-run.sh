@@ -15,8 +15,8 @@
 YTDLP_URL=https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download
 # Deno, pinned like pi-gen: bump deliberately, with files/deno-LICENSE.md from
 # the same tag.
-DENO_VERSION=v2.9.8
-DENO_SHA256=d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905
+DENO_VERSION=v2.9.9
+DENO_SHA256=038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1
 
 DOWNLOADS=$(mktemp -d)
 trap 'rm -rf "${DOWNLOADS}"' EXIT
