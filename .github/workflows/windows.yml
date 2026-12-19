@@ -88,7 +88,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.OSDOS_VCPKG }}\installed
-          key: vcpkg-x64-windows-sdl2-openssl-minizip-1
+          key: vcpkg-x64-windows-sdl2-openssl-minizip-2
 
       - name: Install SDL2, OpenSSL and minizip
         shell: pwsh
@@ -103,7 +103,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.OSDOS_VCPKG }}\installed
-          key: vcpkg-x64-windows-sdl2-openssl-minizip-1
+          key: vcpkg-x64-windows-sdl2-openssl-minizip-2
 
       # OSD/OS's FinalBurn Neo cores, the whole one and the LAN one,
       # beside osdos.exe in the install with FinalBurn Neo's list of games and
