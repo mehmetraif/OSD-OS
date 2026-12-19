@@ -550,7 +550,7 @@ jobs:
       # release published on the Releases page is a draft again by now
       # (hold-release), and the action keeps a release's draft state.
       - name: Publish
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ github.ref_name }}
           name: "OSD/OS ${{ github.ref_name }}"
