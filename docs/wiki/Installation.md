@@ -519,7 +519,7 @@ On a Mac:
 
 ## On SteamOS and Linux x86_64 (AppImage)
 
-The AppImage is a single file with Qt, SDL2 and mpv 0.40 inside. It needs X11, or Wayland with XWayland, and glibc 2.39 or newer (not Ubuntu 22.04, Debian 12 or an older SteamOS).
+The AppImage is a single file with Qt, SDL2 and mpv 0.41 inside. It needs X11, or Wayland with XWayland, and glibc 2.39 or newer (not Ubuntu 22.04, Debian 12 or an older SteamOS).
 
 1. On SteamOS, switch to **Desktop Mode** first.
 2. Download `OSD-OS-linux-x86_64.AppImage` from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or with the terminal command [above](#which-way-to-choose).

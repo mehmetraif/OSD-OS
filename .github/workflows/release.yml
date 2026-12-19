@@ -284,7 +284,7 @@ jobs:
   # bundles Qt, SDL2 and mpv so it runs on immutable distros like SteamOS.
   # Built on ubuntu-24.04. apt's mpv is 0.37, one release short of the app's
   # --subs-with-matching-audio=forced option (added in mpv 0.38), so we build
-  # mpv 0.40 from source against 24.04's stock FFmpeg 6.1 (see build-mpv.sh) —
+  # mpv 0.41 from source against 24.04's stock FFmpeg 6.1 (see build-mpv.sh) —
   # no PPA, no FFmpeg compile. Sets the glibc floor at 2.39 (2.35's savoury1
   # path for a modern mpv is now gated behind a private PPA): covers a current
   # Steam Deck and modern distros; older ones can't run it.
@@ -315,7 +315,7 @@ jobs:
       # The app toolchain + non-Qt deps and the X11/GL/xkb libs the Qt plugins
       # pull in at deploy time; plus the deps to build mpv from source (meson
       # + the FFmpeg 6.1 -dev set, libass/libplacebo/lua/vaapi and the
-      # Wayland/X11/EGL/DRM dev libs). We build mpv (0.40) rather than apt's
+      # Wayland/X11/EGL/DRM dev libs). We build mpv (0.41) rather than apt's
       # 0.37 — see scripts/build-mpv.sh.
       - name: Install build + bundling dependencies
         uses: ./.github/actions/apt-packages
@@ -362,7 +362,7 @@ jobs:
             libuchardet-dev
             libzimg-dev
 
-      - name: Build mpv (0.40 from source — apt's 0.37 is too old)
+      - name: Build mpv (0.41 from source — apt's 0.37 is too old)
         run: |
           # Its own line, so the build's failure fails the step: inside echo's
           # arguments a failed $(...) is ignored, and MPV_BIN is left empty.

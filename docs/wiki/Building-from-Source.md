@@ -290,7 +290,7 @@ CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
   MPV_BIN=$(scripts/build-mpv.sh) scripts/build-appimage.sh --configure
   ```
 
-  `scripts/build-mpv.sh` compiles mpv 0.40 against the system's FFmpeg and prints the binary's path. The release workflow's Linux x86_64 job lists its build packages. `MPV_TAG` picks another tag, `MPV_SRC` another build folder (default `.mpv-build`).
+  `scripts/build-mpv.sh` compiles mpv 0.41 against the system's FFmpeg and prints the binary's path. The release workflow's Linux x86_64 job lists its build packages. `MPV_TAG` picks another tag, `MPV_SRC` another build folder (default `.mpv-build`).
 - The build machine sets the glibc floor: 2.39 for CI's Ubuntu 24.04.
 
 More in [BUILDING.md → Linux x86_64 (AppImage)](https://github.com/mehmetraif/OSD-OS/blob/main/BUILDING.md#linux-x86_64-appimage).
@@ -349,7 +349,7 @@ Any tag matching `v*.*.*` starts `release.yml`. A tag containing `-rc`, `-beta` 
 |---|---|---|
 | `build-macos-arm64` | `macos-15` | `OSD-OS-<tag>-macOS-arm64.dmg`, without mpv. Signed and notarized with the secrets `APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID`; signed ad hoc without them |
 | `build-linux-arm64` | `ubuntu-24.04-arm`, calling `os-image.yml` | `OSD-OS-<tag>-linux-arm64.tar.gz`, for Raspberry Pi OS (`install.sh` installs it and its packages), then `OSD-OS-<tag>-raspberry-pi.img.xz`, the OSD/OS image made from that tarball |
-| `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage`, with mpv 0.40. No version in its name: it updates itself in place |
+| `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage`, with mpv 0.41. No version in its name: it updates itself in place |
 | `build-windows-x64` | `windows-2022`, calling `windows.yml` | The `osdos\` folder, zipped by the `release` job as `OSD-OS-<tag>-windows-x64.zip` |
 | `build-freebsd-amd64` | A FreeBSD 15.1 virtual machine, calling `freebsd.yml` | `OSD-OS-<tag>-freebsd-amd64.pkg` |
 | `build-openbsd-amd64` | An OpenBSD 8.0 virtual machine, calling `openbsd.yml` | `OSD-OS-<number>-openbsd-amd64.tgz` (the tag without its `v`) |
