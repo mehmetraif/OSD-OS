@@ -35,6 +35,11 @@ The High Scores module reads MAME's high score files with openhi2txt
 (https://github.com/inigomonyota/openhi2txt), which is built into OSD/OS
 under the same licence, the GPL-3.0, and parses XML with RapidXML, by
 Marcin Kalicinski, under the Boost Software License 1.0 or the MIT License.
+openhi2txt reads MAME's hard disk images with libchdr
+(https://github.com/rtissera/libchdr), by Romain Tisserand and its
+contributors, under the BSD 3-Clause License, with Zstandard (BSD License),
+dr_flac (public domain, or MIT No Attribution) and the LZMA SDK's decoder
+built into it: /opt/osdos/share/osdos/assets/licenses/libchdr.txt.
 It reads them through hi2txt's game definitions
 (https://github.com/GreatStoneEx/hi2txt-xml), by GreatStone and their
 contributors, under the GPL-2.0: data the module reads, with the licence's

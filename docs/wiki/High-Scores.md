@@ -81,7 +81,7 @@ MAME's own files are only read. Deleting `highscores` makes the module read ever
 
 ## Attribution
 
-- [openhi2txt](https://github.com/inigomonyota/openhi2txt), by inigomonyota (GPL-3.0), reads the tables. It uses [RapidXML](https://rapidxml.sourceforge.net/), by Marcin Kalicinski (Boost Software License or MIT), and zlib's minizip (zlib licence).
+- [openhi2txt](https://github.com/inigomonyota/openhi2txt), by inigomonyota (GPL-3.0), reads the tables. It uses [RapidXML](https://rapidxml.sourceforge.net/), by Marcin Kalicinski (Boost Software License or MIT), zlib's minizip (zlib licence), and [libchdr](https://github.com/rtissera/libchdr), by Romain Tisserand and its contributors (BSD 3-Clause), for MAME's hard disk images.
 - [hi2txt](http://greatstone.free.fr/hi2txt/)'s game definitions, many of them from HiToText, are by GreatStone and their contributors ([hi2txt-xml](https://github.com/GreatStoneEx/hi2txt-xml), GPL-2.0).
 - MAME's hiscore plugin was written by borgar; its `hiscore.dat` is maintained by Leezer.
 
