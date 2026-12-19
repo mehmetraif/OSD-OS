@@ -41,11 +41,11 @@ cd OSD-OS
 Any of three:
 
 - **Qt's online installer** ([qt.io/download](https://qt.io/download)), installed to `~/Qt`. Under Additional Libraries, add **Qt Shader Tools**.
-- **aqtinstall**. The release workflow uses Qt 6.7 with `qtshadertools` and `qtquick3d` (the Orb look, at run time only):
+- **aqtinstall**. The release workflow uses Qt 6.8 with `qtshadertools` and `qtquick3d` (the Orb look, at run time only):
 
   ```sh
   python3 -m pip install aqtinstall
-  aqt install-qt mac desktop 6.7.3 clang_64 -m qtshadertools qtquick3d -O ~/Qt
+  aqt install-qt mac desktop 6.8.3 clang_64 -m qtshadertools qtquick3d -O ~/Qt
   ```
 
 - **Homebrew**: `brew install qt@6`, which includes Qt Shader Tools.
@@ -67,7 +67,7 @@ brew install minizip                     # optional: the High Scores module's ta
 
 ```sh
 # First time, and after any change to CMakeLists.txt:
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.7.3/macos . && cmake --build build
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.8.3/macos . && cmake --build build
 
 # After a code change:
 cmake --build build
@@ -144,8 +144,8 @@ Optional: `libpcsclite-dev` (PC/SC readers), `libmpv-dev` (Transparent Backgroun
 Qt comes from the distribution (`qt6-base-dev qt6-declarative-dev qt6-svg-dev qt6-shadertools-dev` and the `qml6-module-qtquick*` modules), or from Qt's installer or aqtinstall with Qt Shader Tools:
 
 ```sh
-aqt install-qt linux desktop 6.7.3 linux_gcc_64 -m qtshadertools -O ~/Qt
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.7.3/gcc_64 && cmake --build build
+aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtshadertools -O ~/Qt
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.8.3/gcc_64 && cmake --build build
 APP_ROOT=$(pwd) ./build/osdos
 ```
 
@@ -276,7 +276,7 @@ Settings → System → About shows `DEV` in the title bar, and **Build** with t
 `scripts/build-appimage.sh` makes the AppImage for x86_64 PCs and the Steam Deck, with Qt, SDL2 and mpv inside:
 
 ```sh
-CMAKE_PREFIX_PATH=/path/to/Qt/6.7.x/gcc_64 scripts/build-appimage.sh --configure
+CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
 ```
 
 - `--configure` configures and builds a Release first; leave it out if `build/` is built already. The result is `OSD-OS-linux-x86_64.AppImage` in the repository's folder.

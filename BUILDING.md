@@ -281,7 +281,7 @@ Qt 6 can come from your distro (`qt6-base-dev qt6-declarative-dev qt6-svg-dev qt
 
 ```bash
 # Configure + build, then bundle into a portable AppImage in one step:
-CMAKE_PREFIX_PATH=/path/to/Qt/6.7.x/gcc_64 scripts/build-appimage.sh --configure
+CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
 ```
 
 This produces `OSD-OS-linux-x86_64.AppImage` in the repo root. On first run the script downloads `linuxdeploy`, `linuxdeploy-plugin-qt` and `appimagetool` into `.appimage-tools/` (cached). Drop `--configure` if you have already built into `build/` yourself.
