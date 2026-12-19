@@ -1,4 +1,4 @@
-The LZMA SDK (7-zip.org/sdk.html), version 25.01: its 7z decoder in C,
+The LZMA SDK (7-zip.org/sdk.html), version 26.06: its 7z decoder in C,
 which unpacks the MAME and RetroArch for Windows that Settings -> Arcade
 -> MAME and -> FinalBurn Neo download. The SDK's own note:
 
