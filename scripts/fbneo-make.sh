@@ -31,10 +31,18 @@
 # thread is named with macOS's pthread_setname_np(name) on every BSD, which
 # FreeBSD's takes the thread as well and OpenBSD hasn't, so it doesn't compile
 # on either. The arcade games, all OSD/OS plays, don't use it.
+#
+# On OpenBSD, also a header of the build's own put before every source file
+# (-include): <sys/types.h>, then OpenBSD's swap16(), swap32() and swap64()
+# macros undefined. Its <sys/endian.h>, which <sys/types.h> brings in, defines
+# them as function-like macros, which take FinalBurn Neo's own names of
+# those words for calls: its recompiler's swap32 member, initialized as
+# swap32(false) (src/cpu/drc/core/ir.h), doesn't compile. The header's guard
+# keeps them out of every later include; FinalBurn Neo uses none of them.
 set -euo pipefail
 
 fbneo_make() {
-    local src=$1 make jobs args
+    local src=$1 make jobs args header
     shift
     make=$(command -v gmake || command -v make)
     # glibc's getconf knows the name with its underscore alone, the BSDs'
@@ -64,7 +72,12 @@ fbneo_make() {
             # define goes in from the environment, as the flag above.
             # shellcheck disable=SC2016
             args+=(CC=cc CXX=c++ SHARED='-shared -Wl,--version-script=$(VERSION_SCRIPT)')
-            FBNEO_DEFINES+=" -DGBAPPU_WORKER_DISABLE" ;;
+            FBNEO_DEFINES+=" -DGBAPPU_WORKER_DISABLE"
+            if [ "$(uname -s)" = OpenBSD ]; then
+                header="$(cd "$src" && pwd)/osdos-openbsd.h"
+                printf '%s\n' '#include <sys/types.h>' '#undef swap16' '#undef swap32' '#undef swap64' > "$header"
+                FBNEO_DEFINES+=" -include $header"
+            fi ;;
         *)
             ext=so ;;
     esac
