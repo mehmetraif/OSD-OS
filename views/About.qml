@@ -211,6 +211,12 @@ FocusScope {
           description: "The XML reader openhi2txt is built with, by Marcin Kalicinski, rapidxml.sourceforge.net"
                        + " • Under the Boost Software License 1.0 or the MIT License, either • {select}"
                        + " The licenses' text" },
+        { key: "libchdr", label: "libchdr", value: "BSD 3-Clause", license: "assets/licenses/libchdr.txt",
+          licenseName: "libchdr's licenses",
+          description: "Reads MAME's hard disk images for openhi2txt: libchdr by Romain Tisserand and its contributors,"
+                       + " github.com/rtissera/libchdr, with the Zstandard, dr_flac and LZMA SDK decoders in it"
+                       + " • Under the BSD 3-Clause License, its decoders under the BSD License, in the public domain"
+                       + " or under MIT No Attribution • {select} The licenses' text" },
         { key: "zlib", label: "minizip, zlib", value: "zlib", license: "assets/licenses/zlib.txt",
           licenseName: "zlib License",
           description: "Open hi2txt's definitions and FinalBurn Neo's download: minizip by Gilles Vollant and zlib by"

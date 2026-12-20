@@ -5,16 +5,17 @@
 # Why: OSD/OS targets a current mpv (the RPi and macOS builds get one from apt /
 # brew). Ubuntu 24.04's apt mpv is 0.37.0 — one release too old for the app's
 # "forced subtitles only" option (`--subs-with-matching-audio=forced`, added in
-# mpv 0.38.0). mpv 0.40.0 is the newest release that still builds against
-# 24.04's FFmpeg 6.1 / libplacebo 6.338 (0.41 jumped to FFmpeg 8), so we pin to
-# it and compile *just* mpv — no FFmpeg build, no PPA, glibc floor unchanged.
+# mpv 0.38.0). mpv 0.41.0 is the newest release that still builds against
+# 24.04's FFmpeg 6.1 / libplacebo 6.338 (0.42 needs libplacebo 7.387), so we
+# pin to it and compile *just* mpv — no FFmpeg build, no PPA, glibc floor
+# unchanged.
 #
 # Prints the path to the built mpv binary on stdout (diagnostics go to stderr):
 #     MPV_BIN=$(scripts/build-mpv.sh)
 #
 # Env overrides:
-#   MPV_TAG   mpv git tag to build   (default: v0.40.0 — bump when the FFmpeg
-#             base does; anything newer than 24.04's FFmpeg 6.1 supports)
+#   MPV_TAG   mpv git tag to build   (default: v0.41.0 — bump when the FFmpeg
+#             and libplacebo base does; nothing newer than 24.04's supports)
 #   MPV_SRC   checkout/build dir     (default: <repo>/.mpv-build)
 #
 # Build deps (Ubuntu 24.04): meson ninja-build pkg-config, the FFmpeg -dev set,
@@ -24,7 +25,7 @@
 set -euo pipefail
 
 SRC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MPV_TAG="${MPV_TAG:-v0.40.0}"
+MPV_TAG="${MPV_TAG:-v0.41.0}"
 MPV_SRC="${MPV_SRC:-$SRC_ROOT/.mpv-build}"
 
 # stderr so stdout stays clean for the printed binary path (used in $(...)).

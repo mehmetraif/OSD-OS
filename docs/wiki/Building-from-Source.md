@@ -41,11 +41,11 @@ cd OSD-OS
 Any of three:
 
 - **Qt's online installer** ([qt.io/download](https://qt.io/download)), installed to `~/Qt`. Under Additional Libraries, add **Qt Shader Tools**.
-- **aqtinstall**. The release workflow uses Qt 6.7 with `qtshadertools` and `qtquick3d` (the Orb look, at run time only):
+- **aqtinstall**. The release workflow uses Qt 6.8 with `qtshadertools` and `qtquick3d` (the Orb look, at run time only):
 
   ```sh
   python3 -m pip install aqtinstall
-  aqt install-qt mac desktop 6.7.3 clang_64 -m qtshadertools qtquick3d -O ~/Qt
+  aqt install-qt mac desktop 6.8.3 clang_64 -m qtshadertools qtquick3d -O ~/Qt
   ```
 
 - **Homebrew**: `brew install qt@6`, which includes Qt Shader Tools.
@@ -67,7 +67,7 @@ brew install minizip                     # optional: the High Scores module's ta
 
 ```sh
 # First time, and after any change to CMakeLists.txt:
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.7.3/macos . && cmake --build build
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.8.3/macos . && cmake --build build
 
 # After a code change:
 cmake --build build
@@ -144,8 +144,8 @@ Optional: `libpcsclite-dev` (PC/SC readers), `libmpv-dev` (Transparent Backgroun
 Qt comes from the distribution (`qt6-base-dev qt6-declarative-dev qt6-svg-dev qt6-shadertools-dev` and the `qml6-module-qtquick*` modules), or from Qt's installer or aqtinstall with Qt Shader Tools:
 
 ```sh
-aqt install-qt linux desktop 6.7.3 linux_gcc_64 -m qtshadertools -O ~/Qt
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.7.3/gcc_64 && cmake --build build
+aqt install-qt linux desktop 6.8.3 linux_gcc_64 -m qtshadertools -O ~/Qt
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.8.3/gcc_64 && cmake --build build
 APP_ROOT=$(pwd) ./build/osdos
 ```
 
@@ -276,7 +276,7 @@ Settings → System → About shows `DEV` in the title bar, and **Build** with t
 `scripts/build-appimage.sh` makes the AppImage for x86_64 PCs and the Steam Deck, with Qt, SDL2 and mpv inside:
 
 ```sh
-CMAKE_PREFIX_PATH=/path/to/Qt/6.7.x/gcc_64 scripts/build-appimage.sh --configure
+CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
 ```
 
 - `--configure` configures and builds a Release first; leave it out if `build/` is built already. The result is `OSD-OS-linux-x86_64.AppImage` in the repository's folder.
@@ -290,7 +290,7 @@ CMAKE_PREFIX_PATH=/path/to/Qt/6.7.x/gcc_64 scripts/build-appimage.sh --configure
   MPV_BIN=$(scripts/build-mpv.sh) scripts/build-appimage.sh --configure
   ```
 
-  `scripts/build-mpv.sh` compiles mpv 0.40 against the system's FFmpeg and prints the binary's path. The release workflow's Linux x86_64 job lists its build packages. `MPV_TAG` picks another tag, `MPV_SRC` another build folder (default `.mpv-build`).
+  `scripts/build-mpv.sh` compiles mpv 0.41 against the system's FFmpeg and prints the binary's path. The release workflow's Linux x86_64 job lists its build packages. `MPV_TAG` picks another tag, `MPV_SRC` another build folder (default `.mpv-build`).
 - The build machine sets the glibc floor: 2.39 for CI's Ubuntu 24.04.
 
 More in [BUILDING.md → Linux x86_64 (AppImage)](https://github.com/mehmetraif/OSD-OS/blob/main/BUILDING.md#linux-x86_64-appimage).
@@ -349,7 +349,7 @@ Any tag matching `v*.*.*` starts `release.yml`. A tag containing `-rc`, `-beta` 
 |---|---|---|
 | `build-macos-arm64` | `macos-15` | `OSD-OS-<tag>-macOS-arm64.dmg`, without mpv. Signed and notarized with the secrets `APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID`; signed ad hoc without them |
 | `build-linux-arm64` | `ubuntu-24.04-arm`, calling `os-image.yml` | `OSD-OS-<tag>-linux-arm64.tar.gz`, for Raspberry Pi OS (`install.sh` installs it and its packages), then `OSD-OS-<tag>-raspberry-pi.img.xz`, the OSD/OS image made from that tarball |
-| `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage`, with mpv 0.40. No version in its name: it updates itself in place |
+| `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage`, with mpv 0.41. No version in its name: it updates itself in place |
 | `build-windows-x64` | `windows-2022`, calling `windows.yml` | The `osdos\` folder, zipped by the `release` job as `OSD-OS-<tag>-windows-x64.zip` |
 | `build-freebsd-amd64` | A FreeBSD 15.1 virtual machine, calling `freebsd.yml` | `OSD-OS-<tag>-freebsd-amd64.pkg` |
 | `build-openbsd-amd64` | An OpenBSD 8.0 virtual machine, calling `openbsd.yml` | `OSD-OS-<number>-openbsd-amd64.tgz` (the tag without its `v`) |

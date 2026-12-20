@@ -275,13 +275,13 @@ Qt 6 can come from your distro (`qt6-base-dev qt6-declarative-dev qt6-svg-dev qt
 > MPV_BIN=$(scripts/build-mpv.sh) scripts/build-appimage.sh --configure
 > ```
 >
-> `scripts/build-mpv.sh` compiles mpv 0.40 against your system FFmpeg (needs the meson + FFmpeg/libass/libplacebo/lua/vaapi `-dev` packages — see the CI job). If your distro already ships mpv ≥ 0.38, you can skip it and `build-appimage.sh` uses the system mpv. Note the build host sets the AppImage's glibc floor.
+> `scripts/build-mpv.sh` compiles mpv 0.41 against your system FFmpeg (needs the meson + FFmpeg/libass/libplacebo/lua/vaapi `-dev` packages — see the CI job). If your distro already ships mpv ≥ 0.38, you can skip it and `build-appimage.sh` uses the system mpv. Note the build host sets the AppImage's glibc floor.
 
 ### Build the AppImage
 
 ```bash
 # Configure + build, then bundle into a portable AppImage in one step:
-CMAKE_PREFIX_PATH=/path/to/Qt/6.7.x/gcc_64 scripts/build-appimage.sh --configure
+CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
 ```
 
 This produces `OSD-OS-linux-x86_64.AppImage` in the repo root. On first run the script downloads `linuxdeploy`, `linuxdeploy-plugin-qt` and `appimagetool` into `.appimage-tools/` (cached). Drop `--configure` if you have already built into `build/` yourself.
@@ -750,7 +750,7 @@ macOS job: installs Qt via the Qt CDN, builds, runs `macdeployqt` to embed Qt fr
 
 Linux arm64 job (the OS image workflow's first job): installs Qt from apt, builds, puts FinalBurn Neo's cores and TAD reComp's under the install's prefix, and SDL 3 for CPS-2 Recomp's games ([SDL 3 for CPS-2 Recomp's games](#sdl-3-for-cps-2-recomps-games)), package as `.tar.gz`. mpv and SDL2 are not bundled (minizip is linked in) — end users install them via `apt install mpv libsdl2-2.0-0` or by running the `install.sh` that is bundled with each release where they are installed as part of the dependency list.
 
-Linux x86_64 job: installs Qt via the Qt CDN, builds the app, builds **mpv 0.40 from source** (`scripts/build-mpv.sh`, against 24.04's stock FFmpeg 6.1 — apt's mpv 0.37 is one release too old for the app's forced-subtitle option, and the savoury1 PPA for a newer one is now gated), then runs `scripts/build-appimage.sh` to bundle Qt, SDL2 **and** that mpv, with FinalBurn Neo's cores and TAD reComp's, into a self-contained `.AppImage`. Built on `ubuntu-24.04`, which sets a glibc 2.39 floor (a current Steam Deck and modern distros — not Ubuntu 22.04 / Debian 12 / older SteamOS). Nothing to install on the target — it runs on immutable distros like SteamOS.
+Linux x86_64 job: installs Qt via the Qt CDN, builds the app, builds **mpv 0.41 from source** (`scripts/build-mpv.sh`, against 24.04's stock FFmpeg 6.1 — apt's mpv 0.37 is one release too old for the app's forced-subtitle option, and the savoury1 PPA for a newer one is now gated), then runs `scripts/build-appimage.sh` to bundle Qt, SDL2 **and** that mpv, with FinalBurn Neo's cores and TAD reComp's, into a self-contained `.AppImage`. Built on `ubuntu-24.04`, which sets a glibc 2.39 floor (a current Steam Deck and modern distros — not Ubuntu 22.04 / Debian 12 / older SteamOS). Nothing to install on the target — it runs on immutable distros like SteamOS.
 
 OSD/OS image (that workflow's second job): once the arm64 tarball is built, builds the OSD/OS image from it with pi-gen ([os/README.md](os/README.md#building)) and names it after the tag, the first user's password from the secret `OS_FIRST_USER_PASS` if there is one (else the account is locked).
 

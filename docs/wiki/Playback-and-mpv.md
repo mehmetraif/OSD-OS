@@ -361,7 +361,7 @@ OSD/OS is made for **mpv 0.38 or later**. An older one plays, with Forced Only s
 | The OSD/OS image | Comes with mpv and `libmpv2` from Raspberry Pi OS (Debian 13 "trixie") |
 | Raspberry Pi OS (trixie) | `sudo apt install mpv libmpv2`; `install.sh` installs both |
 | macOS | `brew install mpv`, which brings libmpv too. Add `pkgconf` to build OSD/OS with Transparent Background |
-| SteamOS, Linux x86_64 | The AppImage carries its own mpv 0.40 |
+| SteamOS, Linux x86_64 | The AppImage carries its own mpv 0.41 |
 | Another Linux, building from source | The distribution's mpv, if it is 0.38 or later; else build one |
 
 `scripts/build-mpv.sh` builds mpv against the system's FFmpeg and prints the path of the binary:
@@ -372,7 +372,7 @@ MPV_BIN=$(scripts/build-mpv.sh)
 ```
 
 - It needs `meson`, `ninja-build`, `pkg-config` and the FFmpeg, libass, libplacebo, Lua 5.2 and VA-API development packages.
-- `MPV_TAG` picks the version (`v0.40.0` by default), `MPV_SRC` the build folder (`.mpv-build`), `MPV_LUA` another Lua (`luajit`).
+- `MPV_TAG` picks the version (`v0.41.0` by default), `MPV_SRC` the build folder (`.mpv-build`), `MPV_LUA` another Lua (`luajit`).
 - It builds the player only: Transparent Background still needs the system's `libmpv.so.2`.
 - Copy the binary next to `osdos` to make it OSD/OS's mpv. [Building from source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source) bundles it into an AppImage.
 

@@ -30,6 +30,17 @@ function(osdos_add_openhi2txt)
     set(OPENHI2TXT_SYSTEM_ZLIB ON)
     add_subdirectory("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../thirdparty/openhi2txt"
                      "${CMAKE_BINARY_DIR}/openhi2txt" EXCLUDE_FROM_ALL)
+    # The Zstandard and LZMA decoders built into libchdr, which openhi2txt
+    # reads MAME's hard disk images with, kept out of the app's dynamic symbol
+    # table (ENABLE_EXPORTS in CMakeLists.txt): Qt links the system's libzstd,
+    # whose functions the app's copy would otherwise stand in for. libchdr's
+    # own chd_* functions, which its header declares visible, stay in it.
+    foreach(target chdr-static chdr-lzma zstd)
+        if(TARGET ${target})
+            set_target_properties(${target} PROPERTIES C_VISIBILITY_PRESET hidden)
+            target_compile_definitions(${target} PRIVATE ZSTDLIB_VISIBLE= ZSTDERRORLIB_VISIBLE=)
+        endif()
+    endforeach()
 endfunction()
 
 if(ZLIB_FOUND AND MINIZIP_INCLUDE_DIR AND (OSDOS_MINIZIP_STATIC OR OSDOS_MINIZIP_SHARED))

@@ -12,6 +12,11 @@ which ship with every build:
   OSD/OS needs, with its `arcade_15` monitor range.
 - `RapidXML.txt`: RapidXML's, the Boost Software License 1.0 or the MIT
   License, as in `thirdparty/openhi2txt/thirdparty/rapidxml-1.13/LICENSE`.
+- `libchdr.txt`: libchdr's, the BSD 3-Clause License, as in
+  `thirdparty/openhi2txt/thirdparty/libchdr/LICENSE.txt`, which openhi2txt
+  reads MAME's hard disk images with, with those of the decoders built into
+  it: Zstandard's BSD License, and dr_flac's public domain dedication or MIT
+  No Attribution, both copied from their source.
 - `zlib.txt`: minizip's and zlib's notices, under the zlib License.
 - `LZMA-SDK.txt`: the LZMA SDK's note, public domain, for its 7z decoder
   (`thirdparty/lzma`), which unpacks the MAME and RetroArch for Windows
