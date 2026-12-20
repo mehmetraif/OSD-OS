@@ -122,11 +122,13 @@ check "SF3comp: the CPS-3's picture and rate, its display" \
       "$(say "' '.join(str($street[k]) for k in ('screen', 'display', 'players'))")"
 
 # Spelunkomp's games (tests/data/recomp/cave): the CV1000, Cave's 68000
-# board and the PGM, files at offsets, turned screens, the EEPROM left out.
+# board, the PGM, Toaplan's second board and Psikyo's SH-2 board, files at
+# offsets, turned screens, the 68000 board's EEPROM left out and the others'
+# kept.
 said=$(python3 -I "$script" "$data/cave" 0.7.0-beta.1 "$work/out.json")
-check "Spelunkomp: the run says what it made" "$work/out.json: 3 games, 0 left out (none)" "$said"
+check "Spelunkomp: the run says what it made" "$work/out.json: 5 games, 0 left out (none)" "$said"
 check "Spelunkomp: its list says so" "The sets Spelunkomp 0.7.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
-check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, shooter cv1000" \
+check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, raider toaplan2, shooter cv1000, wing psikyosh" \
       "$(say "', '.join(g['id'] + ' ' + g['board'] for g in d['games'])")"
 shooter='[g for g in d["games"] if g["id"] == "shooter"][0]'
 bee='[g for g in d["games"] if g["id"] == "bee"][0]'
@@ -152,6 +154,20 @@ check "Spelunkomp: a PGM's files, their offsets left out" \
 check "Spelunkomp: a PGM's frame, turned, the BIOS set its parent" \
       "{'width': 448, 'height': 224, 'refresh': 59.185606, 'rotate': 270} pgm" \
       "$(say "str($pgm['screen']) + ' ' + $pgm['parent']")"
+raider='[g for g in d["games"] if g["id"] == "raider"][0]'
+wing='[g for g in d["games"] if g["id"] == "wing"][0]'
+check "Spelunkomp: a Toaplan 2's program and EEPROM, both chips' tiles and its text, its Z80's and samples" \
+      "[['tr0.u22', 'f0000001'], ['tr1.u23', 'f0000002'], ['eeprom-traider.bin', 'f0000030']] [['tr-1.bin', 'f0000010'], ['tr-2.bin', 'f0000011'], ['tr-5.bin', 'f0000012'], ['tr.u81', 'f0000013']] [['tr.u77', 'f0000003']] [['tr-6.bin', 'f0000020']]" \
+      "$(say "' '.join(str($raider['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Toaplan 2's frame, turned, its parent" \
+      "{'width': 320, 'height': 240, 'refresh': 59.410646, 'rotate': 270} traiderj traider" \
+      "$(say "' '.join(str($raider[k]) for k in ('screen', 'set', 'parent'))")"
+check "Spelunkomp: a Psikyo SH's program, data and EEPROM, its tiles and samples, no Z80" \
+      "[['1_prog_h.u17', 'a1000001'], ['2_prog_l.u16', 'a1000002'], ['3_data.u1', 'a1000003'], ['eeprom-twing.bin', 'a1000030']] [['0l.u3', 'a1000010'], ['0h.u10', 'a1000011']] [] [['sound.u9', 'a1000020']]" \
+      "$(say "' '.join(str($wing['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Psikyo SH's frame, turned, its set its own parent" \
+      "{'width': 320, 'height': 224, 'refresh': 60.0, 'rotate': 270} twing" \
+      "$(say "str($wing['screen']) + ' ' + $wing['parent']")"
 
 # TAD reComp's games (tests/data/recomp/tad): TAD Corporation's boards, each
 # game's screen as its game.cfg gives it, no key, other sets with their own

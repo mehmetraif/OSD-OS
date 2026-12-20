@@ -35,13 +35,19 @@ game.cfg in their own boards' terms, read here as the same lists:
   other games' sets sfiii3 shows stages of (stage_*) are left out: it
   starts without them.
 - Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on the CV1000,
-  on Cave's 68000 board and on IGS's PGM), its files as "name:crc" or
-  "name:crc@offset": a CV1000's program, NAND flash (nand) and sound ROMs;
-  a 68000 board's (hardware = cave68k) program halves, second program,
-  sprites and tile layers, Z80 program and samples; a PGM's (hardware =
-  pgm) program, ARM program, factory RAM (nvram), tiles, sprites and
-  samples. An EEPROM's file (eeprom) is left out: without it the game
-  writes its own. A screen turned on its side says so (rotate).
+  on Cave's 68000 board and on IGS's PGM, Toaplan's second board's and
+  Psikyo's SH-2 board's), its files as "name:crc" or "name:crc@offset": a
+  CV1000's program, NAND flash (nand) and sound ROMs; a 68000 board's
+  (hardware = cave68k) program halves, second program, sprites and tile
+  layers, Z80 program and samples; a PGM's (hardware = pgm) program, ARM
+  program, factory RAM (nvram), tiles, sprites and samples; a Toaplan 2's
+  (hardware = toaplan2) program, its video chips' tiles and text layer
+  (tiles, tiles2, text), Z80 program and samples; a Psikyo SH's (hardware
+  = psikyosh) program and data ROM, tiles and samples. A 68000 board's
+  EEPROM file (eeprom) is left out: without it the game writes its own. A
+  Toaplan 2's or a Psikyo SH's is the program's where game.cfg names it:
+  the game reads the settings and scores the set has in it, and doesn't
+  start without them. A screen turned on its side says so (rotate).
 
 TAD reComp (github.com/mehmetraif/TAD-Corporation-Games-reComp: TAD
 Corporation's boards, Blood Bros., Cabal, Toki and Exzisus, each its
@@ -70,8 +76,10 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # a frame of 16,661,563 ns, on machine/blitter.h's 320 x 240); Cave's 68000
 # board (machine/cave68k.h: 17,408,000 ns, on machine/cave_video.h's
 # 320 x 240, or the game's screen_width); the PGM (machine/pgm.h:
-# 16,896,000 ns, on machine/igs023.h's 448 x 224). TAD reComp's boards:
-# none here, each game.cfg's own.
+# 16,896,000 ns, on machine/igs023.h's 448 x 224); Toaplan's second board
+# (machine/toaplan2.h: 16,832,000 ns, on machine/gp9001.h's 320 x 240);
+# Psikyo's SH-2 board (machine/psikyosh.h: the SH-2's clock / 60, on its
+# 320 x 224). TAD reComp's boards: none here, each game.cfg's own.
 SCREENS = {
     "cps1": (384, 224, round(8000000.0 / 512 / 262, 6)),
     "cps2": (384, 224, round(8000000.0 / 512 / 262, 6)),
@@ -79,12 +87,16 @@ SCREENS = {
     "cv1000": (320, 240, round(1e9 / 16661563, 6)),
     "cave68k": (320, 240, round(1e9 / 17408000, 6)),
     "pgm": (448, 224, round(1e9 / 16896000, 6)),
+    "toaplan2": (320, 240, round(1e9 / 16832000, 6)),
+    "psikyosh": (320, 224, 60.0),
 }
+# Spelunkomp's boards its game.cfg names (hardware); the CV1000 it doesn't.
+SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh")
 # TAD reComp's boards, by its game.cfg's hardware.
 TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
-PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp",
-            "cv1000": "Spelunkomp", "cave68k": "Spelunkomp", "pgm": "Spelunkomp"}
+PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp", "cv1000": "Spelunkomp"}
+PROJECTS.update({board: "Spelunkomp" for board in SPELUNKOMP_BOARDS})
 PROJECTS.update({board: "TAD reComp Programs" for board in TAD_BOARDS})
 CRC = re.compile(r"^[0-9a-fA-F]{1,8}$")
 SET = re.compile(r"^[a-z0-9_]+$")
@@ -141,7 +153,7 @@ def board_of(keys, path):
         return "cps3"
     hardware = one(keys, "hardware")
     if hardware:
-        if hardware not in ("cave68k", "pgm") + TAD_BOARDS:
+        if hardware not in SPELUNKOMP_BOARDS + TAD_BOARDS:
             raise SystemExit("%s: hardware %r is not a board this script knows" % (path, hardware))
         return hardware
     if one(keys, "nand"):
@@ -169,6 +181,12 @@ def board_files(keys, board, path):
         return {"program": of("program", "arm_internal", "arm_external", "nvram"),
                 "graphics": of("tiles", "sprite_pixels", "sprite_masks"), "sound_program": [],
                 "samples": of("samples"), "key": []}
+    if board == "toaplan2":
+        return {"program": of("program", "eeprom"), "graphics": of("tiles", "tiles2", "text"),
+                "sound_program": of("z80"), "samples": of("sound"), "key": []}
+    if board == "psikyosh":
+        return {"program": of("program", "data", "eeprom"), "graphics": of("tiles"), "sound_program": [],
+                "samples": of("sound"), "key": []}
     return {"program": of("program"), "graphics": of("graphics"), "sound_program": of("sound_program"),
             "samples": of("samples"), "key": [] if board == "cps1" else of("key")}
 
