@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE datafile PUBLIC "-//Logiqx//DTD ROM Management Datafile//EN" "http://www.logiqx.com/Dats/datafile.dtd">
+<!-- A made-up DAT in Neogecomp's way: each set's files with their CRC-32. -->
+<datafile>
+	<header>
+		<name>Test</name>
+	</header>
+	<game name="tfight" romof="neogeo">
+		<description>Test Fighter (NGM-999)</description>
+		<rom name="999-p1.p1" size="1048576" crc="a2000001"/>
+		<rom name="999-p2.sp2" size="2097152" crc="a2000002"/>
+		<rom name="999-v1.v1" size="4194304" crc="a2000003"/>
+		<rom name="999-c1.c1" size="4194304" crc="a2000004"/>
+		<rom name="999-c2.c2" size="4194304" crc="a2000007"/>
+		<rom name="999-s1.s1" size="131072" crc="a2000005"/>
+		<rom name="999-m1.m1" size="131072" crc="a2000006"/>
+		<rom name="tf.neo-sma" size="262144" crc="a2000008"/>
+	</game>
+	<game name="tfightte">
+		<description>Test Fighter: Edit Edition</description>
+		<rom name="tfight.999-p1.p1.ips" size="4096" crc="a2000101"/>
+	</game>
+	<game name="neogeo" isbios="yes">
+		<description>Neo Geo</description>
+		<rom name="sp-s2.sp1" size="131072" crc="a2000201"/>
+		<rom name="neo-epo.bin" size="131072" crc="a2000202"/>
+		<rom name="sfix.sfix" size="131072" crc="a2000203"/>
+		<rom name="sm1.sm1" size="131072" crc="a2000204"/>
+		<rom name="000-lo.lo" size="131072" crc="a2000205"/>
+	</game>
+</datafile>

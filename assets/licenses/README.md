@@ -85,12 +85,13 @@ CPS-2 Recomp (https://github.com/tmcleroy/cps2recomp, GPL-3.0-only, OSD/OS's
 own `LICENSE`) is not shipped for Linux, Windows and macOS: Settings → Arcade
 → CPS-2 Recomp downloads its project's release when the user asks, and its
 licence, its `THIRD_PARTY_NOTICES.md` and the licences of what is built into
-its programs come with that download, beside them. The same holds for the two
-other recomp engines, SF3comp (https://github.com/tmcleroy/sf3comp) and
-Spelunkomp (https://github.com/tmcleroy/spelunkomp), both GPL-3.0-only,
-OSD/OS's own `LICENSE`: Settings → Arcade → SF3comp and → Spelunkomp download
+its programs come with that download, beside them. The same holds for the
+three other recomp engines, SF3comp (https://github.com/tmcleroy/sf3comp),
+Spelunkomp (https://github.com/tmcleroy/spelunkomp) and Neogecomp
+(https://github.com/tmcleroy/neogecomp), all GPL-3.0-only, OSD/OS's own
+`LICENSE`: Settings → Arcade → SF3comp, → Spelunkomp and → Neogecomp download
 their projects' releases when the user asks, with their licences and notices
-beside the programs, and neither is shipped with OSD/OS on any system.
+beside the programs, and none is shipped with OSD/OS on any system.
 
 The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
 (GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from

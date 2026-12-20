@@ -138,6 +138,49 @@
       "prereleases": true
     },
     {
+      "id": "neogecomp",
+      "name": "Neogecomp",
+      "about": "Native ports of SNK's Neo Geo MVS games, fighting games first, a program per game, with training mode, match replays and its own menu",
+      "license": "GPL-3.0",
+      "size": "some 340 MB",
+      "repo": "tmcleroy/neogecomp",
+      "pins": "NEOGECOMP",
+      "archive": "Neogecomp",
+      "app": "Neogecomp",
+      "launcher": "neogecomp-launcher",
+      "romOption": "--roms",
+      "dataArgs": ["--settings", "{data}/settings.ini", "--saves", "{data}/saves"],
+      "dataFolders": ["saves"],
+      "fit": ["--features", "scaling=1"],
+      "crt": ["--features", "crt_output=2"],
+      "pad": {
+        "settings": "settings.ini",
+        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]
+      },
+      "sets": "neogecomp-sets.json",
+      "tag": "NEOG",
+      "online": "https://neogecomp-online.tmcleroy.workers.dev",
+      "netplay": {
+        "protocol": 4009,
+        "host": ["--host"],
+        "listed": ["--net-list"],
+        "name": ["--net-name", "{name}"],
+        "spectators": ["--net-spectators"],
+        "unlisted": true,
+        "codeLookup": true,
+        "join": ["--join", "{code}"],
+        "watch": ["--watch", "{code}"],
+        "delay": ["--net-delay", "{delay}"]
+      },
+      "lan": {
+        "port": 7845,
+        "host": ["--host", "{port}", "--net-service", "off"],
+        "join": ["--join", "{address}:{port}", "--net-service", "off"],
+        "watch": ["--watch", "{address}:{port}", "--net-service", "off"]
+      },
+      "prereleases": true
+    },
+    {
       "id": "tadprograms",
       "name": "TAD reComp Programs",
       "about": "Native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, with the tadedit graphics editor",

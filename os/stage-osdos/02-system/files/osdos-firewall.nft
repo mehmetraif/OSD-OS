@@ -5,8 +5,9 @@
 # it is on, a LAN game's host (RetroArch's netplay, TCP and UDP 55435,
 # libretro::kLanPort, with no password), the seats it gives the machines
 # joining it (UDP 55436, libretro::kLanClaimPort), a recomp engine's LAN
-# game's host (CPS-2 Recomp's, SF3comp's or Spelunkomp's own program, UDP
-# 7845, each project's lan port in modules/arcade/recomp-projects.json,
+# game's host (CPS-2 Recomp's, SF3comp's, Spelunkomp's or Neogecomp's own
+# program, UDP 7845, each project's lan port in
+# modules/arcade/recomp-projects.json,
 # with no password) and OSD/OS's answer to the machines asking which recomp
 # game it hosts (UDP 55436 too), avahi (UDP 5353). With a global IPv6
 # address behind a router that doesn't filter, a forwarded port, a DMZ or a

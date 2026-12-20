@@ -209,8 +209,9 @@ jobs:
       # commit where engines.env pins one (<prefix>_COMMIT, which the BSD
       # packages' own build of its programs is made from, and every
       # package's TAD reComp core for TAD reComp Programs'), and its list of
-      # sets made again from the tag's games/*/game.cfg
-      # (scripts/make-recomp-sets.py, on a checkout of those files alone),
+      # sets made again from the tag's games/*/game.cfg and dat/*.dat
+      # (scripts/make-recomp-sets.py, on a checkout of those files alone:
+      # Neogecomp's DAT names the files its game.cfg doesn't),
       # and the protocol its service lists matches by (netplay.protocol,
       # from the tag's netplay.h).
       # A release that can't be taken leaves its project as it was, the rest
@@ -349,13 +350,13 @@ jobs:
                 ok=false
               fi
             fi
-            # Its list of sets, from the tag's game.cfg files alone.
+            # Its list of sets, from the tag's game.cfg and DAT files alone.
             src=$RUNNER_TEMP/recomp-$id
             made=$RUNNER_TEMP/recomp-$id-sets.json
             rm -rf "$src" "$made"
             if $ok && ! { git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse --branch "$tag" \
                             "https://github.com/${repo}.git" "$src" &&
-                          git -C "$src" sparse-checkout set --no-cone '/games/*/game.cfg' &&
+                          git -C "$src" sparse-checkout set --no-cone '/games/*/game.cfg' '/dat/*.dat' &&
                           python3 -I scripts/make-recomp-sets.py "$src/games" "$version" "$made"; }; then
               echo "::error::${name} ${version}'s list of sets could not be made; it stays at ${old}" >&2
               ok=false

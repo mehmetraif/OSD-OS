@@ -198,6 +198,50 @@ else
           "$work/tadscreen/brawl/game.cfg: no screen_width, screen_height or refresh" "$out"
 fi
 
+# Neogecomp's games (tests/data/recomp/neogeo): game.cfg beside a DAT in the
+# dat folder next to the games folder, each set's files by their kind, what
+# the programs read of the neogeo BIOS set (not the home console's BIOS), the
+# Neo Geo's frame; a hack played from another game's set with its patch files
+# left out.
+said=$(python3 -I "$script" "$data/neogeo/games" 0.4.0-beta.1 "$work/out.json")
+check "Neogecomp: the run says what it made" "$work/out.json: 1 games, 1 left out (fighterte)" "$said"
+check "Neogecomp: its list says so" "The sets Neogecomp 0.4.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
+fighter='d["games"][0]'
+check "Neogecomp: its set, the BIOS set its parent, its board" "fighter tfight neogeo neogeo" \
+      "$(say "' '.join($fighter[k] for k in ('id', 'set', 'parent', 'board'))")"
+check "Neogecomp: the 68000's program and the protection chip's, the MVS BIOS" \
+      "[['999-p1.p1', 'a2000001'], ['999-p2.sp2', 'a2000002'], ['tf.neo-sma', 'a2000008'], ['sp-s2.sp1', 'a2000201']]" \
+      "$(say "$fighter['files']['program']")"
+check "Neogecomp: the sprites and fix tiles, the board's fix tiles and zoom table" \
+      "[['999-c1.c1', 'a2000004'], ['999-c2.c2', 'a2000007'], ['999-s1.s1', 'a2000005'], ['sfix.sfix', 'a2000203'], ['000-lo.lo', 'a2000205']]" \
+      "$(say "$fighter['files']['graphics']")"
+check "Neogecomp: the Z80's programs, the samples, no key" \
+      "[['999-m1.m1', 'a2000006'], ['sm1.sm1', 'a2000204']] [['999-v1.v1', 'a2000003']] []" \
+      "$(say "' '.join(str($fighter['files'][k]) for k in ('sound_program', 'samples', 'key'))")"
+check "Neogecomp: the Neo Geo's picture and rate, its buttons" \
+      "{'width': 320, 'height': 224, 'refresh': 59.185606} ['A', 'B', 'C', 'D']" \
+      "$(say "str($fighter['screen']) + ' ' + str($fighter['buttons'])")"
+check "Neogecomp: the hack left out with why" \
+      "it plays tfight with tfightte's patch files beside it, and the set is another game's" \
+      "$(say 'd["leftOut"]["fighterte"]')"
+mkdir -p "$work/nodat/games"
+cp -r "$data/neogeo/games/fighter" "$work/nodat/games/"
+if out=$(python3 -I "$script" "$work/nodat/games" 0.4.0-beta.1 "$work/nodat.json" 2>&1); then
+    check "Neogecomp: no DAT beside the games" "refused" "made"
+else
+    check "Neogecomp: no DAT beside the games" \
+          "$work/nodat/games/fighter/game.cfg: a Neo Geo game, and no dat folder beside the games folder names its set's files" "$out"
+fi
+mkdir -p "$work/oddfile/games" "$work/oddfile/dat"
+cp -r "$data/neogeo/games/fighter" "$work/oddfile/games/"
+sed 's/tf\.neo-sma/tf.bin/' "$data/neogeo/dat/test.dat" > "$work/oddfile/dat/test.dat"
+if out=$(python3 -I "$script" "$work/oddfile/games" 0.4.0-beta.1 "$work/oddfile.json" 2>&1); then
+    check "Neogecomp: a file of a kind it doesn't know" "refused" "made"
+else
+    check "Neogecomp: a file of a kind it doesn't know" \
+          "$work/oddfile/games/fighter/game.cfg: the tfight set's tf.bin is not a kind of file this script knows" "$out"
+fi
+
 # Refused: games of two projects in one folder, and a board it doesn't know.
 mkdir -p "$work/mixed"
 cp -r "$data/games/fighter" "$data/cps3/street" "$work/mixed/"
@@ -224,7 +268,8 @@ else
     check "two parents named" "$work/parents/bee/game.cfg: rom_parent 'tbeep cave' is not one set's name" "$out"
 fi
 check "nothing written for those refused" "no" \
-      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] && echo yes || echo no)"
+      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] ||
+          [ -e "$work/nodat.json" ] || [ -e "$work/oddfile.json" ] && echo yes || echo no)"
 
 # Each list the app ships is the one the script makes of its own project's
 # release: the version engines.env pins for it (each project of
@@ -236,6 +281,7 @@ for p in json.load(open(sys.argv[1]))["projects"]:
 check "the projects with a list each" "CPS-2_Recomp CPS2RECOMP recomp-sets.json
 SF3comp SF3COMP sf3comp-sets.json
 Spelunkomp SPELUNKOMP spelunkomp-sets.json
+Neogecomp NEOGECOMP neogecomp-sets.json
 TAD_reComp_Programs TADRECOMP tadrecomp-sets.json" "$rows"
 while read -r name pins sets; do
     pinned=$(sed -n "s/^${pins}_VERSION=//p" "$here/scripts/engines.env")

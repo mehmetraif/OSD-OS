@@ -196,6 +196,17 @@ FocusScope {
                        + " (THIRD_PARTY_NOTICES.md beside them): SDL 3, Dear ImGui, the Inter font, librashader,"
                        + " MAME's Cave and PGM drivers, ymfm, HyperSquid3, flag-icons, the LZMA SDK, and Switchres"
                        + " on Windows • {select} The license's text" },
+        { key: "neogecomp", label: "Neogecomp", value: "GPL v3", license: "LICENSE",
+          licenseName: "GNU General Public License, version 3",
+          description: "Native ports of SNK's Neo Geo MVS games, a program per game, by Tommy McLeroy and its"
+                       + " contributors, github.com/tmcleroy/neogecomp • Not shipped with OSD/OS on Linux, Windows"
+                       + " and macOS: Settings → Arcade → Neogecomp downloads its project's release, the version"
+                       + " OSD/OS pins, when you ask, and OSD/OS starts its programs • Free software under the GNU"
+                       + " General Public License, version 3 only, its source at the release's tag • Its programs"
+                       + " carry their own notices (THIRD_PARTY_NOTICES.md beside them): SDL 3, Dear ImGui, the"
+                       + " Inter font, librashader, MAME's Neo Geo driver, Neo Geo Launcher's tables of the sets'"
+                       + " files, ymfm, minih264, minimp4, FAAC, flag-icons, the LZMA SDK, and Switchres on Windows"
+                       + " • {select} The license's text" },
         { key: "openhi2txt", label: "openhi2txt", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
           description: "Reads MAME's high score files into the High Scores tables, by inigomonyota,"

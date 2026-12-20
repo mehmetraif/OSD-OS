@@ -361,7 +361,7 @@ With Settings → Screen → Rotation turned:
 
 A desktop's monitor is turned in the system's display settings; OSD/OS then lays itself out the same way.
 
-The recomp engines' programs turn only the games made for a monitor on its side, and not every way: **Spelunkomp** turns its vertical games for a monitor turned either way, **CPS-2 Recomp** turns Dimahoo for one Turned Left only, and **SF3comp** turns none. A game they can't turn, a horizontal one with Settings → Screen → Rotation turned among them, plays in MAME or FinalBurn Neo on Auto, which turn every game; with the recomp engine chosen in its options, it stands up on the screen as it is.
+The recomp engines' programs turn only the games made for a monitor on its side, and not every way: **Spelunkomp** turns its vertical games for a monitor turned either way, **CPS-2 Recomp** turns Dimahoo for one Turned Left only, and **SF3comp** and **Neogecomp** turn none. A game they can't turn, a horizontal one with Settings → Screen → Rotation turned among them, plays in MAME or FinalBurn Neo on Auto, which turn every game; with the recomp engine chosen in its options, it stands up on the screen as it is.
 
 ## Game Details
 
@@ -415,7 +415,7 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back.
 
-A recomp engine's game ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp)) opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which. [TAD reComp Programs](#tad-recomp)' games have no menu: hold Coin and Start for two seconds, or press Esc, on every system.
+A recomp engine's game ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp), [Neogecomp](#neogecomp)) opens its own menu on those (its training mode, every option, and **Quit game**): on Linux, the OSD/OS image too, **hold Coin and Start** (Back and Start on most pads) **for two seconds** to come back, a tap opening the menu; on Windows, macOS and the BSDs, press them for its menu and choose **Quit game** there. **Esc** on a keyboard opens its menu too. The screen before the game says which. [TAD reComp Programs](#tad-recomp)' games have no menu: hold Coin and Start for two seconds, or press Esc, on every system.
 
 MAME's own menu is **Tab** on a keyboard, or the controller's guide button: **MODE** on the JAMMA board.
 
@@ -599,6 +599,19 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
 - The version OSD/OS pins is one of its pre-releases (`0.10.4-beta.1`), and newer pre-releases are taken as releases would be.
 
+## Neogecomp
+
+[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, fighting games first, with a training mode, match replays and its own menu: 46 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+
+- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Neogecomp → Download**, some 340 MB, into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
+- Every game needs MAME's Neo Geo BIOS set, `neogeo.zip`, beside its own, for the MVS BIOS and the board's own ROMs (`sp-s2.sp1`, `sfix.sfix`, `sm1.sm1`, `000-lo.lo`). The King of Fighters '94 Team Edit (`kof94te`), which plays '94's set with patch files of its own beside it, isn't listed.
+- [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.19 Hz.
+- Each game keeps its settings and saves in `arcade/neogecomp/user/<the game's name>`, so they last from one game to the next.
+- Each player's Game Buttons reach it as Buttons 1 to 4 (the board's A to D), Coin and Start.
+- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
+- Online, a match is joined or watched by its code, and on the LAN a game hosted can be watched as well as joined ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
+- The version OSD/OS pins is one of its pre-releases (`0.4.0-beta.1`), and newer pre-releases are taken as releases would be.
+
 ## TAD reComp
 
 [TAD reComp](https://github.com/mehmetraif/TAD-Corporation-Games-reComp) plays TAD Corporation's games natively, not emulated: Cabal, Toki (JuJu Densetsu), Blood Bros. and Exzisus, their twenty sets. It is a libretro core, which RetroArch plays the games with as it does FinalBurn Neo's, alone, online and on the LAN. Its core comes with OSD/OS, built from the commit OSD/OS pins; it needs RetroArch, as FinalBurn Neo does. Its own programs, a program per game, can be downloaded beside it (**TAD reComp Programs**, below).
@@ -622,7 +635,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - **Online Play**: through RetroArch's lobby and a relay, or a recomp engine's own lobby and service.
 - **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Join by Code**, Online Games' last row, joins a recomp engine's match out of its lobby by the code its host's game shows ([Join by Code](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#join-by-code)). **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
-- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)), and a TAD reComp game, which plays in TAD reComp's core even where its programs are installed ([TAD reComp](#tad-recomp)).
+- A game hosted or joined plays in FinalBurn Neo whatever its **Engine** says, except a recomp engine's game, which plays in that engine's own program ([CPS-2 Recomp](#cps-2-recomp), [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp), [Neogecomp](#neogecomp); [The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)), and a TAD reComp game, which plays in TAD reComp's core even where its programs are installed ([TAD reComp](#tad-recomp)).
 
 ## The picture and the sound
 
@@ -779,7 +792,7 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
 | `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences and `user/` with each game's settings and saves. Remove takes it all away |
-| `arcade/sf3comp/`, `arcade/spelunkomp/`, `arcade/tadprograms/` | [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp) and [TAD reComp Programs](#tad-recomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
+| `arcade/sf3comp/`, `arcade/spelunkomp/`, `arcade/neogecomp/`, `arcade/tadprograms/` | [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp), [Neogecomp](#neogecomp) and [TAD reComp Programs](#tad-recomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`, `recomp-tadprograms-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |

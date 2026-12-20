@@ -49,6 +49,21 @@ game.cfg in their own boards' terms, read here as the same lists:
   the game reads the settings and scores the set has in it, and doesn't
   start without them. A screen turned on its side says so (rotate).
 
+- Neogecomp (github.com/tmcleroy/neogecomp: SNK's Neo Geo MVS, hardware =
+  neogeo) names in game.cfg only a few of a set's files: the rest are in
+  the release's dat/neogecomp.dat (a Logiqx DAT made from game.cfg and its
+  cartridges' table), read here from the dat folder beside the games
+  folder. Each file goes in a list by its kind: the 68000's program (p, sp,
+  ep) and a protection chip's (neo-sma), the sprites and the fix layer's
+  tiles (c, s), the Z80's program (m), the samples (v). The neogeo BIOS
+  set, every game's parent, gives the files the programs need of it: the
+  MVS BIOS (sp-s2.sp1), the board's fix tiles and sound program
+  (sfix.sfix, sm1.sm1) and the sprites' zoom table (000-lo.lo); the home
+  console's BIOS files it reads if they are there are left out. A game
+  that plays its set with a hack's patch files beside it (patch_set:
+  kof94te, The King of Fighters '94 Team Edit Edition on kof94) is left
+  out, as its set is another game's.
+
 TAD reComp (github.com/mehmetraif/TAD-Corporation-Games-reComp: TAD
 Corporation's boards, Blood Bros., Cabal, Toki and Exzisus, each its
 hardware) names them as CPS-2 Recomp does, with no key, and each game.cfg
@@ -56,6 +71,8 @@ gives its screen's height and frame rate (screen_height, refresh) besides
 its width: its boards' pictures differ, so they are taken from there.
 
     python3 -I scripts/make-recomp-sets.py <checkout>/games 2.1.0
+
+(Neogecomp's: with <checkout>/dat beside <checkout>/games.)
 
 It needs Python 3 alone and writes the file in place (or to the path given
 third). .github/workflows/engines.yml runs it at each release it raises a
@@ -65,6 +82,7 @@ import json
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-sets.json"))
@@ -79,7 +97,9 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # 16,896,000 ns, on machine/igs023.h's 448 x 224); Toaplan's second board
 # (machine/toaplan2.h: 16,832,000 ns, on machine/gp9001.h's 320 x 240);
 # Psikyo's SH-2 board (machine/psikyosh.h: the SH-2's clock / 60, on its
-# 320 x 224). TAD reComp's boards: none here, each game.cfg's own.
+# 320 x 224); the Neo Geo (neogecomp's machine/neogeo.h: 16,896,000 ns, on
+# machine/neo_video.h's 320 x 224). TAD reComp's boards: none here, each
+# game.cfg's own.
 SCREENS = {
     "cps1": (384, 224, round(8000000.0 / 512 / 262, 6)),
     "cps2": (384, 224, round(8000000.0 / 512 / 262, 6)),
@@ -89,6 +109,7 @@ SCREENS = {
     "pgm": (448, 224, round(1e9 / 16896000, 6)),
     "toaplan2": (320, 240, round(1e9 / 16832000, 6)),
     "psikyosh": (320, 224, 60.0),
+    "neogeo": (320, 224, round(1e9 / 16896000, 6)),
 }
 # Spelunkomp's boards its game.cfg names (hardware); the CV1000 it doesn't.
 SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh")
@@ -97,8 +118,24 @@ TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
 PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp", "cv1000": "Spelunkomp"}
 PROJECTS.update({board: "Spelunkomp" for board in SPELUNKOMP_BOARDS})
+PROJECTS["neogeo"] = "Neogecomp"
 PROJECTS.update({board: "TAD reComp Programs" for board in TAD_BOARDS})
+# A Neo Geo set's files by kind, as MAME names them (their extensions):
+# the 68000's program (p, sp, ep) and a protection chip's (neo-sma), the
+# sprites and the fix layer (c, s), the Z80's program (m), the samples (v).
+NEOGEO_KINDS = ((re.compile(r"(\.(s?p|ep)[0-9]+|neo-sma)$"), "program"),
+                (re.compile(r"\.[cs][0-9]+$"), "graphics"),
+                (re.compile(r"\.m[0-9]+$"), "sound_program"),
+                (re.compile(r"\.v[0-9]+$"), "samples"))
+# What Neogecomp's programs read of the neogeo BIOS set (runtime/romset.cpp):
+# the MVS BIOS, the board's fix tiles, the sprites' zoom table and the
+# board's sound program. The home console's BIOS (neo-epo.bin, neo-po.bin)
+# it takes only if it is there.
+NEOGEO_BIOS = (("sp-s2.sp1", "program"), ("sfix.sfix", "graphics"), ("000-lo.lo", "graphics"),
+               ("sm1.sm1", "sound_program"))
 CRC = re.compile(r"^[0-9a-fA-F]{1,8}$")
+# The DATs read, by games folder (read_dat()).
+DATS = {}
 SET = re.compile(r"^[a-z0-9_]+$")
 # The buttons of a game whose game.cfg names none, where they aren't a
 # fighter's six, which the Arcade module takes a list naming none for (its
@@ -153,7 +190,7 @@ def board_of(keys, path):
         return "cps3"
     hardware = one(keys, "hardware")
     if hardware:
-        if hardware not in SPELUNKOMP_BOARDS + TAD_BOARDS:
+        if hardware not in SPELUNKOMP_BOARDS + TAD_BOARDS + ("neogeo",):
             raise SystemExit("%s: hardware %r is not a board this script knows" % (path, hardware))
         return hardware
     if one(keys, "nand"):
@@ -162,9 +199,67 @@ def board_of(keys, path):
     return "cps1" if board and board[0] in ("cps1", "cps1-classic") else "cps2"
 
 
-def board_files(keys, board, path):
+def read_dat(folder):
+    """The sets of the DAT files in the dat folder beside the games folder
+    (Neogecomp's dat/neogecomp.dat): each set's files as [name, crc] pairs,
+    None where there is no such folder. Read once a games folder, and only
+    for a Neo Geo game."""
+    if folder in DATS:
+        return DATS[folder]
+    where = os.path.join(os.path.dirname(os.path.abspath(folder)), "dat")
+    if not os.path.isdir(where):
+        DATS[folder] = None
+        return None
+    sets = {}
+    for name in sorted(os.listdir(where)):
+        if not name.endswith(".dat"):
+            continue
+        path = os.path.join(where, name)
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as e:
+            raise SystemExit("%s: not a DAT file (%s)" % (path, e))
+        for entry in root.iter("game"):
+            files = []
+            for rom in entry.iter("rom"):
+                crc = rom.get("crc", "")
+                if not rom.get("name") or not CRC.match(crc):
+                    raise SystemExit("%s: %s's %r is not a file and its CRC-32" % (path, entry.get("name"), rom.get("name")))
+                files.append([rom.get("name"), crc.lower().zfill(8)])
+            sets[entry.get("name")] = files
+    DATS[folder] = sets
+    return sets
+
+
+def neogeo_files(keys, folder, path):
+    """A Neo Geo game's files in the list's lists: its set's by kind, as the
+    DAT names them, and what the programs read of its parent, the BIOS set."""
+    dat = read_dat(folder)
+    if dat is None:
+        raise SystemExit("%s: a Neo Geo game, and no dat folder beside the games folder names its set's files" % path)
+    main, parent = one(keys, "rom_set"), one(keys, "rom_parent", "neogeo")
+    if main not in dat or parent not in dat:
+        raise SystemExit("%s: the DAT has no %s set" % (path, main if main not in dat else parent))
+    out = {"program": [], "graphics": [], "sound_program": [], "samples": [], "key": []}
+    for name, crc in dat[main]:
+        kind = next((k for pattern, k in NEOGEO_KINDS if pattern.search(name)), None)
+        if kind is None:
+            raise SystemExit("%s: the %s set's %s is not a kind of file this script knows" % (path, main, name))
+        out[kind].append([name, crc])
+    bios = dict((name, crc) for name, crc in dat[parent])
+    for name, kind in NEOGEO_BIOS:
+        if name not in bios:
+            raise SystemExit("%s: the DAT's %s set has no %s" % (path, parent, name))
+        out[kind].append([name, bios[name]])
+    return out
+
+
+def board_files(keys, board, path, folder):
     """The game's files in the list's five lists, as its board's keys name
-    them."""
+    them (a Neo Geo game's, as the DAT beside its games folder names them)."""
+    if board == "neogeo":
+        return neogeo_files(keys, folder, path)
+
     def of(*names):
         return [f for name in names for f in files(one(keys, name), path)]
     if board == "cps3":
@@ -200,6 +295,9 @@ def game(folder, game_id):
     if one(keys, "extra_set"):
         return None, "it reads %s and %s together, which one set of the folder can't start" % (
             one(keys, "rom_set"), one(keys, "extra_set"))
+    if one(keys, "patch_set"):
+        return None, "it plays %s with %s's patch files beside it, and the set is another game's" % (
+            one(keys, "rom_set"), one(keys, "patch_set"))
     main = one(keys, "rom_set")
     if not SET.match(main):
         raise SystemExit("%s: rom_set %r is not a set's name" % (path, main))
@@ -236,7 +334,7 @@ def game(folder, game_id):
         "buttons": [b.strip() for b in one(keys, "buttons").split("|") if b.strip()] or BUTTONS_LEFT_OUT.get(gid, []),
         "display": [d.split("|", 1)[0].strip() for d in keys.get("display", []) if d.strip()],
         "screen": screen,
-        "files": board_files(keys, board, path),
+        "files": board_files(keys, board, path, folder),
         "others": [],
     }
     if not entry["files"]["program"] or not entry["files"]["graphics"]:
@@ -280,7 +378,8 @@ def make(folder, version):
     project = projects.pop() if projects else "CPS-2 Recomp"
     return {
         "about": "The sets " + project + " " + version + " plays, made by scripts/make-recomp-sets.py from "
-                 "its games/<id>/game.cfg: each game's program, its set, parent and other regions' sets, "
+                 "its games/<id>/game.cfg" + (" and dat/*.dat" if DATS.get(folder) else "") + ": "
+                 "each game's program, its set, parent and other regions' sets, "
                  "their files' CRC-32, players, buttons and display. Not to be edited by hand.",
         "version": version,
         "games": games,
