@@ -78,7 +78,7 @@
       "tag": "SF3C",
       "online": "https://sf3comp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 3010,
+        "protocol": 3011,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
