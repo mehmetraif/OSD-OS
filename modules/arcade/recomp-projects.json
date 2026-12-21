@@ -135,7 +135,7 @@
       "tag": "SPLK",
       "online": "https://spelunkomp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 4003,
+        "protocol": 4004,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
