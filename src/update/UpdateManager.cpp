@@ -28,9 +28,10 @@ namespace {
 const QString kDefaultFeedUrl =
     QStringLiteral("https://api.github.com/repos/mehmetraif/OSD-OS/releases/latest");
 
-// Release asset this build looks for. On Linux the artifact depends on CPU arch:
-// arm64 (Raspberry Pi) ships a tarball the launcher swaps into /opt; x86_64
-// (SteamDeck / Intel/AMD desktop) ships a self-contained AppImage. Computed at
+// Release asset this build looks for. On Linux each arch has a tarball the
+// launcher swaps into /opt (scripts/install.sh's install: a Raspberry Pi's, a
+// PC's), and x86_64 a self-contained AppImage besides (Steam Deck, a desktop),
+// which an AppImage running takes (its runtime exports APPIMAGE). Computed at
 // runtime because a single Linux binary could run on either arch. Windows'
 // is the app's one folder zipped, and a BSD's a package of the system's, for
 // amd64 alone, which are named rather than put in place. None (empty) for a
@@ -41,9 +42,10 @@ QString assetSuffix() {
 #elif defined(Q_OS_WIN)
     return QStringLiteral("-windows-x64.zip");
 #elif defined(Q_OS_LINUX)
-    return QSysInfo::currentCpuArchitecture() == QStringLiteral("arm64")
-               ? QStringLiteral("-linux-arm64.tar.gz")
-               : QStringLiteral("-linux-x86_64.AppImage");
+    if (QSysInfo::currentCpuArchitecture() == QStringLiteral("arm64"))
+        return QStringLiteral("-linux-arm64.tar.gz");
+    return qEnvironmentVariableIsSet("APPIMAGE") ? QStringLiteral("-linux-x86_64.AppImage")
+                                                 : QStringLiteral("-linux-x86_64.tar.gz");
 #elif defined(Q_OS_FREEBSD) || defined(Q_OS_OPENBSD)
     if (QSysInfo::currentCpuArchitecture() != QStringLiteral("x86_64"))
         return QString();

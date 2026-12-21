@@ -354,6 +354,8 @@ Or manually:
 
 For **SteamOS** and other x86_64 Linux distros, OSD/OS ships as an **AppImage**. mpv is bundled, so there is nothing else to install; it runs on stock SteamOS without any additional package installs.
 
+On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet.
+
 ### Requirements
 
 - SteamOS or an x86_64 Linux machine running a graphical session: X11, or Wayland with XWayland available (the AppImage ships Qt's `xcb` platform plugin)

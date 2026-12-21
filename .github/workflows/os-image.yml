@@ -1,12 +1,14 @@
 name: OS image
 
-# Builds the OSD/OS image (os/README.md): the app from this branch as an
-# arm64 tarball, then Raspberry Pi OS Lite plus os/stage-osdos through pi-gen.
-# Both jobs run on GitHub's native arm64 runner, so pi-gen needs no emulation.
-# The release workflow calls it for the tag, which is then the version: the
-# tarball, uploaded as tarball-linux-arm64, is the release's Linux arm64
-# package, and the image, named after the tag and uploaded as os-image, its
-# OSD/OS image.
+# Builds the OSD/OS image (os/README.md): the app from this branch as a
+# tarball for each Linux arch, arm64's and x86_64's, then Raspberry Pi OS Lite
+# plus os/stage-osdos through pi-gen from arm64's. Each tarball is built on
+# GitHub's native runner for its arch, and the image on the arm64 one, so
+# pi-gen needs no emulation. The release workflow calls it for the tag, which
+# is then the version: the tarballs, uploaded as tarball-linux-arm64 and
+# tarball-linux-x86_64, are the release's Linux packages, which install.sh
+# and the updater install, and the image, named after the tag and uploaded as
+# os-image, its OSD/OS image.
 
 on:
   workflow_call:
@@ -40,8 +42,17 @@ env:
 
 jobs:
   app:
-    name: OSD/OS (linux arm64)
-    runs-on: ubuntu-24.04-arm
+    name: OSD/OS (linux ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # The image needs arm64's alone: x86_64's failing leaves it be.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -121,13 +132,13 @@ jobs:
       - name: Create tarball
         run: |
           cd "${GITHUB_WORKSPACE}/install"
-          tar -czf "${GITHUB_WORKSPACE}/OSD-OS-${VERSION}-linux-arm64.tar.gz" .
+          tar -czf "${GITHUB_WORKSPACE}/OSD-OS-${VERSION}-linux-${{ matrix.arch }}.tar.gz" .
 
       - name: Upload tarball
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tarball-linux-arm64
-          path: OSD-OS-${{ env.VERSION }}-linux-arm64.tar.gz
+          name: tarball-linux-${{ matrix.arch }}
+          path: OSD-OS-${{ env.VERSION }}-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
 
   image:

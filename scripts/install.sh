@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ──────────────────────────────────────────────────────────────────────────────
-# OSD/OS installer for Raspberry Pi OS Trixie (arm64)
+# OSD/OS installer for Raspberry Pi OS Trixie (arm64), and Debian 13 trixie on a
+# PC (x86_64 or arm64)
 #
 # Usage:
 #   bash install.sh             # install latest release
@@ -12,6 +13,18 @@ REPO="mehmetraif/OSD-OS"
 INSTALL_DIR="/opt/osdos"
 LAUNCHER="/usr/local/bin/osdos"
 SYSTEMD_SERVICE="/etc/systemd/system/osdos.service"
+
+# ── Verify architecture ────────────────────────────────────────────────────────
+# Each has a tarball of its own: arm64's (a Raspberry Pi, an arm64 PC) and
+# x86_64's (a PC).
+case "$(uname -m)" in
+    aarch64) ARCH=arm64 ;;
+    x86_64) ARCH=x86_64 ;;
+    *)
+        echo "Error: this installer is for arm64 (aarch64) and x86_64. Detected: $(uname -m)"
+        exit 1
+        ;;
+esac
 
 # ── Resolve version ────────────────────────────────────────────────────────────
 # The release as GitHub's API has it, the latest or the tag named: its tag, and
@@ -29,20 +42,13 @@ RELEASE_JSON=$(curl -fsSL "${RELEASE_URL}") \
 VERSION=$(printf '%s' "${RELEASE_JSON}" | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
 echo "Installing OSD/OS ${VERSION}"
 
-TARBALL="OSD-OS-${VERSION}-linux-arm64.tar.gz"
+TARBALL="OSD-OS-${VERSION}-linux-${ARCH}.tar.gz"
 DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${VERSION}/${TARBALL}"
 DIGEST=$(printf '%s' "${RELEASE_JSON}" | python3 -c "
 import sys, json
 for asset in json.load(sys.stdin).get('assets', []):
     if asset.get('name') == sys.argv[1]:
         print(asset.get('digest') or '')" "${TARBALL}")
-
-# ── Verify architecture ────────────────────────────────────────────────────────
-ARCH=$(uname -m)
-if [ "$ARCH" != "aarch64" ]; then
-    echo "Error: this installer is for arm64 (aarch64). Detected: $ARCH"
-    exit 1
-fi
 
 # ── Install runtime dependencies ──────────────────────────────────────────────
 echo "Installing runtime dependencies..."
@@ -511,7 +517,9 @@ else
 fi
 
 export QT_QPA_PLATFORM
-export QML2_IMPORT_PATH="/usr/lib/aarch64-linux-gnu/qt6/qml"
+# Debian's Qt QML modules, in the machine's own folder (aarch64-linux-gnu,
+# x86_64-linux-gnu).
+export QML2_IMPORT_PATH="/usr/lib/$(uname -m)-linux-gnu/qt6/qml"
 # DISPLAY_END
 
 exec "${INSTALL_DIR}/bin/osdos" "$@"
@@ -604,7 +612,7 @@ AmbientCapabilities=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
 Environment=QT_QPA_EGLFS_KMS_ATOMIC=1
-Environment=QML2_IMPORT_PATH=/usr/lib/aarch64-linux-gnu/qt6/qml
+Environment=QML2_IMPORT_PATH=/usr/lib/$(uname -m)-linux-gnu/qt6/qml
 Environment=OSDOS_AUTOSTART=1
 # The app's user's own folder for what the launcher writes for a run (Qt's KMS
 # configuration): /run/osdos.
