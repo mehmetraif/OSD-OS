@@ -1017,7 +1017,7 @@ private slots:
         QCOMPARE(cps2().padSettings, QStringLiteral("settings.ini"));
         QCOMPARE(cps2().padActions, fighter);
         QCOMPARE(projectOf(QStringLiteral("sf3comp")).padActions, fighter);
-        const recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
+        recomp::Project cave = projectOf(QStringLiteral("spelunkomp"));
         QCOMPARE(cave.padSettings, QStringLiteral("settings.ini"));
         QCOMPARE(cave.padActions, QStringList({ "b1", "b2", "b3", "b4", "", "", "", "", "coin", "start" }));
         // The players each program reads: recomp-common's four, TAD reComp
@@ -1036,6 +1036,52 @@ private slots:
         QCOMPARE(projectOf(QStringLiteral("neogecomp")).padTools, tools);
         QVERIFY(cps2().padTools.isEmpty() && tad.padTools.isEmpty());
 
+        // A keyboard's keys, where the programs read recomp-common's
+        // [keyboard<n>] (every row but TAD reComp Programs', whose own
+        // [keyboard] has MAME's keys by itself): MAME's, for players 1 to 4,
+        // each direction and each of the row's actions, "none" where MAME
+        // gives the player none; written whether a player has a pad or not.
+        for (const char *id : { "cps2recomp", "sf3comp", "spelunkomp", "neogecomp" })
+            QVERIFY2(projectOf(QLatin1String(id)).padKeyboard, id);
+        QVERIFY(!tad.padKeyboard);
+        recomp::PadWritten keys;
+        const QString keyboards = recomp::withPadButtons(QString(), cps2(), {}, {}, {}, &keys);
+        QVERIFY2(keyboards.startsWith(QStringLiteral(
+                     "[keyboard1]\ncoin = 5\ndown = Down\nhk = X\nhp = Space\nleft = Left\nlk = Left Shift\n"
+                     "lp = Left Ctrl\nmk = Z\nmp = Left Alt\nright = Right\nstart = 1\nup = Up\n\n[keyboard2]\n")),
+                 qPrintable(keyboards));
+        for (const char *line : { "[keyboard2]\ncoin = 6\ndown = F\nhk = none\nhp = Q\nleft = D\nlk = W\nlp = A\n"
+                                  "mk = E\nmp = S\nright = G\nstart = 2\nup = R\n",
+                                  "\nhp = Return\nleft = J\nlk = none\nlp = Right Ctrl\n", "\nmp = Right Shift\n",
+                                  "[keyboard4]\ncoin = 8\ndown = Keypad 2\n", "\nhp = Keypad Enter\n",
+                                  "\nlp = Keypad 0\n", "\nmp = Keypad .\n", "\nup = Keypad 8\n" })
+            QVERIFY2(keyboards.contains(QLatin1String(line)), line);
+        QCOMPARE(keys.keys(), QStringList({ "keyboard1", "keyboard2", "keyboard3", "keyboard4" }));
+        QVERIFY(!keyboards.contains(QStringLiteral("[keyboard5]")));
+        // Spelunkomp's four buttons: player 1's on Left Ctrl, Left Alt,
+        // Space and Left Shift.
+        const QString caveKeys = recomp::withPadButtons(QString(), cave, {}, {}, {}, nullptr);
+        QVERIFY2(caveKeys.startsWith(QStringLiteral("[keyboard1]\nb1 = Left Ctrl\nb2 = Left Alt\nb3 = Space\n"
+                                                    "b4 = Left Shift\ncoin = 5\n")),
+                 qPrintable(caveKeys));
+        // Again as it is: nothing changes. A row without the keyboard since:
+        // OSD/OS's lines taken back, one the player changed left.
+        recomp::PadWritten keysAgain;
+        QCOMPARE(recomp::withPadButtons(keyboards, cps2(), {}, {}, keys, &keysAgain), keyboards);
+        QCOMPARE(keysAgain, keys);
+        recomp::Project noKeys = cps2();
+        noKeys.padKeyboard = false;
+        QString changed = keyboards;
+        changed.replace(QStringLiteral("lp = Left Ctrl\n"), QStringLiteral("lp = H\n"));
+        const QString keysBack = recomp::withPadButtons(changed, noKeys, {}, {}, keys, nullptr);
+        QCOMPARE(keysBack.count(QStringLiteral(" = ")), 1);
+        QVERIFY2(keysBack.contains(QStringLiteral("[keyboard1]\nlp = H\n")), qPrintable(keysBack));
+
+        // The pads' sections alone from here on.
+        recomp::Project fighters = cps2();
+        fighters.padKeyboard = false;
+        cave.padKeyboard = false;
+
         QCOMPARE(recomp::padInputName(QStringLiteral("x")), QStringLiteral("x"));
         QCOMPARE(recomp::padInputName(QStringLiteral("rightshoulder")), QStringLiteral("rightshoulder"));
         QCOMPARE(recomp::padInputName(QStringLiteral("righttrigger+")), QStringLiteral("righttrigger"));
@@ -1050,7 +1096,7 @@ private slots:
         const QString ini = QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = a\nppp = leftshoulder\n\n"
                                            "[gamepad2]\nlp = y\n");
         recomp::PadWritten written;
-        QString text = recomp::withPadButtons(ini, cps2(), { six, {} }, {}, {}, &written);
+        QString text = recomp::withPadButtons(ini, fighters, { six, {} }, {}, {}, &written);
         QCOMPARE(text, QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nlp = x\nppp = leftshoulder\n"
                                       "coin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nmk = b\nmp = y\n"
                                       "start = start\n\n[gamepad2]\nlp = y\n"));
@@ -1059,13 +1105,13 @@ private slots:
         QCOMPARE(written.value("gamepad1").size(), 8);
         // Again as it is: nothing changes.
         recomp::PadWritten again;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { six, {} }, {}, written, &again), text);
+        QCOMPARE(recomp::withPadButtons(text, fighters, { six, {} }, {}, written, &again), text);
         QCOMPARE(again, written);
         // Engine's since, Medium kick changed in the game's menu: OSD/OS's
         // lines go, the player's stays.
         text.replace(QStringLiteral("mk = b"), QStringLiteral("mk = rightstick"));
         recomp::PadWritten none;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), { {}, {} }, {}, written, &none),
+        QCOMPARE(recomp::withPadButtons(text, fighters, { {}, {} }, {}, written, &none),
                  QStringLiteral("[features]\nwidescreen = 1\n\n[gamepad1]\nppp = leftshoulder\nmk = rightstick\n\n"
                                 "[gamepad2]\nlp = y\n"));
         QVERIFY(none.isEmpty());
@@ -1078,7 +1124,7 @@ private slots:
         const QString other = QStringLiteral("05000000cccc0000dddd000001000000");
         const QStringList guids{ kind, QString(), kind.toUpper(), other, QStringLiteral("06000000eeee0000ffff000000010000") };
         recomp::PadWritten seats;
-        text = recomp::withPadButtons(QStringLiteral("[controllers]\n") + other + QStringLiteral(" = none\n"), cps2(), {},
+        text = recomp::withPadButtons(QStringLiteral("[controllers]\n") + other + QStringLiteral(" = none\n"), fighters, {},
                                       guids, {}, &seats);
         QCOMPARE(text, QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 3\n").arg(other, kind));
         QCOMPARE(seats.keys(), QStringList({ "controllers" }));
@@ -1086,11 +1132,11 @@ private slots:
         // Player 3's pad gone: OSD/OS's line for it goes; one the player
         // changed in the game's menu since stays.
         recomp::PadWritten fewer;
-        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, &fewer),
+        QCOMPARE(recomp::withPadButtons(text, fighters, {}, { kind, QString(), QString(), other }, seats, &fewer),
                  QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n").arg(other, kind));
         QCOMPARE(fewer.value("controllers").size(), 2);
         text.replace(kind + QStringLiteral("-2 = 3"), kind + QStringLiteral("-2 = 2"));
-        QCOMPARE(recomp::withPadButtons(text, cps2(), {}, { kind, QString(), QString(), other }, seats, nullptr),
+        QCOMPARE(recomp::withPadButtons(text, fighters, {}, { kind, QString(), QString(), other }, seats, nullptr),
                  QStringLiteral("[controllers]\n%1 = 4\n%2 = 1\n%2-2 = 2\n").arg(other, kind));
         // TAD reComp Programs' six: the fifth and sixth players' pads named
         // too (a JAMMA board's two sticks and four pads), and their Game
@@ -1160,7 +1206,7 @@ private slots:
         QVERIFY2(!back.contains(QStringLiteral("point_")) && !back.contains(QStringLiteral(" = none")), qPrintable(back));
         QVERIFY2(back.contains(QStringLiteral("rewind = x")), qPrintable(back));
         // The fighters' rows have no tools.
-        QVERIFY(!recomp::withPadButtons(QString(), cps2(), { saturn }, {}, {}, nullptr).contains(QStringLiteral("none")));
+        QVERIFY(!recomp::withPadButtons(QString(), fighters, { saturn }, {}, {}, nullptr).contains(QStringLiteral("none")));
 
         // A file without the section, or none at all; Windows' line breaks.
         const QStringList neogeo{ "a", "b", "x", "y", "leftshoulder", "rightshoulder", "", "", "back", "start" };
@@ -1172,9 +1218,9 @@ private slots:
         // A pad without one of them: none.
         QStringList missing = six;
         missing[5].clear();
-        QVERIFY(recomp::withPadButtons(QString(), cps2(), { missing }, {}, {}, nullptr).contains(QStringLiteral("hk = none\n")));
+        QVERIFY(recomp::withPadButtons(QString(), fighters, { missing }, {}, {}, nullptr).contains(QStringLiteral("hk = none\n")));
         // A row without "pad": the file as it was.
-        recomp::Project bare = cps2();
+        recomp::Project bare = fighters;
         bare.padSettings.clear();
         bare.padActions.clear();
         QCOMPARE(recomp::withPadButtons(ini, bare, { six }, {}, {}, &written), ini);
@@ -1186,12 +1232,12 @@ private slots:
         const QString settings = folder.path() + QStringLiteral("/settings.ini");
         writeFile(settings, "[features]\nwidescreen = 1\n");
         QString error;
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { six }, {}, &error));
+        QVERIFY(recomp::writePadButtons(fighters, folder.path(), { six }, {}, &error));
         QVERIFY2(error.isEmpty(), qPrintable(error));
         QVERIFY(contents(settings).startsWith("[features]\nwidescreen = 1\n\n[gamepad1]\ncoin = back\n"));
         QVERIFY(contents(settings).contains("\nlp = x\n"));
         QVERIFY(QFileInfo::exists(recomp::padWrittenPath(folder.path())));
-        QVERIFY(recomp::writePadButtons(cps2(), folder.path(), { {} }, {}, &error));
+        QVERIFY(recomp::writePadButtons(fighters, folder.path(), { {} }, {}, &error));
         QCOMPARE(contents(settings), QByteArray("[features]\nwidescreen = 1\n\n[gamepad1]\n"));
         QVERIFY(!QFileInfo::exists(recomp::padWrittenPath(folder.path())));
 
@@ -1208,12 +1254,12 @@ private slots:
                                 { "sets", QStringLiteral("%1.json").arg(QLatin1String(id)) }, { "pad", pad } };
         };
         writeFile(rows, QJsonDocument(QJsonObject{ { "projects", QJsonArray{
-                                                         padRow("arecomp", { { "players", 7 } }),
+                                                         padRow("arecomp", { { "players", 7 }, { "keyboard", true } }),
                                                          padRow("brecomp", { { "players", 0 } }),
                                                          padRow("crecomp", { { "tools", QJsonObject{ { "rewind", "left trigger" } } } }),
                                                          padRow("drecomp", { { "tools", QJsonObject{ { "Rewind!", "lefttrigger" } } } }),
                                                          padRow("erecomp", {}),
-                                                         padRow("frecomp", { { "players", 6 },
+                                                         padRow("frecomp", { { "players", 6 }, { "keyboard", true },
                                                                              { "tools", QJsonObject{ { "rewind", "lefttrigger" } } } }) } } })
                             .toJson());
         for (const char *id : { "arecomp", "brecomp", "crecomp", "drecomp" })
@@ -1227,6 +1273,7 @@ private slots:
                          && padRows.at(i).padTools.isEmpty(),
                      qPrintable(padRows.at(i).id));
         }
+        QVERIFY(!padRows.at(0).padKeyboard && !padRows.at(4).padKeyboard && padRows.at(5).padKeyboard);
         QCOMPARE(padRows.at(4).padPlayers, 4);
         QVERIFY(padRows.at(4).padTools.isEmpty());
         QCOMPARE(padRows.at(5).padPlayers, 6);
@@ -2482,10 +2529,13 @@ private slots:
                      .contains("[gamepad1]\ncoin = back\nhk = righttrigger\nhp = rightshoulder\nlk = a\nlp = x\n"
                                "mk = b\nmp = y\nstart = start\n"),
                  contents(kept + QStringLiteral("/settings.ini")).constData());
-        // Engine's: the program's own again.
+        // Engine's: the program's own again. A keyboard's keys, MAME's,
+        // either way.
         controllers::setPlayerArcade({});
         QVERIFY(play(""));
-        QVERIFY(!contents(kept + QStringLiteral("/settings.ini")).contains("lp ="));
+        const QByteArray engines = contents(kept + QStringLiteral("/settings.ini"));
+        QVERIFY2(!engines.contains("lp = x") && !engines.contains("= back"), engines.constData());
+        QVERIFY2(engines.contains("\nlp = Left Ctrl\n") && engines.contains("[keyboard4]\n"), engines.constData());
 
         // Player 1's Select / OK on the right face button, and a player on
         // a JAMMA stick: the menu confirms with that button, and turns its

@@ -3089,11 +3089,25 @@ private slots:
                                   "input_player1_up_axis = \"-1\"", "input_player1_down_axis = \"+1\"",
                                   "input_player1_left_axis = \"-0\"", "input_player6_right_axis = \"+0\"",
                                   "input_quit_gamepad_combo = \"4\"", "quit_press_twice = \"false\"",
-                                  // A keyboard's coin and start as MAME has them, in
-                                  // place of RetroArch's Right Shift and Enter.
+                                  // A keyboard's keys as MAME has them, in place of
+                                  // RetroArch's (Z X A S Q W, Right Shift and Enter for
+                                  // player 1): coin and start, the directions, and each
+                                  // Button where the port's type reads it, by number on
+                                  // FinalBurn Neo's Classic (B A Y X R L, R2 L2); none
+                                  // for the rest.
                                   "input_player1_select = \"num5\"", "input_player1_start = \"num1\"",
                                   "input_player2_select = \"num6\"", "input_player2_start = \"num2\"",
                                   "input_player4_select = \"num8\"", "input_player4_start = \"num4\"",
+                                  "input_player1_up = \"up\"", "input_player1_right = \"right\"",
+                                  "input_player1_b = \"ctrl\"", "input_player1_a = \"alt\"", "input_player1_y = \"space\"",
+                                  "input_player1_x = \"shift\"", "input_player1_r = \"z\"", "input_player1_l = \"x\"",
+                                  "input_player1_r2 = \"c\"", "input_player1_l2 = \"v\"", "input_player1_l3 = \"nul\"",
+                                  "input_player2_up = \"r\"", "input_player2_left = \"d\"", "input_player2_b = \"a\"",
+                                  "input_player2_r = \"e\"", "input_player2_l = \"nul\"",
+                                  "input_player3_up = \"i\"", "input_player3_b = \"rctrl\"", "input_player3_a = \"rshift\"",
+                                  "input_player3_y = \"enter\"", "input_player3_x = \"nul\"",
+                                  "input_player4_down = \"keypad2\"", "input_player4_b = \"keypad0\"",
+                                  "input_player4_a = \"kp_period\"", "input_player4_y = \"kp_enter\"",
                                   "menu_driver = \"rgui\"", "ui_companion_enable = \"false\"",
                                   "system_directory = \"/ra/system\"", "savefile_directory = \"/ra/saves\"",
                                   "input_player1_device_reservation_type = \"1\"",
@@ -3106,6 +3120,33 @@ private slots:
                                   "libretro_directory = \"/cores\"", "libretro_info_path = \"/ra/info\"",
                                   "core_info_cache_enable = \"false\"" })
             QVERIFY2(has(QLatin1String(line)), line);
+        // Each key once; nothing for players 5 and 6, whose keys RetroArch
+        // leaves none.
+        QCOMPARE(config.count(QStringLiteral("\ninput_player1_select = ")), 1);
+        QCOMPARE(config.count(QStringLiteral("\ninput_player1_l = ")), 1);
+        QVERIFY(!config.contains(QStringLiteral("\ninput_player5_up = ")));
+        // On FinalBurn Neo's 6-Button Panel (player 3 on a JAMMA stick), and
+        // in a game of five buttons or more on Classic: Buttons 1 to 6 on the
+        // panel's rows (Y X L above B A R), where Classic puts a fighter's
+        // punches and kicks.
+        {
+            libretro::Launch panel = launch;
+            panel.panels = { false, false, true };
+            const QString text = libretro::configText(panel);
+            for (const char *line : { "input_player3_y = \"rctrl\"", "input_player3_x = \"rshift\"",
+                                      "input_player3_l = \"enter\"", "input_player3_b = \"nul\"",
+                                      "input_player1_b = \"ctrl\"" })
+                QVERIFY2(text.contains(QLatin1String(line)), line);
+        }
+        {
+            libretro::Launch many = launch;
+            many.manyButtons = true;
+            const QString text = libretro::configText(many);
+            for (const char *line : { "input_player1_y = \"ctrl\"", "input_player1_x = \"alt\"",
+                                      "input_player1_l = \"space\"", "input_player1_b = \"shift\"",
+                                      "input_player1_a = \"z\"", "input_player1_r = \"x\"" })
+                QVERIFY2(text.contains(QLatin1String(line)), line);
+        }
         // Preferred on every platform: a pad RetroArch doesn't match to its
         // player takes the first port free rather than leaving that one empty.
         launch.padsByVendor = false;

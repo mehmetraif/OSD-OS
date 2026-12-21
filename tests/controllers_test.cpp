@@ -3301,6 +3301,20 @@ private slots:
                                                     "/dev/input/js0", "/dev/input/event5:x" }),
                  QString("/dev/input/event12:/dev/input/event4"));
         QVERIFY(controllers::fullPadShape().inputs.contains("righttrigger"));
+        // A keyboard's keys for players 1 to 4, MAME's in every engine.
+        QCOMPARE(controllers::arcadeKeysSdl(1),
+                 QStringList({ "Up", "Down", "Left", "Right", "Left Ctrl", "Left Alt", "Space", "Left Shift", "Z", "X",
+                               "C", "V", "5", "1" }));
+        QCOMPARE(controllers::arcadeKeysRetroArch(1),
+                 QStringList({ "up", "down", "left", "right", "ctrl", "alt", "space", "shift", "z", "x", "c", "v",
+                               "num5", "num1" }));
+        QCOMPARE(controllers::arcadeKeysSdl(2).value(9), QString());
+        QCOMPARE(controllers::arcadeKeysRetroArch(4).value(5), QString("kp_period"));
+        for (int p = 1; p <= controllers::kKeyPlayers; ++p) {
+            QCOMPARE(controllers::arcadeKeysSdl(p).size(), controllers::kKeyInputs);
+            QCOMPARE(controllers::arcadeKeysRetroArch(p).size(), controllers::kKeyInputs);
+        }
+        QVERIFY(controllers::arcadeKeysSdl(5).isEmpty());
 
         AppCore core(m_app.path(), m_data.path());
         InputManager im(m_data.path(), &core);

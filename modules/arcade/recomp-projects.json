@@ -26,7 +26,8 @@
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"],
-        "players": 4
+        "players": 4,
+        "keyboard": true
       },
       "sets": "recomp-sets.json",
       "tag": "CPS2R",
@@ -74,7 +75,8 @@
       "pad": {
         "settings": "settings.ini",
         "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"],
-        "players": 4
+        "players": 4,
+        "keyboard": true
       },
       "sets": "sf3comp-sets.json",
       "tag": "SF3C",
@@ -120,6 +122,7 @@
         "settings": "settings.ini",
         "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"],
         "players": 4,
+        "keyboard": true,
         "tools": {
           "rewind": "lefttrigger",
           "point_back": "leftshoulder",
@@ -167,6 +170,7 @@
         "settings": "settings.ini",
         "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"],
         "players": 4,
+        "keyboard": true,
         "tools": {
           "rewind": "lefttrigger",
           "point_back": "leftshoulder",

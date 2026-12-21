@@ -1,4 +1,5 @@
 #include "Recomp.h"
+#include "../../input/ControllerProfile.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/FileText.h"
 #include "../../util/SevenZip.h"
@@ -224,6 +225,7 @@ QList<Project> readProjects(const QString &path, QString *error) {
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
         p.padPlayers = pad.value(QLatin1String("players")).toInt(p.padPlayers);
+        p.padKeyboard = pad.value(QLatin1String("keyboard")).toBool();
         const QJsonObject tools = pad.value(QLatin1String("tools")).toObject();
         for (auto t = tools.constBegin(); t != tools.constEnd(); ++t)
             p.padTools.insert(t.key(), t.value().toString());
@@ -248,6 +250,7 @@ QList<Project> readProjects(const QString &path, QString *error) {
         if (p.padSettings.isEmpty()) {
             p.padActions.clear();
             p.padTools.clear();
+            p.padKeyboard = false;
         }
         const bool formatsKnown = !p.romFormats.isEmpty()
                                   && std::all_of(p.romFormats.cbegin(), p.romFormats.cend(),
@@ -629,10 +632,34 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
         }
         put(section, now);
     }
+    // A keyboard's keys for players 1 to 4 as MAME has them
+    // (controllers::arcadeKeysSdl()), where the programs read
+    // recomp-common's [keyboard<n>]: each direction, and each of the row's
+    // actions on the key MAME gives that Button, Coin or Start ("none" for
+    // one MAME gives the player none of), so that a game plays with the same
+    // keys in every engine. The programs' own keys (rewind on R, the zoom on
+    // Left Shift, the service switch on 9) give way to a key a player has.
+    if (project.padKeyboard) {
+        static constexpr const char *kDirections[] = { "up", "down", "left", "right" };
+        const auto keyName = [](const QString &key) { return key.isEmpty() ? QStringLiteral("none") : key; };
+        for (int p = 0; p < project.padPlayers && p < controllers::kKeyPlayers; ++p) {
+            const QStringList keys = controllers::arcadeKeysSdl(p + 1);
+            QMap<QString, QString> now;
+            for (int d = 0; d < 4; ++d)
+                now.insert(QLatin1String(kDirections[d]), keyName(keys.value(d)));
+            for (qsizetype i = 0; i < project.padActions.size(); ++i) {
+                if (!project.padActions.at(i).isEmpty())
+                    now.insert(project.padActions.at(i), keyName(keys.value(4 + i)));
+            }
+            put(QStringLiteral("keyboard%1").arg(p + 1), now);
+        }
+    }
     // A player past the row's players that OSD/OS wrote for before (a row
-    // that read more): its lines taken back as any others are.
+    // that read more), or a keyboard a row no longer has: its lines taken
+    // back as any others are.
     for (auto s = before.cbegin(); s != before.cend(); ++s) {
-        if (s.key().startsWith(QLatin1String("gamepad")) && !done.contains(s.key()))
+        if ((s.key().startsWith(QLatin1String("gamepad")) || s.key().startsWith(QLatin1String("keyboard")))
+            && !done.contains(s.key()))
             put(s.key(), {});
     }
     // Which pad is which player's, by its GUID as SDL names it (a second of

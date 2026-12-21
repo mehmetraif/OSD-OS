@@ -801,6 +801,47 @@ QStringList playerNames() {
     return playerValues("_NAME");
 }
 
+namespace {
+
+// MAME's keys for players 1 to 4: SDL's name, RetroArch's.
+struct ArcadeKey {
+    const char *sdl;
+    const char *retroarch;
+};
+const ArcadeKey kArcadeKeys[kKeyPlayers][kKeyInputs] = {
+    { { "Up", "up" }, { "Down", "down" }, { "Left", "left" }, { "Right", "right" },
+      { "Left Ctrl", "ctrl" }, { "Left Alt", "alt" }, { "Space", "space" }, { "Left Shift", "shift" },
+      { "Z", "z" }, { "X", "x" }, { "C", "c" }, { "V", "v" }, { "5", "num5" }, { "1", "num1" } },
+    { { "R", "r" }, { "F", "f" }, { "D", "d" }, { "G", "g" },
+      { "A", "a" }, { "S", "s" }, { "Q", "q" }, { "W", "w" }, { "E", "e" }, { "", "" }, { "", "" }, { "", "" },
+      { "6", "num6" }, { "2", "num2" } },
+    { { "I", "i" }, { "K", "k" }, { "J", "j" }, { "L", "l" },
+      { "Right Ctrl", "rctrl" }, { "Right Shift", "rshift" }, { "Return", "enter" }, { "", "" }, { "", "" },
+      { "", "" }, { "", "" }, { "", "" }, { "7", "num7" }, { "3", "num3" } },
+    { { "Keypad 8", "keypad8" }, { "Keypad 2", "keypad2" }, { "Keypad 4", "keypad4" }, { "Keypad 6", "keypad6" },
+      { "Keypad 0", "keypad0" }, { "Keypad .", "kp_period" }, { "Keypad Enter", "kp_enter" }, { "", "" },
+      { "", "" }, { "", "" }, { "", "" }, { "", "" }, { "8", "num8" }, { "4", "num4" } },
+};
+
+QStringList arcadeKeys(int player, bool sdl) {
+    QStringList keys;
+    if (player < 1 || player > kKeyPlayers)
+        return keys;
+    for (const ArcadeKey &key : kArcadeKeys[player - 1])
+        keys << QLatin1String(sdl ? key.sdl : key.retroarch);
+    return keys;
+}
+
+} // namespace
+
+QStringList arcadeKeysSdl(int player) {
+    return arcadeKeys(player, true);
+}
+
+QStringList arcadeKeysRetroArch(int player) {
+    return arcadeKeys(player, false);
+}
+
 QString joystickDeviceOrder(const QStringList &devices) {
     QStringList nodes;
     for (const QString &device : devices) {
