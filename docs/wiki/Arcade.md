@@ -436,7 +436,9 @@ MAME's players are the ones **Settings → Controls → Players** sets ([Control
 
 - On the JAMMA board that is the cabinet's own layout, with the kick harness's buttons 4 to 6.
 - Change a game's buttons in MAME's menu (**Tab → Input Settings**); MAME keeps them in `arcade/cfg`.
-- MAME can't tell two pads of the same model apart: one of them takes the place MAME's own order gives it.
+- Two pads of the same model: MAME can't tell them apart by name. On Linux OSD/OS gives MAME the players' pads in their order, so each plays as its player; elsewhere one of them takes the place MAME's own order gives it.
+- MAME takes the pads connected as the game starts: connect a player's pad before choosing the game.
+- Buttons changed in MAME's own menu come before the Game Buttons; the log says which, as the game starts.
 - Keyboards play with MAME's keys: 5 coin, 1 start, the arrows and Ctrl, Alt, Space for player 1.
 - Six-player games take the JAMMA board's two sticks and four pads over USB or Bluetooth.
 

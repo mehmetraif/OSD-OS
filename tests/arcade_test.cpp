@@ -652,6 +652,69 @@ private slots:
                     .contains(QStringLiteral(">KEYCODE_ESC OR JOYCODE_1_SELECT JOYCODE_1_START<")));
         QVERIFY(!mame::controllerConfig({ QString() }, { own }).contains(QStringLiteral("P1_BUTTON1")));
 
+        // Each player's pad as MAME names it. Through SDL (sdlgame): the
+        // part of its GUID every SDL gives it alike, where it tells it from
+        // the others' pads; else the whole GUID; none for a player without.
+        const QString usb = QStringLiteral("03001a2b1c7a0000010a000003090000");
+        const QString hidapi = QStringLiteral("0300c3d41c7a0000010a000003096800");
+        const QString bt = QStringLiteral("05001a2b1c7a0000010a000003090000");
+        const QString named = QStringLiteral("03001a2b58496e70757420436f007801");
+        QList<mame::PadDevice> devices = mame::padDevices({ usb, QString(), named }, false);
+        QCOMPARE(devices.size(), 3);
+        QCOMPARE(devices.at(0).id, QStringLiteral("1c7a0000010a00000309"));
+        QCOMPARE(devices.at(1).id, QString());
+        QCOMPARE(devices.at(2).id, named);
+        devices = mame::padDevices({ usb, bt }, false);
+        QCOMPARE(devices.at(0).id, usb);
+        QCOMPARE(devices.at(1).id, bt);
+        // Two of one model: one name, left to MAME's order.
+        devices = mame::padDevices({ hidapi, hidapi }, false);
+        QCOMPARE(devices.at(0).id, QStringLiteral("1c7a0000010a00000309"));
+        QCOMPARE(devices.at(1).id, devices.at(0).id);
+        QCOMPARE(mame::controllerConfig({ devices.at(0).id, devices.at(1).id }).count(QStringLiteral("<mapdevice")), 1);
+        // On Windows: an XInput slot's by its vendor and product, two of a
+        // model in their slots' order; an arcade stick's buttons as MAME's
+        // XInput numbers them; DirectInput's product id, its own buttons;
+        // SDL's GUID where neither can be told.
+        const QList<mame::XInputSlot> xinput{ { 0, 0x7a1c, 0x0a01, 0x01 }, { 2, 0x7a1c, 0x0a01, 0x01 },
+                                              { 3, 0x6b2d, 0x0b02, 0x03 } };
+        const QString stick = QStringLiteral("030000002d6b0000020b000000007200");
+        const QString dinput = QStringLiteral("030000003e5c0000030c000000000000");
+        const QString xinputNoVendor = QStringLiteral("03001a2b58496e70757420436f007801");
+        devices = mame::padDevices({ usb, stick, hidapi, dinput, xinputNoVendor }, true, xinput);
+        QCOMPARE(devices.at(0).id, QStringLiteral("XInput Player 1"));
+        QVERIFY(!devices.at(0).xinputArcade && !devices.at(0).ownButtons && !devices.at(0).byOrder);
+        QCOMPARE(devices.at(1).id, QStringLiteral("XInput Player 4"));
+        QVERIFY(devices.at(1).xinputArcade);
+        QCOMPARE(devices.at(2).id, QStringLiteral("XInput Player 3"));
+        QCOMPARE(devices.at(3).id, QStringLiteral("product_0c035c3e-0000-0000-0000-504944564944"));
+        QVERIFY(devices.at(3).ownButtons);
+        QCOMPARE(devices.at(4).id, xinputNoVendor);
+        QVERIFY(devices.at(4).byOrder);
+        // A pad XInput's driver has, with no slot found: MAME's order.
+        devices = mame::padDevices({ QStringLiteral("030000003e5c0000030c000000007801") }, true, {});
+        QVERIFY(devices.at(0).byOrder);
+        QCOMPARE(mame::xinputArcadeInputs({ QStringLiteral("BUTTON1"), QStringLiteral("BUTTON5"),
+                                            QStringLiteral("SLIDER1_NEG_SWITCH"), QStringLiteral("SLIDER2_NEG_SWITCH"),
+                                            QStringLiteral("BUTTON8"), QStringLiteral("SELECT"), QString() }),
+                 QStringList({ QStringLiteral("BUTTON1"), QStringLiteral("BUTTON7"), QStringLiteral("BUTTON5"),
+                               QStringLiteral("BUTTON6"), QStringLiteral("BUTTON10"), QStringLiteral("SELECT"),
+                               QString() }));
+#ifndef Q_OS_WIN
+        QVERIFY(mame::xinputSlots().isEmpty());
+#endif
+        // What MAME's own menu bound, which comes before the Game Buttons;
+        // not a DIP switch's port.
+        QCOMPARE(mame::boundPorts(QByteArrayLiteral(
+                     "<?xml version=\"1.0\"?>\n<mameconfig version=\"10\"><system name=\"sf2\"><input>"
+                     "<port tag=\":DSWA\" type=\"DIPSWITCH\" mask=\"7\" defvalue=\"7\" value=\"3\" />"
+                     "<port type=\"P1_BUTTON1\"><newseq type=\"standard\">JOYCODE_1_BUTTON2</newseq></port>"
+                     "<port type=\"COIN1\"><newseq type=\"standard\">KEYCODE_5</newseq></port>"
+                     "</input></system></mameconfig>\n")),
+                 QStringList({ QStringLiteral("P1_BUTTON1"), QStringLiteral("COIN1") }));
+        QVERIFY(mame::boundPorts(QByteArray()).isEmpty());
+        QVERIFY(mame::boundPorts(QByteArrayLiteral("not xml")).isEmpty());
+
         // Only what MAME can't go without: not an optional file, nor one
         // with no good dump known.
         const mame::Missing missing = mame::missingFiles(QStringLiteral(

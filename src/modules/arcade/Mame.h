@@ -129,6 +129,12 @@ private:
 // setting, as MAME writes none for a switch at its default.
 QByteArray withDip(const QByteArray &cfg, const QString &system, const Dip &dip, int value);
 
+// The inputs a cfg file of MAME's own binds (the ports MAME writes for what
+// was set in its menu's Input settings, a <newseq> each): they come before
+// the controller file's, so before the players' Game Buttons. A DIP switch's
+// port, which has no <newseq>, isn't one.
+QStringList boundPorts(const QByteArray &cfg);
+
 // What MAME is told of the screen (Settings → Arcade → Emulator Video): its
 // shape ("4:3", "16:9"), where its pixels aren't square (720×240 for JAMMA
 // 240p is a 4:3 tube, which MAME would take as 3:1 and squeeze the picture
@@ -259,16 +265,57 @@ QString statsScript(bool system);
 QString autobootScript(int coins, bool stats, bool system);
 
 // The controller file MAME is started with (-ctrlr): each player's controller
-// (Settings → Controls) as MAME's joystick of that number, by its SDL GUID
-// (mapdevice; a GUID a second player shares, two pads of one model, is left
-// to MAME's order), and Coin and Start together on any player's, or Esc, to
+// (Settings → Controls) as MAME's joystick of that number, by MAME's name for
+// it (mapdevice, padDevices(); a name a second player shares, two pads of one
+// model, is left to MAME's order, which OSD/OS gives MAME's SDL on Linux:
+// controllers::playerJoystickDevices()), and Coin and Start together on any
+// player's, or Esc, to
 // leave the game, MAME's own way out, so it saves what it keeps on the way.
 // arcade: each player's Arcade Buttons as MAME names its joystick's inputs
 // (controllers::ArcadeBinds::mame: Button 1 to 8, Coin and Start; "" for
 // none), empty for a player who has none: that player's buttons, coin and
 // start are those, beside MAME's keys for them, and Coin and Start the way
 // out.
-QString controllerConfig(const QStringList &playerGuids, const QList<QStringList> &arcade = {});
+QString controllerConfig(const QStringList &playerDevices, const QList<QStringList> &arcade = {});
+
+// A pad in one of XInput's four slots on Windows, as XInput says it.
+struct XInputSlot {
+    int slot = -1;
+    quint16 vendor = 0;
+    quint16 product = 0;
+    int subtype = 0;   // XINPUT_DEVSUBTYPE_*: 3 and 0x13 an arcade stick's and pad's
+};
+// The pads in XInput's slots now; none elsewhere than on Windows, or where
+// XInput says no vendor and product (XInputGetCapabilitiesEx).
+QList<XInputSlot> xinputSlots();
+
+// How MAME has each player's pad: the device="…" of its mapdevice line, ""
+// for a player without one, and how its buttons are numbered there.
+struct PadDevice {
+    QString id;
+    // MAME's name for it can't be told (on Windows, a pad XInput has no slot
+    // of, or SDL knows by its name alone): the line is SDL's GUID, which
+    // matches nothing there, and the pad goes where MAME's order puts it.
+    bool byOrder = false;
+    // An arcade stick in an XInput slot: MAME numbers its triggers before
+    // its shoulder buttons (xinputArcadeInputs()).
+    bool xinputArcade = false;
+    // DirectInput's: MAME numbers its buttons as the pad does, which
+    // OSD/OS doesn't know, so its Game Buttons are MAME's own.
+    bool ownButtons = false;
+};
+// Each player's pad (SDL's GUID, "" for none) as MAME names it. On Windows
+// (MAME's winhybrid, xinput: xinputSlots()): "XInput Player <n>" for one in an
+// XInput slot, found by its vendor and product (two of a model take their
+// slots in order), else DirectInput's product id. Elsewhere (MAME's sdlgame,
+// which names a pad by SDL's GUID): its vendor, product and version, which
+// every SDL gives it alike, where no other player's pad has them too, else
+// the whole GUID.
+QList<PadDevice> padDevices(const QStringList &playerGuids, bool windows, const QList<XInputSlot> &xinput = {});
+// A player's inputs (controllers::ArcadeBinds::mame) as MAME's XInput numbers
+// an arcade stick's buttons: its triggers Button 5 and 6, its shoulder
+// buttons 7 and 8, its sticks' 9 and 10.
+QStringList xinputArcadeInputs(const QStringList &inputs);
 
 // What a game that couldn't start lacked, from MAME's output: the files it
 // couldn't find, and the sets it looked for them in (its own, its parent's,

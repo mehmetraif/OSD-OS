@@ -2958,19 +2958,62 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     }
     QList<QStringList> arcade;
     const bool many = manyButtons(name);
-    for (const controllers::ArcadeBinds &binds : controllers::playerArcade())
+    const QList<controllers::ArcadeBinds> players = controllers::playerArcade();
+    for (const controllers::ArcadeBinds &binds : players)
         arcade << binds.mameFor(many);
+    // Each player's pad as MAME names it: by SDL's GUID through its sdlgame
+    // provider, on Windows by XInput's slot or DirectInput's product
+    // (winhybrid), each provider asked for by name below.
+#ifdef Q_OS_WIN
+    const bool windows = true;
+    const QString provider = QStringLiteral("winhybrid");
+#else
+    const bool windows = false;
+    const QString provider = QStringLiteral("sdlgame");
+#endif
+    const QStringList guids = controllers::playerGuids();
+    const QList<mame::PadDevice> devices = mame::padDevices(guids, windows, windows ? mame::xinputSlots() : QList<mame::XInputSlot>());
+    QStringList deviceIds;
+    for (int p = 0; p < devices.size(); ++p) {
+        const mame::PadDevice &device = devices.at(p);
+        deviceIds << device.id;
+        if (device.ownButtons && !arcade.value(p).isEmpty()) {
+            arcade[p].clear();
+            qInfo("[Arcade] MAME: player %d's pad is a DirectInput one, whose buttons MAME numbers as the pad does: "
+                  "its Game Buttons are MAME's own", p + 1);
+        } else if (device.xinputArcade && p < arcade.size()) {
+            arcade[p] = mame::xinputArcadeInputs(arcade.at(p));
+        }
+        if (device.byOrder)
+            qInfo("[Arcade] MAME: player %d's pad goes where MAME's order puts it: MAME names it in a way OSD/OS "
+                  "can't tell", p + 1);
+    }
+    // What was bound in MAME's own menu (its cfg files) comes before the
+    // controller file, so before the players' Game Buttons.
+    for (const QString &cfgName : { QStringLiteral("default"), name }) {
+        QFile cfg(m_home + QStringLiteral("/cfg/") + cfgName + QStringLiteral(".cfg"));
+        const QStringList bound = cfg.open(QIODevice::ReadOnly) ? mame::boundPorts(cfg.read(4 * 1024 * 1024)) : QStringList();
+        if (!bound.isEmpty())
+            qInfo("[Arcade] MAME: %s binds %s in MAME's own Input settings, which come before the players' Game "
+                  "Buttons", qPrintable(cfg.fileName()), qPrintable(bound.join(QStringLiteral(", "))));
+    }
+    // MAME takes the pads that are there as it starts, not one that comes
+    // later.
+    for (int p = 0; p < players.size(); ++p) {
+        if (players.at(p).away)
+            qInfo("[Arcade] MAME: player %d's pad (%s) isn't connected: MAME takes only the pads there as a game "
+                  "starts", p + 1, qPrintable(players.at(p).name));
+    }
     // The files made for each game (this one, the credits' script, FinalBurn
     // Neo's info and config below) are written in place, without a wait for
     // the card each.
     if (!writeFileAnew(m_home + QStringLiteral("/ctrlr/osdos.cfg"),
-                       mame::controllerConfig(controllers::playerGuids(), arcade).toUtf8())) {
+                       mame::controllerConfig(deviceIds, arcade).toUtf8())) {
         m_lastError = QStringLiteral("MAME's controller file could not be written");
         return false;
     }
-    // What each player plays with: MAME picks its own joystick provider.
-    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(QStringLiteral("MAME"), QStringLiteral("MAME's default"),
-                                                                many, arcade, controllers::playerGuids())));
+    // What each player plays with.
+    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(QStringLiteral("MAME"), provider, many, arcade, deviceIds)));
 
     QStringList args{ name,
                       QStringLiteral("-rompath"), rompath(),
@@ -2979,6 +3022,7 @@ bool ArcadeBackend::play(const QString &name, int credits) {
         args << QLatin1String(option) << m_home + QLatin1Char('/') + QLatin1String(dir);
     args << QStringLiteral("-ctrlrpath") << m_home + QStringLiteral("/ctrlr")
          << QStringLiteral("-ctrlr") << QStringLiteral("osdos")
+         << QStringLiteral("-joystickprovider") << provider
          << QStringLiteral("-skip_gameinfo");
     // The link boards of the games that have one (CPS-2's Communication
     // setting, Model 1/2/3, System 32 and others) listen on this machine

@@ -7,7 +7,15 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QXmlStreamReader>
+#include <algorithm>
 #include <cmath>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace mame {
 
@@ -1062,16 +1070,16 @@ QString autobootScript(int coins, bool stats, bool system) {
     return script;
 }
 
-QString controllerConfig(const QStringList &playerGuids, const QList<QStringList> &arcade) {
+QString controllerConfig(const QStringList &playerDevices, const QList<QStringList> &arcade) {
     QString maps;
     QString ports;
     // A player's Coin and Start: their controller's Arcade Buttons', else
     // its own.
-    const auto coinAndStart = [&playerGuids, &arcade](int p) {
+    const auto coinAndStart = [&playerDevices, &arcade](int p) {
         const QStringList inputs = arcade.value(p);
         const QString coin = inputs.value(controllers::kArcadeCoin);
         const QString start = inputs.value(controllers::kArcadeStart);
-        const bool theirs = !playerGuids.value(p).trimmed().isEmpty() && !coin.isEmpty() && !start.isEmpty();
+        const bool theirs = !playerDevices.value(p).trimmed().isEmpty() && !coin.isEmpty() && !start.isEmpty();
         return QStringLiteral(" OR JOYCODE_%1_%2 JOYCODE_%1_%3")
             .arg(p + 1)
             .arg(theirs ? coin : QStringLiteral("SELECT"), theirs ? start : QStringLiteral("START"));
@@ -1081,9 +1089,9 @@ QString controllerConfig(const QStringList &playerGuids, const QList<QStringList
     // controller is set.
     QString leave = QStringLiteral("KEYCODE_ESC") + coinAndStart(0);
     QSet<QString> mapped;
-    for (int p = 0; p < playerGuids.size(); ++p) {
-        const QString guid = playerGuids.at(p).trimmed();
-        if (guid.isEmpty())
+    for (int p = 0; p < playerDevices.size(); ++p) {
+        const QString device = playerDevices.at(p).trimmed();
+        if (device.isEmpty())
             continue;
         if (p > 0)
             leave += coinAndStart(p);
@@ -1092,11 +1100,11 @@ QString controllerConfig(const QStringList &playerGuids, const QList<QStringList
             ports += arcadePort(p, i, inputs.at(i));
         // MAME keeps one line per device: a second player on a pad of the
         // same model goes where MAME's order puts it.
-        if (mapped.contains(guid))
+        if (mapped.contains(device))
             continue;
-        mapped.insert(guid);
+        mapped.insert(device);
         maps += QStringLiteral("            <mapdevice device=\"%1\" controller=\"JOYCODE_%2\" />\n")
-                    .arg(guid.toHtmlEscaped()).arg(p + 1);
+                    .arg(device.toHtmlEscaped()).arg(p + 1);
     }
     return QStringLiteral(
                "<?xml version=\"1.0\"?>\n"
@@ -1115,6 +1123,124 @@ QString controllerConfig(const QStringList &playerGuids, const QList<QStringList
                "    </system>\n"
                "</mameconfig>\n")
         .arg(maps, ports, leave);
+}
+
+QStringList boundPorts(const QByteArray &cfg) {
+    QStringList bound;
+    QXmlStreamReader xml(cfg);
+    QString port;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement() && xml.name() == QLatin1String("port"))
+            port = xml.attributes().value(QLatin1String("type")).toString();
+        else if (xml.isEndElement() && xml.name() == QLatin1String("port"))
+            port.clear();
+        else if (xml.isStartElement() && xml.name() == QLatin1String("newseq") && !port.isEmpty() && !bound.contains(port))
+            bound << port;
+    }
+    return bound;
+}
+
+QList<XInputSlot> xinputSlots() {
+    QList<XInputSlot> xinput;
+#ifdef Q_OS_WIN
+    // XInputGetCapabilitiesEx, xinput1_4's 108th, which SDL uses too: the
+    // capabilities, then the vendor, product and version.
+    struct CapabilitiesEx {
+        BYTE type;
+        BYTE subType;
+        WORD flags;
+        WORD buttons;
+        BYTE leftTrigger;
+        BYTE rightTrigger;
+        SHORT thumbs[4];
+        WORD leftMotor;
+        WORD rightMotor;
+        WORD vendor;
+        WORD product;
+        WORD version;
+        WORD unknown1;
+        DWORD unknown2;
+    };
+    using GetCapabilitiesEx = DWORD(WINAPI *)(DWORD, DWORD, DWORD, CapabilitiesEx *);
+    static const GetCapabilitiesEx get = [] {
+        const HMODULE dll = LoadLibraryW(L"xinput1_4.dll");
+        return dll ? reinterpret_cast<GetCapabilitiesEx>(GetProcAddress(dll, reinterpret_cast<LPCSTR>(108))) : nullptr;
+    }();
+    if (!get)
+        return xinput;
+    for (DWORD slot = 0; slot < 4; ++slot) {
+        CapabilitiesEx caps{};
+        if (get(1, slot, 0, &caps) == ERROR_SUCCESS && (caps.vendor || caps.product))
+            xinput.append({ int(slot), caps.vendor, caps.product, caps.subType });
+    }
+#endif
+    return xinput;
+}
+
+QList<PadDevice> padDevices(const QStringList &playerGuids, bool windows, const QList<XInputSlot> &xinput) {
+    QList<PadDevice> devices(playerGuids.size());
+    QSet<int> slotsTaken;
+    for (int p = 0; p < playerGuids.size(); ++p) {
+        const QString guid = playerGuids.at(p).trimmed().toLower();
+        if (guid.isEmpty())
+            continue;
+        if (!windows) {
+            // Its part every SDL gives alike, where it tells it from the
+            // other players' pads; a pad of the same GUID is the same model.
+            const QString part = controllers::guidDevicePart(guid);
+            bool shared = false;
+            for (int other = 0; other < playerGuids.size() && !part.isEmpty(); ++other) {
+                const QString theirs = playerGuids.at(other).trimmed().toLower();
+                if (other != p && theirs != guid && controllers::guidDevicePart(theirs) == part)
+                    shared = true;
+            }
+            devices[p].id = part.isEmpty() || shared ? guid : part;
+            continue;
+        }
+        // Where MAME's name for it can't be told: SDL's GUID, which no
+        // device of winhybrid's matches, and MAME's order.
+        devices[p].id = guid;
+        devices[p].byOrder = true;
+        quint16 vendor = 0, product = 0;
+        if (!controllers::guidVendorProduct(guid, &vendor, &product))
+            continue;   // a pad known by its name alone
+        const auto slot = std::find_if(xinput.cbegin(), xinput.cend(), [&](const XInputSlot &s) {
+            return s.vendor == vendor && s.product == product && !slotsTaken.contains(s.slot);
+        });
+        if (slot != xinput.cend()) {
+            slotsTaken.insert(slot->slot);
+            devices[p].id = QStringLiteral("XInput Player %1").arg(slot->slot + 1);
+            devices[p].byOrder = false;
+            devices[p].xinputArcade = slot->subtype == 0x03 || slot->subtype == 0x13;
+            continue;
+        }
+        // XInput's own driver in SDL ('x'), with no slot found.
+        if (guid.mid(28, 2) == QLatin1String("78"))
+            continue;
+        devices[p].byOrder = false;
+        // DirectInput's product GUID: the product and vendor, then "PIDVID".
+        devices[p].id = QStringLiteral("product_%1%2-0000-0000-0000-504944564944")
+                            .arg(product, 4, 16, QLatin1Char('0'))
+                            .arg(vendor, 4, 16, QLatin1Char('0'));
+        devices[p].ownButtons = true;
+    }
+    return devices;
+}
+
+QStringList xinputArcadeInputs(const QStringList &inputs) {
+    static const QHash<QString, QString> renumbered{
+        { QStringLiteral("SLIDER1_NEG_SWITCH"), QStringLiteral("BUTTON5") },
+        { QStringLiteral("SLIDER2_NEG_SWITCH"), QStringLiteral("BUTTON6") },
+        { QStringLiteral("BUTTON5"), QStringLiteral("BUTTON7") },
+        { QStringLiteral("BUTTON6"), QStringLiteral("BUTTON8") },
+        { QStringLiteral("BUTTON7"), QStringLiteral("BUTTON9") },
+        { QStringLiteral("BUTTON8"), QStringLiteral("BUTTON10") },
+    };
+    QStringList out;
+    for (const QString &input : inputs)
+        out << renumbered.value(input, input);
+    return out;
 }
 
 Missing missingFiles(const QString &output) {
