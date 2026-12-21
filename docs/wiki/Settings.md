@@ -288,7 +288,7 @@ Every gamepad's starting map can also be set in the data folder's `input.cfg`.
 | Row | What it does |
 |---|---|
 | **Wi-Fi** | Turns it on or off. **Blocked** means a switch keeps the radio off |
-| **Country** | The country the Pi is used in. Wi-Fi stays off until it is set |
+| **Country** | The country OSD/OS is used in. Wi-Fi stays off until it is set |
 | **Search** | Looks for networks for a minute; select stops it early |
 | **Network Not Listed** | Joins a network that doesn't say its name: type its name, then choose open or type its password |
 | **Saved** | The networks NetworkManager keeps, those out of reach as **Not Here**. Select offers **Connect**, **New Password** and **Forget**; on the one joined, **Disconnect** and **Forget**. Forget asks first (**Forget …?**, the cursor on **Cancel**): its password has to be typed again to join it |

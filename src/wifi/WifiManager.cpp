@@ -288,7 +288,8 @@ WifiManager::WifiManager(const QDBusConnection &bus, QObject *parent)
 #else
     : QObject(parent),
 #endif
-      m_bootDir(legacy::env("BOOT_DIR", QStringLiteral("/boot/firmware"))) {
+      m_bootDir(legacy::env("BOOT_DIR", QStringLiteral("/boot/firmware"))),
+      m_modprobeDir(legacy::env("MODPROBE_DIR", QStringLiteral("/etc/modprobe.d"))) {
     m_searchTimer.setSingleShot(true);
     m_searchTimer.setInterval(kSearchMs);
     connect(&m_searchTimer, &QTimer::timeout, this, &WifiManager::stopSearch);
@@ -546,13 +547,23 @@ void WifiManager::setMessage(const QString &text) {
 }
 
 // The country raspi-config has set: the kernel's regulatory domain on the
-// command line it starts with (cfg80211.ieee80211_regdom=<code>).
+// command line it starts with (cfg80211.ieee80211_regdom=<code>). Where
+// there is no raspi-config (a PC), osdos-stop sets it as cfg80211's option
+// as it loads (osdos-wifi-country.conf in modprobe.d), read when the command
+// line names none.
 void WifiManager::readCountry() {
-    QFile file(m_bootDir + QStringLiteral("/cmdline.txt"));
     QString code;
+    QFile file(m_bootDir + QStringLiteral("/cmdline.txt"));
     if (file.open(QIODevice::ReadOnly)) {
         static const QRegularExpression regdom(QStringLiteral("(?:^|\\s)cfg80211\\.ieee80211_regdom=(\\S+)"));
         code = regdom.match(QString::fromUtf8(file.readAll())).captured(1);
+    }
+    QFile option(m_modprobeDir + QStringLiteral("/osdos-wifi-country.conf"));
+    if (code.isEmpty() && option.open(QIODevice::ReadOnly)) {
+        static const QRegularExpression regdom(
+            QStringLiteral("^\\s*options\\s+cfg80211\\s+(?:\\S+\\s+)*ieee80211_regdom=(\\S+)"),
+            QRegularExpression::MultilineOption);
+        code = regdom.match(QString::fromUtf8(option.read(64 * 1024))).captured(1);
     }
     m_country = countryByCode(code) ? code : QString();
 }

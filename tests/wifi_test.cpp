@@ -121,6 +121,7 @@ class WifiTest : public QObject {
 
     QTemporaryDir m_busDir;
     QTemporaryDir m_boot;
+    QTemporaryDir m_modprobe;
     QTemporaryDir m_run;
     QTemporaryDir m_zoneinfo;
     QProcess m_daemon;
@@ -131,6 +132,7 @@ class WifiTest : public QObject {
     QByteArray m_tz;
 
     QString cmdlinePath() const { return m_boot.filePath(QStringLiteral("cmdline.txt")); }
+    QString countryOptionPath() const { return m_modprobe.filePath(QStringLiteral("osdos-wifi-country.conf")); }
     QString socketPath() const { return m_run.filePath(QStringLiteral("osdos-wifi.sock")); }
 
     // The boot partition's cmdline.txt, with the country raspi-config set
@@ -231,7 +233,8 @@ private slots:
         const QString daemon = QStandardPaths::findExecutable(QStringLiteral("dbus-daemon"));
         if (daemon.isEmpty())
             QSKIP("dbus-daemon isn't installed (Debian's dbus-daemon package)");
-        QVERIFY(m_busDir.isValid() && m_boot.isValid() && m_run.isValid() && m_zoneinfo.isValid());
+        QVERIFY(m_busDir.isValid() && m_boot.isValid() && m_modprobe.isValid() && m_run.isValid()
+                && m_zoneinfo.isValid());
 
         // A bus of the test's own, with nothing on it to start.
         const QString config = m_busDir.filePath(QStringLiteral("bus.conf"));
@@ -275,6 +278,7 @@ private slots:
         for (const char *name : { "MP240_BOOT_DIR", "MP240_RUN_DIR", "MP240_ZONEINFO_DIR" })
             qunsetenv(name);
         qputenv("OSDOS_BOOT_DIR", m_boot.path().toUtf8());
+        qputenv("OSDOS_MODPROBE_DIR", m_modprobe.path().toUtf8());
         qputenv("OSDOS_RUN_DIR", m_run.path().toUtf8());
         qputenv("OSDOS_ZONEINFO_DIR", m_zoneinfo.path().toUtf8());
         m_hadTz = qEnvironmentVariableIsSet("TZ");
@@ -1021,6 +1025,25 @@ private slots:
         QCOMPARE(makeWifi()->countryName(), QString());
         QVERIFY(QFile::remove(cmdlinePath()));
         QCOMPARE(makeWifi()->country(), QString());
+
+        // Where there is no raspi-config (a PC): the option osdos-stop gives
+        // cfg80211 as it loads, read when the command line names none.
+        QFile option(countryOptionPath());
+        QVERIFY(option.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        option.write("# The Wi-Fi country\noptions cfg80211 ieee80211_regdom=TR\n");
+        option.close();
+        QCOMPARE(makeWifi()->country(), QStringLiteral("TR"));
+        QCOMPARE(makeWifi()->countryName(), QStringLiteral("Turkey"));
+        writeCmdline(QString());
+        QCOMPARE(makeWifi()->country(), QStringLiteral("TR"));
+        writeCmdline(QStringLiteral("GB"));
+        QCOMPARE(makeWifi()->country(), QStringLiteral("GB"));
+        QVERIFY(QFile::remove(cmdlinePath()));
+        QVERIFY(option.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        option.write("options cfg80211 ieee80211_regdom=XX\n");
+        option.close();
+        QCOMPARE(makeWifi()->country(), QString());
+        QVERIFY(QFile::remove(countryOptionPath()));
     }
 
     // The country set through osdos-wifi.socket: busy meanwhile, one at a

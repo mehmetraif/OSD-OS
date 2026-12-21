@@ -228,6 +228,7 @@ private:
     void readCountry();
 
     QString m_bootDir;
+    QString m_modprobeDir;
     bool m_available = false;
     bool m_enabled = false;
     QString m_state;

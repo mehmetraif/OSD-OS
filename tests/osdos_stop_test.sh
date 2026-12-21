@@ -30,6 +30,7 @@ awk -v marker=STOP_HELPER '
                       -e "s#/usr/share/zoneinfo/iso3166.tab#$T/iso3166.tab#g" \
                       -e "s#^ZONES=/usr/share/zoneinfo\$#ZONES=$T/zoneinfo#" \
                       -e "s#^LAYOUTS=/usr/share/X11/xkb/symbols\$#LAYOUTS=$T/xkb#" \
+                      -e "s#^KEYBOARD_FILE=/etc/default/keyboard\$#KEYBOARD_FILE=$T/etc/keyboard#" \
                       -e "s#^SHADOW=/etc/shadow\$#SHADOW=$T/etc/shadow#" \
                       -e "s#^SSHD=/usr/sbin/sshd\$#SSHD=$T/bin/sshd#" \
                       -e "s#^SSH_DIR=/etc/ssh\$#SSH_DIR=$T/ssh#" \
@@ -48,6 +49,7 @@ grep -q "$T/iso3166.tab" "$T/osdos-stop" || { echo "FAIL: osdos-stop's list of c
 grep -q "$T/etc/hosts" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/hosts not found in $INSTALL_SH"; exit 1; }
 grep -q "^ZONES=$T/zoneinfo\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's time zones not found in $INSTALL_SH"; exit 1; }
 grep -q "^LAYOUTS=$T/xkb\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's keyboard layouts not found in $INSTALL_SH"; exit 1; }
+grep -q "^KEYBOARD_FILE=$T/etc/keyboard\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/default/keyboard not found in $INSTALL_SH"; exit 1; }
 grep -q "^SHADOW=$T/etc/shadow\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/shadow not found in $INSTALL_SH"; exit 1; }
 grep -q "^SSHD=$T/bin/sshd\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's sshd not found in $INSTALL_SH"; exit 1; }
 grep -q "^SSH_DIR=$T/ssh\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/ssh not found in $INSTALL_SH"; exit 1; }
@@ -295,6 +297,34 @@ check "a Wi-Fi refusal answered is no failure" 0 "$?"
 check "a Wi-Fi refusal goes to the journal" "osdos-stop wifi-country: no such country" "$(cat "$T/stderr")"
 check "after them all, no reboot" "" "$(asked)"
 
+# Without raspi-config, as on a PC: the code where cfg80211 reads it as it
+# loads (a line of options in modprobe.d), and set now with iw, Wi-Fi
+# unblocked. What iw and rfkill say goes to the journal. A refused code
+# writes nothing.
+mkdir -p "$T/pcbin"
+for c in systemctl hostnamectl timedatectl; do ln -s "$T/bin/$c" "$T/pcbin/$c"; done
+for c in iw rfkill udevadm; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/pc"\necho "%s on its own"\n' "$c" "$T" "$c" > "$T/pcbin/$c"
+    chmod +x "$T/pcbin/$c"
+done
+# The console's keyboard is the host's: never set from here.
+printf '#!/bin/sh\nexit 0\n' > "$T/pcbin/setupcon"
+chmod +x "$T/pcbin/setupcon"
+pc_request() { : > "$T/pc"; PATH="$T/pcbin:$PATH" "$T/osdos-stop" "$1" 2> "$T/stderr"; }
+pc_asked() { cat "$T/pc"; }
+COUNTRY_CONF="$T/etc/modprobe.d/osdos-wifi-country.conf"
+check "PC: wifi country TR answers ok" ok "$(printf 'TR\n' | pc_request wifi-country)"
+check "PC: TR where cfg80211 reads it" "options cfg80211 ieee80211_regdom=TR" "$(grep -v '^#' "$COUNTRY_CONF")"
+check "PC: TR set now, Wi-Fi unblocked" "iw reg set TR"$'\n'"rfkill unblock wifi" "$(pc_asked)"
+check "PC: their words in the journal" "iw on its own"$'\n'"rfkill on its own" "$(cat "$T/stderr")"
+check "PC: US answers ok" ok "$(printf 'US\n' | pc_request wifi-country)"
+check "PC: US in place of TR" "options cfg80211 ieee80211_regdom=US" "$(grep -v '^#' "$COUNTRY_CONF")"
+check "PC: a code not in the list isn't one" "no such country" "$(printf 'XX\n' | pc_request wifi-country)"
+check "PC: a code refused writes nothing" "options cfg80211 ieee80211_regdom=US" "$(grep -v '^#' "$COUNTRY_CONF")"
+check "PC: a code refused: iw not asked" "" "$(pc_asked)"
+check "PC: nothing left beside it" "osdos-wifi-country.conf" "$(ls "$T/etc/modprobe.d" | grep wifi)"
+rm -f "$COUNTRY_CONF"
+
 # The device's name, while the app runs: one the network takes goes to
 # hostnamectl as it came, /etc/hosts names this machine by it, its other lines
 # kept, and avahi starts again under it. No reboot.
@@ -416,6 +446,20 @@ for bad in 'xx' 'TR' 't' 'tr us' 'tr;reboot' '../shadow' 'turkish' ''; do
     check "keyboard: '$bad' isn't one" "no such keyboard" "$(system_setting "keyboard $bad")"
     check "keyboard: '$bad': raspi-config not asked" "" "$(raspi_asked)"
 done
+# Without raspi-config, as on a PC: the layout in /etc/default/keyboard, its
+# other lines kept, and the keyboards told; the file made where there is none.
+printf '%s\n' 'XKBMODEL="pc105"' 'XKBLAYOUT="us"' 'XKBVARIANT=""' > "$T/etc/keyboard"
+check "PC: keyboard tr answers ok" ok "$(printf 'keyboard tr\n' | pc_request system-setting)"
+check "PC: tr in /etc/default/keyboard, the rest kept" 'XKBMODEL="pc105"'$'\n''XKBLAYOUT="tr"'$'\n''XKBVARIANT=""' \
+      "$(cat "$T/etc/keyboard")"
+check "PC: the keyboards told" "udevadm trigger --subsystem-match=input --action=change" "$(pc_asked)"
+check "PC: a layout refused writes nothing" "no such keyboard" "$(printf 'keyboard xx\n' | pc_request system-setting)"
+check "PC: still tr" 'XKBLAYOUT="tr"' "$(grep XKBLAYOUT "$T/etc/keyboard")"
+rm "$T/etc/keyboard"
+check "PC: keyboard us with no file" ok "$(printf 'keyboard us\n' | pc_request system-setting)"
+check "PC: the file made" 'XKBLAYOUT="us"' "$(cat "$T/etc/keyboard")"
+check "PC: nothing left beside it" "keyboard" "$(ls "$T/etc" | grep keyboard)"
+rm "$T/etc/keyboard"
 check "a setting it doesn't set" "nothing this sets" "$(system_setting 'hostname salon')"
 check "a word alone names nothing it sets" "no such time zone" "$(system_setting 'time-zone')"
 check "an empty line names nothing" "nothing this sets" "$(system_setting '')"
