@@ -651,7 +651,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - MAME and RetroArch draw the game in the display mode OSD/OS runs in (**Settings → Screen → Display Output**).
 - On a Raspberry Pi whose screen is larger than 1920x1080 (a 4K TV), or runs at less than 50 Hz, a game asks for 1920x1080 at 60 Hz where the TV offers it, and the app's log says so: `arcade: the screen is 3840x2160 at 30 Hz: the game asks for 1920x1080 at 60 Hz`. A CRT's, JAMMA's and SCART's modes, and a 1080p screen, are left as they are.
 - On a Raspberry Pi 5, MAME opens the output the display preset names. RetroArch opens the first output with a screen plugged in.
-- The sound goes to the card **Settings → Sound → Audio Output** chose ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). With no sound card that can play, the game plays without sound.
+- The sound goes to the card **Settings → Sound → Audio Output** chose, or on a PC the output, such as its HDMI ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). With no sound card that can play, the game plays without sound.
 - A Pi 5's HDMI plays sound only while that port shows the picture. On the JAMMA board or composite, a USB sound card plays.
 
 ### Emulator Video

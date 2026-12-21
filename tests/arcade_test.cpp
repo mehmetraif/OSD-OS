@@ -193,6 +193,7 @@ esac
 	echo "cwd $(pwd)"
 	echo "kms ${SDL_KMSDRM_DEVICE_INDEX:-}"
 	echo "alsa ${ALSA_CARD:-}"
+	echo "audiodev ${AUDIODEV:-}"
 	echo "preload ${LD_PRELOAD:-}"
 	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
 	echo "mappings ${SDL_GAMECONTROLLERCONFIG:-}"
@@ -2517,6 +2518,85 @@ private slots:
                  qPrintable(usb.join(QLatin1Char('|'))));
         QCOMPARE(usb.value(1), QStringLiteral("alsa Device"));
         QVERIFY2(usb.value(2).endsWith(QStringLiteral(", sound card Device, DRM card 1)")), qPrintable(usb.value(2)));
+        QCOMPARE(logLines(QStringLiteral("audiodev")).value(0), QStringLiteral("audiodev "));
+    }
+
+    // A PC's HDMI is a device of its sound card, which ALSA's default on the
+    // card (device 0, the analog output) doesn't reach: on Auto, with a
+    // screen on HDMI, MAME's SDL is given the HDMI device itself (AUDIODEV)
+    // beside its card (ALSA_CARD), and plays; so is an AMD mini-PC's whose
+    // card0 is its HDMI alone, with no device 0. The log says both.
+    void pcHdmiSound() {
+        QTemporaryDir asound;
+        QTemporaryDir runtime;
+        QTemporaryDir data;
+        QVERIFY(asound.isValid() && runtime.isValid() && data.isValid());
+        writeFile(asound.path() + QStringLiteral("/cards"), " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
+                                                            "                      HDA Intel PCH at 0xa1220000 irq 140\n");
+        for (const char *device : { "/card0/pcm0p", "/card0/pcm3p", "/card0/pcm7p" })
+            QVERIFY(QDir().mkpath(asound.path() + QLatin1String(device)));
+        writeFile(asound.path() + QStringLiteral("/card0/pcm3p/info"), "id: HDMI 0\nname: HDMI 0\n");
+        writeFile(asound.path() + QStringLiteral("/card0/pcm7p/info"), "id: HDMI 1\nname: HDMI 1\n");
+        writeFile(asound.path() + QStringLiteral("/card0/eld#2.0"), "monitor_present\t\t1\neld_valid\t\t1\n");
+        writeFile(asound.path() + QStringLiteral("/card0/eld#2.1"), "monitor_present\t\t0\neld_valid\t\t0\n");
+        const QByteArray pulse = qgetenv("PULSE_SERVER");
+        const QByteArray xdg = qgetenv("XDG_RUNTIME_DIR");
+        const QByteArray alsaCard = qgetenv("ALSA_CARD");
+        const QByteArray audiodev = qgetenv("AUDIODEV");
+        qunsetenv("PULSE_SERVER");
+        qunsetenv("ALSA_CARD");
+        qunsetenv("AUDIODEV");
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("OSDOS_ASOUND_DIR", asound.path().toUtf8());
+        qputenv("OSDOS_ALSA_CONFIG", (asound.path() + QStringLiteral("/asound.conf")).toUtf8());
+        AppCore core(data.path(), data.path());
+        AudioOutput audio(&core);
+        static QStringList logged;
+        const auto launch = [this]() -> QStringList {
+            QFile::remove(m_log);
+            ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
+            refreshed(arcade);
+            logged.clear();
+            const QtMessageHandler previous = qInstallMessageHandler(
+                [](QtMsgType, const QMessageLogContext &, const QString &message) { logged << message; });
+            const QString reason = played(arcade, QStringLiteral("galaga")).at(1).toString();
+            qInstallMessageHandler(previous);
+            const QStringList lines = logLines(QStringLiteral("play"));
+            if (reason != QLatin1String("ok") || lines.size() != 1)
+                return { reason };
+            const QStringList running = logged.filter(QStringLiteral("[Scripts] Running 'mame'"));
+            return { lines.first(), logLines(QStringLiteral("alsa")).value(0),
+                     logLines(QStringLiteral("audiodev")).value(0), running.value(0) };
+        };
+        const QStringList intel = launch();
+        // An AMD mini-PC: card0 its HDMI alone, no device 0.
+        writeFile(asound.path() + QStringLiteral("/cards"), " 0 [Generic        ]: HDA-Intel - HD-Audio Generic\n"
+                                                            "                      HD-Audio Generic at 0xfcd48000 irq 87\n");
+        QVERIFY(QDir(asound.path() + QStringLiteral("/card0/pcm0p")).removeRecursively());
+        QVERIFY(QFile::remove(asound.path() + QStringLiteral("/card0/eld#2.0")));
+        const QStringList amd = launch();
+        qputenv("OSDOS_ASOUND_DIR", (m_data.path() + QStringLiteral("/asound")).toUtf8());
+        qunsetenv("OSDOS_ALSA_CONFIG");
+        const auto put = [](const char *name, const QByteArray &value) {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        };
+        put("PULSE_SERVER", pulse);
+        put("XDG_RUNTIME_DIR", xdg);
+        put("ALSA_CARD", alsaCard);
+        put("AUDIODEV", audiodev);
+        QVERIFY2(intel.value(0).startsWith(QStringLiteral("play ")) && !intel.value(0).contains(QStringLiteral("-sound")),
+                 qPrintable(intel.join(QLatin1Char('|'))));
+        QCOMPARE(intel.value(1), QStringLiteral("alsa PCH"));
+        QCOMPARE(intel.value(2), QStringLiteral("audiodev hdmi:CARD=PCH,DEV=0"));
+        QVERIFY2(intel.value(3).endsWith(QStringLiteral(", sound card PCH, sound device hdmi:CARD=PCH,DEV=0)")),
+                 qPrintable(intel.value(3)));
+        QVERIFY2(amd.value(0).startsWith(QStringLiteral("play ")) && !amd.value(0).contains(QStringLiteral("-sound")),
+                 qPrintable(amd.join(QLatin1Char('|'))));
+        QCOMPARE(amd.value(1), QStringLiteral("alsa Generic"));
+        QCOMPARE(amd.value(2), QStringLiteral("audiodev hdmi:CARD=Generic,DEV=0"));
     }
 
     // Recently Played and Favorites: the games still in the folder, as MAME
@@ -3176,6 +3256,12 @@ private slots:
             QVERIFY(!quiet.contains(QStringLiteral("audio_driver = \"alsa\"")));
         }
         launch.sound = true;
+        // A device Audio Output gives apart, which ALSA's default on its card
+        // doesn't reach (a PC's HDMI): RetroArch's ALSA device.
+        launch.soundDevice = QStringLiteral("hdmi:CARD=PCH,DEV=0");
+        QVERIFY(libretro::configText(launch).split(QLatin1Char('\n'))
+                    .contains(QStringLiteral("audio_device = \"hdmi:CARD=PCH,DEV=0\"")));
+        launch.soundDevice.clear();
         // RetroArch's own display queue and sound buffer unless a machine's
         // are given: two frames queued on the console of a Pi 5 (Frame
         // Buffers on Auto), RetroArch's three on a Pi 4 and everywhere else,

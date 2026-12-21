@@ -93,8 +93,8 @@ Other variables:
 
 | To | Variables |
 |---|---|
-| An mpv process | `APP_ROOT`. On Linux `FONTCONFIG_FILE` names `osdos-fonts.conf` in the [run-time folder](#logs-and-temporary-files) (the VCR font). `ALSA_CARD`, as for a script. On a Linux desktop with `DISPLAY` set, `WAYLAND_DISPLAY` is removed |
-| A script (the Scripts module) and a takeover program (`web-player.sh`, MAME) | `APP_ROOT`, `DATA_ROOT`. `OSDOS_MODE` (`console` or `takeover`) and `OSDOS_VT`, also as `MP240_MODE` and `MP240_VT`. `ALSA_CARD`, when Audio Output names a card. On a Pi 5 `SDL_KMSDRM_DEVICE_INDEX`. The players' pads: `OSDOS_PLAYER1_NAME`, `_GUID`, `_DEVICE`, and players 2 to 6's |
+| An mpv process | `APP_ROOT`. On Linux `FONTCONFIG_FILE` names `osdos-fonts.conf` in the [run-time folder](#logs-and-temporary-files) (the VCR font). `ALSA_CARD` and `AUDIODEV`, as for a script. On a Linux desktop with `DISPLAY` set, `WAYLAND_DISPLAY` is removed |
+| A script (the Scripts module) and a takeover program (`web-player.sh`, MAME) | `APP_ROOT`, `DATA_ROOT`. `OSDOS_MODE` (`console` or `takeover`) and `OSDOS_VT`, also as `MP240_MODE` and `MP240_VT`. `ALSA_CARD`, when Audio Output names a card, and `AUDIODEV`, the ALSA device, when that is one of a PC's outputs apart (`hdmi:CARD=PCH,DEV=0`). On a Pi 5 `SDL_KMSDRM_DEVICE_INDEX`. The players' pads: `OSDOS_PLAYER1_NAME`, `_GUID`, `_DEVICE`, and players 2 to 6's |
 
 ## What is in it
 
@@ -303,7 +303,7 @@ Every key Settings writes, with its row. The values and defaults are on [Setting
 | `mouse_pointer` | Mouse Pointer | string: `"off"`, `"2"`, `"5"`, `"10"`, `"30"`, `"always"` |
 | `window_mode` | Window Mode | string: `"Off"` or `"On"`. Windows and Linux or BSD desktops only |
 | `info_screen` | Info Screen | string: `"off"`, `"key"`, `"1"`, `"2"`, `"3"`, `"5"` |
-| `audio_output` | Audio Output | object `{ "card", "name" }` (the card's ALSA id and its name), or `""` for Auto |
+| `audio_output` | Audio Output | object `{ "card", "name" }` (the card's ALSA id and the output's name), with `"device"`, the device's number, for a PC's output other than device 0, or `""` for Auto |
 | `remote_keymap` | Controls → Keyboards & Remotes → All Keyboards & Remotes | object: `up`, `down`, `left`, `right`, `select`, `back`, `play_pause`, each a key's number, a list of them for several, `0` for none |
 | `players` | Controls → a pad's page → Player | object: `"1"` to `"6"`, each `{ "key", "name" }`, a pad's key (`""` for Auto) and its name |
 | `controllers` | Controls → a controller's page | object by controller key (`pad-<SDL GUID>`, `kbd-<bus>-<vendor>-<product>`), each with `name`, `kind`, `labels`, `bindings` and a pad's `arcade` ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#how-a-controllers-settings-are-saved)) |

@@ -35,6 +35,12 @@
 # Environment (optional):
 #   OSDOS_WEB_PLAYER_UA  the browser's user agent (default: see below; its
 #                        240-MP name, MP240_WEB_PLAYER_UA, still works)
+#   AUDIODEV             the ALSA device Chromium plays through where it plays
+#                        through ALSA (no sound server): Settings → Sound →
+#                        Audio Output sets it for a device ALSA's default on
+#                        its card doesn't reach, a PC's HDMI
+#                        (hdmi:CARD=PCH,DEV=0); without it ALSA's default, on
+#                        the card ALSA_CARD names
 set -u
 
 DATA=${DATA_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/OSD-OS}
@@ -156,6 +162,11 @@ set -- \
     --autoplay-policy=no-user-gesture-required \
     --ozone-platform-hint=auto \
     --enable-spatial-navigation
+# Audio Output's device where it gives one apart (AUDIODEV, above): Chromium's
+# ALSA output opens ALSA's default otherwise.
+if [ -n "${AUDIODEV:-}" ]; then
+    set -- "$@" --alsa-output-device="$AUDIODEV"
+fi
 
 # Scaling: a stylesheet on the player's picture, through a small extension made
 # for this run. Transforms rather than object-fit, so it works whether a player

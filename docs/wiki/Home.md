@@ -19,7 +19,7 @@ OSD/OS makes a TV, preferably a CRT, a smart TV with the look of a VCR. On a Ras
 |---|---|
 | [The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image) | Boot, services, the films partition, USB drives, SSH, logs |
 | [Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output) | HDMI, composite and SCART RGB on a Pi 4 and a Pi 5; the cables |
-| [Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output) | The AV jack, HDMI or a USB sound card |
+| [Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output) | The AV jack, HDMI or a USB sound card, or a PC's outputs |
 
 ## TV / Movie
 

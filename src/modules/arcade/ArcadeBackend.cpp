@@ -3067,6 +3067,9 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     const QStringList screen = mame::screenArguments(m_machines.value(name), m_screenSize.height(), screenShape(),
                                                      integerScale(), m_fitScreen, monitorFor(name));
     args << screen;
+    // MAME's SDL sound opens ALSA's default device on the card Settings →
+    // Sound → Audio Output gives (ALSA_CARD), or the device it gives apart
+    // (AUDIODEV: a PC's HDMI), both in its environment (ScriptLauncher).
     // Without a sound card that can play now (a Pi 5 whose picture goes out
     // through a JAMMA board or composite, its HDMI off, with no USB card),
     // the game is played in silence: MAME's SDL sound fails there, and
@@ -4355,6 +4358,7 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // A desktop's RetroArch draws in its window; the console's needs KMS.
     launch.console = onConsole();
     launch.sound = AudioOutput::hasPlaybackCard();
+    launch.soundDevice = AudioOutput::alsaDevice();
     // Emulator Video: the picture over the whole screen (Fit to Screen), or
     // in its shape on the screen, its lines whole.
     launch.fill = m_fitScreen;

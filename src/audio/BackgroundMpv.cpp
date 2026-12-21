@@ -41,7 +41,8 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     if (!m_socketPath.isEmpty())
         args << QStringLiteral("--input-ipc-server=%1").arg(m_socketPath);
     // Settings → Sound → Audio Output's card, while it is plugged in; Auto's as
-    // ALSA's default (applyTo() below).
+    // ALSA's default (applyTo() below), or here where it is a device apart (a
+    // PC's HDMI).
     const AudioOutput::Player sound = AudioOutput::forPlayer();
     args << sound.mpvArgs
          // Everything after this is a file, so an entry starting with '-'

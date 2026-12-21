@@ -316,11 +316,11 @@ Settings → TV / Movie → Channel Logo and Logo Image put a logo in a corner o
 
 ## Audio Output and mpv
 
-Settings → Sound → Audio Output (Linux with plain ALSA: the image and Raspberry Pi OS Lite) tells mpv the card: `--audio-device=alsa/default:CARD=<id>`.
+Settings → Sound → Audio Output (Linux with plain ALSA: the image, Raspberry Pi OS Lite and a PC installed with `install.sh`) tells mpv the card: `--audio-device=alsa/default:CARD=<id>`, or for one of a PC's outputs apart its device: `--audio-device=alsa/hdmi:CARD=PCH,DEV=0`.
 
-- Every program OSD/OS starts gets `ALSA_CARD=<id>`.
+- Every program OSD/OS starts gets `ALSA_CARD=<id>`, and `AUDIODEV=<device>` for a PC's output.
 - With Transparent Background, a video playing behind the menus moves to a newly chosen card at once.
-- On **Auto** nothing is added, so `audio-device=` in `mpv.conf` or the default card in `/etc/asound.conf` still choose.
+- On **Auto** nothing is added, so `audio-device=` in `mpv.conf` or the default card in `/etc/asound.conf` still choose. The exception is a PC's HDMI output that Auto finds a screen on: its device goes on the command line, as `ALSA_CARD` can't reach it.
 - `mpv --audio-device=help` lists the devices mpv can use.
 
 More in [Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output).

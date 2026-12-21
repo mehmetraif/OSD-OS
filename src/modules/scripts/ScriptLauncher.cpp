@@ -378,8 +378,9 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
         env.insert(QStringLiteral("OSDOS_VT"), QString::number(vt));
         env.insert(QStringLiteral("MP240_VT"), QString::number(vt));
     }
-    // Settings → Sound → Audio Output's card, for what plays sound through ALSA (a
-    // web player's browser among them).
+    // Settings → Sound → Audio Output's card (ALSA_CARD), and its device where
+    // that is one apart (AUDIODEV: a PC's HDMI), for what plays sound through
+    // ALSA (a web player's browser among them).
     AudioOutput::applyTo(env);
     // On a Pi 5 the launcher names the card of the output in use (as it does
     // for mpv): an SDL program (MAME) opens that card, not the first one with
@@ -526,13 +527,16 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     m_startTimer->start();
 
     // The sound card and the screen it was given, easy to get wrong on a
-    // Pi 5: the card ALSA_CARD names (else ALSA's default), or that none can
-    // play, and the DRM card SDL opens.
+    // Pi 5: the card ALSA_CARD names (else ALSA's default) and the device
+    // AUDIODEV names (a PC's HDMI), or that none can play, and the DRM card
+    // SDL opens.
     QString given;
     if (env.contains(QStringLiteral("ALSA_CARD")))
         given += QStringLiteral(", sound card ") + env.value(QStringLiteral("ALSA_CARD"));
     else if (!AudioOutput::hasPlaybackCard())
         given += QStringLiteral(", no sound card that can play");
+    if (env.contains(QStringLiteral("AUDIODEV")))
+        given += QStringLiteral(", sound device ") + env.value(QStringLiteral("AUDIODEV"));
     if (env.contains(QStringLiteral("SDL_KMSDRM_DEVICE_INDEX")))
         given += QStringLiteral(", DRM card ") + env.value(QStringLiteral("SDL_KMSDRM_DEVICE_INDEX"));
 #ifdef Q_OS_UNIX

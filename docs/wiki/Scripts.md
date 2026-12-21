@@ -125,6 +125,7 @@ A script with `favorite = yes` (or marked with ► in the list) gets its own row
 | **`OSDOS_MODE`** | `console` or `takeover`: how it is really running (`console` for a takeover that couldn't be handed the screen). |
 | **`OSDOS_VT`** | Only when the screen was handed over: the number of the virtual console OSD/OS switched to. |
 | **`ALSA_CARD`** | Only when Settings → Sound → Audio Output names a sound card (or Auto has to pick one): that card. |
+| **`AUDIODEV`** | Only when that is one of a PC's outputs apart, such as its HDMI: the ALSA device to play through (`hdmi:CARD=PCH,DEV=0`), which `ALSA_CARD` alone doesn't reach. SDL's and SoX's ALSA output open it; give it to any other player (`aplay -D "$AUDIODEV"`). |
 | **`SDL_KMSDRM_DEVICE_INDEX`** | Only on a Pi 5: the number of the DRM card of the display output in use. One already in the environment is kept. |
 | **`OSDOS_PLAYER1_NAME`, `OSDOS_PLAYER1_GUID`, `OSDOS_PLAYER1_DEVICE`** | Player 1's pad (Settings → Controls → [Players](https://github.com/mehmetraif/OSD-OS/wiki/Controls#players)): its name, SDL's GUID and its device node (`/dev/input/event7`). `OSDOS_PLAYER2_…` to `OSDOS_PLAYER6_…` the same. None for a player without a pad. |
 | **`MP240_MODE`, `MP240_VT`** | The same as `OSDOS_MODE` and `OSDOS_VT`, for scripts written for 240-MP. |

@@ -912,8 +912,10 @@ QString configText(const Launch &launch) {
         // gets -sound none.
         if (launch.sound) {
             set("audio_driver", QStringLiteral("alsa"));
-            // ALSA's default: the card Settings → Sound → Audio Output gives (ALSA_CARD).
-            set("audio_device", QString());
+            // ALSA's default: the card Settings → Sound → Audio Output gives
+            // (ALSA_CARD); or the device it gives, where ALSA's default on
+            // that card doesn't reach it (a PC's HDMI).
+            set("audio_device", launch.soundDevice);
         } else {
             set("audio_driver", QStringLiteral("null"));
         }

@@ -310,6 +310,12 @@ struct Launch {
     QString configDir;        // the core's options
     bool    console = true;   // a Linux console, not a desktop: KMS, udev, ALSA
     bool    sound = true;
+    // On the console, the ALSA device RetroArch plays through where Settings
+    // → Sound → Audio Output gives a device that ALSA's default on its card
+    // doesn't reach (AudioOutput::alsaDevice(): a PC's HDMI,
+    // "hdmi:CARD=PCH,DEV=0"); "" for ALSA's default, on the card ALSA_CARD
+    // names.
+    QString soundDevice;
     // Settings → Arcade → Emulator Video: the picture's shape in the
     // screen's pixels where they aren't square (viewportAspect()), 0 for the
     // core's on square ones; and its lines drawn whole where they fit.

@@ -317,7 +317,8 @@ void MenuMusic::play(const QString &file) {
     const AudioOutput::Player sound = AudioOutput::forPlayer();
     args << AudioOutput::alsaAlone()
          // Settings → Sound → Audio Output's card, while it is plugged in; Auto's as
-         // ALSA's default (applyTo() below).
+         // ALSA's default (applyTo() below), or here where it is a device apart
+         // (a PC's HDMI).
          << sound.mpvArgs
          << QStringLiteral("--")
          << file;

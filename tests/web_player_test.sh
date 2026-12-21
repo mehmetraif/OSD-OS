@@ -16,6 +16,7 @@
 # - on a Mac, Google Chrome's app, else Chromium's, run as the run itself, its
 #   pid kept for --close, which asks that browser alone to quit; Safari through
 #   open(1) where there is neither.
+# Audio Output's device apart (AUDIODEV) as Chromium's ALSA output device.
 #
 #   web_player_test.sh <path to web-player.sh>
 set -euo pipefail
@@ -60,7 +61,7 @@ export PATH="$work/bin:/usr/bin:/bin"
 export DATA_ROOT="$work/data"
 export DISPLAY=:99
 unset WAYLAND_DISPLAY OSDOS_WEB_PLAYER_UA MP240_WEB_PLAYER_UA FAKE_MACHINE FAKE_VERSION FAKE_SYSTEM \
-    FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR XDG_DATA_HOME 2>/dev/null || true
+    FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR XDG_DATA_HOME AUDIODEV 2>/dev/null || true
 
 asked() { [ -f "$work/asked" ] && wc -l < "$work/asked" | tr -d ' ' || echo 0; }
 agent() { grep '^--user-agent=' "$work/started" | sed 's/.*Chrome\/\([^ ]*\) .*/\1/' || true; }
@@ -295,6 +296,13 @@ check "Mac: --close of a pid that isn't the browser fails" 1 "$(mac --close yout
 check "Mac: that program left running" yes "$(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
 kill "$other" 2>/dev/null || true
 wait "$other" 2>/dev/null || true
+
+# Audio Output's device apart (AUDIODEV, a PC's HDMI): Chromium's ALSA output;
+# none without it.
+check "no AUDIODEV: no ALSA device" "" "$(grep '^--alsa-output-device=' "$work/started" || true)"
+AUDIODEV=hdmi:CARD=PCH,DEV=0 play
+check "AUDIODEV: Chromium's ALSA device" "--alsa-output-device=hdmi:CARD=PCH,DEV=0" \
+    "$(grep '^--alsa-output-device=' "$work/started")"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures failed"
