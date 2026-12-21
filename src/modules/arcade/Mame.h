@@ -164,6 +164,12 @@ QStringList screenArguments(const Machine &machine, int screenLines, const QStri
 // 16:9 to any set, which shows it so (a set of the old shape between bars),
 // and a picture drawn for 4:3 over it would come out a third too wide.
 QString screenShapeFor(const QString &setting, bool tube, const QSize &screen);
+// MAME's -video for Emulator Video → MAME Video (setting: "OpenGL", "BGFX",
+// "Accelerated", "Software"; "" for Auto, MAME's own). MAME built for SDL
+// (Linux, macOS) names its accelerated and software renderers accel and soft;
+// MAME for Windows (windows) names them d3d and gdi, and takes any other name
+// as gdi.
+QString videoOption(const QString &setting, bool windows);
 // A monitor turned on its side, as Settings → Screen → Rotation, Vertical
 // Games and a game's own options name it; isTurned(): whether a value is
 // either (else Horizontal, or a game's Default).

@@ -784,6 +784,21 @@ private slots:
         QCOMPARE(mame::screenArguments(wide, 240, QStringLiteral("16:9"), false),
                  QStringList({ QStringLiteral("-aspect"), QStringLiteral("16:9") }));
         QVERIFY(mame::screenArguments(wide, 1080, QString(), false).isEmpty());
+
+        // MAME Video: the renderers by SDL's names, and by those MAME for
+        // Windows takes, which would draw accel or soft through GDI.
+        QCOMPARE(mame::videoOption(QStringLiteral("OpenGL"), false), QStringLiteral("opengl"));
+        QCOMPARE(mame::videoOption(QStringLiteral("BGFX"), false), QStringLiteral("bgfx"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Accelerated"), false), QStringLiteral("accel"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Software"), false), QStringLiteral("soft"));
+        QCOMPARE(mame::videoOption(QStringLiteral("OpenGL"), true), QStringLiteral("opengl"));
+        QCOMPARE(mame::videoOption(QStringLiteral("BGFX"), true), QStringLiteral("bgfx"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Accelerated"), true), QStringLiteral("d3d"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Software"), true), QStringLiteral("gdi"));
+        for (const bool windows : { false, true }) {
+            QVERIFY(mame::videoOption(QStringLiteral("Auto"), windows).isEmpty());
+            QVERIFY(mame::videoOption(QString(), windows).isEmpty());
+        }
     }
 
     // -listxml read as it comes, a byte at a time as well as at once.

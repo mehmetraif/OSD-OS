@@ -808,14 +808,14 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         m_highScores = isOn(value, true);
         emit statusIconsChanged();
     } else if (key == QLatin1String("video")) {
-        // Auto leaves it to MAME (Debian's mame.ini says opengl).
-        static const QHash<QString, QString> kVideo = {
-            { QStringLiteral("OpenGL"), QStringLiteral("opengl") },
-            { QStringLiteral("BGFX"), QStringLiteral("bgfx") },
-            { QStringLiteral("Accelerated"), QStringLiteral("accel") },
-            { QStringLiteral("Software"), QStringLiteral("soft") },
-        };
-        m_video = kVideo.value(value.toString());
+        // Auto leaves it to MAME (Debian's mame.ini says opengl). MAME for
+        // Windows names its renderers otherwise (mame::videoOption()).
+#ifdef Q_OS_WIN
+        const bool windows = true;
+#else
+        const bool windows = false;
+#endif
+        m_video = mame::videoOption(value.toString(), windows);
     } else if (key == QLatin1String("screen_shape")) {
         // Auto (or nothing saved) goes by the screen (screenShape()).
         const QString shape = value.toString();

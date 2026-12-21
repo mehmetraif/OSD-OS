@@ -551,6 +551,18 @@ QString screenShapeFor(const QString &setting, bool tube, const QSize &screen) {
     return setting;
 }
 
+QString videoOption(const QString &setting, bool windows) {
+    if (setting == QLatin1String("OpenGL"))
+        return QStringLiteral("opengl");
+    if (setting == QLatin1String("BGFX"))
+        return QStringLiteral("bgfx");
+    if (setting == QLatin1String("Accelerated"))
+        return windows ? QStringLiteral("d3d") : QStringLiteral("accel");
+    if (setting == QLatin1String("Software"))
+        return windows ? QStringLiteral("gdi") : QStringLiteral("soft");
+    return QString();
+}
+
 QStringList screenArguments(const Machine &machine, int screenLines, const QString &shape, bool integer, bool fill,
                             const QString &monitor) {
     QStringList args;
