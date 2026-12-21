@@ -82,6 +82,11 @@ private slots:
         QCOMPARE(none.keyboard(), QString());
         QCOMPARE(none.keyboardName(), QString());
 
+        // FreeBSD's: /etc/localtime a copy, the zone's name in /var/db/zoneinfo.
+        write(QStringLiteral("/var/db/zoneinfo"), "America/Sao_Paulo\n");
+        QCOMPARE(SystemSettings().timeZone(), QStringLiteral("America/Sao_Paulo"));
+        QFile::remove(m_root.path() + QStringLiteral("/var/db/zoneinfo"));
+
         write(QStringLiteral("/etc/timezone"), "Asia/Tokyo\n");
         layout("tr,us");
         SystemSettings settings;

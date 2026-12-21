@@ -426,7 +426,7 @@ This device's settings as QR codes. A phone's camera opens [OSD/OS Setup](https:
 Update compares the installed version with the latest release of [mehmetraif/OSD-OS](https://github.com/mehmetraif/OSD-OS/releases/latest) and shows its notes. Select does the step the hint bar names:
 
 1. **CHECK** offers a release only when it is newer; otherwise **You're up to date**.
-2. **DOWNLOAD** fetches this platform's file (`-linux-arm64.tar.gz` on a Pi, `-linux-x86_64.tar.gz` on a PC installed with `install.sh`, `-linux-x86_64.AppImage` for the AppImage, `-macOS-arm64.dmg`) into the data folder's `updates` and checks its SHA-256 digest. Back cancels it.
+2. **DOWNLOAD** fetches this platform's file (`-linux-arm64.tar.gz` on a Pi, `-linux-x86_64.tar.gz` on a PC installed with `install.sh`, `-linux-x86_64.AppImage` for the AppImage, `-macOS-arm64.dmg` on an Apple Silicon Mac; a build made on an Intel Mac is offered none) into the data folder's `updates` and checks its SHA-256 digest. Back cancels it.
 3. **INSTALL** asks **Install update?**:
 
 | Answer | Offered | What it does |

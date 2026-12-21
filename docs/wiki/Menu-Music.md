@@ -87,6 +87,8 @@ A MIDI file is notes only: the sound comes from a **SoundFont**. **FluidSynth** 
 | `/usr/share/soundfonts/FluidR3_GM.sf2` | other Linux systems |
 | `/opt/homebrew/share/soundfonts/default.sf2` | Homebrew's folder on Apple silicon, if a SoundFont is put there |
 | `/usr/local/share/soundfonts/default.sf2` | Homebrew's folder on Intel, the same way |
+| `/usr/local/share/sounds/sf2/default-GM.sf2` | FreeBSD's and OpenBSD's ports, where one is linked there |
+| `/usr/local/share/sounds/sf2/FluidR3_GM.sf2` | FreeBSD's `fluid-soundfont` |
 
 With FluidSynth 2.3 the WAV ends in about two seconds of silence, so a MIDI tune pauses before it starts again.
 

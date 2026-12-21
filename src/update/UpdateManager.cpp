@@ -38,6 +38,9 @@ const QString kDefaultFeedUrl =
 // machine the release has nothing for.
 QString assetSuffix() {
 #if defined(Q_OS_MAC)
+    // Apple Silicon's alone: a build made on an Intel Mac couldn't run it.
+    if (QSysInfo::currentCpuArchitecture() != QStringLiteral("arm64"))
+        return QString();
     return QStringLiteral("-macOS-arm64.dmg");
 #elif defined(Q_OS_WIN)
     return QStringLiteral("-windows-x64.zip");

@@ -24,7 +24,8 @@ constexpr qint64 kFailedWithinMs = 3000;
 // How often a sound card is looked for, once mpv has ended for want of one.
 constexpr int kCardWaitMs = 2000;
 // Where a system keeps its General MIDI SoundFont: Debian's and Raspberry Pi
-// OS's (fluid-soundfont-gm, timgm6mb-soundfont), others', Homebrew's.
+// OS's (fluid-soundfont-gm, timgm6mb-soundfont), others', Homebrew's, and
+// the BSDs' ports (FreeBSD's fluid-soundfont, under /usr/local).
 const char *const kSystemSoundFonts[] = {
     "/usr/share/sounds/sf2/default-GM.sf2",
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
@@ -33,6 +34,8 @@ const char *const kSystemSoundFonts[] = {
     "/usr/share/soundfonts/FluidR3_GM.sf2",
     "/opt/homebrew/share/soundfonts/default.sf2",
     "/usr/local/share/soundfonts/default.sf2",
+    "/usr/local/share/sounds/sf2/default-GM.sf2",
+    "/usr/local/share/sounds/sf2/FluidR3_GM.sf2",
 };
 } // namespace
 
