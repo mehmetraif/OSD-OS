@@ -2396,8 +2396,13 @@ private slots:
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         QVERIFY(arcade.played());
 
-        // Refused: why, as it said; no time counted.
+        // Refused: why, as it said; no time counted. (Where OSD/OS's SDL 2
+        // is sdl2-compat, it knows the pads by SDL 3's drivers itself: they
+        // stay on.)
+        controllers::setSdl2OnSdl3(true);
         QVERIFY(play("refuse"));
+        controllers::setSdl2OnSdl3(false);
+        QCOMPARE(linesOf(log).value(7), QStringLiteral("pads none none"));
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
         QCOMPARE(finished.first().at(2).toString(),
                  QStringLiteral("CPS-2 Recomp stopped: the set has no tfu.03 (CRC32 0000abcd)"));

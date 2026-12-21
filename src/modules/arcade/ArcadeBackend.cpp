@@ -4093,8 +4093,10 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     entry.environment << console;
     // Its SDL 3 finding each pad by the GUID its player's is written under
     // in [controllers], as OSD/OS's SDL 2 does: the HIDAPI drivers SDL 2
-    // hasn't got turned off (recompsdl::padDriverEnvironment()).
-    entry.environment << recompsdl::padDriverEnvironment();
+    // hasn't got turned off (recompsdl::padDriverEnvironment()), unless
+    // OSD/OS's SDL 2 is sdl2-compat and sees the pads through them itself.
+    if (!controllers::sdl2OnSdl3())
+        entry.environment << recompsdl::padDriverEnvironment();
     // Its in-game menu confirming with player 1's Select / OK, and its tabs
     // not on a JAMMA stick's Buttons 5 and 6 (recomp::menuEnvironment()).
     bool jamma = false;

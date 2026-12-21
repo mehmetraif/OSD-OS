@@ -338,6 +338,12 @@ struct ArcadeBinds {
 };
 void setPlayerArcade(const QList<ArcadeBinds> &players);
 QList<ArcadeBinds> playerArcade();
+// Whether OSD/OS's SDL 2 is sdl2-compat, SDL 3 underneath (a patch version of
+// 50 or more), as InputManager finds it as it starts: OSD/OS then knows the
+// pads by the GUIDs SDL 3's own drivers give them, as the recomp programs'
+// SDL 3 does, so those drivers stay on for the programs too.
+void setSdl2OnSdl3(bool onSdl3);
+bool sdl2OnSdl3();
 // The line the Arcade module logs as a game starts, so that a saved log says
 // what each player played with: for each player with a pad, its name, its key
 // and its whole SDL GUID (playerGuids()'s, the one the engines are told the

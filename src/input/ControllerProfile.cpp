@@ -845,6 +845,19 @@ QList<ArcadeBinds> playerArcade() {
     return binds;
 }
 
+static bool &sdlOnSdl3() {
+    static bool onSdl3 = false;
+    return onSdl3;
+}
+
+void setSdl2OnSdl3(bool onSdl3) {
+    sdlOnSdl3() = onSdl3;
+}
+
+bool sdl2OnSdl3() {
+    return sdlOnSdl3();
+}
+
 QString playersLogLine(const QString &engine, const QString &driver, bool manyButtons,
                        const QList<QStringList> &applied, const QStringList &devices) {
     const QStringList names = playerNames();

@@ -353,6 +353,15 @@ void InputManager::initSdl() {
         return;
     }
     m_sdlReady = true;
+    {
+        // sdl2-compat (SDL 2 on SDL 3) reports a patch version of 50 or more.
+        SDL_version version;
+        SDL_GetVersion(&version);
+        const bool onSdl3 = version.major == 2 && version.patch >= 50;
+        controllers::setSdl2OnSdl3(onSdl3);
+        qInfo("[input] SDL %d.%d.%d%s", version.major, version.minor, version.patch,
+              onSdl3 ? " (sdl2-compat, on SDL 3)" : "");
+    }
 
     const QString dbPath = m_dataRoot + "/gamecontrollerdb.txt";
     if (QFile::exists(dbPath)) {
