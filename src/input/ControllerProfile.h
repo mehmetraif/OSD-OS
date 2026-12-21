@@ -283,6 +283,23 @@ bool nodeBefore(const QString &a, const QString &b);
 // And its name, as SDL has it: with the GUID, the controller RetroArch keeps
 // for the player.
 QStringList playerNames();
+
+// The keys a keyboard plays each of players 1 to 4 with, in every engine:
+// MAME's own (its inpttype.ipp; player 1 the arrows, Left Ctrl, Left Alt,
+// Space, Left Shift, Z, X, C, V, 5 and 1; player 2 R, F, D, G, A, S, Q, W, E,
+// 6 and 2; player 3 I, K, J, L, Right Ctrl, Right Shift, Enter, 7 and 3;
+// player 4 the keypad's 8, 2, 4, 6, 0, . and Enter, 8 and 4), so that a game
+// is played with the same keys in MAME, RetroArch and the recomp engines.
+// kKeyInputs entries: up, down, left, right, then the kArcadeInputs (Button
+// 1 to 8, Coin, Start); "" for a key MAME gives that player none of.
+constexpr int kKeyPlayers = 4;
+constexpr int kKeyInputs = 4 + kArcadeInputs;
+// As SDL names the key (SDL_GetKeyFromName(): "Left Ctrl", "Keypad 8"),
+// for the recomp engines' programs' [keyboard<n>].
+QStringList arcadeKeysSdl(int player);
+// As RetroArch names it (input_keymaps.c: "ctrl", "keypad8"), for its
+// input_player<n>_* keys.
+QStringList arcadeKeysRetroArch(int player);
 // SDL's mapping of each controller connected, as OSD/OS's own SDL has it (its
 // GUID, its name, its buttons and axes), the GUID's CRC zeroed so that an SDL
 // of another version takes it too: what the Arcade module gives MAME and

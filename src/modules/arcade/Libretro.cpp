@@ -213,6 +213,16 @@ bool onPanel(const Launch &launch, int p) {
     return panelsPlay(launch) && (launch.panels.value(p) || withArcade(launch, p));
 }
 
+// Whether port p (from 0) is FinalBurn Neo's 6-Button Panel, as remapText()
+// sets the ports: off line a player's on a panel (onPanel()); online every
+// port on the Panel layout, which a machine joining has from its host. Never
+// on TAD reComp's core, nor where the types aren't OSD/OS's to give.
+bool panelPort(const Launch &launch, int p) {
+    if (launch.coreKind == Core::Tad || !ownTypes(launch))
+        return false;
+    return launch.netplay == Launch::Netplay::None ? onPanel(launch, p) : launch.layout == Launch::Layout::Panel;
+}
+
 // A player's binds with their Arcade Buttons (withArcade()): each on its slot
 // (kArcadeSlots, or kNumberedSlots for numbered), a button's number or an
 // axis pushed ("nul" the other, and both for none), over the binds the player
@@ -998,14 +1008,36 @@ QString configText(const Launch &launch) {
         for (const auto &[name, value] : std::as_const(binds))
             set((player + name).constData(), value);
     }
-    // A keyboard's coin and start as MAME has them, and as the Arcade screen
-    // takes COIN: 5 and 1 for player 1, 6 and 2 for player 2, 7 and 3, 8 and
-    // 4. FinalBurn Neo's coin is the RetroPad's Select, which RetroArch puts
-    // on Right Shift alone, and its start Enter, for player 1 only.
-    for (int p = 1; p <= 4; ++p) {
+    // A keyboard's keys for players 1 to 4 as MAME has them
+    // (controllers::arcadeKeysRetroArch(): player 1 the arrows, Left Ctrl,
+    // Left Alt, Space, Left Shift, Z, X, C and V, Coin 5 and Start 1; player
+    // 2 R F D G, A S Q W E, 6 and 2; player 3 I K J L, Right Ctrl, Right
+    // Shift, Enter, 7 and 3; player 4 the keypad's 8 2 4 6, 0 . Enter, 8 and
+    // 4), as the Arcade screen takes COIN, so that a game plays with the same
+    // keys in every engine. Each Button goes on the RetroPad button its port's
+    // type reads as it: the 6-Button Panel's (kArcadeSlots, panelPort());
+    // FinalBurn Neo's Classic types', by number (kNumberedSlots), or for a
+    // game of five buttons or more on the panel's rows, where Classic puts a
+    // fighter's punches and kicks; TAD reComp's by number. Every other key of
+    // the player's none (RetroArch's own for player 1, Z X A S Q W, Enter and
+    // Right Shift, are other players' here).
+    static constexpr const char *kRetroPadKeys[] = { "up", "down", "left", "right", "a", "b", "x", "y",
+                                                     "l", "r", "l2", "r2", "l3", "r3", "select", "start" };
+    for (int p = 1; p <= controllers::kKeyPlayers; ++p) {
+        const QStringList keys = controllers::arcadeKeysRetroArch(p);
+        const char *const *keySlots = launch.coreKind == Core::Tad                          ? kNumberedSlots
+                                   : panelPort(launch, p - 1) || launch.manyButtons ? kArcadeSlots
+                                                                                    : kNumberedSlots;
+        QHash<QByteArray, QString> bound;
+        for (int d = 0; d < 4; ++d)
+            bound.insert(QByteArray(kRetroPadKeys[d]), keys.value(d));
+        for (int i = 0; i < controllers::kArcadeInputs; ++i)
+            bound.insert(QByteArray(keySlots[i]), keys.value(4 + i));
         const QByteArray player = QByteArray("input_player") + QByteArray::number(p) + '_';
-        set((player + "select").constData(), QStringLiteral("num%1").arg(p + 4));
-        set((player + "start").constData(), QStringLiteral("num%1").arg(p));
+        for (const char *name : kRetroPadKeys) {
+            const QString key = bound.value(QByteArray(name));
+            set((player + name).constData(), key.isEmpty() ? QStringLiteral("nul") : key);
+        }
     }
     // FinalBurn Neo's remap file, written with this config (remapText()):
     // loaded without a word over the game, and never written back.

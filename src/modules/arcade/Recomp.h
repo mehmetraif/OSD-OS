@@ -169,6 +169,12 @@ struct Project {
     // tool written "none", unless the player bound it elsewhere in the
     // launcher's Controllers page (withPadButtons()).
     QMap<QString, QString> padTools;
+    // Whether its programs read recomp-common's [keyboard<n>] (the row's
+    // "pad"'s "keyboard": true): a key by SDL's name for each direction and
+    // each of the row's actions, written for players 1 to 4 as MAME has them
+    // (controllers::arcadeKeysSdl()) by withPadButtons(). TAD reComp
+    // Programs' [keyboard] has MAME's keys by itself.
+    bool padKeyboard = false;
     // Whether its programs read a set of every kind (romFormats).
     bool readsEveryFormat() const;
     // From engines.env: the version OSD/OS downloads, and each system's
