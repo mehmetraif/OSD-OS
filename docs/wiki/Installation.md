@@ -561,7 +561,7 @@ On Windows:
 - **YouTube.** Put `yt-dlp.exe` in `%APPDATA%\OSD-OS\bin\`, beside `osdos.exe` or on the `PATH`, and `deno.exe` on the `PATH`.
 - **Window Mode.** Settings → Screen → Window Mode shows OSD/OS in a window. F11 or Alt+Enter switches at any time.
 - **LAN Play.** Windows Firewall lets no machine join a game the PC hosts until it is allowed to. [INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules that let the games' ports in from the PC's own network, set once as administrator, and the command that removes them.
-- Netflix and Prime Video aren't offered. Settings dims Transparent Background, Display Output, Audio Output, Bluetooth and Wi-Fi.
+- Netflix and Prime Video don't run: their player is a shell script, which Windows has no shell for, and opening one (or YouTube's sign-in) says so. Settings dims Transparent Background, Display Output, Audio Output, Bluetooth and Wi-Fi.
 
 ## On FreeBSD or OpenBSD (amd64)
 

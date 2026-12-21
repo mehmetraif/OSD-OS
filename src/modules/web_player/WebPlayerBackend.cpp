@@ -191,6 +191,14 @@ void WebPlayerBackend::applySetting(const QString &key, const QVariant &value) {
 
 bool WebPlayerBackend::launch(const QString &url) {
     m_lastError.clear();
+#ifdef Q_OS_WIN
+    // web-player.sh is a shell script, and Windows has no shell to run it
+    // (ScriptLauncher's /bin/sh): said so, rather than a browser that seems
+    // to be missing.
+    Q_UNUSED(url)
+    m_lastError = QStringLiteral("The web player does not run on Windows");
+    return false;
+#endif
 
     const QString script = this->script();
     if (!QFileInfo::exists(script)) {
