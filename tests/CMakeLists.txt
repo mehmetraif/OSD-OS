@@ -358,8 +358,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(arcade_test PRIVATE KEEPMODE_LIBRARY="$<TARGET_FILE:osdos_keepmode>")
     target_compile_definitions(arcade_test PRIVATE TEST_CORE="$<TARGET_FILE:arcade_test_core>")
 
-    # The recomp engines (CPS-2 Recomp, SF3comp, Spelunkomp): each project's
-    # row, CPS-2 Recomp's release for each system
+    # The recomp engines (CPS-2 Recomp, SF3comp, Spelunkomp, Neogecomp):
+    # each project's row, CPS-2 Recomp's release for each system
     # from a stand-in for its project's releases (archives made by the test),
     # unpacked into place and taken away again; its sets' check, the engine
     # a game plays in, and a game started in a stand-in program the test
@@ -489,8 +489,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                         ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/release-notes.sh)
 
     # The sets the recomp engines play (scripts/make-recomp-sets.py), made
-    # from made-up games' game.cfg in CPS-2 Recomp's, SF3comp's and
-    # Spelunkomp's layouts: each game's sets and files, a game that reads two
+    # from made-up games' game.cfg in CPS-2 Recomp's, SF3comp's, Spelunkomp's
+    # and Neogecomp's layouts (Neogecomp's with its DAT): each game's sets and
+    # files, a game that reads two
     # sets left out, what is refused, and each shipped list's version.
     add_test(NAME recomp_sets COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_sets_test.sh
                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-recomp-sets.py

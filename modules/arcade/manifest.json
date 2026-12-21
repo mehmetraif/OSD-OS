@@ -376,6 +376,14 @@
       "description": "A recomp engine as CPS-2 Recomp is, native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
     },
     {
+      "key": "recomp_neogecomp",
+      "label": "Neogecomp",
+      "type": "module_view",
+      "params": { "recomp": "neogecomp" },
+      "requires_capability": { "name": "recomp_neogecomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Neogecomp has releases for" },
+      "description": "A recomp engine as CPS-2 Recomp is, native ports of SNK's Neo Geo MVS games with training mode and match replays, which plays the sets it knows, with MAME's neogeo BIOS set beside them, once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+    },
+    {
       "key": "recomp_tadprograms",
       "label": "TAD reComp Programs",
       "type": "module_view",

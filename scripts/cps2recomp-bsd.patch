@@ -1,9 +1,9 @@
-# OSD/OS's changes to CPS-2 Recomp 2.6.0 (tag v2.6.0, commit
-# 0e3fc5a9586eaf257feae30ec02fe77283165094), which scripts/build-cps2recomp.sh
+# OSD/OS's changes to CPS-2 Recomp 2.7.0 (tag v2.7.0, commit
+# 99b9c051c2a4b1340f5880ccdeba150d33560a83), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
-# it is, but for one header and the link; the rest is what it gets
-# wrong there at run time.
+# it is, but for one header, the link and one name on OpenBSD; the rest is
+# what it gets wrong there at run time.
 # Each part, and why:
 #
 # 1. CMakeLists.txt: every game's program links CMake's Threads::Threads.
@@ -39,12 +39,18 @@
 #    server or a player never compared equal to the address resolved for
 #    them, and was dropped (tools/check_netplay.cpp's sockets on a machine
 #    without IPv6 take the same path).
+# 5. games/wof/src/four_bosses.cpp: Warriors of Fate's lambda that swaps
+#    two 32-bit words of RAM is named swap_ram32 instead of swap32.
+#    OpenBSD's <sys/endian.h>, which <sys/types.h> brings in, defines
+#    swap32(x) as a function-like macro, which took the lambda's calls of
+#    two arguments for its own and stopped the file's compile. Nothing
+#    else changes; the name is the lambda's alone.
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-03 for 2.1.0, and
 # again on 2026-12-05 for 2.2.0, on 2026-12-06 for 2.3.1, on 2026-12-09
-# for 2.4.0 and on 2026-12-13 for 2.6.0, with diff -u against the tag;
-# applied with patch -p1 --fuzz=0.
+# for 2.4.0, on 2026-12-13 for 2.6.0 and on 2026-12-20 for 2.7.0, with
+# diff -u against the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -71,9 +77,30 @@
      if (APPLE)
          target_link_libraries(${target} PRIVATE "-framework AppKit")
      endif ()
+--- a/games/wof/src/four_bosses.cpp
++++ b/games/wof/src/four_bosses.cpp
+@@ -42,14 +42,14 @@
+ 
+     // The fourth's in the third's places, or back
+     void Swapped() {
+-        const auto swap32 = [](uint32_t a, uint32_t b) {
++        const auto swap_ram32 = [](uint32_t a, uint32_t b) {
+             const uint32_t t = Ram32(a);
+             SetRam32(a, Ram32(b));
+             SetRam32(b, t);
+         };
+-        swap32(kAt + 8, kBossAt4);
+-        swap32(kColumn + 8, kBossColumn4);
+-        swap32(kTotal + 8, kBossTotal4);
++        swap_ram32(kAt + 8, kBossAt4);
++        swap_ram32(kColumn + 8, kBossColumn4);
++        swap_ram32(kTotal + 8, kBossTotal4);
+         const uint16_t count = Ram16(kCount + 8);
+         SetRam16(kCount + 8, Ram16(kBossCount4));
+         SetRam16(kBossCount4, count);
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -366,16 +366,18 @@
+@@ -367,16 +367,18 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -96,7 +123,7 @@
  #endif
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
-@@ -497,6 +499,24 @@
+@@ -498,6 +500,24 @@
          return -1;
      }
      from = NetAddress{};

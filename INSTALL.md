@@ -458,7 +458,7 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
   Remove-NetQosPolicy -Name OSDOS-LAN -Confirm:$false
   ```
 
-  The recomp engines' LAN games (CPS-2 Recomp, SF3comp, Spelunkomp) are a program per game, so their policy goes by the port alone, UDP 7845, whichever program sends:
+  The recomp engines' LAN games (CPS-2 Recomp, SF3comp, Spelunkomp, Neogecomp) are a program per game, so their policy goes by the port alone, UDP 7845, whichever program sends:
 
   ```powershell
   New-NetQosPolicy -Name OSDOS-LAN-RECOMP -IPProtocolMatchCondition UDP -IPPortMatchCondition 7845 -DSCPAction 32 -NetworkProfile All

@@ -3665,7 +3665,7 @@ StandInRoot {
             verify(!notice.visible)
             verify(keys.activeFocus)
             arcadeBackend.codeAnswer = { state: "error", title: "No Engine Joins by Code",
-                                         message: "Install CPS-2 Recomp, SF3comp or Spelunkomp in Settings → Arcade to join a match by its code" }
+                                         message: "Install CPS-2 Recomp, SF3comp, Spelunkomp or Neogecomp in Settings → Arcade to join a match by its code" }
             keyClick(Qt.Key_Return)
             verify(findText(page, "No Engine Joins by Code", true) !== null)
             keyClick(Qt.Key_Escape)

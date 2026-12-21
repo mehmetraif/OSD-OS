@@ -594,7 +594,7 @@ private slots:
         QStringList order;
         for (const recomp::Project &project : projects)
             order << project.id;
-        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp", "tadprograms" }));
+        QCOMPARE(order, QStringList({ "cps2recomp", "sf3comp", "spelunkomp", "neogecomp", "tadprograms" }));
         const recomp::Project p = projects.first();
         QCOMPARE(p.id, QStringLiteral("cps2recomp"));
         QCOMPARE(p.name, QStringLiteral("CPS-2 Recomp"));
@@ -815,7 +815,28 @@ private slots:
         QCOMPARE(cave.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
         QCOMPARE(cave.dataFolders, QStringList({ "saves" }));
 
-        for (const recomp::Project &p : { sf3, cave }) {
+        const recomp::Project neo = projectOf(QStringLiteral("neogecomp"));
+        QCOMPARE(neo.name, QStringLiteral("Neogecomp"));
+        QCOMPARE(neo.license, QStringLiteral("GPL-3.0"));
+        QCOMPARE(neo.repo, QStringLiteral("tmcleroy/neogecomp"));
+        QCOMPARE(neo.pins, QStringLiteral("NEOGECOMP"));
+        QCOMPARE(neo.archive, QStringLiteral("Neogecomp"));
+        QCOMPARE(neo.app, QStringLiteral("Neogecomp"));
+        QCOMPARE(neo.launcher, QStringLiteral("neogecomp-launcher"));
+        QCOMPARE(neo.romOption, QStringLiteral("--roms"));
+        QCOMPARE(neo.sets, QStringLiteral("neogecomp-sets.json"));
+        QCOMPARE(neo.online, QStringLiteral("https://neogecomp-online.tmcleroy.workers.dev"));
+        QCOMPARE(neo.lanPort, 7845);
+        QCOMPARE(neo.lanHost, QStringList({ "--host", "{port}", "--net-service", "off" }));
+        QCOMPARE(neo.lanJoin, QStringList({ "--join", "{address}:{port}", "--net-service", "off" }));
+        QCOMPARE(neo.lanWatch, QStringList({ "--watch", "{address}:{port}", "--net-service", "off" }));
+        QVERIFY(neo.prereleases);
+        // Every kind, as Spelunkomp; the same options for what it keeps.
+        QVERIFY(neo.readsEveryFormat());
+        QCOMPARE(neo.dataArgs, QStringList({ "--settings", "{data}/settings.ini", "--saves", "{data}/saves" }));
+        QCOMPARE(neo.dataFolders, QStringList({ "saves" }));
+
+        for (const recomp::Project &p : { sf3, cave, neo }) {
             QCOMPARE(p.version, pinned.value(p.pins + QStringLiteral("_VERSION")));
             QVERIFY2(QRegularExpression(QStringLiteral("^[0-9]+(\\.[0-9]+)+(-[0-9A-Za-z.]+)?$")).match(p.version).hasMatch(),
                      qPrintable(p.version));
@@ -862,6 +883,12 @@ private slots:
             QVERIFY(ProgramInstaller::recomp(cave, QStringLiteral("/data"), system).available);
         }
         QCOMPARE(recomp::unavailableReason(cave, QStringLiteral("linux"), QStringLiteral("arm64")), QString());
+        // Neogecomp: all four too.
+        for (const QString &system : systems) {
+            QVERIFY2(QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(recomp::sha256Of(neo, system)).hasMatch(),
+                     qPrintable(system));
+            QVERIFY(ProgramInstaller::recomp(neo, QStringLiteral("/data"), system).available);
+        }
 
         // Their lists of sets, as the app ships them.
         QString error;
@@ -917,6 +944,21 @@ private slots:
         QCOMPARE(clone->own.program.size(), 1);
         QCOMPARE(clone->own.program.first().name, QStringLiteral("ddpdfk10_u4"));
         QCOMPARE(clone->graphics.first().name, QStringLiteral("ddpdfk10_u2"));
+
+        const recomp::Catalog neoSets =
+            recomp::readCatalog(QStringLiteral(TESTS_DIR "/../modules/arcade/") + neo.sets, &error);
+        QCOMPARE(error, QString());
+        QCOMPARE(neoSets.version, neo.version);
+        QVERIFY(neoSets.games.size() >= 40);
+        for (const recomp::Game &game : neoSets.games) {
+            QVERIFY2(!game.own.program.isEmpty() && !game.graphics.isEmpty() && game.width == 320 && game.height == 224,
+                     qPrintable(game.id));
+            QCOMPARE(game.refresh, 59.185606);
+        }
+        // A game played with another's set and patch files beside it is
+        // left out of the list.
+        QVERIFY(!neoSets.gameOf(QStringLiteral("kof94te")));
+        QVERIFY(neoSets.gameOf(QStringLiteral("kof94")));
     }
 
     // Where a game keeps what it keeps between games: the folder its
@@ -2509,7 +2551,7 @@ private slots:
         QStringList order;
         for (const recomp::Project &project : arcade.recompProjects())
             order << project.id;
-        QCOMPARE(order, QStringList({ kCps2, sf3, cave, QStringLiteral("tadprograms") }));
+        QCOMPARE(order, QStringList({ kCps2, sf3, cave, QStringLiteral("neogecomp"), QStringLiteral("tadprograms") }));
         for (const QString &id : { kCps2, sf3, cave })
             QVERIFY2(arcade.recompInstalled(id), qPrintable(id));
         QVERIFY(arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
@@ -3951,8 +3993,8 @@ private slots:
         const QVariantMap none = arcade.lookUpCode(QStringLiteral("K7QM2X"));
         QCOMPARE(none.value(QStringLiteral("title")).toString(), QStringLiteral("No Engine Joins by Code"));
         QCOMPARE(none.value(QStringLiteral("message")).toString(),
-                 QStringLiteral("Install CPS-2 Recomp, SF3comp or Spelunkomp in Settings → Arcade to join a match by its "
-                                "code"));
+                 QStringLiteral("Install CPS-2 Recomp, SF3comp, Spelunkomp or Neogecomp in Settings → Arcade to join a "
+                                "match by its code"));
         QTest::qWait(200);
         QCOMPARE(codeRequests().size(), 0);
     }

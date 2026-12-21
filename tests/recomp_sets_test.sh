@@ -122,11 +122,13 @@ check "SF3comp: the CPS-3's picture and rate, its display" \
       "$(say "' '.join(str($street[k]) for k in ('screen', 'display', 'players'))")"
 
 # Spelunkomp's games (tests/data/recomp/cave): the CV1000, Cave's 68000
-# board and the PGM, files at offsets, turned screens, the EEPROM left out.
+# board, the PGM, Toaplan's second board and Psikyo's SH-2 board, files at
+# offsets, turned screens, the 68000 board's EEPROM left out and the others'
+# kept.
 said=$(python3 -I "$script" "$data/cave" 0.7.0-beta.1 "$work/out.json")
-check "Spelunkomp: the run says what it made" "$work/out.json: 3 games, 0 left out (none)" "$said"
+check "Spelunkomp: the run says what it made" "$work/out.json: 5 games, 0 left out (none)" "$said"
 check "Spelunkomp: its list says so" "The sets Spelunkomp 0.7.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
-check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, shooter cv1000" \
+check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, raider toaplan2, shooter cv1000, wing psikyosh" \
       "$(say "', '.join(g['id'] + ' ' + g['board'] for g in d['games'])")"
 shooter='[g for g in d["games"] if g["id"] == "shooter"][0]'
 bee='[g for g in d["games"] if g["id"] == "bee"][0]'
@@ -152,6 +154,20 @@ check "Spelunkomp: a PGM's files, their offsets left out" \
 check "Spelunkomp: a PGM's frame, turned, the BIOS set its parent" \
       "{'width': 448, 'height': 224, 'refresh': 59.185606, 'rotate': 270} pgm" \
       "$(say "str($pgm['screen']) + ' ' + $pgm['parent']")"
+raider='[g for g in d["games"] if g["id"] == "raider"][0]'
+wing='[g for g in d["games"] if g["id"] == "wing"][0]'
+check "Spelunkomp: a Toaplan 2's program and EEPROM, both chips' tiles and its text, its Z80's and samples" \
+      "[['tr0.u22', 'f0000001'], ['tr1.u23', 'f0000002'], ['eeprom-traider.bin', 'f0000030']] [['tr-1.bin', 'f0000010'], ['tr-2.bin', 'f0000011'], ['tr-5.bin', 'f0000012'], ['tr.u81', 'f0000013']] [['tr.u77', 'f0000003']] [['tr-6.bin', 'f0000020']]" \
+      "$(say "' '.join(str($raider['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Toaplan 2's frame, turned, its parent" \
+      "{'width': 320, 'height': 240, 'refresh': 59.410646, 'rotate': 270} traiderj traider" \
+      "$(say "' '.join(str($raider[k]) for k in ('screen', 'set', 'parent'))")"
+check "Spelunkomp: a Psikyo SH's program, data and EEPROM, its tiles and samples, no Z80" \
+      "[['1_prog_h.u17', 'a1000001'], ['2_prog_l.u16', 'a1000002'], ['3_data.u1', 'a1000003'], ['eeprom-twing.bin', 'a1000030']] [['0l.u3', 'a1000010'], ['0h.u10', 'a1000011']] [] [['sound.u9', 'a1000020']]" \
+      "$(say "' '.join(str($wing['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Psikyo SH's frame, turned, its set its own parent" \
+      "{'width': 320, 'height': 224, 'refresh': 60.0, 'rotate': 270} twing" \
+      "$(say "str($wing['screen']) + ' ' + $wing['parent']")"
 
 # TAD reComp's games (tests/data/recomp/tad): TAD Corporation's boards, each
 # game's screen as its game.cfg gives it, no key, other sets with their own
@@ -182,6 +198,50 @@ else
           "$work/tadscreen/brawl/game.cfg: no screen_width, screen_height or refresh" "$out"
 fi
 
+# Neogecomp's games (tests/data/recomp/neogeo): game.cfg beside a DAT in the
+# dat folder next to the games folder, each set's files by their kind, what
+# the programs read of the neogeo BIOS set (not the home console's BIOS), the
+# Neo Geo's frame; a hack played from another game's set with its patch files
+# left out.
+said=$(python3 -I "$script" "$data/neogeo/games" 0.4.0-beta.1 "$work/out.json")
+check "Neogecomp: the run says what it made" "$work/out.json: 1 games, 1 left out (fighterte)" "$said"
+check "Neogecomp: its list says so" "The sets Neogecomp 0.4.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
+fighter='d["games"][0]'
+check "Neogecomp: its set, the BIOS set its parent, its board" "fighter tfight neogeo neogeo" \
+      "$(say "' '.join($fighter[k] for k in ('id', 'set', 'parent', 'board'))")"
+check "Neogecomp: the 68000's program and the protection chip's, the MVS BIOS" \
+      "[['999-p1.p1', 'a2000001'], ['999-p2.sp2', 'a2000002'], ['tf.neo-sma', 'a2000008'], ['sp-s2.sp1', 'a2000201']]" \
+      "$(say "$fighter['files']['program']")"
+check "Neogecomp: the sprites and fix tiles, the board's fix tiles and zoom table" \
+      "[['999-c1.c1', 'a2000004'], ['999-c2.c2', 'a2000007'], ['999-s1.s1', 'a2000005'], ['sfix.sfix', 'a2000203'], ['000-lo.lo', 'a2000205']]" \
+      "$(say "$fighter['files']['graphics']")"
+check "Neogecomp: the Z80's programs, the samples, no key" \
+      "[['999-m1.m1', 'a2000006'], ['sm1.sm1', 'a2000204']] [['999-v1.v1', 'a2000003']] []" \
+      "$(say "' '.join(str($fighter['files'][k]) for k in ('sound_program', 'samples', 'key'))")"
+check "Neogecomp: the Neo Geo's picture and rate, its buttons" \
+      "{'width': 320, 'height': 224, 'refresh': 59.185606} ['A', 'B', 'C', 'D']" \
+      "$(say "str($fighter['screen']) + ' ' + str($fighter['buttons'])")"
+check "Neogecomp: the hack left out with why" \
+      "it plays tfight with tfightte's patch files beside it, and the set is another game's" \
+      "$(say 'd["leftOut"]["fighterte"]')"
+mkdir -p "$work/nodat/games"
+cp -r "$data/neogeo/games/fighter" "$work/nodat/games/"
+if out=$(python3 -I "$script" "$work/nodat/games" 0.4.0-beta.1 "$work/nodat.json" 2>&1); then
+    check "Neogecomp: no DAT beside the games" "refused" "made"
+else
+    check "Neogecomp: no DAT beside the games" \
+          "$work/nodat/games/fighter/game.cfg: a Neo Geo game, and no dat folder beside the games folder names its set's files" "$out"
+fi
+mkdir -p "$work/oddfile/games" "$work/oddfile/dat"
+cp -r "$data/neogeo/games/fighter" "$work/oddfile/games/"
+sed 's/tf\.neo-sma/tf.bin/' "$data/neogeo/dat/test.dat" > "$work/oddfile/dat/test.dat"
+if out=$(python3 -I "$script" "$work/oddfile/games" 0.4.0-beta.1 "$work/oddfile.json" 2>&1); then
+    check "Neogecomp: a file of a kind it doesn't know" "refused" "made"
+else
+    check "Neogecomp: a file of a kind it doesn't know" \
+          "$work/oddfile/games/fighter/game.cfg: the tfight set's tf.bin is not a kind of file this script knows" "$out"
+fi
+
 # Refused: games of two projects in one folder, and a board it doesn't know.
 mkdir -p "$work/mixed"
 cp -r "$data/games/fighter" "$data/cps3/street" "$work/mixed/"
@@ -208,7 +268,8 @@ else
     check "two parents named" "$work/parents/bee/game.cfg: rom_parent 'tbeep cave' is not one set's name" "$out"
 fi
 check "nothing written for those refused" "no" \
-      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] && echo yes || echo no)"
+      "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] ||
+          [ -e "$work/nodat.json" ] || [ -e "$work/oddfile.json" ] && echo yes || echo no)"
 
 # Each list the app ships is the one the script makes of its own project's
 # release: the version engines.env pins for it (each project of
@@ -220,6 +281,7 @@ for p in json.load(open(sys.argv[1]))["projects"]:
 check "the projects with a list each" "CPS-2_Recomp CPS2RECOMP recomp-sets.json
 SF3comp SF3COMP sf3comp-sets.json
 Spelunkomp SPELUNKOMP spelunkomp-sets.json
+Neogecomp NEOGECOMP neogecomp-sets.json
 TAD_reComp_Programs TADRECOMP tadrecomp-sets.json" "$rows"
 while read -r name pins sets; do
     pinned=$(sed -n "s/^${pins}_VERSION=//p" "$here/scripts/engines.env")

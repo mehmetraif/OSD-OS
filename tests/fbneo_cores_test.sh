@@ -94,13 +94,22 @@ check "Windows: MinGW's compilers, linked statically, the same flag" \
     "args: -C src/src/burner/libretro -jN GIT_VERSION=abc1234 GIT_DATE=2026-01-01 CC=gcc CXX=g++
 FBNEO_DEFINES=-ffp-contract=off LDFLAGS=-static
 ext=dll" "$(made MINGW64_NT-10.0-26100)"
+mkdir -p src
 for bsd in FreeBSD OpenBSD; do
+    # OpenBSD's: its swap macros undefined by a header in the source.
+    extra=""
+    [ "$bsd" = OpenBSD ] && extra=" -include $PWD/src/osdos-openbsd.h"
     # shellcheck disable=SC2016  # the makefile's own $(VERSION_SCRIPT)
     check "$bsd: the system's compilers, the flag and the GBA define" \
         'args: -C src/src/burner/libretro -jN GIT_VERSION=abc1234 GIT_DATE=2026-01-01 CC=cc CXX=c++ SHARED=-shared -Wl,--version-script=$(VERSION_SCRIPT)
-FBNEO_DEFINES=-ffp-contract=off -DGBAPPU_WORKER_DISABLE LDFLAGS=unset
+FBNEO_DEFINES=-ffp-contract=off -DGBAPPU_WORKER_DISABLE'"$extra"' LDFLAGS=unset
 ext=so' "$(made "$bsd")"
 done
+check "OpenBSD: the header undefines its swap macros after <sys/types.h>" \
+    "#include <sys/types.h>
+#undef swap16
+#undef swap32
+#undef swap64" "$(cat src/osdos-openbsd.h)"
 # What the caller already put in FBNEO_DEFINES is kept, the flag after it.
 check "a caller's FBNEO_DEFINES kept" "FBNEO_DEFINES=-DEXTRA -ffp-contract=off LDFLAGS=unset" \
     "$(printf '#!/bin/sh\necho Linux\n' > "$work/make-bin/uname"
