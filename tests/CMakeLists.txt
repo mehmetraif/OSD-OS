@@ -145,7 +145,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/openhi2txt.cmake)
 if(OPENHI2TXT_FOUND)
     osdos_cpp_test(highscores
         SOURCES ../src/modules/highscores/HighScoresBackend.cpp ../src/modules/highscores/ScoreTable.cpp
-                ../src/modules/arcade/Mame.cpp
+                ../src/modules/arcade/Mame.cpp ../src/input/ControllerProfile.cpp
         DEFINITIONS OSDOS_HIGH_SCORES=1 APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}/.."
         LIBRARIES Qt6::Concurrent openhi2txt::openhi2txt)
 else()
