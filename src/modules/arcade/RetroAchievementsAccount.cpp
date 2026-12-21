@@ -1,6 +1,7 @@
 #include "RetroAchievementsAccount.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/FileText.h"
+#include "../../util/Flatpak.h"
 #include "../../util/ProcessOver.h"
 #include "RetroAchievements.h"
 #include <QCoreApplication>
@@ -186,7 +187,8 @@ void RetroAchievementsAccount::checkSignIn() {
     // What it keeps there, the password in its config, is no one else's.
     QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     libretro::SignIn signIn;
-    signIn.core = m_signInCore;
+    // From the folder Flathub's RetroArch sees, as a game's core is.
+    signIn.core = flatpak::sharedPath(program, m_signInCore, dir);
     signIn.content = dir + QStringLiteral("/sign-in.osdos");
     signIn.config = dir + QStringLiteral("/retroarch.cfg");
     signIn.dir = dir;

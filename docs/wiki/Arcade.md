@@ -26,12 +26,13 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
    | System | MAME | RetroArch |
    |---|---|---|
    | Raspberry Pi OS, Debian | `sudo apt install mame` | `sudo apt install retroarch` |
+   | SteamOS, or a Linux with Flatpak | **MAME** from Discover (Desktop Mode), or `flatpak install flathub org.mamedev.MAME` | **RetroArch** from Discover, or `flatpak install flathub org.libretro.RetroArch` |
    | Mac | `brew install mame` | retroarch.com, or `brew install --cask retroarch` |
    | FreeBSD | `pkg install mame` | `pkg install retroarch` |
    | OpenBSD | `doas pkg_add mame` | `doas pkg_add retroarch` |
    | Windows | **Settings → Arcade → MAME → Download MAME**, or MAME from [mamedev.org](https://www.mamedev.org/) unpacked beside OSD/OS as a folder named `MAME` | **Settings → Arcade → FinalBurn Neo → Download RetroArch**, or RetroArch from retroarch.com unpacked beside OSD/OS as a folder named `RetroArch` |
 
-   A MAME of your own goes in the data folder as `bin/mame` (`bin/mame.exe` on Windows), with its own folders beside it. The module looks there first, then for `mame` on the `PATH`, then for `/usr/games/mame`, `/usr/local/bin/mame` and `/opt/homebrew/bin/mame`. On Windows it also looks for `mame.exe` beside OSD/OS, in a `MAME` or `mame` folder there, in `C:\mame` and in `MAME` under Program Files.
+   A MAME of your own goes in the data folder as `bin/mame` (`bin/mame.exe` on Windows), with its own folders beside it. The module looks there first, then for `mame` on the `PATH`, then for `/usr/games/mame`, `/usr/local/bin/mame` and `/opt/homebrew/bin/mame`, and on Linux last for Flathub's MAME, installed for the user or for everyone. On Windows it also looks for `mame.exe` beside OSD/OS, in a `MAME` or `mame` folder there, in `C:\mame` and in `MAME` under Program Files.
 2. **The games.** Put the ROM sets in the games folder, one per game, named as MAME names the game, in lower case: `pacman.zip`, not `Pac-Man.zip`. A set is a zip, a 7z or a folder of the game's files.
    - BIOS sets (`neogeo.zip`) go beside them, or in a `bios` folder there.
    - Samples go in a `samples` folder there, a zip for each game (`dkong.zip`).
@@ -40,7 +41,7 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
    - on the OSD/OS image, `Games/Arcade` on the card's OSD-OS partition (`/media/OSD-OS/Games/Arcade`);
    - elsewhere, `Games/Arcade` in the data folder's `media` folder;
    - or the folder **Settings → Arcade → Games Folder** names.
-3. **Sets for this MAME.** A ROM set has to match the MAME that plays it: the image's is 0.276, and so are Debian trixie's and the one **Download MAME** brings on Windows. Homebrew on a Mac and the BSDs' packages bring a MAME of their own, which follows MAME's releases and is newer today, so sets made for 0.276 may not all play there, nor theirs on the image: MAME renames, splits and redumps sets from one version to the next. `mame -version` in a terminal says which one a machine has. FinalBurn Neo, which comes with OSD/OS, is the same everywhere.
+3. **Sets for this MAME.** A ROM set has to match the MAME that plays it: the image's is 0.276, and so are Debian trixie's and the one **Download MAME** brings on Windows. Homebrew on a Mac, Flathub and the BSDs' packages bring a MAME of their own, which follows MAME's releases and is newer today, so sets made for 0.276 may not all play there, nor theirs on the image: MAME renames, splits and redumps sets from one version to the next. `mame -version` in a terminal says which one a machine has. FinalBurn Neo, which comes with OSD/OS, is the same everywhere.
 4. **Turn it on**: **Settings → Arcade → Enabled**.
 5. **FinalBurn Neo** (optional), for online high scores and play with others. Its core comes with OSD/OS; it needs RetroArch.
 

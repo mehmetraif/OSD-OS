@@ -384,6 +384,7 @@ The AppImage carries its own copy of the Wayland client libraries and uses them 
 - In Desktop Mode, open **Steam → Games → Add a Non-Steam Game to My Library**, click **Browse**, and select the AppImage (`OSD-OS-linux-x86_64.AppImage`).
 - When in Gaming Mode it will appear in your library under "Non Steam Games".
 - **Controllers:** start OSD/OS from Steam (Gaming Mode, or from the library in Desktop Mode), so that Steam Input hands it each controller as a pad of its own, the Steam Deck's built-in one included, and it hands them on to the Arcade's games. Started from the file manager while Steam runs, Steam's Desktop Configuration sends keys and mouse clicks for the Deck's controls as well, and each press may then act twice.
+- **Arcade:** MAME and RetroArch can't be installed on SteamOS's system, but their Flathub apps can: **MAME** (`org.mamedev.MAME`) and **RetroArch** (`org.libretro.RetroArch`) from Discover in Desktop Mode. OSD/OS finds them there, plays MAME's games in MAME's app, and gives RetroArch's app FinalBurn Neo's core from the AppImage as a copy in its data folder. Put the games in `~/.local/share/OSD-OS/media/Games/Arcade`, or on the SD card with **Settings → Arcade → Games Folder**: both apps see them there.
 - There is a set of artwork available [here](https://github.com/anthonycaccese/240-MP/discussions/249#discussioncomment-18115953) that can be used for Gaming Mode grid display.
 
 **Settings from OSD/OS Setup**

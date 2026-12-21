@@ -16,6 +16,7 @@
 #include "modules/arcade/RomCheck.h"
 #include "modetest/GameMode.h"
 #include "util/DisplayHandoff.h"
+#include "util/Flatpak.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -10259,6 +10260,138 @@ private slots:
         QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/retroarch"),
                                       QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         QCOMPARE(libretro::programPath(data.path()), data.path() + QStringLiteral("/bin/retroarch"));
+    }
+
+    // MAME and RetroArch from Flathub, found last, by the launchers Flatpak
+    // exports (exports/bin/<id>, a link into the app's deployment): the
+    // user's installation before the system's; MAME's hiscore plugin in its
+    // own files, given to it as its sandbox sees them; a core the sandbox
+    // doesn't see handed over as a copy, made again only when it changes.
+    void flathubEngines() {
+#ifndef Q_OS_LINUX
+        QSKIP("Flatpak is Linux's");
+#else
+        QTemporaryDir data;
+        QTemporaryDir root;
+        QVERIFY(data.isValid() && root.isValid());
+        const QString user = root.path() + QStringLiteral("/user");
+        const QString system = root.path() + QStringLiteral("/system");
+        // An app deployed as Flatpak deploys it, its launcher exported.
+        // Its deployment's folder, or "" if it couldn't be made.
+        const auto deploy = [this](const QString &installation, const QString &id, const QString &commit) {
+            const QString app = installation + QStringLiteral("/app/") + id;
+            const QString deployment = app + QStringLiteral("/x86_64/stable/") + commit;
+            writeFile(deployment + QStringLiteral("/export/bin/") + id, "#!/bin/sh\nexit 0\n");
+            QFile::remove(app + QStringLiteral("/x86_64/stable/active"));
+            QFile::remove(app + QStringLiteral("/current"));
+            QFile::remove(installation + QStringLiteral("/exports/bin/") + id);
+            const bool made
+                = QFile::setPermissions(deployment + QStringLiteral("/export/bin/") + id,
+                                        QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)
+                  && QFile::link(commit, app + QStringLiteral("/x86_64/stable/active"))
+                  && QFile::link(QStringLiteral("x86_64/stable"), app + QStringLiteral("/current"))
+                  && QDir().mkpath(installation + QStringLiteral("/exports/bin"))
+                  && QFile::link(QStringLiteral("../../app/") + id + QStringLiteral("/current/active/export/bin/") + id,
+                                 installation + QStringLiteral("/exports/bin/") + id);
+            return made ? QFileInfo(deployment).canonicalFilePath() : QString();
+        };
+
+        const QByteArray path = qgetenv("PATH");
+        const QByteArray userDir = qgetenv("FLATPAK_USER_DIR");
+        const QByteArray systemDir = qgetenv("FLATPAK_SYSTEM_DIR");
+        const auto restore = qScopeGuard([path, userDir, systemDir] {
+            qputenv("PATH", path);
+            userDir.isNull() ? qunsetenv("FLATPAK_USER_DIR") : qputenv("FLATPAK_USER_DIR", userDir);
+            systemDir.isNull() ? qunsetenv("FLATPAK_SYSTEM_DIR") : qputenv("FLATPAK_SYSTEM_DIR", systemDir);
+            libretro::setPackagePrefix(QString());
+        });
+        // Nothing else to be found: no PATH, no package of OSD/OS's own.
+        qputenv("PATH", root.path().toLocal8Bit() + "/nowhere");
+        qputenv("FLATPAK_USER_DIR", user.toLocal8Bit());
+        qputenv("FLATPAK_SYSTEM_DIR", system.toLocal8Bit());
+        libretro::setPackagePrefix(root.path() + QStringLiteral("/prefix"));
+        for (const char *other : { "/usr/games/mame", "/usr/local/bin/mame", "/usr/bin/retroarch", "/usr/local/bin/retroarch" }) {
+            if (QFileInfo::exists(QLatin1String(other)))
+                QSKIP("This system has a MAME or a RetroArch of its own, which comes first");
+        }
+        QCOMPARE(flatpak::installations(), QStringList({ user, system }));
+        QCOMPARE(mame::programPath(data.path()), QString());
+        QCOMPARE(libretro::programPath(data.path()), QString());
+
+        const QString mameDeployment = deploy(system, QLatin1String(mame::kFlatpakId), QStringLiteral("aaa111"));
+        QVERIFY(!mameDeployment.isEmpty());
+        const QString mameFiles = mameDeployment + QStringLiteral("/files");
+        const QString mameLauncher = system + QStringLiteral("/exports/bin/org.mamedev.MAME");
+        QCOMPARE(mame::programPath(data.path()), mameLauncher);
+        QCOMPARE(flatpak::appIdOf(mameLauncher), QStringLiteral("org.mamedev.MAME"));
+        QCOMPARE(flatpak::filesOf(mameLauncher), mameFiles);
+        // Without its hiscore plugin, none; with it, its folder here, and the
+        // same folder as the sandbox sees it.
+        QCOMPARE(mame::pluginsFolder(mameLauncher), QString());
+        writeFile(mameFiles + QStringLiteral("/share/mame/plugins/hiscore/init.lua"), "-- the hiscore plugin\n");
+        const QString plugins = mame::pluginsFolder(mameLauncher);
+        QCOMPARE(plugins, mameFiles + QStringLiteral("/share/mame/plugins"));
+        QCOMPARE(flatpak::insidePath(mameLauncher, plugins), QStringLiteral("/app/share/mame/plugins"));
+        QCOMPARE(flatpak::insidePath(mameLauncher, data.path()), data.path());
+        // The user's installation before the system's.
+        QVERIFY(!deploy(user, QLatin1String(mame::kFlatpakId), QStringLiteral("bbb222")).isEmpty());
+        QCOMPARE(mame::programPath(data.path()), user + QStringLiteral("/exports/bin/org.mamedev.MAME"));
+        // One of the user's own comes first.
+        writeFile(data.path() + QStringLiteral("/bin/mame"), "#!/bin/sh\nexit 0\n");
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(mame::programPath(data.path()), data.path() + QStringLiteral("/bin/mame"));
+        QCOMPARE(flatpak::appIdOf(data.path() + QStringLiteral("/bin/mame")), QString());
+        QCOMPARE(flatpak::filesOf(data.path() + QStringLiteral("/bin/mame")), QString());
+
+        QVERIFY(!deploy(system, QLatin1String(libretro::kFlatpakId), QStringLiteral("ccc333")).isEmpty());
+        const QString retroarch = libretro::programPath(data.path());
+        QCOMPARE(retroarch, system + QStringLiteral("/exports/bin/org.libretro.RetroArch"));
+
+        // A core where the sandbox sees it, or for a RetroArch of the
+        // system's, is loaded from where it is.
+        const QString seen = QFileInfo(root.path()).canonicalFilePath() + QStringLiteral("/seen");
+        const QString hidden = root.path() + QStringLiteral("/hidden/fbneo_libretro.so");
+        const QString cores = seen + QStringLiteral("/cores");
+        writeFile(hidden, "a core");
+        writeFile(seen + QStringLiteral("/own_libretro.so"), "a core of the user's");
+        QCOMPARE(flatpak::sharedPath(retroarch, seen + QStringLiteral("/own_libretro.so"), cores, { seen }),
+                 seen + QStringLiteral("/own_libretro.so"));
+        QCOMPARE(flatpak::sharedPath(QStringLiteral("/usr/bin/retroarch"), hidden, cores, { seen }), hidden);
+        QVERIFY(!QFileInfo::exists(cores));
+        // One it doesn't see, as a copy with the core's time.
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        const auto contents = [](const QString &file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("a core"));
+        QCOMPARE(QFileInfo(cores + QStringLiteral("/fbneo_libretro.so")).lastModified(), QFileInfo(hidden).lastModified());
+        QVERIFY(!QFileInfo::exists(cores + QStringLiteral("/fbneo_libretro.so.part")));
+        // Not copied again while it is the same (a copy whose time and size
+        // are the core's is taken as it is) ...
+        {
+            QFile copy(cores + QStringLiteral("/fbneo_libretro.so"));
+            QVERIFY(copy.open(QIODevice::ReadWrite));
+            copy.write("A CORE");
+            QVERIFY(copy.flush());
+            QVERIFY(copy.setFileTime(QFileInfo(hidden).lastModified(), QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("A CORE"));
+        // ... and again once it changes (the AppImage updated).
+        writeFile(hidden, "a newer core");
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("a newer core"));
+        // A file that isn't there is given as it is, for RetroArch to say so.
+        QCOMPARE(flatpak::sharedPath(retroarch, root.path() + QStringLiteral("/gone.so"), cores, { seen }),
+                 root.path() + QStringLiteral("/gone.so"));
+        // The home folder and the mounted disks are seen.
+        QVERIFY(flatpak::sees(QDir::homePath() + QStringLiteral("/.local/share/OSD-OS/arcade")));
+        QVERIFY(flatpak::sees(QStringLiteral("/run/media/deck/card/Games")));
+        QVERIFY(!flatpak::sees(QStringLiteral("/tmp/.mount_OSD-OSabc/usr/lib/osdos/fbneo_libretro.so")));
+        QVERIFY(!flatpak::sees(QStringLiteral("/usr/lib/libretro/fbneo_libretro.so")));
+#endif
     }
 
     // Our RetroArch's and core's versions, which the lobby's rooms are

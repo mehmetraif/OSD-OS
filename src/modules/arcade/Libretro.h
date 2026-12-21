@@ -28,8 +28,11 @@ namespace libretro {
 // /usr/local/bin/retroarch or the Mac's RetroArch.app; on Windows the one
 // Settings → Arcade → FinalBurn Neo downloaded (downloadedRetroArch()), a
 // RetroArch folder beside OSD/OS, or where its builds and installers
-// commonly put it. "" for none.
+// commonly put it; on Linux last, Flathub's (kFlatpakId), by the launcher
+// Flatpak exports for it, which loads a core of OSD/OS's from where its
+// sandbox sees it (flatpak::sharedPath()). "" for none.
 QString programPath(const QString &dataRoot);
+inline constexpr char kFlatpakId[] = "org.libretro.RetroArch";
 // The RetroArch OSD/OS's Linux arm64 package brings, beside FinalBurn Neo's
 // cores (<prefix>/lib/osdos/retroarch, scripts/build-retroarch.sh): the
 // version every machine plays with, built with TLS, where Debian's has none

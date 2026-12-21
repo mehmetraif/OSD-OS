@@ -1,6 +1,7 @@
 #include "Libretro.h"
 #include "Mame.h"
 #include "../../input/ControllerProfile.h"
+#include "../../util/Flatpak.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -386,7 +387,13 @@ QString programPath(const QString &dataRoot) {
         if (program.isFile() && program.isExecutable())
             return program.absoluteFilePath();
     }
+#ifdef Q_OS_LINUX
+    // Flathub's, last: on SteamOS, whose system takes no package, the one
+    // Discover installs.
+    return flatpak::launcher(QLatin1String(kFlatpakId));
+#else
     return QString();
+#endif
 }
 
 QString downloadedRetroArch(const QString &dataRoot) {

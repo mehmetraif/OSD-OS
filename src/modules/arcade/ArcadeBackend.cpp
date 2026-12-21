@@ -7,6 +7,7 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/DeviceName.h"
 #include "../../util/FileText.h"
+#include "../../util/Flatpak.h"
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/RecompSdl.h"
@@ -3045,7 +3046,8 @@ bool ArcadeBackend::play(const QString &name, int credits) {
         if (plugins.isEmpty())
             qWarning("[Arcade] MAME's hiscore plugin wasn't found: high scores won't be kept");
         else
-            args << QStringLiteral("-pluginspath") << plugins << QStringLiteral("-plugin") << QStringLiteral("hiscore");
+            args << QStringLiteral("-pluginspath") << flatpak::insidePath(program, plugins) << QStringLiteral("-plugin")
+                 << QStringLiteral("hiscore");
     }
     if (!m_video.isEmpty())
         args << QStringLiteral("-video") << m_video;
@@ -4328,7 +4330,10 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     }
 
     libretro::Launch launch;
-    launch.core = core;
+    // Flathub's RetroArch loads the core from the data folder where its
+    // sandbox doesn't see the core's own (an AppImage's, under /tmp): a
+    // folder of its own, not cores, where Settings puts libretro's newest.
+    launch.core = flatpak::sharedPath(program, core, home + QStringLiteral("/flatpak"));
     launch.coreKind = kind;
     launch.content = m_gamesFolder + QLatin1Char('/') + file;
     launch.config = home + QStringLiteral("/retroarch.cfg");
