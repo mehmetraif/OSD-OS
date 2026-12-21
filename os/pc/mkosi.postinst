@@ -102,6 +102,18 @@ install -D -m 755 "${PC}/disk-layout" "${BUILDROOT}/usr/lib/osdos/disk-layout"
 install -m 644 "${PC}/osdos-disk-layout.service" "${UNITS}/"
 sed -i "s/@ROOT_SIZE@/${OSDOS_ROOT_SIZE}/" "${UNITS}/osdos-disk-layout.service"
 
+# Kernels, and shim and GRUB, as apt updates them, put on the EFI system
+# partition, which the PC boots from (files/esp-update): Debian's packages
+# install them in /boot and /usr/lib, and update neither GRUB's configuration
+# there nor its EFI/BOOT. Debian's kernel hooks run its kernels part, after
+# their own (initramfs-tools' makes the initrd it copies); apt runs its
+# loaders part after each run of dpkg.
+install -m 755 "${PC}/esp-update" "${BUILDROOT}/usr/lib/osdos/esp-update"
+for hooks in kernel/postinst.d kernel/postrm.d initramfs/post-update.d; do
+	install -D -m 755 "${PC}/zz-osdos-esp" "${ETC}/${hooks}/zz-osdos-esp"
+done
+install -D -m 644 "${PC}/90osdos-esp-update" "${ETC}/apt/apt.conf.d/90osdos-esp-update"
+
 # The Wi-Fi country, from what osdos-stop wrote for it (the unit says why).
 install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 

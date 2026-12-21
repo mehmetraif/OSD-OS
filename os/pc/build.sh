@@ -72,8 +72,8 @@ mkdir -p "${TREE}" "${DEPLOY}"
 
 # ── mkosi's configuration, with the pieces made for this build ────────────────
 cp -a "${HERE}/mkosi.conf" "${HERE}/mkosi.conf.d" "${HERE}/mkosi.sandbox" \
-    "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/files" "${TREE}/"
-chmod +x "${TREE}/mkosi.postinst"
+    "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/mkosi.finalize" "${HERE}/files" "${TREE}/"
+chmod +x "${TREE}/mkosi.postinst" "${TREE}/mkosi.finalize"
 
 # The ESP's and bootfs's partition UUIDs, new for each build, which the
 # image's fstab mounts them by (mkosi.postinst).

@@ -635,6 +635,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME wait_for_display COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/wait_for_display_test.sh
                                            ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system/files/wait-for-display)
 
+    # The PC image's kernels, shim and GRUB put on the EFI system partition
+    # as apt updates them (os/pc/files/esp-update), on a stand-in partition
+    # laid out as mkosi lays it out: Debian's newest two kernels booted, with
+    # the image's command line, the image's own until they come, GRUB
+    # before shim, and the hooks the image installs.
+    add_test(NAME pc_esp_update COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pc_esp_update_test.sh
+                                        ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.
     add_test(NAME installer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.sh

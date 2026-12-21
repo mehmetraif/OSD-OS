@@ -1,0 +1,14 @@
+#!/bin/bash
+# ──────────────────────────────────────────────────────────────────────────────
+# The EFI system partition as mkosi laid it out ($BUILDROOT/efi), before the
+# disk is made: MokManager under the name shim looks for it by, mmx64.efi
+# beside BOOTX64.EFI. mkosi copies it under its package's name,
+# mmx64.efi.signed, where shim can't find it. esp-update (files/) keeps
+# that name as apt updates it.
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+BOOT="${BUILDROOT}/efi/EFI/BOOT"
+if [ -f "${BOOT}/mmx64.efi.signed" ]; then
+	mv -f "${BOOT}/mmx64.efi.signed" "${BOOT}/mmx64.efi"
+fi

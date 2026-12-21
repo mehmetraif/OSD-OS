@@ -1,0 +1,3 @@
+// OSD/OS PC image: shim, GRUB and MokManager, as apt updates them, copied to
+// the EFI system partition the PC boots from (/usr/lib/osdos/esp-update).
+DPkg::Post-Invoke { "if [ -x /usr/lib/osdos/esp-update ]; then /usr/lib/osdos/esp-update loaders || true; fi"; };

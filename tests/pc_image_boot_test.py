@@ -198,6 +198,17 @@ def main():
     check("as written: the ESP, bootfs and the system", types == [ESP_TYPE, BASIC_DATA_TYPE, ROOT_TYPE],
           " ".join(p.get("name", "?") for p in parts))
     written = {p["type"].upper() + p.get("name", ""): (p["start"], p["size"]) for p in parts}
+    esp = next((p for p in parts if p["type"].upper() == ESP_TYPE), None)
+    if esp:
+        # FAT's names are matched without case, as the firmware and shim do.
+        listing = mtools("mdir", disk, esp, sector, "-/", "-b", "::").stdout.lower().split()
+        loaders = ["::/efi/boot/bootx64.efi", "::/efi/boot/grubx64.efi", "::/efi/boot/mmx64.efi"]
+        check("the ESP has shim, GRUB and MokManager by the names shim looks for",
+              all(name in listing for name in loaders) and "::/efi/boot/mmx64.efi.signed" not in listing,
+              " ".join(name for name in listing if name.startswith("::/efi/boot/")))
+        top = sorted(name for name in listing if name.count("/") == 1 or (name.count("/") == 2 and name.endswith("/")))
+        check("the ESP holds GRUB's loaders, its configuration and the kernels alone",
+              top == ["::/efi/", "::/grub/", "::/osdos-pc/"] and "::/grub/grub.cfg" in listing, " ".join(top))
     bootfs = bootfs_of(parts)
     if bootfs:
         fields = probe(disk, bootfs, sector)

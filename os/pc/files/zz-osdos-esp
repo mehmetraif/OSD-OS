@@ -1,0 +1,6 @@
+#!/bin/sh
+# OSD/OS PC image: a kernel installed or removed, or its initrd made again:
+# the kernels GRUB boots on the EFI system partition follow (esp-update).
+# Installed in /etc/kernel/postinst.d, /etc/kernel/postrm.d and
+# /etc/initramfs/post-update.d, after Debian's own hooks.
+exec /usr/lib/osdos/esp-update kernels

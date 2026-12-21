@@ -1,0 +1,220 @@
+#!/bin/bash
+# ──────────────────────────────────────────────────────────────────────────────
+# OSD/OS PC image: puts what apt installs to boot with on the EFI system
+# partition the PC boots from (mounted at /boot/efi), where the firmware and
+# GRUB read it. mkosi laid the partition out: shim, GRUB and MokManager in
+# EFI/BOOT, GRUB's configuration in grub/grub.cfg with an entry for each
+# kernel, and each kernel in osdos-pc/<version>/. Debian's packages install
+# into /boot and /usr/lib instead, which nothing boots from.
+#
+#   esp-update kernels   from /etc/kernel/postinst.d and postrm.d and
+#                        /etc/initramfs/post-update.d: a kernel installed or
+#                        removed, or its initrd made again
+#   esp-update loaders   from apt, after each run of dpkg (DPkg::Post-Invoke)
+#
+# kernels: the kernels Debian has installed, each with its initrd
+# (/boot/vmlinuz-<version> and /boot/initrd.img-<version>), and the image's
+# own, booted with mkosi's initrds for as long as its modules are installed
+# and Debian has made no initrd for it. The newest two become GRUB's entries,
+# the newest the default and the one before it the fallback, each booted with
+# the command line the first entry has now (root=PARTUUID=… and the rest, as
+# the image was built). Debian's are copied to osdos-pc/<version>/. The
+# partition has room for two kernels, so the files of a kernel GRUB no longer
+# offers are taken off it: before the new grub.cfg is written, those that
+# neither it nor the old default needs; after, the old default's too.
+# grub.cfg is written whole beside the old one and renamed over it, and only
+# when it changes. With no kernel to boot, nothing changes.
+#
+# loaders: Debian's signed GRUB, MokManager and shim, as grub-efi-amd64-signed
+# and shim-signed update them, copied over the partition's where they differ
+# (Debian does that with grub-install, which the image doesn't use): GRUB
+# first and shim last, as a newer shim may refuse an older GRUB.
+#
+# Each file is written beside the one it replaces and renamed over it. A
+# partition that isn't mounted, or isn't laid out as the image's, is left
+# alone: kernels fails, so that apt reports it; loaders doesn't.
+# ──────────────────────────────────────────────────────────────────────────────
+set -u
+
+ESP=/boot/efi
+BOOT=/boot
+MODULES=/usr/lib/modules
+SHIM=/usr/lib/shim
+GRUB_EFI=/usr/lib/grub/x86_64-efi-signed
+# The image's ImageId (mkosi.conf): its kernels' folder and its entries' names.
+TOKEN=osdos-pc
+CFG="${ESP}/grub/grub.cfg"
+
+say() { echo "osdos esp-update: $*" >&2; }
+
+# The partition, as the image laid it out.
+laid_out() {
+	[ -f "${CFG}" ] && [ -f "${ESP}/EFI/BOOT/BOOTX64.EFI" ]
+}
+
+# <from> <to>: a copy, written beside it and renamed over it, unless the two
+# are the same already.
+put() {
+	cmp -s "$1" "$2" && return 0
+	mkdir -p "$(dirname "$2")" || return 1
+	if cp "$1" "$2.new" && sync "$2.new" && mv -f "$2.new" "$2"; then
+		sync -f "$2"
+		return 0
+	fi
+	rm -f "$2.new"
+	say "$1 couldn't be copied to $2"
+	return 1
+}
+
+loaders() {
+	laid_out || { say "the EFI system partition isn't at ${ESP}: shim and GRUB not updated"; return 0; }
+	local dir="${ESP}/EFI/BOOT" status=0
+	[ ! -f "${GRUB_EFI}/grubx64.efi.signed" ] || put "${GRUB_EFI}/grubx64.efi.signed" "${dir}/grubx64.efi" || status=1
+	if [ -f "${SHIM}/mmx64.efi.signed" ]; then
+		put "${SHIM}/mmx64.efi.signed" "${dir}/mmx64.efi" || status=1
+	fi
+	# shim, only once GRUB is in place.
+	if [ "${status}" = 0 ] && [ -f "${SHIM}/shimx64.efi.signed" ]; then
+		put "${SHIM}/shimx64.efi.signed" "${dir}/BOOTX64.EFI" || status=1
+	fi
+	# What shim doesn't look for: MokManager under its package's name, as an
+	# image of mkosi's copies it.
+	[ "${status}" != 0 ] || [ ! -f "${dir}/mmx64.efi" ] || rm -f "${dir}/mmx64.efi.signed"
+	return "${status}"
+}
+
+# GRUB's entries in grub.cfg, one a line: <version> TAB <linux line> TAB
+# <initrd line>, of the kernels in osdos-pc/<version>/vmlinuz.
+entries() {
+	awk -v token="${TOKEN}" '
+		/^[[:space:]]*menuentry[[:space:]]/ { linux = ""; initrd = "" }
+		/^[[:space:]]*linux[[:space:]]/ { linux = $0 }
+		/^[[:space:]]*initrd[[:space:]]/ { initrd = $0 }
+		/^[[:space:]]*}/ {
+			if (linux != "") {
+				split(linux, field, " ")
+				n = split(field[2], part, "/")
+				if (n == 4 && part[2] == token && part[4] == "vmlinuz")
+					print part[3] "\t" linux "\t" initrd
+			}
+			linux = ""
+		}' "${CFG}"
+}
+
+# The files a linux and an initrd line name, a line each, as paths on the
+# partition.
+files_of() {
+	printf '%s\n%s\n' "$1" "$2" | awk '
+		$1 == "linux" { print $2 }
+		$1 == "initrd" { for (i = 2; i <= NF; i++) print $i }'
+}
+
+# Everything in osdos-pc/ that none of the files named (a path a line, from
+# the partition's root) is.
+prune() {
+	local keep=$1 path
+	while IFS= read -r path; do
+		grep -qxF "/${path#"${ESP}"/}" <<< "${keep}" || rm -f "${path}"
+	done < <(find "${ESP}/${TOKEN}" -type f 2> /dev/null)
+	find "${ESP}/${TOKEN}" -mindepth 1 -type d -empty -delete 2> /dev/null
+	sync -f "${ESP}"
+}
+
+kernels() {
+	laid_out || { say "the EFI system partition isn't at ${ESP}: the kernels there not updated"; return 1; }
+	local current default cmdline
+	current=$(entries)
+	default=$(head -n1 <<< "${current}")
+	# The command line, the first entry's, after its kernel.
+	cmdline=$(cut -f2 <<< "${default}" | sed 's/^[[:space:]]*linux[[:space:]]\{1,\}[^[:space:]]\{1,\}[[:space:]]*//')
+	if [ -z "${cmdline}" ]; then
+		say "${CFG} has no kernel's command line to boot with: nothing updated"
+		return 1
+	fi
+
+	# Every kernel there is to boot: <version> TAB debian, or TAB image with
+	# its entry's lines.
+	local candidates="" f version line
+	for f in "${BOOT}"/vmlinuz-*; do
+		[ -f "${f}" ] || continue
+		version=${f#"${BOOT}"/vmlinuz-}
+		[ -f "${BOOT}/initrd.img-${version}" ] && candidates+="${version}"$'\t'"debian"$'\n'
+	done
+	while IFS= read -r line; do
+		[ -n "${line}" ] || continue
+		version=$(cut -f1 <<< "${line}")
+		grep -qF "/${TOKEN}/${version}/kernel-modules.initrd" <<< "$(cut -f3 <<< "${line}")" || continue
+		grep -qxF "${version}"$'\t'"debian" <<< "${candidates}" && continue
+		[ -d "${MODULES}/${version}/kernel" ] || continue
+		local missing=""
+		while IFS= read -r f; do
+			[ -f "${ESP}${f}" ] || missing=1
+		done < <(files_of "$(cut -f2 <<< "${line}")" "$(cut -f3 <<< "${line}")")
+		[ -z "${missing}" ] && candidates+="${version}"$'\t'"image"$'\n'
+	done <<< "${current}"
+	# The newest two.
+	local chosen
+	chosen=$(sort -t $'\t' -k1,1Vr <<< "${candidates%$'\n'}" | awk -F '\t' 'NF && !seen[$1]++' | head -n2)
+	if [ -z "${chosen}" ]; then
+		say "no kernel with its initrd to boot: ${CFG} left as it is"
+		return 0
+	fi
+
+	# Their entries, and the files they need.
+	local menu="" keep="" kind linux initrd
+	while IFS=$'\t' read -r version kind; do
+		if [ "${kind}" = debian ]; then
+			linux="    linux /${TOKEN}/${version}/vmlinuz ${cmdline}"
+			initrd="    initrd /${TOKEN}/${version}/initrd.img"
+		else
+			line=$(awk -F '\t' -v version="${version}" '$1 == version { print; exit }' <<< "${current}")
+			linux=$(cut -f2 <<< "${line}")
+			initrd=$(cut -f3 <<< "${line}")
+		fi
+		menu+="menuentry \"${TOKEN}-${version}\" {"$'\n'"${linux}"$'\n'"${initrd}"$'\n'"}"$'\n'
+		keep+="$(files_of "${linux}" "${initrd}")"$'\n'
+	done <<< "${chosen}"
+
+	# Room first: what neither the new entries nor the old default need.
+	prune "${keep}$(files_of "$(cut -f2 <<< "${default}")" "$(cut -f3 <<< "${default}")")"
+	while IFS=$'\t' read -r version kind; do
+		[ "${kind}" = debian ] || continue
+		if ! put "${BOOT}/vmlinuz-${version}" "${ESP}/${TOKEN}/${version}/vmlinuz" \
+			|| ! put "${BOOT}/initrd.img-${version}" "${ESP}/${TOKEN}/${version}/initrd.img"; then
+			# GRUB's configuration as it was, and only what it needs.
+			local needed="" entry
+			while IFS= read -r entry; do
+				needed+="$(files_of "$(cut -f2 <<< "${entry}")" "$(cut -f3 <<< "${entry}")")"$'\n'
+			done <<< "${current}"
+			prune "${needed}"
+			return 1
+		fi
+	done <<< "${chosen}"
+
+	# GRUB's configuration: what came before its entries (set timeout=0),
+	# the fallback, the entries.
+	{
+		sed -n '/^[[:space:]]*\(if\|menuentry\)[[:space:]]/q; /^set \(default\|fallback\)=/d; p' "${CFG}"
+		[ "$(wc -l <<< "${chosen}")" -lt 2 ] || echo "set fallback=1"
+		printf 'if [ "${grub_platform}" == "efi" ]; then\n%sfi\n' "${menu}"
+	} > "${CFG}.new" || { rm -f "${CFG}.new"; say "${CFG} couldn't be written"; return 1; }
+	if cmp -s "${CFG}.new" "${CFG}"; then
+		rm -f "${CFG}.new"
+	elif sync "${CFG}.new" && mv -f "${CFG}.new" "${CFG}"; then
+		sync -f "${CFG}"
+		say "GRUB boots $(head -n1 <<< "${chosen}" | cut -f1)$( [ "$(wc -l <<< "${chosen}")" -lt 2 ] \
+			|| echo ", else $(tail -n1 <<< "${chosen}" | cut -f1)")"
+	else
+		rm -f "${CFG}.new"
+		say "${CFG} couldn't be written"
+		return 1
+	fi
+	# Then what only the old default needed.
+	prune "${keep}"
+}
+
+case "${1:-}" in
+	kernels) kernels ;;
+	loaders) loaders ;;
+	*) echo "usage: $0 kernels|loaders" >&2; exit 2 ;;
+esac
