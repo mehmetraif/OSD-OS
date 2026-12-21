@@ -805,7 +805,7 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`, `recomp-tadprograms-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |
-| `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets |
+| `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets (on Windows copies of them, named in `system/fbneo/osdos-bios-copies.txt`, and a copy of a set taken out of the `bios` folder is removed before the next game) |
 | `saves`, `states`, `config` | The games' NVRAM, save states, and FinalBurn Neo's options (`config/FinalBurn Neo/FinalBurn Neo.opt`) |
 | `remaps/FinalBurn Neo/FinalBurn Neo.rmp` | The 6-Button Panel for the JAMMA board's sticks, written before a game played off line. One of your own is kept |
 | `cores/fbneo_libretro.so` (`.dylib` on a Mac, `.dll` on Windows), `fbneo-arcade.dat`, `fbneo-license.txt` | The core, its list and its licence, once downloaded |

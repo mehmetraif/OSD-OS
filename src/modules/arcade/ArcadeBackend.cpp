@@ -4319,6 +4319,22 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
             QFile::remove(links.filePath());
     }
     const QString bios = otherFolder(QStringLiteral("bios"));
+#ifdef Q_OS_WIN
+    // The copies made in place of links (below), by name, as the last game
+    // left them: one of a set the bios folder no longer has goes, as a link
+    // does elsewhere; a file put there by anything else stays. Windows' names
+    // are the same in any case.
+    const QString copiesList = fbneo + QStringLiteral("/osdos-bios-copies.txt");
+    QSet<QString> stale;
+    for (const QByteArray &line : filetext::readText(copiesList, 64 * 1024).split('\n')) {
+        const QString name = QString::fromUtf8(line.trimmed()).toLower();
+        // A set's file name and nothing else: never a path out of the folder.
+        if (!name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))
+            && name != QLatin1String(".") && name != QLatin1String(".."))
+            stale.insert(name);
+    }
+    QStringList copies;
+#endif
     if (!bios.isEmpty()) {
         QDirIterator sets(bios, { QStringLiteral("*.zip"), QStringLiteral("*.7z") }, QDir::Files);
         while (sets.hasNext()) {
@@ -4334,11 +4350,22 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
                 QFile::remove(target);
                 QFile::copy(set.filePath(), target);
             }
+            stale.remove(sets.fileName().toLower());
+            if (QFileInfo::exists(target))
+                copies << sets.fileName();
 #else
             QFile::link(sets.filePath(), target);
 #endif
         }
     }
+#ifdef Q_OS_WIN
+    for (const QString &name : std::as_const(stale))
+        QFile::remove(fbneo + QLatin1Char('/') + name);
+    if (copies.isEmpty())
+        QFile::remove(copiesList);
+    else
+        writeFileAtomically(copiesList, copies.join(QLatin1Char('\n')).toUtf8() + '\n');
+#endif
 
     libretro::Launch launch;
     // Flathub's RetroArch loads the core from the data folder where its
