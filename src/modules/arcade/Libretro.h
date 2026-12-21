@@ -937,8 +937,10 @@ private:
 // The IPv4 addresses with an established TCP connection to localPort on
 // this machine, from Linux's /proc/net/tcp or /proc/net/tcp6 (an IPv4
 // peer of an IPv6 socket as ::ffff:a.b.c.d), or from `netstat -an`'s
-// output on Windows, macOS and the BSDs ("192.168.1.5:55435" or
-// "192.168.1.5.55435" for the local address, the peer's after it).
+// output on macOS and the BSDs ("192.168.1.5:55435" or "192.168.1.5.55435"
+// for the local address, the peer's after it; Windows' form too, though
+// Windows' are read from its own tables, as its netstat names the state in
+// the system's language: LanRooms).
 QSet<QString> procNetPeers(const QByteArray &table, quint16 localPort);
 QSet<QString> netstatPeers(const QByteArray &output, quint16 localPort);
 // Whether a line of a host's RetroArch log says a client has left
