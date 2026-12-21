@@ -263,6 +263,14 @@ QString actionKeyName(Action a);
 // board's two and four more, as many as MAME's six-player games have.
 constexpr int kPlayers = 6;
 void setPlayerEnvironment(const QList<QPair<QString, QString>> &variables);
+// The pads the menus leave out (InputManager's suppressed ones: the real pads
+// Steam's virtual pads stand in for), by vendor and product as SDL's
+// SDL_GAMECONTROLLER_IGNORE_DEVICES names them ("0x28de/0x1205"), so that a
+// program's SDL leaves them out too rather than giving one a free player.
+void setIgnoredPads(const QStringList &vendorProducts);
+QStringList ignoredPads();
+// The players' variables into a program's environment, and the pads left out
+// added to SDL_GAMECONTROLLER_IGNORE_DEVICES after any the environment has.
 void applyPlayersTo(QProcessEnvironment &env);
 // Each player's controller's SDL GUID, players 1 to kPlayers in order, "" for
 // one without: what the Arcade module tells MAME (its mapdevice lines).
