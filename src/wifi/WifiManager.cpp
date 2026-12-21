@@ -26,7 +26,9 @@ namespace {
 constexpr int kSearchMs = 60 * 1000;
 constexpr int kScanEveryMs = 10 * 1000;
 // The launcher whose image lets the app's user use NetworkManager (polkit)
-// and set the country (osdos-wifi.socket).
+// and set the country (osdos-wifi.socket); where the system has no
+// raspi-config (a PC), the country from launcher API 13 alone
+// (rootrequest::kNoRaspiConfigApi).
 constexpr int kWifiApi = 7;
 // For osdos-stop's answer: raspi-config sets the country, then turns Wi-Fi on.
 constexpr int kCountryTimeoutMs = 20 * 1000;
@@ -294,6 +296,13 @@ WifiManager::WifiManager(const QDBusConnection &bus, QObject *parent)
     m_searchTimer.setInterval(kSearchMs);
     connect(&m_searchTimer, &QTimer::timeout, this, &WifiManager::stopSearch);
     m_countryAvailable = rootrequest::available(QStringLiteral("wifi"), kWifiApi);
+    // Where there is no raspi-config (a PC), a helper older than launcher API
+    // 13 (rootrequest::kNoRaspiConfigApi) would ask it for the country.
+    if (m_countryAvailable && !rootrequest::raspiConfigSettings()) {
+        m_countryAvailable = false;
+        m_countryOff = QStringLiteral("The system is older than the app: the country can be set here once install.sh"
+                                      " is run again");
+    }
     readCountry();
 
 #ifdef OSDOS_WIFI

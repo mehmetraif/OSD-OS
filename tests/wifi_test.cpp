@@ -124,6 +124,8 @@ class WifiTest : public QObject {
     QTemporaryDir m_modprobe;
     QTemporaryDir m_run;
     QTemporaryDir m_zoneinfo;
+    // The system's files (OSDOS_SYSTEM_ROOT): a Pi's, with raspi-config.
+    QTemporaryDir m_system;
     QProcess m_daemon;
     QDBusConnection m_fakeBus{ QString() };
     QDBusConnection m_wifiBus{ QString() };
@@ -155,6 +157,7 @@ class WifiTest : public QObject {
     }
 
     std::unique_ptr<WifiManager> makeWifi() { return std::make_unique<WifiManager>(m_wifiBus); }
+    QString raspiConfigPath() const { return m_system.filePath(QStringLiteral("usr/bin/raspi-config")); }
 
     // Whether WifiManager has read NetworkManager's objects, and the settings
     // of every saved connection: each Wi-Fi network saved (not a hotspot)
@@ -234,7 +237,7 @@ private slots:
         if (daemon.isEmpty())
             QSKIP("dbus-daemon isn't installed (Debian's dbus-daemon package)");
         QVERIFY(m_busDir.isValid() && m_boot.isValid() && m_modprobe.isValid() && m_run.isValid()
-                && m_zoneinfo.isValid());
+                && m_zoneinfo.isValid() && m_system.isValid());
 
         // A bus of the test's own, with nothing on it to start.
         const QString config = m_busDir.filePath(QStringLiteral("bus.conf"));
@@ -275,8 +278,14 @@ private slots:
         QVERIFY(tab.open(QIODevice::WriteOnly));
         tab.write(kIso3166);
         tab.close();
-        for (const char *name : { "MP240_BOOT_DIR", "MP240_RUN_DIR", "MP240_ZONEINFO_DIR" })
+        for (const char *name : { "MP240_BOOT_DIR", "MP240_RUN_DIR", "MP240_ZONEINFO_DIR", "MP240_SYSTEM_ROOT" })
             qunsetenv(name);
+        QVERIFY(QDir().mkpath(m_system.filePath(QStringLiteral("usr/bin"))));
+        QFile raspiConfig(raspiConfigPath());
+        QVERIFY(raspiConfig.open(QIODevice::WriteOnly));
+        raspiConfig.write("#!/bin/sh\n");
+        raspiConfig.close();
+        qputenv("OSDOS_SYSTEM_ROOT", m_system.path().toUtf8());
         qputenv("OSDOS_BOOT_DIR", m_boot.path().toUtf8());
         qputenv("OSDOS_MODPROBE_DIR", m_modprobe.path().toUtf8());
         qputenv("OSDOS_RUN_DIR", m_run.path().toUtf8());
@@ -1103,6 +1112,42 @@ private slots:
         QVERIFY(!noSocket->setCountry(QStringLiteral("TR")));
         QVERIFY(helper.asked.isEmpty());
         QCOMPARE(api6->country(), QStringLiteral("GB"));
+    }
+
+    // A PC's system, without raspi-config: the country set only by a helper
+    // of launcher API 13, which sets it itself. Under it the country is
+    // read but not offered, and countryOff says why; a Pi's helper of any
+    // level from 7 sets it with raspi-config, and nothing is said.
+    void countryWithoutRaspiConfigNeedsLauncherApi13() {
+        CountryHelper helper(this);
+        QVERIFY(helper.server.isListening());
+        qputenv("OSDOS_LAUNCHER_API", "7");
+        QCOMPARE(makeWifi()->countryOff(), QString());
+        QVERIFY(QFile::rename(raspiConfigPath(), raspiConfigPath() + QStringLiteral(".away")));
+        for (const char *api : { "7", "12" }) {
+            qputenv("OSDOS_LAUNCHER_API", api);
+            auto wifi = makeWifi();
+            QVERIFY(!wifi->countryAvailable());
+            QCOMPARE(wifi->countryOff(), QStringLiteral("The system is older than the app: the country can be set"
+                                                        " here once install.sh is run again"));
+            QCOMPARE(wifi->country(), QStringLiteral("GB"));
+            QVERIFY(!wifi->setCountry(QStringLiteral("TR")));
+            QVERIFY(!wifi->countryBusy());
+        }
+        // Without the helper's socket nothing is said: there is nothing to
+        // set it with at all.
+        helper.server.close();
+        QCOMPARE(makeWifi()->countryOff(), QString());
+        QVERIFY(helper.server.listen(socketPath()));
+        qputenv("OSDOS_LAUNCHER_API", "13");
+        auto wifi = makeWifi();
+        QVERIFY(wifi->countryAvailable());
+        QCOMPARE(wifi->countryOff(), QString());
+        QVERIFY(wifi->setCountry(QStringLiteral("TR")));
+        QTRY_VERIFY(!wifi->countryBusy());
+        QCOMPARE(helper.asked, QByteArrayList{ "TR" });
+        QCOMPARE(wifi->country(), QStringLiteral("TR"));
+        QVERIFY(QFile::rename(raspiConfigPath() + QStringLiteral(".away"), raspiConfigPath()));
     }
 
     // Started by hand, the row is offered; by the app's service, only with

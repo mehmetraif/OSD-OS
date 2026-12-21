@@ -715,9 +715,12 @@ function systemRows(items) {
     // TIME ZONE and KEYBOARD — the system's, as its files say
     // (systemSettings). On the OSD/OS image select opens the list to pick
     // another from, which its root helper sets (osdos-system.socket);
-    // elsewhere they are the system's own settings' to change.
+    // elsewhere they are the system's own settings' to change. The keyboard
+    // dimmed with why where the helper can't set it (keyboardOff: a PC's,
+    // older than it).
     var system = settingsRoot.system
     var systemOff = system && system.available ? "" : "Only on the OSD/OS image"
+    var keyboardOff = system && system.keyboardOff ? String(system.keyboardOff) : ""
     items.push({
         type: "submenu",
         key: "time_zone",
@@ -733,7 +736,7 @@ function systemRows(items) {
         label: "Keyboard Layout",
         value: !system ? "" : system.busy ? "Setting" : system.keyboardName !== "" ? system.keyboardName : "Not Set",
         description: "The keyboard's layout at Exit to Terminal, where a name and a password are typed: OSD/OS's own menus take any keyboard as it is",
-        unavailable: systemOff,
+        unavailable: systemOff || keyboardOff,
         moduleId: ""
     })
     // SSH — the image's SSH server on or off, as the system has it

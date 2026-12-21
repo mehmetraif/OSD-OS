@@ -31,6 +31,9 @@ FocusScope {
     readonly property string country: wifiManager ? wifiManager.country : ""
     readonly property string countryName: wifiManager ? wifiManager.countryName : ""
     readonly property bool countryAvailable: wifiManager ? wifiManager.countryAvailable : false
+    // Why the country can't be set here although the helper is there: a
+    // PC's, older than it.
+    readonly property string countryOff: wifiManager && wifiManager.countryOff ? String(wifiManager.countryOff) : ""
     readonly property bool countryBusy: wifiManager ? wifiManager.countryBusy : false
     readonly property string message: wifiManager ? wifiManager.message : ""
 
@@ -125,11 +128,12 @@ FocusScope {
                                     : country === "" && countryAvailable && !wifiOn
                                       ? "Turns Wi-Fi on, once you have chosen the country OSD/OS is used in"
                                       : "Turns Wi-Fi on or off" })
-            if (countryAvailable || country !== "")
+            if (countryAvailable || country !== "" || countryOff !== "")
                 items.push({ type: "country", label: "Country", busy: countryBusy,
                              value: countryBusy ? "Setting" : countryName !== "" ? countryName : "Not Set",
                              description: countryAvailable
                                  ? "The country OSD/OS is used in: Wi-Fi keeps to its rules, and stays off until it is set"
+                                 : countryOff !== "" ? countryOff
                                  : "The country OSD/OS is used in, which Wi-Fi keeps to the rules of" })
             if (wifiOn) {
                 items.push({ type: "search", label: "Search", value: searching ? "Searching" : "", busy: searching,

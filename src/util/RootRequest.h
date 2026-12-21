@@ -35,6 +35,16 @@ QString socketPath(const QString &stem);
 // (OSDOS_LAUNCHER_API), its socket there.
 bool available(const QString &stem, int launcherApi);
 
+// The launcher whose helper sets the keyboard and the Wi-Fi country itself
+// where the system has no raspi-config (a PC). One before sets them with
+// raspi-config alone, which a PC hasn't.
+constexpr int kNoRaspiConfigApi = 13;
+// Whether what the helper sets with raspi-config on a Pi (the keyboard, the
+// Wi-Fi country) can be set here: where the system has raspi-config
+// (/usr/bin/raspi-config, under OSDOS_SYSTEM_ROOT for tests), and where it
+// hasn't with a launcher of kNoRaspiConfigApi or later.
+bool raspiConfigSettings();
+
 // Sends line to the helper and calls done once, with its answer or why there
 // is none: on its line, its socket closing, an error, or once timeoutMs is up.
 // The socket and its connections are owner's, so none calls back once owner

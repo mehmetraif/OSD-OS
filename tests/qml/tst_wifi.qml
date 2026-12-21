@@ -37,6 +37,7 @@ StandInRoot {
         property string country: "TR"
         property string countryName: "Türkiye"
         property bool countryAvailable: true
+        property string countryOff: ""
         property bool countryBusy: false
         property string suggestedCountry: ""
         property var countries: [
@@ -91,6 +92,7 @@ StandInRoot {
             wifiManager.country = "TR"
             wifiManager.countryName = "Türkiye"
             wifiManager.countryAvailable = true
+            wifiManager.countryOff = ""
             wifiManager.countryBusy = false
             wifiManager.suggestedCountry = ""
             wifiManager.message = ""
@@ -327,6 +329,32 @@ StandInRoot {
             compare(wifiManager.calls, ["setCountry GR"])
             wifiManager.countryBusy = true
             compare(row(page, "Country").value, "Setting")
+        }
+
+        // A PC whose helper is older than the country (no raspi-config, a
+        // launcher under API 13): the country shown with why, select opening
+        // nothing, and WI-FI turning on without asking for it first.
+        function test_countryOverAnOlderHelper() {
+            var why = "The system is older than the app: the country can be set here once install.sh is run again"
+            wifiManager.enabled = false
+            wifiManager.state = "off"
+            wifiManager.country = ""
+            wifiManager.countryName = ""
+            wifiManager.countryAvailable = false
+            wifiManager.countryOff = why
+            var page = open()
+            compare(lines(page), ["Wi-Fi", "Country"])
+            compare(row(page, "Country").value, "Not Set")
+            compare(row(page, "Country").description, why)
+            compare(row(page, "Wi-Fi").description, "Turns Wi-Fi on or off")
+            moveTo(page, "Country")
+            keyClick(Qt.Key_Return)
+            verify(!chooserOf(page).visible)
+            compare(wifiManager.calls, [])
+            moveTo(page, "Wi-Fi")
+            keyClick(Qt.Key_Return)
+            verify(!chooserOf(page).visible)
+            compare(wifiManager.calls, ["setEnabled true"])
         }
 
         // The chooser: ▲ ▼ one at a time, round; ◄ ► to the first of the

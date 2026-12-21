@@ -245,6 +245,8 @@ StandInRoot {
         property string timeZone: "Europe/Istanbul"
         property string keyboard: "tr"
         property string keyboardName: "Turkish (Q)"
+        // Why the keyboard can't be set here (a PC's helper older than it).
+        property string keyboardOff: ""
         readonly property var timeZones: [{ name: "America/New_York", region: "America" },
                                           { name: "Asia/Tokyo", region: "Asia" },
                                           { name: "Europe/Berlin", region: "Europe" },
@@ -342,6 +344,7 @@ StandInRoot {
             systemSettings.timeZone = "Europe/Istanbul"
             systemSettings.keyboard = "tr"
             systemSettings.keyboardName = "Turkish (Q)"
+            systemSettings.keyboardOff = ""
             systemSettings.busy = false
             systemSettings.message = ""
             systemSettings.asked = []
@@ -2339,6 +2342,33 @@ StandInRoot {
             compare(systemSettings.asked, [])
             loader.source = ""
             systemSettings.sshOff = ""
+            systemSettings.available = false
+        }
+
+        // The keyboard on a PC whose helper is older than it (no
+        // raspi-config, a launcher under API 13): dimmed with why, showing
+        // the system's layout, while the time zone is offered; select opens
+        // nothing.
+        function test_keyboardRowOverAnOlderHelper() {
+            var why = "The system is older than the app: the keyboard layout can be set here once install.sh is run again"
+            systemSettings.available = true
+            systemSettings.keyboardOff = why
+            var page = open({ group: "system" })
+            var all = lines(page)
+            compare(page.offReason(all.indexOf("Keyboard Layout")), why)
+            compare(page.offReason(all.indexOf("Time Zone")), "")
+            compare(row(page, "Keyboard Layout").value, "Turkish (Q)")
+            moveTo(page, "Keyboard Layout")
+            verify(helpOf(page).shownText.indexOf(why) === 0, helpOf(page).shownText)
+            keyClick(Qt.Key_Return)
+            verify(!named(page, "systemPicker").visible)
+            compare(systemSettings.asked, [])
+            moveTo(page, "Time Zone")
+            keyClick(Qt.Key_Return)
+            verify(named(page, "systemPicker").visible)
+            keyClick(Qt.Key_Escape)
+            loader.source = ""
+            systemSettings.keyboardOff = ""
             systemSettings.available = false
         }
 

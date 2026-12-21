@@ -486,7 +486,7 @@ Settings never hides a row. One that can't be used is dimmed, a checkerboard ove
 | Window Mode (Screen) | On Windows, or a Linux or BSD desktop (X11 or Wayland) |
 | Audio Output (Sound) | On Linux with ALSA's cards (`/proc/asound/cards`) and no sound server |
 | Music File, Music Volume (Sound) | Menu Music is File; Menu Music isn't Off |
-| Time Zone, Keyboard Layout, SSH, Firewall (System) | On the OSD/OS image, or a Raspberry Pi OS set up with `install.sh`, run by its service. SSH needs launcher level 11 and `ssh.service`; Firewall launcher level 12, `osdos-firewall.service` and nftables ([A computer can't reach the Pi](#a-computer-cant-reach-the-pi)) |
+| Time Zone, Keyboard Layout, SSH, Firewall (System) | On the OSD/OS image, or a Raspberry Pi OS set up with `install.sh`, run by its service. SSH needs launcher level 11 and `ssh.service`; Firewall launcher level 12, `osdos-firewall.service` and nftables; Keyboard Layout on a PC launcher level 13 (`install.sh` run again) ([A computer can't reach the Pi](#a-computer-cant-reach-the-pi)) |
 | Wi-Fi (Network) | On Linux, in a build with Qt D-Bus, with NetworkManager running |
 | Bluetooth (Network) | On Linux, in a build with Qt D-Bus, with BlueZ running |
 | Network (the first screen) | Wi-Fi or Bluetooth can be used |

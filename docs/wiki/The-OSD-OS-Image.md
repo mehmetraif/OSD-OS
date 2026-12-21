@@ -535,8 +535,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 10 | `osdos-system.socket`: Settings → System sets the time zone and the keyboard |
 | 11 | `osdos-game.socket`: an arcade game has the CPU at full speed |
 | 12 | `firewall on` and `firewall off` through `osdos-system.socket`: Settings → System offers Firewall |
+| 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
 
-The image's launcher is level 12, as `install.sh`'s is.
+The image's launcher is level 13, as `install.sh`'s is.
 
 ### At Next Start's socket
 

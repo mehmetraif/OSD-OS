@@ -386,7 +386,10 @@ INSTALL_DIR="/opt/osdos"
 #    back after, through osdos-game.socket, so the Arcade module asks for it.
 # 12: osdos-stop also turns the firewall (osdos-firewall.service) on and off
 #    through osdos-system.socket, so Settings → System offers Firewall.
-export OSDOS_LAUNCHER_API=12
+# 13: osdos-stop also sets the keyboard and the Wi-Fi country itself where
+#    there is no raspi-config (a PC), with Wi-Fi switched on, so Settings
+#    offers them there too.
+export OSDOS_LAUNCHER_API=13
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes

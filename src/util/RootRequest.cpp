@@ -17,6 +17,11 @@ bool available(const QString &stem, int launcherApi) {
     return legacy::envInt("LAUNCHER_API") >= launcherApi && QFileInfo::exists(socketPath(stem));
 }
 
+bool raspiConfigSettings() {
+    return QFileInfo::exists(legacy::env("SYSTEM_ROOT") + QStringLiteral("/usr/bin/raspi-config"))
+           || legacy::envInt("LAUNCHER_API") >= kNoRaspiConfigApi;
+}
+
 void ask(QObject *owner, const QString &stem, const QByteArray &line, int timeoutMs,
          std::function<void(const Answer &)> done) {
     const QString unit = QStringLiteral("osdos-") + stem + QStringLiteral(".socket");
