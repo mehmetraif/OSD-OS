@@ -75,6 +75,7 @@ SerialPort::~SerialPort() {
 
 bool SerialPort::open(const QString &path, int baud) {
     close();
+    m_openError = 0;
 
     // O_NONBLOCK is required on the open itself, not just afterwards: opening a
     // tty without it blocks until carrier is asserted, which for a device that
@@ -82,8 +83,9 @@ bool SerialPort::open(const QString &path, int baud) {
     // writes below are ordinary blocking calls governed by poll().
     const int fd = ::open(path.toUtf8().constData(), O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (fd < 0) {
+        m_openError = errno;
         if (nfcDebugEnabled())
-            qDebug("[NfcReader] open(%s) failed: %s", qPrintable(path), strerror(errno));
+            qDebug("[NfcReader] open(%s) failed: %s", qPrintable(path), strerror(m_openError));
         return false;
     }
 

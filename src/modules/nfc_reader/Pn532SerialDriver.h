@@ -23,14 +23,24 @@ public:
     QString id() const override { return QStringLiteral("pn532"); }
     bool ensureConnected() override;
     QString deviceName() const override { return m_deviceName; }
+    // A port found that the user has no permission on: "No access to
+    // /dev/ttyUSB0: run scripts/setup-nfc-reader.sh". Empty otherwise.
+    QString problem() const override;
     QString pollUid(bool &ok) override;
     void close() override;
+
+protected:
+    // The ports to probe (SerialPort::enumerateCandidates()); a test's own.
+    virtual QList<SerialPortInfo> candidates() const { return SerialPort::enumerateCandidates(); }
 
 private:
     // Wake the chip and confirm it answers GetFirmwareVersion. This is the
     // handshake that promotes a candidate port to "this really is a PN532".
     bool probe(const QString &path);
     bool configure();
+    // Whether the probe of `path` just made found it refused for want of
+    // permission (m_denied), said as a warning the first time.
+    bool denied(const QString &path);
 
     // One command/response exchange: frame `cmd` + `params`, write it, consume
     // the ACK, then read the response frame and verify it answers `cmd`.
@@ -46,4 +56,12 @@ private:
     // a reset every couple of seconds. Entries are dropped once the port stops
     // being enumerated, so unplugging and replugging retries cleanly.
     QSet<QString> m_rejected;
+
+    // Ports open() refused for want of permission (EACCES, EPERM). Not
+    // rejected: nothing was opened, so nothing was disturbed, and each pass
+    // tries them again, so the reader is picked up once the user has access
+    // (scripts/setup-nfc-reader.sh's udev rule), with no restart. Those said
+    // in the log, once each while they stay plugged in.
+    QSet<QString> m_denied;
+    QSet<QString> m_deniedSaid;
 };

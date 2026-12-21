@@ -71,7 +71,8 @@ FocusScope {
                 clip: true
                 Text {
                     id: statusText
-                    text: !nfcReaderBackend.readerConnected ? "Reader not connected"
+                    text: !nfcReaderBackend.readerConnected
+                            ? (nfcReaderBackend.readerProblem ? "No access to the reader" : "Reader not connected")
                         : nfcReaderBackend.cardState === "matched" ? "Playing \u25BA"
                         : nfcReaderBackend.cardState === "unmatched" ? "Card not matched"
                         : "Tap a card to play"
@@ -93,16 +94,25 @@ FocusScope {
                 id: additionalText
                 // Naming the reader matters because there is no reader picker —
                 // detection is automatic, so this line is how you tell which
-                // driver won, and what to plug in when nothing was found.
+                // driver won, and what to plug in when nothing was found. A
+                // reader found that the user has no permission on says so, and
+                // what gives it (readerProblem): it would otherwise look as if
+                // none were plugged in.
                 text: !nfcReaderBackend.readerConnected
-                        ? (nfcReaderBackend.pcscAvailable ? "Connect a PN532 USB or PC/SC reader"
-                                                          : "Connect a PN532 USB reader")
+                        ? (nfcReaderBackend.readerProblem ? nfcReaderBackend.readerProblem
+                           : nfcReaderBackend.pcscAvailable ? "Connect a PN532 USB or PC/SC reader"
+                                                            : "Connect a PN532 USB reader")
                     : nfcReaderBackend.cardState === "matched" ? nfcReaderBackend.videoTitle
                     : nfcReaderBackend.cardState === "unmatched" ? nfcReaderBackend.cardUid
                     : nfcReaderBackend.readerName
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
+                // Kept on the screen: a long title or device path is cut in
+                // the middle rather than run off both sides.
+                width: Math.min(implicitWidth, root.sw * 0.94)
+                elide: Text.ElideMiddle
+                horizontalAlignment: Text.AlignHCenter
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: root.sh * 0.05 //24

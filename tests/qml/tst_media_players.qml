@@ -387,6 +387,16 @@ StandInRoot {
         function savePosition(path, pos, plPos) { saves = saves.concat([[pos, plPos]]) }
         function clearPosition(path) {}
         function resetAfterPlayback() {}
+        // The reader as the NFC screen (Items.qml) shows it.
+        property bool readerConnected: false
+        property string readerName: ""
+        property string readerProblem: ""
+        property bool pcscAvailable: false
+        property string cardState: "none"
+        property string cardUid: ""
+        property string videoTitle: ""
+        signal playbackRequested(string videoPath)
+        signal cardHandoffRequested(string moduleId, string ref, string mode)
     }
     QtObject {
         id: ambientModeBackend
@@ -638,6 +648,10 @@ StandInRoot {
             youtubeBackend.saved = {}
             nfcReaderBackend.saved = {}
             nfcReaderBackend.saves = []
+            nfcReaderBackend.readerConnected = false
+            nfcReaderBackend.readerName = ""
+            nfcReaderBackend.readerProblem = ""
+            nfcReaderBackend.cardState = "none"
             weatherBackend.hasData = false
             weatherBackend.hasOtherLocations = false
             for (var backend of [jellyfinBackend, embyBackend]) {
@@ -1984,6 +1998,34 @@ StandInRoot {
         function test_jellyfinKeepsTheAddressAfterQuickConnect() {
             var auth = open("jellyfin", "Auth.qml", { navListState: { serverUrl: "http://nas:8096" } })
             compare(auth.serverUrl, "http://nas:8096")
+        }
+
+        // The NFC screen with no reader: what to plug in; with a reader found
+        // that the user has no permission on, that it can't be reached and the
+        // backend's line naming the script that gives access, kept on the
+        // screen; with the reader, its name.
+        function test_nfcReaderProblem() {
+            var items = open("nfc_reader", "Items.qml", {})
+            var lines = function() {
+                return shownTexts(items).map(function(text) { return text.text })
+            }
+            verify(lines().indexOf("Reader not connected") >= 0, lines().join(" | "))
+            verify(lines().indexOf("Connect a PN532 USB reader") >= 0, lines().join(" | "))
+
+            var problem = "No access to /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0: run scripts/setup-nfc-reader.sh"
+            nfcReaderBackend.readerProblem = problem
+            verify(lines().indexOf("No access to the reader") >= 0, lines().join(" | "))
+            verify(lines().indexOf("Connect a PN532 USB reader") < 0, lines().join(" | "))
+            var shown = shownTexts(items).filter(function(text) { return text.text === problem })
+            compare(shown.length, 1)
+            var at = shown[0].mapToItem(root, 0, 0)
+            verify(at.x >= 0 && at.x + shown[0].width <= root.sw, "the line is on the screen: " + at.x + " + " + shown[0].width)
+
+            nfcReaderBackend.readerProblem = ""
+            nfcReaderBackend.readerConnected = true
+            nfcReaderBackend.readerName = "PN532 v1.6 (/dev/ttyUSB0)"
+            verify(lines().indexOf("Tap a card to play") >= 0, lines().join(" | "))
+            verify(lines().indexOf("PN532 v1.6 (/dev/ttyUSB0)") >= 0, lines().join(" | "))
         }
 
         // Every line of text an item shows, itself or below it, but what is

@@ -35,6 +35,11 @@ public:
     // closed.
     virtual QString deviceName() const = 0;
 
+    // What kept the last detection from opening a device it found, where that
+    // is the user's to fix, shown in the UI in place of "connect a reader": a
+    // reader the user has no permission on. Empty otherwise.
+    virtual QString problem() const { return {}; }
+
     // One poll tick against an already-connected device. Returns the card UID
     // as colon-separated uppercase hex, or an empty string when no card is on
     // the reader. Sets `ok` false on a transport error, which tells the worker

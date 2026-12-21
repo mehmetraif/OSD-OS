@@ -1,8 +1,10 @@
 #include "modules/nfc_reader/NfcReaderBackend.h"
+#include "modules/nfc_reader/Pn532SerialDriver.h"
 #include "util/FileNames.h"
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -10,6 +12,25 @@
 #include <csignal>
 #include <sys/resource.h>
 #endif
+
+// The PN532 driver with ports of the test's own in place of the USB serial
+// devices found on the machine.
+class StandInPorts : public Pn532SerialDriver {
+public:
+    QList<SerialPortInfo> ports;
+
+protected:
+    QList<SerialPortInfo> candidates() const override { return ports; }
+};
+
+// The log's lines, while a test listens.
+static QStringList g_logged;
+
+// An empty file, made.
+static bool touch(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly);
+}
 
 // An NFC card's file (NfcReaderBackend::writeCardFile), the module off so no
 // reader is looked for: a card mapped again keeps its file until the new one
@@ -164,6 +185,103 @@ private slots:
         const QVariantList languages = options.first().at(1).toList();
         QCOMPARE(languages.size(), 2);
         QCOMPARE(languages.at(1).toMap().value("label").toString(), QStringLiteral("German"));
+    }
+
+    // A PN532 the user has no permission on (its node not yet given to them by
+    // scripts/setup-nfc-reader.sh) is not taken for a device that isn't one: it
+    // is said once as a warning, the problem names the script, and each pass
+    // tries it again, so once the user has access it is opened with no
+    // restart. A regular file stands in for the node: opened, it isn't a
+    // terminal, so it is no PN532, and is then rejected as any other.
+    void readerWithoutPermission() {
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_BSD4)
+        QSKIP("The PN532 driver opens serial ports on Linux, macOS and the BSDs");
+#else
+        QTemporaryDir dev;
+        QVERIFY(dev.isValid());
+        const QString node = dev.path() + QStringLiteral("/ttyUSB0");
+        QVERIFY(touch(node));
+        QVERIFY(QFile::setPermissions(node, {}));
+        {
+            QFile probe(node);
+            if (probe.open(QIODevice::ReadWrite))
+                QSKIP("This user opens a file it has no permission on (root)");
+        }
+        StandInPorts driver;
+        driver.ports = { SerialPortInfo{ node, QStringLiteral("1a86:7523"), QStringLiteral("USB Serial") } };
+        const QString problem = QStringLiteral("No access to ") + node + QStringLiteral(": run scripts/setup-nfc-reader.sh");
+        const QRegularExpression said(QStringLiteral("^\\[NfcReader\\] ") + QRegularExpression::escape(node)
+                                      + QStringLiteral(" can't be opened: .+\\. Run scripts/setup-nfc-reader\\.sh "
+                                                       "to give this user access to it$"));
+        g_logged.clear();
+        const QtMessageHandler previous = qInstallMessageHandler(
+            [](QtMsgType type, const QMessageLogContext &, const QString &message) {
+                if (type == QtWarningMsg)
+                    g_logged << message;
+            });
+        const auto restore = qScopeGuard([previous] { qInstallMessageHandler(previous); });
+
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(driver.problem(), problem);
+        QVERIFY(!driver.ensureConnected());
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(driver.problem(), problem);
+        QCOMPARE(g_logged.size(), 1);
+        QVERIFY2(said.match(g_logged.first()).hasMatch(), qPrintable(g_logged.first()));
+
+        // Access given: the next pass opens it, and the problem is gone.
+        QVERIFY(QFile::setPermissions(node, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(driver.problem(), QString());
+
+        // Unplugged and plugged in again without permission: said again.
+        QVERIFY(QFile::setPermissions(node, {}));
+        driver.ports.clear();
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(driver.problem(), QString());
+        driver.ports = { SerialPortInfo{ node, QStringLiteral("1a86:7523"), QStringLiteral("USB Serial") } };
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(driver.problem(), problem);
+        QCOMPARE(g_logged.size(), 2);
+#endif
+    }
+
+    // What the NFC screen says comes from the poll thread: the module on, the
+    // reader pinned (NFC_SERIAL_DEVICE) to a node the user has no permission
+    // on, the backend's readerProblem names it and the script, with no reader
+    // connected; access given, it is gone at the next detection.
+    void readerProblemReachesTheScreen() {
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_BSD4)
+        QSKIP("The PN532 driver opens serial ports on Linux, macOS and the BSDs");
+#else
+        QTemporaryDir dev;
+        QVERIFY(dev.isValid());
+        const QString node = dev.path() + QStringLiteral("/ttyACM0");
+        QVERIFY(touch(node));
+        QVERIFY(QFile::setPermissions(node, {}));
+        {
+            QFile probe(node);
+            if (probe.open(QIODevice::ReadWrite))
+                QSKIP("This user opens a file it has no permission on (root)");
+        }
+        qputenv("OSDOS_NFC_SERIAL_DEVICE", node.toUtf8());
+        const auto unset = qScopeGuard([] { qunsetenv("OSDOS_NFC_SERIAL_DEVICE"); });
+
+        NfcReaderBackend nfc(m_data.path(), m_data.path(), nullptr);
+        QSignalSpy changed(&nfc, &NfcReaderBackend::readerConnectedChanged);
+        nfc.onSettingChanged(QStringLiteral("com.osdos.nfc_reader"), QStringLiteral("enabled"), true);
+        QTRY_COMPARE_WITH_TIMEOUT(nfc.readerProblem(),
+                                  QStringLiteral("No access to ") + node + QStringLiteral(": run scripts/setup-nfc-reader.sh"),
+                                  5000);
+        QVERIFY(!nfc.readerConnected());
+        QVERIFY(changed.size() >= 1);
+        QCOMPARE(nfc.property("readerProblem").toString(), nfc.readerProblem());
+
+        QVERIFY(QFile::setPermissions(node, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        QTRY_COMPARE_WITH_TIMEOUT(nfc.readerProblem(), QString(), 5000);
+        QVERIFY(!nfc.readerConnected());
+        nfc.onSettingChanged(QStringLiteral("com.osdos.nfc_reader"), QStringLiteral("enabled"), false);
+#endif
     }
 };
 
