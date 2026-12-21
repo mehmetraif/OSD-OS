@@ -16,7 +16,9 @@
 # RetroArch's and BearSSL's own later commits, binds the network gamepad
 # (OSD/OS's coin port) to this machine alone, and has a game joined with a
 # password send the one its config gives (netplay_password, which OSD/OS
-# asks for on its own screen) rather than open the menu's dialog for it;
+# asks for on its own screen) rather than open the menu's dialog for it,
+# and keeps each pad in its own port as pads are unplugged and plugged in
+# again (the SDL joypad driver had another player's pad overwritten);
 # scripts/retroarch-stats.patch,
 # applied after it, puts the machine's state after the frame rate on the
 # screen for Settings -> Arcade -> Show Stats (a key of its own, off unless
@@ -149,10 +151,10 @@ fi
     echo "https://github.com/libretro/RetroArch at commit $commit, modified by"
     echo "OSD/OS: scripts/retroarch-fixes.patch in OSD/OS's source changes it before"
     echo "the build, with fixes from RetroArch's and BearSSL's later commits, a"
-    echo "network gamepad bound to 127.0.0.1 and a game's password taken from its"
-    echo "configuration as it is joined, and scripts/retroarch-stats.patch adds the"
-    echo "machine's state after the frame rate on the screen. Each patch's header"
-    echo "lists its changes."
+    echo "network gamepad bound to 127.0.0.1, a game's password taken from its"
+    echo "configuration as it is joined and each pad kept in its own port as pads"
+    echo "come and go, and scripts/retroarch-stats.patch adds the machine's state"
+    echo "after the frame rate on the screen. Each patch's header lists its changes."
     echo
     echo "RetroArch is under the GNU General Public License, version 3, which follows."
     echo "The libraries built into it from its source come after it, each under its"
