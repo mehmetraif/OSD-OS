@@ -108,7 +108,13 @@ void BackgroundMpv::end(bool wait) {
         return;
     }
     if (process->state() != QProcess::NotRunning) {
+        // Windows has no such signal for mpv without a window (it plays no
+        // video): killed, as endProcessLater() does there.
+#ifdef Q_OS_WIN
+        process->kill();
+#else
         process->terminate();
+#endif
         process->waitForFinished(1000);
     }
     process->deleteLater();
