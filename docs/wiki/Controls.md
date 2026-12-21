@@ -100,7 +100,7 @@ flowchart LR
     view -- "during a video: the keys it uses" --> mpv
 ```
 
-- **With Steam running** (the Steam Deck), OSD/OS listens to the "Steam Virtual Gamepad" alone.
+- **With Steam running** (the Steam Deck), OSD/OS listens to Steam's virtual pads, one for each controller Steam takes over, and leaves out the controllers they stand in for, the Deck's built-in one among them, which would otherwise act on each press twice. The Arcade's games leave them out too. A controller Steam doesn't take over is heard as it is. With a Steam that names the controller behind each virtual pad, a pad keeps its name, its settings and its player with Steam and without (Gaming Mode and Desktop Mode).
 - **On a manual install run by hand**, reading a gamepad needs your user in the `input` group: `sudo usermod -aG input $USER`, then reboot. The autostart service and the OSD/OS image have it already.
 
 ### Remapping a gamepad: input.cfg

@@ -107,6 +107,11 @@ QList<QPair<QString, QString>> &playerVariables() {
     return variables;
 }
 
+QStringList &ignoredPadList() {
+    static QStringList pads;
+    return pads;
+}
+
 QList<ArcadeBinds> &playerArcadeBinds() {
     static QList<ArcadeBinds> binds;
     return binds;
@@ -763,6 +768,14 @@ void setPlayerEnvironment(const QList<QPair<QString, QString>> &variables) {
     playerVariables() = variables;
 }
 
+void setIgnoredPads(const QStringList &vendorProducts) {
+    ignoredPadList() = vendorProducts;
+}
+
+QStringList ignoredPads() {
+    return ignoredPadList();
+}
+
 void applyPlayersTo(QProcessEnvironment &env) {
     // None inherited: a player without a controller has none.
     for (int p = 1; p <= kPlayers; ++p) {
@@ -771,6 +784,18 @@ void applyPlayersTo(QProcessEnvironment &env) {
     }
     for (const auto &variable : std::as_const(playerVariables()))
         env.insert(variable.first, variable.second);
+    // Steam names the real pads its virtual ones stand in for there itself,
+    // for the programs it starts: kept, with the menus' own after them.
+    const QString ignore = QStringLiteral("SDL_GAMECONTROLLER_IGNORE_DEVICES");
+    QStringList pads = env.value(ignore).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (QString &pad : pads)
+        pad = pad.trimmed();
+    for (const QString &pad : std::as_const(ignoredPadList())) {
+        if (!pads.contains(pad, Qt::CaseInsensitive))
+            pads << pad;
+    }
+    if (!pads.isEmpty())
+        env.insert(ignore, pads.join(QLatin1Char(',')));
 }
 
 namespace {

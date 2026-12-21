@@ -679,11 +679,12 @@ private:
     SDL_JoystickID m_lastActiveController = -1;      // labels follow the pad last touched
     Action m_heldDirection = Action::None;
 
-    // Steam Input mirror de-dup: it presents a managed "Steam Virtual Gamepad"
-    // plus the raw controllers it mirrors (the Deck's built-in pad, etc.); the
-    // raw device echoes each press ~0.5s later → double/late input. The virtual
-    // pad is the low-latency one (and what Gaming Mode uses), so when it's
-    // present we suppress the rest. Recomputed on connect/disconnect.
+    // Steam Input mirror de-dup: it presents a virtual pad for each real pad
+    // it takes over (the Deck's built-in pad, etc.); the real pad echoes each
+    // press ~0.5s later → double/late input. The virtual pad is the
+    // low-latency one (and what Gaming Mode uses), so the real pads it stands
+    // in for are left out, here and in a game's SDL
+    // (controllers::setIgnoredPads()). Recomputed on connect/disconnect.
     QSet<SDL_JoystickID> m_suppressedDevices;
 
     // Actions currently held down — idempotent press/release hygiene (a device

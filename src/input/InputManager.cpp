@@ -113,6 +113,66 @@ QString padGuid(SDL_Joystick *joystick) {
     return QString::fromLatin1(guid);
 }
 
+// Steam's virtual pad (Steam Input), which stands in for a real pad for the
+// programs Steam starts, Gaming Mode's among them. By its GUID's vendor and
+// product, Valve's virtual pad's: Steam can tell SDL which real pad each one
+// stands in for (SteamVirtualGamepadInfo, SDL 2.30 on), and SDL then gives the
+// virtual pad that pad's name, vendor and product, but leaves its GUID as it
+// is. By its mapping's name too, as SDL called it before.
+constexpr quint16 kValveVendor = 0x28de;
+constexpr quint16 kSteamVirtualPad = 0x11ff;
+bool hasSteamVirtualGuid(SDL_GameController *gc) {
+    quint16 vendor = 0, product = 0;
+    return controllers::guidVendorProduct(padGuid(SDL_GameControllerGetJoystick(gc)), &vendor, &product)
+           && vendor == kValveVendor && product == kSteamVirtualPad;
+}
+bool isSteamVirtualPad(SDL_GameController *gc) {
+    if (hasSteamVirtualGuid(gc))
+        return true;
+    const char *name = SDL_GameControllerName(gc);
+    return name && qstrcmp(name, "Steam Virtual Gamepad") == 0;
+}
+
+// The real pad a virtual one stands in for, by vendor and product, as Steam
+// tells SDL; false where it doesn't say (a Steam or an SDL older than that,
+// or a system whose virtual pad SDL knows only by name).
+bool standsInFor(SDL_GameController *gc, quint16 *vendor, quint16 *product) {
+    if (!hasSteamVirtualGuid(gc))
+        return false;
+    SDL_Joystick *joystick = SDL_GameControllerGetJoystick(gc);
+    *vendor = SDL_JoystickGetVendor(joystick);
+    *product = SDL_JoystickGetProduct(joystick);
+    return !(*vendor == kValveVendor && *product == kSteamVirtualPad) && (*vendor || *product);
+}
+
+// A pad's key (controllers::padKey()): of its GUID, or for Steam's virtual
+// pad, of the real pad it stands in for, so that a pad is the same pad with
+// Steam (Gaming Mode) and without (Desktop Mode): one key, one profile and
+// one player's choice either way, rather than one key for every pad Steam
+// stands in for.
+QString padKeyOf(SDL_GameController *gc) {
+    quint16 vendor = 0, product = 0;
+    if (isSteamVirtualPad(gc) && standsInFor(gc, &vendor, &product))
+        return controllers::padKey(QString::asprintf("00000000%02x%02x0000%02x%02x000000000000", vendor & 0xff,
+                                                     vendor >> 8, product & 0xff, product >> 8));
+    return controllers::padKey(padGuid(SDL_GameControllerGetJoystick(gc)));
+}
+
+// A pad's name: the device's own, not its mapping's, as SDL gives a pad
+// without a vendor and a product the mapping of one like it, name and all, so
+// the JAMMA board's P2 would be called P1. Steam's virtual pad that doesn't
+// say which pad it stands in for by its mapping's ("Steam Virtual Gamepad"):
+// its device's is the model name of another maker's pad with a number.
+QString padName(SDL_GameController *gc) {
+    quint16 vendor = 0, product = 0;
+    const char *name = isSteamVirtualPad(gc) && !standsInFor(gc, &vendor, &product)
+                           ? SDL_GameControllerName(gc)
+                           : SDL_JoystickName(SDL_GameControllerGetJoystick(gc));
+    if (!name || !*name)
+        name = SDL_GameControllerName(gc);
+    return name && *name ? QString::fromUtf8(name) : QStringLiteral("Gamepad");
+}
+
 // Qt reports both shift keys as Qt::Key_Shift; telling them apart takes the
 // platform code. Linux keymaps (eglfs/evdev, X11, Wayland) report evdev's
 // KEY_RIGHTSHIFT, with or without the X11-style +8 offset; macOS reports
@@ -436,7 +496,7 @@ void InputManager::openController(int deviceIndex) {
         return;
     }
     SDL_Joystick *joystick = SDL_GameControllerGetJoystick(gc);
-    const QString name = QString::fromUtf8(SDL_JoystickName(joystick));
+    const QString name = padName(gc);
     if (controllers::looksLikeUsbAudioHid(name)) {
         qInfo("[input] ignoring USB sound card HID as a controller: %s", qPrintable(name));
         SDL_GameControllerClose(gc);
@@ -448,7 +508,7 @@ void InputManager::openController(int deviceIndex) {
     // Its key, by what of its GUID stays the same from one connection to the
     // next, or the same pad's over another connection (sharedPadKey()).
     const QString guid = padGuid(joystick);
-    const QString own = controllers::padKey(guid);
+    const QString own = padKeyOf(gc);
     m_padKeys.insert(id, controllers::sharedPadKey(own, name, m_profiles));
     rebuildPad(id);
     logPadAdded(id, guid, own);
@@ -765,15 +825,8 @@ void InputManager::rebuildPad(SDL_JoystickID id) {
     if (!gc)
         return;
     SDL_Joystick *joystick = SDL_GameControllerGetJoystick(gc);
-    // The device's own name, not its mapping's: SDL gives a pad without a
-    // vendor and product the mapping of one like it, name and all, so the
-    // JAMMA board's P2 would be called P1.
-    const char *name = SDL_JoystickName(joystick);
-    if (!name || !*name)
-        name = SDL_GameControllerName(gc);
     const int type = SDL_GameControllerGetType(gc);
-    Pad pad = padFor(m_padKeys.value(id, controllers::padKey(padGuid(joystick))),
-                     name && *name ? QString::fromUtf8(name) : QStringLiteral("Gamepad"), type);
+    Pad pad = padFor(m_padKeys.value(id, padKeyOf(gc)), padName(gc), type);
     m_seenAs.insert(pad.key, { pad.name, pad.arcade ? QStringLiteral("arcade") : QStringLiteral("gamepad"), type });
     const controllers::PadShape shape = padShape(gc);
     m_seenShapes.insert(pad.key, shape);
@@ -1686,6 +1739,22 @@ void InputManager::updatePlayers() {
 #endif
     }
     controllers::setPlayerEnvironment(variables);
+    // The pads left out (the real pads Steam's virtual ones stand in for),
+    // left out of a game's SDL too: else the first free player gets one, and
+    // plays each of a player's presses half a second late.
+    QStringList ignored;
+    for (const SDL_JoystickID id : std::as_const(m_suppressedDevices)) {
+        SDL_GameController *gc = m_controllers.value(id, nullptr);
+        if (!gc)
+            continue;
+        SDL_Joystick *joystick = SDL_GameControllerGetJoystick(gc);
+        const QString pad = QString::asprintf("0x%04x/0x%04x", SDL_JoystickGetVendor(joystick),
+                                              SDL_JoystickGetProduct(joystick));
+        if (!ignored.contains(pad))
+            ignored << pad;
+    }
+    ignored.sort();
+    controllers::setIgnoredPads(ignored);
     // Every pad's mapping as this SDL has it, for the emulators' SDL.
     QStringList mappings;
     for (SDL_GameController *gc : std::as_const(m_controllers)) {
@@ -2897,30 +2966,42 @@ void InputManager::noteActiveController(SDL_JoystickID which) {
     updateHints();
 }
 
-// When Steam Input is active it presents a managed "Steam Virtual Gamepad"
-// alongside the raw controllers it mirrors — on the Steam Deck that's the
-// built-in "Steam Deck" pad; on a desktop running Steam it's whatever pad is
-// attached. The raw device echoes each press with ~0.5s of lag, so one physical
-// press registers twice. The virtual pad is the low-latency one to use (it's
-// also the device Gaming Mode drives), so whenever it is present, suppress every
-// other controller. With no virtual pad (Steam not running), nothing is
-// suppressed and raw controllers work normally. Recomputed on connect/disconnect.
-// A pad suppressed lets go of what it held, as its releases are no longer heard.
+// When Steam Input is active it presents a virtual pad (Steam's) for each real
+// pad it takes over: on the Steam Deck, the built-in pad; on a desktop running
+// Steam, the pads attached. The real pad echoes each press with ~0.5s of lag,
+// so one physical press registers twice. The virtual pad is the low-latency one
+// to use (it's also the device Gaming Mode drives), so the real pads it stands
+// in for are left out: by vendor and product where Steam says which pad each
+// virtual one is (standsInFor()), every other pad where one doesn't. A pad
+// Steam doesn't take over (none stands in for it) stays. With no virtual pad
+// (Steam not running), nothing is left out. Recomputed on connect/disconnect.
+// A pad left out lets go of what it held, as its releases are no longer heard.
 void InputManager::recomputeSuppressedDevices() {
     const QSet<SDL_JoystickID> before = m_suppressedDevices;
     m_suppressedDevices.clear();
-    auto isVirtual = [](SDL_GameController *gc) {
-        const char *n = SDL_GameControllerName(gc);
-        return n && qstrcmp(n, "Steam Virtual Gamepad") == 0;
-    };
     bool hasVirtual = false;
-    for (SDL_GameController *gc : std::as_const(m_controllers))
-        if (isVirtual(gc)) { hasVirtual = true; break; }
+    bool unknown = false;
+    QSet<quint32> standIns;
+    for (SDL_GameController *gc : std::as_const(m_controllers)) {
+        if (!isSteamVirtualPad(gc))
+            continue;
+        hasVirtual = true;
+        quint16 vendor = 0, product = 0;
+        if (standsInFor(gc, &vendor, &product))
+            standIns.insert(quint32(vendor) << 16 | product);
+        else
+            unknown = true;
+    }
     if (!hasVirtual)
         return;
-    for (auto it = m_controllers.cbegin(); it != m_controllers.cend(); ++it)
-        if (!isVirtual(it.value()))
+    for (auto it = m_controllers.cbegin(); it != m_controllers.cend(); ++it) {
+        if (isSteamVirtualPad(it.value()))
+            continue;
+        SDL_Joystick *joystick = SDL_GameControllerGetJoystick(it.value());
+        const quint32 model = quint32(SDL_JoystickGetVendor(joystick)) << 16 | SDL_JoystickGetProduct(joystick);
+        if (unknown || standIns.contains(model))
             m_suppressedDevices.insert(it.key());
+    }
     for (const SDL_JoystickID id : std::as_const(m_suppressedDevices)) {
         if (!before.contains(id))
             letGoOfPad(id);

@@ -3484,6 +3484,40 @@ private slots:
         QCOMPARE(tap(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN, keys), QString("DOWN"));
     }
 
+    // A pad Steam's virtual pad stands for is left out of a game's SDL too
+    // (SDL_GAMECONTROLLER_IGNORE_DEVICES, after what Steam names there
+    // itself), so that no free player gets it; back once Steam's pad goes.
+    void suppressedPadLeftOutOfGames() {
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        VirtualPad pad, steam;
+        QVERIFY(pad.attach("OSD/OS Test Pad", 0x1209, 0x0001));
+        QTRY_VERIFY(entry(im, "OSD/OS Test Pad").value("present").toBool());
+        QCOMPARE(controllers::ignoredPads(), QStringList());
+        QProcessEnvironment none;
+        controllers::applyPlayersTo(none);
+        QVERIFY(!none.contains("SDL_GAMECONTROLLER_IGNORE_DEVICES"));
+
+        QVERIFY(steam.attach("Steam Virtual Gamepad", 0x1209, 0x00ff));
+        QTRY_VERIFY(entry(im, "Steam Virtual Gamepad").value("present").toBool());
+        QCOMPARE(controllers::ignoredPads(), QStringList({ "0x1209/0x0001" }));
+        QProcessEnvironment env;
+        env.insert("SDL_GAMECONTROLLER_IGNORE_DEVICES", "0x1209/0x0002, 0x1209/0x0001");
+        controllers::applyPlayersTo(env);
+        QCOMPARE(env.value("SDL_GAMECONTROLLER_IGNORE_DEVICES"), QString("0x1209/0x0002,0x1209/0x0001"));
+        QProcessEnvironment own;
+        controllers::applyPlayersTo(own);
+        QCOMPARE(own.value("SDL_GAMECONTROLLER_IGNORE_DEVICES"), QString("0x1209/0x0001"));
+        // Steam's pad is player 1, the pad it stands for nobody's.
+        QCOMPARE(controllers::playerNames().value(0), QString("Steam Virtual Gamepad"));
+        QVERIFY(!controllers::playerNames().contains("OSD/OS Test Pad"));
+
+        steam.detach();
+        QTRY_VERIFY(entry(im, "OSD/OS Test Pad").value("present").toBool());
+        QCOMPARE(controllers::ignoredPads(), QStringList());
+        pad.detach();
+    }
+
     // A pad Steam's virtual pad stands for is away on its page too, as it is
     // in the list and for the players: its rows name every input of its map,
     // not only those it has, none is kept as its only Select / OK, Back, Up
