@@ -556,6 +556,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME cps2recomp_build COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/cps2recomp_build_test.sh
                                             ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-cps2recomp.sh)
 
+    # The other recomp engines' game programs with no game code for the BSD
+    # packages (scripts/build-recomp-bsd.sh, Neogecomp's), the same way: the
+    # tag, FAAC's and libarchive's archives held to what they are pinned to,
+    # a patch of the test's own put in first, each game built with no
+    # translated code, the licences and SOURCE.txt, and translated code and
+    # a patch that does not apply refused.
+    add_test(NAME recomp_bsd_build COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/recomp_bsd_build_test.sh
+                                            ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-recomp-bsd.sh)
+
     # The image's stop helper, osdos-stop (scripts/install.sh), on a stand-in
     # boot partition: the display presets it writes, and At Next Start's and
     # the Wi-Fi country's requests, good and bad.

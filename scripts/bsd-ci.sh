@@ -9,10 +9,11 @@
 # it there), CPS-2 Recomp's game programs, with no game code, built into
 # cps2recomp/ from cps2recomp-src.tar.gz, faac-src.tar.gz and
 # libarchive-src.tar.gz (scripts/build-cps2recomp.sh, unless a run before
-# kept them there), the
-# system's package made (scripts/bsd-package.sh), then installed as a user
-# installs it, the cores loaded, CPS-2 Recomp's programs and the app started
-# from it, and removed again.
+# kept them there), the other recomp engines' programs put in from
+# recomp-<id>.tar.gz (scripts/build-recomp-bsd.sh, built by the workflow's
+# job for each), the system's package made (scripts/bsd-package.sh), then
+# installed as a user installs it, the cores loaded, every recomp engine's
+# programs and the app started from it, and removed again.
 #
 #   scripts/bsd-ci.sh <version>
 #
@@ -68,6 +69,15 @@ if [ ! -f cps2recomp/share/osdos/cps2recomp/SOURCE.txt ]; then
     bash scripts/build-cps2recomp.sh build cps2recomp/lib/osdos/cps2recomp cps2recomp/share/osdos/cps2recomp
 fi
 tar -C cps2recomp -cf - . | tar -C stage/usr/local -xf -
+# The other recomp engines' programs, built by the workflow's job for each
+# (scripts/build-recomp-bsd.sh) and handed over as recomp-<id>.tar.gz.
+for id in $(bash scripts/build-recomp-bsd.sh list); do
+    if [ ! -f "recomp-$id.tar.gz" ]; then
+        echo "recomp-$id.tar.gz is not here: the workflow's recomp job for $id brings it" >&2
+        exit 1
+    fi
+    tar -C stage/usr/local -xzf "recomp-$id.tar.gz"
+done
 bash scripts/bsd-package.sh stage "$version" .
 
 case "$system" in
@@ -105,20 +115,27 @@ echo "$tad"
 tad_commit=$(sed -n 's/^TADRECOMP_COMMIT=//p' scripts/engines.env)
 grep -qx 'name=TAD reComp' <<< "$tad"
 grep -qx "version=[0-9.]* (${tad_commit:0:7})" <<< "$tad"
-# CPS-2 Recomp's programs from the package, with the libraries its
+# Every recomp engine's programs from the package, with the libraries its
 # dependencies brought: each started with no display, as upstream's CI starts
 # them, listing its features (read to the end: grep -q would stop reading at
 # the line it looks for, and the program's next write fail with pipefail).
-ldd /usr/local/lib/osdos/cps2recomp/sfa2
-count=0
-for program in /usr/local/lib/osdos/cps2recomp/*; do
-    if ! "$program" --list-features | grep free_play > /dev/null; then
-        echo "$program does not start from the package" >&2
+for id in cps2recomp $(bash scripts/build-recomp-bsd.sh list); do
+    programs=(/usr/local/lib/osdos/"$id"/*)
+    if [ ! -f "${programs[0]}" ]; then
+        echo "the package brings no $id programs" >&2
         exit 1
     fi
-    count=$((count + 1))
+    ldd "${programs[0]}"
+    count=0
+    for program in "${programs[@]}"; do
+        if ! "$program" --list-features | grep free_play > /dev/null; then
+            echo "$program does not start from the package" >&2
+            exit 1
+        fi
+        count=$((count + 1))
+    done
+    echo "$id: $count programs start from the package"
 done
-echo "CPS-2 Recomp: $count programs start from the package"
 bash tests/app_smoke_test.sh /usr/local/bin/osdos /usr/local/share/osdos /usr/local/lib/qt6/qml
 
 case "$system" in

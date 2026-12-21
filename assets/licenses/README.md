@@ -91,7 +91,9 @@ Spelunkomp (https://github.com/tmcleroy/spelunkomp) and Neogecomp
 (https://github.com/tmcleroy/neogecomp), all GPL-3.0-only, OSD/OS's own
 `LICENSE`: Settings → Arcade → SF3comp, → Spelunkomp and → Neogecomp download
 their projects' releases when the user asks, with their licences and notices
-beside the programs, and none is shipped with OSD/OS on any system.
+beside the programs. SF3comp and Spelunkomp are shipped with OSD/OS on no
+system; Neogecomp's programs come with the FreeBSD and OpenBSD packages, as
+CPS-2 Recomp's do (below).
 
 The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
 (GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from
@@ -108,3 +110,17 @@ https://github.com/knik0/faac's 2.2 release; minih264's and minimp4's CC0;
 stb_vorbis' and dr_libs' public domain or MIT; MAME's CPS-2 cipher and ymfm
 under the BSD-3-Clause licence, in the notices), the patch, and `SOURCE.txt`,
 which names the tag, the commit and the patch.
+
+The same packages carry Neogecomp's game programs (GPL v3, OSD/OS's own
+`LICENSE`), built the same way by `scripts/build-recomp-bsd.sh` from
+https://github.com/tmcleroy/neogecomp at the tag and commit
+`scripts/engines.env` names, with none of a game's code in them and without
+its launcher, and modified by `scripts/neogecomp-bsd.patch`, whose header
+lists the changes. Beside them, in `share/osdos/neogecomp/`, are its licence
+(`LICENSE.txt`), its `THIRD_PARTY_NOTICES.md`, the licences of the code built
+into them (`licenses/`: FAAC's LGPL v2.1; libarchive's BSD-2-Clause licence,
+from https://github.com/libarchive/libarchive's release; Neo Geo Launcher's
+MIT licence, for its tables of the sets' files; minih264's and minimp4's
+CC0; stb_vorbis' and dr_libs' public domain or MIT; MAME's Neo Geo driver
+and ymfm under the BSD-3-Clause licence, in the notices), the patch, and
+`SOURCE.txt`.

@@ -5,8 +5,9 @@
 # build, with FinalBurn Neo's core beside it, scripts/build-fbneo.sh, and
 # OSD/OS's own for CV1000 games on the local network,
 # scripts/build-fbneo-lan.sh, TAD reComp's core, scripts/build-tadrecomp.sh,
-# and CPS-2 Recomp's game programs, with no game code, in
-# lib/osdos/cps2recomp/, scripts/build-cps2recomp.sh).
+# and the recomp engines' game programs, with no game code, a folder each in
+# lib/osdos/: CPS-2 Recomp's, scripts/build-cps2recomp.sh, and Neogecomp's,
+# scripts/build-recomp-bsd.sh).
 #
 #   scripts/bsd-package.sh <root> <version> <folder>
 #
@@ -18,13 +19,14 @@
 # the package's own name, since pkg_add takes a package's name from its
 # file's and refuses one whose name inside differs, and an OpenBSD package's
 # version is the part of its name that starts with a digit. The packages it
-# depends on are the ones the program's own libraries come from, and CPS-2
-# Recomp's programs' where the package brings them (SDL 3 among them), at the
-# versions the system has where it is built (Qt keeps a program built with
-# one version working with the ones after), and those it uses without linking
-# them: mpv, which plays every video and whose libmpv Transparent Background
-# opens, Qt's SVG module, whose plugin draws the icons, and, with CPS-2
-# Recomp's programs, curl, which they ask its online service with. RetroArch
+# depends on are the ones the program's own libraries come from, and the
+# recomp engines' programs' where the package brings them (SDL 3 among them),
+# at the versions the system has where it is built (Qt keeps a program built
+# with one version working with the ones after), and those it uses without
+# linking them: mpv, which plays every video and whose libmpv Transparent
+# Background opens, Qt's SVG module, whose plugin draws the icons, and, with
+# the recomp engines' programs, curl, which they ask their online services
+# with. RetroArch
 # and MAME stay optional, as on every system: the app says how to install them
 # where they're needed.
 set -euo pipefail
@@ -37,32 +39,58 @@ prefix=/usr/local
 program=$root$prefix/bin/osdos
 [ -x "$program" ] || { echo "no program at $program" >&2; exit 1; }
 machine=$(uname -m)
-# CPS-2 Recomp's game programs, where the package brings them: their
-# sentence in the description, and the licences built into them besides
-# their own GPL v3 (FAAC's LGPL 2.1, and the BSD licence of MAME's cipher and
-# of ymfm).
-recomp=$root$prefix/lib/osdos/cps2recomp
-recomp_desc=""
+# The licences built into what the package brings besides the GPL v3 of all
+# of it, each named once.
 extra_licenses=""
-if [ -d "$recomp" ]; then
+license() {
+    local name
+    for name in "$@"; do
+        case $extra_licenses in
+            *\"$name\"*) ;;
+            *) extra_licenses+=", \"$name\"" ;;
+        esac
+    done
+}
+# The recomp engines' game programs the package brings, a folder each in
+# lib/osdos (scripts/build-cps2recomp.sh, scripts/build-recomp-bsd.sh): their
+# sentence in the description, and the licences built into them besides
+# their own GPL v3. CPS-2 Recomp's: FAAC's LGPL 2.1 and the BSD licence of
+# MAME's cipher and of ymfm. Neogecomp's: FAAC's, libarchive's BSD licence,
+# MAME's and ymfm's, and the MIT licence of its tables of the sets' files.
+recomps=()
+names=()
+for dir in "$root$prefix"/lib/osdos/*/; do
+    [ -d "$dir" ] || continue
+    dir=${dir%/}
+    case ${dir##*/} in
+        cps2recomp) names+=("CPS-2 Recomp's"); license LGPL21 BSD3CLAUSE ;;
+        neogecomp) names+=("Neogecomp's"); license LGPL21 BSD2CLAUSE BSD3CLAUSE MIT ;;
+        *) echo "lib/osdos/${dir##*/}: no recomp engine bsd-package.sh knows" >&2; exit 1 ;;
+    esac
+    recomps+=("$dir")
+done
+recomp_desc=""
+if [ ${#recomps[@]} -gt 0 ]; then
+    # "A's", "A's and B's", "A's, B's and C's".
+    listed=${names[0]}
+    for ((i = 1; i < ${#names[@]}; i++)); do
+        if [ "$i" -eq $((${#names[@]} - 1)) ]; then listed+=" and ${names[i]}"; else listed+=", ${names[i]}"; fi
+    done
     recomp_desc="
-It also brings CPS-2 Recomp's game programs, built from its source with no
-game's code in them: they play a player's own sets in its interpreters."
-    extra_licenses=', "LGPL21", "BSD3CLAUSE"'
+It also brings $listed game programs,
+built from their source with no game's code in them: they play a player's
+own sets in their interpreters."
 fi
 # TAD reComp's libretro core, where the package brings it: its sentence in
 # the description, and the licence of ymfm, which is built into it besides
-# its own GPL v3 (BSD3CLAUSE, unless CPS-2 Recomp's programs name it).
+# its own GPL v3.
 tadrecomp=$root$prefix/lib/osdos/tadrecomp_libretro.so
 tadrecomp_desc=""
 if [ -f "$tadrecomp" ]; then
     tadrecomp_desc="
 It also brings TAD reComp's libretro core, built from its source, which plays
 TAD Corporation's boards from a player's own dumps."
-    case $extra_licenses in
-        *BSD3CLAUSE*) ;;
-        *) extra_licenses+=', "BSD3CLAUSE"' ;;
-    esac
+    license BSD3CLAUSE
 fi
 
 # 0.0.24 for v0.0.24, 0.0.24rc1 for v0.0.24-rc1 (both systems read the rc as
@@ -83,14 +111,19 @@ CV1000 games on the local network; RetroArch and MAME are the system's own
 packages.$tadrecomp_desc$recomp_desc
 https://osdos.tv"
 
-# The libraries the program and CPS-2 Recomp's programs link, by their
+# The libraries the program and the recomp engines' programs link, by their
 # files (ldd's lines differ between the two systems: the path is the field
 # that is one).
 linked_libraries() {
-    for file in "$program" "$recomp"/*; do
-        [ -f "$file" ] || continue
-        ldd "$file"
-    done | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\/.*\.so/) print $i }' | sort -u
+    local dir file
+    {
+        ldd "$program"
+        for dir in ${recomps[@]+"${recomps[@]}"}; do
+            for file in "$dir"/*; do
+                if [ -f "$file" ]; then ldd "$file"; fi
+            done
+        done
+    } | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\/.*\.so/) print $i }' | sort -u
 }
 
 # A JSON string's contents: backslashes and quotes escaped, lines joined
@@ -109,7 +142,7 @@ FreeBSD)
             [ -n "$name" ] && pkg query '%n %o %v' "$name"
         done
         pkg query '%n %o %v' mpv qt6-svg
-        if [ -d "$recomp" ]; then pkg query '%n %o %v' curl; fi
+        if [ ${#recomps[@]} -gt 0 ]; then pkg query '%n %o %v' curl; fi
     )
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
@@ -145,7 +178,7 @@ OpenBSD)
             pkg_info -qE "$library" 2>/dev/null | head -n 1 | sed -e 's/^.*: //' -e 's/ .*//' || true
         done
         pkg_info -q | grep -E '^(mpv|qt6-qtsvg)-[0-9]'
-        if [ -d "$recomp" ]; then pkg_info -q | grep -E '^curl-[0-9]'; fi
+        if [ ${#recomps[@]} -gt 0 ]; then pkg_info -q | grep -E '^curl-[0-9]'; fi
     )
     depends=()
     while read -r name; do
