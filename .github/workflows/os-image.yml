@@ -330,8 +330,9 @@ jobs:
   # The PC image (os/pc): Debian 13 plus the same stage, made with mkosi from
   # x86_64's tarball, then started in QEMU as a PC with UEFI, with Secure Boot
   # on and off (tests/pc_image_boot_test.py): the app's first frame on the
-  # screen, and the disk laid out on the first boot. Not for a release's tag
-  # yet: releases don't carry the PC image.
+  # screen, the disk laid out on the first boot, and an OSD/OS Setup file on
+  # its bootfs applied. Not for a release's tag yet: releases don't carry the
+  # PC image.
   pc-image:
     name: PC image (x86_64)
     needs: app

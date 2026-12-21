@@ -72,7 +72,7 @@ A manual install gets Wi-Fi without power saving and the game's marking as well:
 
 [OSD/OS Setup](https://osdos.tv/setup/) is a page, published from `site/setup/` on the repository's GitHub Pages at `osdos.tv` (the website's root, `site/`, is OSD/OS's landing page), where what a card starts with is chosen before it goes into the Pi: first what it goes into, a TV or an arcade cabinet, then the display output, the device's name, Wi-Fi and its country, `pi`'s password, SSH and its keys, the firewall, the time zone, the keyboard, every setting of OSD/OS itself, with the chosen theme's main menu and Arcade screen shown as the app draws them, and the Arcade's RetroAchievements account. It runs in the browser, and nothing typed on it leaves the browser. It gives `osdos-setup.json`, or a zip with it and the chosen display output's `osdos-display.txt`:
 
-1. Flash the image, then take the card out and put it back in: the computer shows the boot partition as **bootfs**.
+1. Flash the image, then take the card out and put it back in: the computer shows the boot partition as **bootfs**. The PC image's USB stick has a **bootfs** too ([The PC image](#the-pc-image)), where the file goes the same way.
 2. Copy `osdos-setup.json` there. With a display output chosen, also copy `osdos-display.txt` over the one there, so that a CRT has its picture from the first start.
 3. Start the Pi. `/usr/local/sbin/osdos-setup` applies the file in two stages:
    - `osdos-setup-app.service`, before the app starts, takes the file off the boot partition at once (root's alone from then on, in `/var/lib/osdos-setup`; on the partition it is overwritten with zeros before it is deleted, so that its passwords don't stay in the free space, as far as the SD card's controller lets them go) and sets what the app reads as it starts: its settings and the RetroAchievements account.
@@ -266,14 +266,19 @@ The same stage on a PC: **Debian 13 "trixie"** for x86_64, as a disk image for a
 
 - **Booting.** UEFI only, with Secure Boot on or off: Debian's shim, which Microsoft signs, then Debian's signed GRUB and kernel, with no menu. The kernel's command line is quiet, as on the Pi, with `usbhid.jspoll=1`.
 - **Graphics.** Intel and AMD, through Mesa, with their firmware and VA-API video decoding (`intel-media-va-driver`, `mesa-va-drivers`). NVIDIA's cards aren't supported yet.
-- **The stick.** A 512 MiB EFI system partition, mounted at `/boot/firmware`, where OSD/OS Setup's `osdos-setup.json` goes as on a Pi's card, and the system. On the first boot `osdos-disk-layout.service` (`/usr/lib/osdos/disk-layout`, through `systemd-repart`) grows the system to 16 GiB and makes the rest of the stick the exFAT **OSD-OS** partition for films and games, as on a Pi's card. With less than 2 GiB left over, the system takes the whole stick.
+- **The stick.** Three partitions, then a fourth from the first boot:
+  - a 512 MiB EFI system partition, with shim, GRUB, the kernel and its initrds, mounted at `/boot/efi` as Debian has it. Windows and macOS don't show it.
+  - **bootfs**, 64 MiB of FAT of Windows' basic data type, which Windows and macOS show as a drive, as they do a Pi's boot partition. It is mounted at `/boot/firmware`, where the Pi has its boot partition: OSD/OS Setup's `osdos-setup.json` goes there, and `osdos-setup.log` comes back there, as on a Pi's card ([OSD/OS Setup](#osdos-setup)). A `README.txt` on it says so.
+  - the system, ext4, which Windows and macOS don't open.
+  - On the first boot `osdos-disk-layout.service` (`/usr/lib/osdos/disk-layout`, through `systemd-repart`) grows the system to 16 GiB and makes the rest of the stick the exFAT **OSD-OS** partition for films and games, as on a Pi's card. It leaves the partitions before the system as they are, by their type rather than their numbers, so bootfs, of the film partition's type too, is never taken for it. With less than 2 GiB left over, the system takes the whole stick.
+- **OSD/OS Setup, not Raspberry Pi Imager's OS customisation.** Imager's customisation (the name, Wi-Fi, the user, SSH) is written for Raspberry Pi OS, into its `cmdline.txt` and cloud-init's files, which the PC image has neither of: it does nothing there. Give the stick an `osdos-setup.json` from [OSD/OS Setup](#osdos-setup) on its bootfs instead; the page's settings are the same, `osdos`'s password in place of `pi`'s, and the display output, which is the PC's own, aside.
 - **The user** is `osdos` (`FIRST_USER_NAME`), with no password unless the image was built with one, as `pi` on the Pi's image.
 - **What only a Pi has is left out:** `03-boot` (the firmware's `config.txt` and `cmdline.txt`, Display Output's presets), the JAMMA board's service and `rpi-swap`. Swap is in compressed memory alone, as on the Pi: `systemd-zram-generator`, half the RAM up to 4 GiB.
 - **Netflix and Prime Video don't play yet:** Debian's Chromium has no Widevine. YouTube, its sign-in and the other modules work.
 - **Settings without `raspi-config`.** Settings → System → Keyboard writes `/etc/default/keyboard`. Settings → Network → Wi-Fi's country is an option of the Wi-Fi driver (`/etc/modprobe.d/osdos-wifi-country.conf`), set at once with `iw`, and Wi-Fi is unblocked and switched on for NetworkManager with it, as `raspi-config` does on a Pi; `osdos-wifi-country.service` sets it again at each boot, before NetworkManager.
 - **What starts.** mkosi applies systemd's presets to the image once it is built, and Debian's would turn every unit on, `systemd-networkd` beside NetworkManager among them. `/etc/systemd/system-preset/00-osdos.preset` lists the units the build enabled and turns every other off, so the apt timers, SSH (unless it is on) and the rest stay off, as on the Pi's image.
 
-**On GitHub:** the **OS image** workflow's **PC image (x86_64)** job builds it after the app's x86_64 tarball, then starts it in QEMU as a PC with UEFI, with Secure Boot on and off (`tests/pc_image_boot_test.py`): the app's first frame on a 640×480 screen, the power button shutting it down, and the stick laid out on the first boot. The image is the run's `osdos-pc-image` artifact (a week), the screens `pc-image-boot-test`. Releases don't carry it yet.
+**On GitHub:** the **OS image** workflow's **PC image (x86_64)** job builds it after the app's x86_64 tarball, then starts it in QEMU as a PC with UEFI, with Secure Boot on and off (`tests/pc_image_boot_test.py`): the app's first frame on a 640×480 screen, the power button shutting it down, the stick laid out on the first boot, and an OSD/OS Setup file on its bootfs applied. The image is the run's `osdos-pc-image` artifact (a week), the screens `pc-image-boot-test`. Releases don't carry it yet.
 
 **Locally:** on a Debian or Ubuntu x86_64 host, as root (or with `sudo`):
 
@@ -281,7 +286,7 @@ The same stage on a PC: **Debian 13 "trixie"** for x86_64, as a disk image for a
 FIRST_USER_PASS='…' os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz
 ```
 
-It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd and xz. The image lands in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
+It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd, sfdisk and xz. The image lands in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
 
 | Variable | Default | |
 |---|---|---|

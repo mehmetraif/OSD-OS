@@ -10,7 +10,8 @@
 # systemd-repart lays the partitions out on the disk the system runs from,
 # moving the partition table's backup copy to the end of a disk bigger than
 # the image, and tells the kernel while the system is mounted; resize2fs then
-# grows the mounted filesystem into its partition.
+# grows the mounted filesystem into its partition. The partitions before the
+# system's (the ESP, bootfs) are left as they are, whatever they are.
 #
 # Nothing here may stop the boot: what fails is logged, the disk is left as
 # far as it got, and the next boot doesn't try again.
@@ -47,17 +48,46 @@ ROOT_BYTES=$(( ROOT_GIB * 1024 * 1024 * 1024 ))
 # partition table's backup copy and alignment at the end.
 ROOM=$(( DISK_BYTES - ROOT_START - 4 * 1024 * 1024 ))
 
+FILMS=0
+if [ "${ROOT_GIB}" -gt 0 ] && [ $(( (ROOM - ROOT_BYTES) / 1024 / 1024 )) -ge "${MEDIA_MIN_MIB}" ]; then
+	FILMS=1
+fi
+
+# Each partition the disk has, in its order on the disk, as a definition of
+# its own type: systemd-repart matches the partitions of a type to its
+# definitions of that type in order, so each is taken for itself. The
+# system's grows; the others (the ESP, bootfs) stay as they are, and bootfs,
+# whose type the film partition has too, is never taken for that one, which
+# is made after them all. Their numbers and their number don't matter.
 rm -rf "${DEFS}"
 install -d "${DEFS}"
-printf '[Partition]\nType=esp\n' > "${DEFS}/00-esp.conf"
-if [ "${ROOT_GIB}" -gt 0 ] && [ $(( (ROOM - ROOT_BYTES) / 1024 / 1024 )) -ge "${MEDIA_MIN_MIB}" ]; then
-	# The system takes ROOT_GIB before the films take anything: space goes
-	# by weight, up to a partition's most.
-	printf '[Partition]\nType=root\nSizeMaxBytes=%s\nWeight=1000000\n' "${ROOT_BYTES}" > "${DEFS}/10-root.conf"
-	printf '[Partition]\nType=%s\nLabel=OSD-OS\nWeight=1\n' "${MEDIA_TYPE}" > "${DEFS}/20-media.conf"
+n=0
+for part in $(for start in "/sys/block/${DISK_NAME}/${DISK_NAME}"*/start; do
+		[ -r "${start}" ] && echo "$(cat "${start}") ${start%/start}"
+	done | sort -n | awk '{ print $2 }'); do
+	name=${part##*/}
+	type=$(lsblk -dno PARTTYPE "/dev/${name}" 2> /dev/null)
+	[ -n "${type}" ] || type=$(blkid -p -s PART_ENTRY_TYPE -o value "/dev/${name}" 2> /dev/null)
+	if [ -z "${type}" ]; then
+		echo "The type of ${name} on ${DISK} isn't known: the disk stays as the image made it" >&2
+		finish
+	fi
+	n=$((n + 1))
+	conf=$(printf '%s/%02d-%s.conf' "${DEFS}" "${n}" "${name}")
+	if [ "${name}" != "${ROOT_NAME}" ]; then
+		printf '[Partition]\nType=%s\n' "${type}" > "${conf}"
+	elif [ "${FILMS}" = 1 ]; then
+		# The system takes ROOT_GIB before the films take anything: space
+		# goes by weight, up to a partition's most.
+		printf '[Partition]\nType=%s\nSizeMaxBytes=%s\nWeight=1000000\n' "${type}" "${ROOT_BYTES}" > "${conf}"
+	else
+		printf '[Partition]\nType=%s\n' "${type}" > "${conf}"
+	fi
+done
+if [ "${FILMS}" = 1 ]; then
+	printf '[Partition]\nType=%s\nLabel=OSD-OS\nWeight=1\n' "${MEDIA_TYPE}" > "${DEFS}/99-media.conf"
 	echo "The system gets ${ROOT_GIB} GiB of ${DISK} ($(( DISK_BYTES / 1024 / 1024 / 1024 )) GiB), the films the rest"
 else
-	printf '[Partition]\nType=root\n' > "${DEFS}/10-root.conf"
 	echo "The system gets all of ${DISK} ($(( DISK_BYTES / 1024 / 1024 / 1024 )) GiB): too small for a film partition"
 fi
 

@@ -82,12 +82,18 @@ done
 install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/sources.list.d/mkosi.sources" \
 	"${ETC}/apt/sources.list.d/debian.sources"
 
-# The EFI system partition at /boot/firmware, where the Pi has its boot
-# partition: OSD/OS Setup's file is read from there (osdos-setup). By the UUID
-# os/pc/build.sh gave it, so that another disk's ESP is never taken for it.
-install -d "${BUILDROOT}/boot/firmware"
-echo "PARTUUID=${OSDOS_ESP_UUID}  /boot/firmware  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=10s  0  2" \
-	>> "${ETC}/fstab"
+# bootfs at /boot/firmware, where the Pi has its boot partition: OSD/OS
+# Setup's file is read from there (osdos-setup), and its log written there.
+# What the image has in /boot/firmware goes on it (mkosi.repart/05-bootfs.conf):
+# a README for whoever opens the drive. The EFI system partition at /boot/efi,
+# as Debian has it. Each by the UUID os/pc/build.sh gave it, so that another
+# disk's partitions are never taken for them.
+install -d "${BUILDROOT}/boot/firmware" "${BUILDROOT}/boot/efi"
+install -m 644 "${PC}/bootfs-README.txt" "${BUILDROOT}/boot/firmware/README.txt"
+{
+	echo "PARTUUID=${OSDOS_BOOTFS_UUID}  /boot/firmware  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=10s  0  2"
+	echo "PARTUUID=${OSDOS_ESP_UUID}  /boot/efi  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=10s  0  2"
+} >> "${ETC}/fstab"
 
 # On the first boot, the system partition grows to OSDOS_ROOT_SIZE GiB and the
 # rest of the disk becomes the film partition (files/disk-layout), which

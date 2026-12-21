@@ -9,8 +9,8 @@
 #
 # The tarball is the release workflow's. Needs mkosi (25 or later) and what it
 # runs (systemd-repart, apt with Debian's archive keyring, mtools, dosfstools,
-# e2fsprogs, cpio, zstd), and xz; as root, or with sudo where unprivileged
-# user namespaces are off. The image lands in $WORK/deploy as
+# e2fsprogs, cpio, zstd), sfdisk and xz; as root, or with sudo where
+# unprivileged user namespaces are off. The image lands in $WORK/deploy as
 # OSD-OS-<version>-pc-x86_64.img.xz.
 #
 # Settings (environment), as os/build.sh's where they share a name:
@@ -75,10 +75,12 @@ cp -a "${HERE}/mkosi.conf" "${HERE}/mkosi.conf.d" "${HERE}/mkosi.sandbox" \
     "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/files" "${TREE}/"
 chmod +x "${TREE}/mkosi.postinst"
 
-# The ESP's partition UUID, new for each build, which the image's fstab
-# mounts it by (mkosi.postinst).
+# The ESP's and bootfs's partition UUIDs, new for each build, which the
+# image's fstab mounts them by (mkosi.postinst).
 ESP_UUID=$(cat /proc/sys/kernel/random/uuid)
+BOOTFS_UUID=$(cat /proc/sys/kernel/random/uuid)
 sed -i "s/@ESP_UUID@/${ESP_UUID}/" "${TREE}/mkosi.repart/00-esp.conf"
+sed -i "s/@BOOTFS_UUID@/${BOOTFS_UUID}/" "${TREE}/mkosi.repart/05-bootfs.conf"
 
 # The stage, as os/build.sh hands it to pi-gen.
 # shellcheck source=os/stage.sh
@@ -121,11 +123,31 @@ mkosi -C "${TREE}" --force \
     --environment=OSDOS_LOCK_FIRST_USER="${OSDOS_LOCK_FIRST_USER}" \
     --environment=OSDOS_ROOT_SIZE="${OSDOS_ROOT_SIZE}" \
     --environment=OSDOS_ESP_UUID="${ESP_UUID}" \
+    --environment=OSDOS_BOOTFS_UUID="${BOOTFS_UUID}" \
     build
 
 IMAGE="${DEPLOY}/OSD-OS-${VERSION}-pc-${ARCH}.img"
 rm -f "${IMAGE}" "${IMAGE}.xz"
 mv "${WORK}/out/osdos-pc.raw" "${IMAGE}"
+
+# bootfs's FAT label in lower case, as Raspberry Pi OS's is: systemd-repart
+# writes FAT labels in upper case. The partition is taken out, labelled with
+# dosfstools' fatlabel and put back.
+SECTOR=$(sfdisk -d "${IMAGE}" | sed -n 's/^sector-size: *//p')
+read -r START SECTORS < <(sfdisk -d "${IMAGE}" \
+    | sed -n "s/.*start= *\([0-9]*\), size= *\([0-9]*\),.*uuid=${BOOTFS_UUID^^}.*/\1 \2/p") || true
+if [ -z "${START:-}" ] || [ -z "${SECTOR}" ]; then
+    echo "error: bootfs (${BOOTFS_UUID}) isn't in ${IMAGE}" >&2
+    exit 1
+fi
+BOOTFS="${WORK}/bootfs.img"
+dd if="${IMAGE}" of="${BOOTFS}" bs=1M iflag=skip_bytes,count_bytes \
+    skip=$((START * SECTOR)) count=$((SECTORS * SECTOR)) status=none
+# It warns that some systems may not take a lower-case label; Windows and
+# macOS take Raspberry Pi OS's.
+fatlabel "${BOOTFS}" bootfs 2> /dev/null || { echo "error: bootfs couldn't be labelled" >&2; exit 1; }
+dd if="${BOOTFS}" of="${IMAGE}" bs=1M oflag=seek_bytes seek=$((START * SECTOR)) conv=notrunc status=none
+rm -f "${BOOTFS}"
 if [ "${OSDOS_PC_COMPRESS:-1}" = "1" ]; then
     xz -T0 -6 "${IMAGE}"
     IMAGE="${IMAGE}.xz"

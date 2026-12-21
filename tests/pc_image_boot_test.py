@@ -2,12 +2,16 @@
 """The OSD/OS PC image (os/pc) started in a virtual PC, as from a USB stick.
 
 QEMU with UEFI (OVMF), Secure Boot on with Microsoft's keys enrolled, as a PC
-comes, or off; the image on a USB stick bigger than the image itself. The test
-waits for the app's first frame on the screen, keeps a screenshot of what it
-shows (640x480, the virtual screen's own mode), shuts the PC down as its power
-button would, and then reads the stick: on the first boot the system's
-partition grew to OSDOS_ROOT_SIZE (16 GiB) and the rest became the film
-partition, exFAT, labelled OSD-OS.
+comes, or off; the image on a USB stick bigger than the image itself. Before
+it starts, the stick's bootfs (FAT, of Windows' basic data type, labelled
+bootfs, where Windows and macOS show it) is given an OSD/OS Setup file, as a
+computer would copy it there. The test waits for the app's first frame on the
+screen, keeps a screenshot of what it shows (640x480, the virtual screen's own
+mode), shuts the PC down as its power button would, and then reads the stick:
+on the first boot the system's partition grew to OSDOS_ROOT_SIZE (16 GiB) and
+the rest became the film partition, exFAT, labelled OSD-OS, after the ESP and
+bootfs, which stay as they were; the setup file was taken off bootfs and
+applied, and its log left there.
 
 The first frame is a screen mostly not black: the firmware's logo and the
 kernel's quiet boot leave it black but for a corner, while the app's boot
@@ -16,9 +20,9 @@ screen fills it with its background.
   pc_image_boot_test.py <image.img[.xz]> <out dir> [--secure-boot on|off]
                         [--root-gib 16] [--timeout 900] [--settle 45]
 
-Needs qemu-system-x86_64, OVMF (Ubuntu's and Debian's paths), xz, sfdisk and
-blkid. Uses KVM when /dev/kvm can be opened, else QEMU's own emulation, which
-is many times slower.
+Needs qemu-system-x86_64, OVMF (Ubuntu's and Debian's paths), xz, sfdisk,
+blkid and mtools. Uses KVM when /dev/kvm can be opened, else QEMU's own
+emulation, which is many times slower.
 """
 
 import argparse
@@ -37,7 +41,15 @@ OVMF = {
     "off": ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
 }
 STICK_GIB = 32
-FILM_PARTITION_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+ESP_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+# Microsoft basic data: bootfs and the film partition.
+BASIC_DATA_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+ROOT_TYPE = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"  # x86-64's
+# OSD/OS Setup's file, as the page makes one: settings the PC sets without
+# raspi-config, each said in the log it leaves on bootfs.
+SETUP = {"osdos_setup": 1, "device": {"name": "osdos-pc-test"},
+         "system": {"timezone": "Europe/Istanbul", "keyboard": "tr"}}
+SETUP_LOGGED = ("Device name: osdos-pc-test", "Time zone: Europe/Istanbul", "Keyboard: tr")
 
 
 class Qmp:
@@ -119,6 +131,31 @@ def write_png(path, width, height, pixels):
         f.write(chunk(b"IEND", b""))
 
 
+def partitions(disk):
+    """The stick's partitions as sfdisk has them, and its sector size."""
+    table = json.loads(subprocess.run(["sfdisk", "-J", disk], capture_output=True, text=True,
+                                      check=True).stdout)["partitiontable"]
+    return table["partitions"], table.get("sectorsize", 512)
+
+
+def probe(disk, part, sector):
+    """What blkid finds in a partition: TYPE, LABEL and the rest."""
+    out = subprocess.run(["blkid", "-p", "-o", "export", "--offset", str(part["start"] * sector),
+                          "--size", str(part["size"] * sector), disk], capture_output=True, text=True).stdout
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+def mtools(command, disk, part, sector, *args):
+    """An mtools command on a FAT partition of the stick ("::" its root)."""
+    env = dict(os.environ, MTOOLS_SKIP_CHECK="1")
+    return subprocess.run([command, "-i", f"{disk}@@{part['start'] * sector}", *args],
+                          capture_output=True, text=True, env=env)
+
+
+def bootfs_of(parts):
+    return next((p for p in parts if p["type"].upper() == BASIC_DATA_TYPE and p.get("name") == "bootfs"), None)
+
+
 def kvm():
     try:
         fd = os.open("/dev/kvm", os.O_RDWR)
@@ -154,6 +191,26 @@ def main():
     else:
         shutil.copyfile(args.image, disk)
     image_bytes = os.path.getsize(disk)
+
+    # The stick as written: the ESP, bootfs and the system, in that order.
+    parts, sector = partitions(disk)
+    types = [p["type"].upper() for p in parts]
+    check("as written: the ESP, bootfs and the system", types == [ESP_TYPE, BASIC_DATA_TYPE, ROOT_TYPE],
+          " ".join(p.get("name", "?") for p in parts))
+    written = {p["type"].upper() + p.get("name", ""): (p["start"], p["size"]) for p in parts}
+    bootfs = bootfs_of(parts)
+    if bootfs:
+        fields = probe(disk, bootfs, sector)
+        check("bootfs is FAT, labelled bootfs", fields.get("TYPE") == "vfat" and fields.get("LABEL") == "bootfs",
+              f"{fields.get('TYPE')} {fields.get('LABEL')}")
+        listing = mtools("mdir", disk, bootfs, sector, "-b", "::").stdout.split()
+        check("bootfs has its README", "::/README.txt" in listing, " ".join(listing))
+        # OSD/OS Setup's file, copied there as a computer would.
+        setup = os.path.join(out, "osdos-setup.json")
+        with open(setup, "w") as f:
+            json.dump(SETUP, f)
+        copied = mtools("mcopy", disk, bootfs, sector, setup, "::osdos-setup.json")
+        check("OSD/OS Setup's file copied to bootfs", copied.returncode == 0, copied.stderr.strip())
     os.truncate(disk, STICK_GIB * 1024 ** 3)
 
     code, vars_template = OVMF[args.secure_boot]
@@ -226,31 +283,41 @@ def main():
             vm.wait()
 
     # The disk as the first boot left it.
-    table = json.loads(subprocess.run(["sfdisk", "-J", disk], capture_output=True, text=True,
-                                      check=True).stdout)["partitiontable"]
-    parts = table["partitions"]
-    sector = table.get("sectorsize", 512)
+    parts, sector = partitions(disk)
     print(json.dumps(parts, indent=1))
-    check("three partitions: the ESP, the system and the films", len(parts) == 3, f"{len(parts)}")
-    if len(parts) >= 2:
-        root_gib = parts[1]["size"] * sector / 1024 ** 3
+    check("four partitions: the ESP, bootfs, the system and the films", len(parts) == 4, f"{len(parts)}")
+    kept = all(written.get(p["type"].upper() + p.get("name", "")) == (p["start"], p["size"])
+               for p in parts if p["type"].upper() != ROOT_TYPE and p.get("name") != "OSD-OS")
+    check("the ESP and bootfs as they were written", kept)
+    root = next((p for p in parts if p["type"].upper() == ROOT_TYPE), None)
+    if root:
+        root_gib = root["size"] * sector / 1024 ** 3
         check(f"the system's partition grew to {args.root_gib} GiB",
-              abs(root_gib - args.root_gib) < 0.01 and parts[1]["size"] * sector > image_bytes,
+              abs(root_gib - args.root_gib) < 0.01 and root["size"] * sector > image_bytes,
               f"{root_gib:.2f} GiB")
-    if len(parts) == 3:
-        media = parts[2]
-        check("the film partition's type is Windows' basic data", media["type"].upper() == FILM_PARTITION_TYPE,
+    media = next((p for p in parts if p.get("name") == "OSD-OS"), None)
+    check("a film partition, labelled OSD-OS, last", media is not None and parts[-1] is media)
+    if media:
+        check("the film partition's type is Windows' basic data", media["type"].upper() == BASIC_DATA_TYPE,
               media["type"])
         end_gib = (media["start"] + media["size"]) * sector / 1024 ** 3
         check("the film partition reaches the end of the stick", STICK_GIB - end_gib < 0.01,
               f"ends at {end_gib:.2f} of {STICK_GIB} GiB")
-        probe = subprocess.run(["blkid", "-p", "-o", "export", "--offset", str(media["start"] * sector),
-                                "--size", str(media["size"] * sector), disk],
-                               capture_output=True, text=True).stdout
-        fields = dict(line.split("=", 1) for line in probe.splitlines() if "=" in line)
+        fields = probe(disk, media, sector)
         check("the film partition is exFAT, labelled OSD-OS",
               fields.get("TYPE") == "exfat" and fields.get("LABEL") == "OSD-OS",
               f"{fields.get('TYPE')} {fields.get('LABEL')}")
+
+    # OSD/OS Setup's file taken off bootfs and applied, its log left there.
+    bootfs = bootfs_of(parts)
+    if bootfs:
+        listing = mtools("mdir", disk, bootfs, sector, "-b", "::").stdout.split()
+        check("OSD/OS Setup's file taken off bootfs", "::/osdos-setup.json" not in listing, " ".join(listing))
+        log = mtools("mtype", disk, bootfs, sector, "::osdos-setup.log").stdout
+        print(log)
+        check("its log on bootfs, each setting set",
+              all(line in log.splitlines() for line in SETUP_LOGGED) and "not set" not in log,
+              log.strip().replace("\n", " | ") or "no log")
 
     print(f"Totals: {len(failures)} failed")
     return 1 if failures else 0
