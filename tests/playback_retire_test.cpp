@@ -2104,6 +2104,74 @@ private slots:
         QVERIFY(arguments().contains(QStringLiteral("--subs-with-matching-audio=forced")));
     }
 
+    // The AppImage's own mpv is at a new path each run, the image mounted
+    // anew: it is known by the image and its place in it, so the answer of a
+    // run at another mount stands, and nothing is asked again.
+    void theAppImagesMpvIsKnownAtAnotherMount() {
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([path] {
+            qputenv("PATH", path);
+            qunsetenv("FAKE_MPV_SUBS");
+            qunsetenv("APPIMAGE");
+            qunsetenv("APPDIR");
+        });
+        const QString image = m_dir.path() + QStringLiteral("/OSD-OS-linux-x86_64.AppImage");
+        QVERIFY(write(image, "an AppImage"));
+        // Its mpv at `name`'s mount, as the image has it: the same bytes and
+        // time at every mount, with a line more than the stand-in's so that
+        // this run hasn't asked it. The app runs from that mount.
+        const QDateTime built = QDateTime::fromSecsSinceEpoch(1700000000);
+        const auto runFrom = [this, &built, &image, &path](const QString &name, const QByteArray &line) {
+            const QString mount = m_dir.path() + QLatin1Char('/') + name;
+            const QString bin = mount + QStringLiteral("/usr/bin/mpv");
+            if (!QDir().mkpath(mount + QStringLiteral("/usr/bin")) || !write(bin, contents(m_dir.path() + QStringLiteral("/bin/mpv")) + line))
+                return QString();
+            QFile file(bin);
+            if (!file.setPermissions(file.permissions() | QFile::ExeOwner) || !file.open(QIODevice::ReadWrite)
+                || !file.setFileTime(built, QFileDevice::FileModificationTime))
+                return QString();
+            qputenv("APPIMAGE", image.toUtf8());
+            qputenv("APPDIR", mount.toUtf8());
+            qputenv("PATH", QFileInfo(bin).absolutePath().toUtf8() + ':' + path);
+            return bin;
+        };
+        const QFileInfo imageInfo(image);
+        const QString stable = imageInfo.absoluteFilePath() + QStringLiteral("@11:")
+                               + QString::number(imageInfo.lastModified().toMSecsSinceEpoch())
+                               + QStringLiteral("/usr/bin/mpv");
+        qputenv("FAKE_MPV_SUBS", "image");
+
+        // Asked, and kept under the image's name.
+        QVERIFY(!runFrom(QStringLiteral(".mount_OSD-OSaaaaaa"), "# the AppImage's\n").isEmpty());
+        m_mpv->warmUp();
+        QTRY_COMPARE_WITH_TIMEOUT(events().count(QStringLiteral("options image")), 1, 5000);
+        QThreadPool::globalInstance()->waitForDone();
+        const QJsonObject kept = QJsonDocument::fromJson(contents(optionsFile())).object();
+        QCOMPARE(kept.value(QStringLiteral("mpv")).toString(), stable);
+        QCOMPARE(qint64(kept.value(QStringLiteral("modified")).toDouble()), built.toMSecsSinceEpoch());
+
+        // The same mpv at another mount: the same, nothing asked.
+        QVERIFY(!runFrom(QStringLiteral(".mount_OSD-OSbbbbbb"), "# the AppImage's\n").isEmpty());
+        forcedOnly("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QCOMPARE(events().count(QStringLiteral("options image")), 1);
+        QVERIFY(arguments().contains(QStringLiteral("--subs-with-matching-audio=forced")));
+
+        // An image of another mpv at a third mount, with what a run before
+        // kept of it in the data folder, "old" there where this binary would
+        // say "forced": taken as it is.
+        const QString third = runFrom(QStringLiteral(".mount_OSD-OScccccc"), "# the AppImage's, another\n");
+        QVERIFY(!third.isEmpty());
+        QJsonObject before = kept;
+        before.insert(QStringLiteral("size"), double(QFileInfo(third).size()));
+        before.insert(QStringLiteral("forcedSubtitles"), false);
+        QVERIFY(writeOptions(QJsonDocument(before).toJson()));
+        forcedOnly("B");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
+        QCOMPARE(events().count(QStringLiteral("options image")), 1);
+        QVERIFY(arguments().filter(QStringLiteral("--subs-with-matching-audio")).isEmpty());
+    }
+
     // Headless (no DISPLAY or WAYLAND_DISPLAY: the OSD/OS image, a Pi's
     // console), mpv reads no keyboard or mouse of its own, and its own
     // statistics page, console, menus, mouse pan and zoom and command list

@@ -5,6 +5,7 @@
 #include "../audio/AudioOutput.h"
 #include "../util/YtDlpLocator.h"
 #include "../util/MpvLocator.h"
+#include "../util/AppImage.h"
 #include "../util/ChildEnvironment.h"
 #include "../util/DisplayHandoff.h"
 #include "../util/FontconfigOverride.h"
@@ -172,7 +173,9 @@ const char *const kLoadOptions[] = { "load-stats-overlay", "load-console", "load
                                      "load-select", "load-positioning", "load-commands" };
 
 // Its stamp: the binary's path, size and time. Another mpv, or this one
-// updated, is asked anew.
+// updated, is asked anew. The AppImage's own mpv by the image and its place
+// in it (appimage::stablePath()): the image is mounted at a new path each
+// run, and its mpv would be asked anew at every start.
 struct MpvStamp {
     QString path;
     qint64 size = -1;
@@ -187,7 +190,7 @@ struct MpvStamp {
 
 MpvStamp stampOf(const QString &bin) {
     const QFileInfo info(bin);
-    return { info.absoluteFilePath(), info.size(), info.lastModified().toMSecsSinceEpoch() };
+    return { appimage::stablePath(info.absoluteFilePath()), info.size(), info.lastModified().toMSecsSinceEpoch() };
 }
 
 // The answer kept in the data folder from one run to the next, for the last

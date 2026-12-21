@@ -22,6 +22,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -10693,6 +10694,86 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson([&] { QFile f(kept); f.open(QIODevice::ReadOnly); return f.readAll(); }())
                      .object().value(QStringLiteral("retroarch")).toObject().value(QStringLiteral("version")).toString(),
                  QStringLiteral("1.22.2"));
+    }
+
+    // From an AppImage, mounted at a new folder each run, a file in the mount
+    // (the image's FinalBurn Neo core and list) is known by the image and its
+    // place in it: what a run at another mount read of RetroArch and the core
+    // stands, and nothing is asked again. A data folder in the mount stands in
+    // for the image's own files here.
+    void ownVersionsAreKeptAcrossAppImageMounts() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString image = root.path() + QStringLiteral("/OSD-OS-linux-x86_64.AppImage");
+        writeFile(image, "an AppImage");
+        const QString askedRetroArch = root.path() + QStringLiteral("/asked-retroarch");
+        const QString askedCore = root.path() + QStringLiteral("/asked-core");
+        const QString first = root.path() + QStringLiteral("/.mount_OSD-OSaaaaaa");
+        writeFile(first + QStringLiteral("/bin/retroarch"),
+                  QStringLiteral("#!/bin/sh\necho >> '%1'\necho 'Version: 1.22.2 (Git 0a1b2c3)'\n")
+                      .arg(askedRetroArch).toUtf8());
+        writeFile(libretro::downloadedCore(first), "core");
+        writeFile(first + QStringLiteral("/bin/coreinfo"),
+                  QStringLiteral("#!/bin/sh\necho \"$2\" >> '%1'\n"
+                                 "printf 'name=FinalBurn Neo\\nversion=v1.0.0.03 6e7c2a1\\n'\n")
+                      .arg(askedCore).toUtf8());
+        for (const char *program : { "/bin/retroarch", "/bin/coreinfo" })
+            QVERIFY(QFile::setPermissions(first + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto lines = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+        };
+        const auto restore = qScopeGuard([] {
+            qunsetenv("APPIMAGE");
+            qunsetenv("APPDIR");
+        });
+        const auto ours = [](ArcadeBackend &arcade, const char *key) {
+            return arcade.lobby().value(QLatin1String(key)).toString();
+        };
+        // A run from the image mounted at `mount`: online play on, the lobby
+        // (not reached) looked at.
+        const auto run = [&](const QString &mount, const std::function<void(ArcadeBackend &)> &then) {
+            qputenv("APPIMAGE", image.toUtf8());
+            qputenv("APPDIR", mount.toUtf8());
+            ArcadeBackend arcade(mount, mount, nullptr, nullptr);
+            arcade.setLobbyUrl(QUrl(QStringLiteral("http://127.0.0.1:9/list")));
+            arcade.setCoreInfoCommand({ mount + QStringLiteral("/bin/coreinfo"), QStringLiteral("--core-info") });
+            arcade.setVersionReadTimeout(3000);
+            arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("online_play"), QStringLiteral("On"));
+            arcade.refreshRooms();
+            then(arcade);
+            QThreadPool::globalInstance()->waitForDone();
+        };
+
+        run(first, [&](ArcadeBackend &arcade) {
+            QTRY_COMPARE_WITH_TIMEOUT(ours(arcade, "yourRetroArchState"), QStringLiteral("read"), 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(ours(arcade, "yourCoreState"), QStringLiteral("read"), 5000);
+        });
+        QCOMPARE(lines(askedRetroArch), 1);
+        QCOMPARE(lines(askedCore), 1);
+
+        // The next run's mount: the same files, of the same times.
+        const QString second = root.path() + QStringLiteral("/.mount_OSD-OSbbbbbb");
+        QDirIterator files(first, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString from = files.next();
+            const QString to = second + from.mid(first.size());
+            QVERIFY(QDir().mkpath(QFileInfo(to).absolutePath()));
+            QVERIFY(QFile::copy(from, to));
+            QFile copy(to);
+            QVERIFY(copy.open(QIODevice::ReadWrite));
+            QVERIFY(copy.setFileTime(QFileInfo(from).lastModified(), QFileDevice::FileModificationTime));
+        }
+        run(second, [&](ArcadeBackend &arcade) {
+            QCOMPARE(ours(arcade, "yourRetroArchState"), QStringLiteral("read"));
+            QCOMPARE(ours(arcade, "yourRetroArch"), QStringLiteral("1.22.2"));
+            QCOMPARE(ours(arcade, "yourCoreState"), QStringLiteral("read"));
+            QCOMPARE(ours(arcade, "yourCore"), QStringLiteral("v1.0.0.03 6e7c2a1"));
+            QTest::qWait(300);
+        });
+        QCOMPARE(lines(askedRetroArch), 1);
+        QCOMPARE(lines(askedCore), 1);
     }
 
     // A game started while MAME is asked about the sets stops that MAME and

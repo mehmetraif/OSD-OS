@@ -4,6 +4,7 @@
 #include "../../AppCore.h"
 #include "../../audio/AudioOutput.h"
 #include "../../input/ControllerProfile.h"
+#include "../../util/AppImage.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
@@ -233,9 +234,12 @@ QVariantMap folder(const QString &name, const QString &path) {
 }
 
 // A file as it is now, to tell when it has changed: its path, then
-// mame::stampOf()'s size and time.
+// mame::stampOf()'s size and time. A file in the AppImage (FinalBurn Neo's
+// core and list) by the image and its place in it (appimage::stablePath()):
+// the image is mounted at a new path each run, and its files' versions and
+// the ROM check's FinalBurn Neo results, kept by stamp, would not be found.
 QString fileStamp(const QFileInfo &file) {
-    return file.canonicalFilePath() + QLatin1Char(':') + mame::stampOf(file);
+    return appimage::stablePath(file.canonicalFilePath()) + QLatin1Char(':') + mame::stampOf(file);
 }
 
 QVariantMap filter(const QString &id, const QString &name, qsizetype count) {
