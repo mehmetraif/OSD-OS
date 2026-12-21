@@ -1138,6 +1138,9 @@ private slots:
         const auto noSets = qScopeGuard([this] { QFile::remove(m_data.path() + QStringLiteral("/modules/arcade/five-button-sets.txt")); });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
         refreshed(arcade);
+        // MAME Vsync off until its own checks below: on Auto a PC's console
+        // (the test's, on x86) has it.
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), QStringLiteral("Off"));
         // Players 1 and 2 on two pads, player 3 on one of player 1's model.
         controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600aaaa") },
                                             { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600bbbb") },
@@ -1236,9 +1239,9 @@ private slots:
         QVERIFY(!logLines().join(QLatin1Char('\n')).contains(QStringLiteral("mapdevice")));
         QVERIFY(logLines().join(QLatin1Char('\n')).contains(QStringLiteral("UI_CANCEL")));
         // MAME Vsync on Auto: each frame waits for the screen on a Pi 4 or 5
-        // drawing through KMS (the test runs without a desktop), never
-        // -syncrefresh; elsewhere as before, unless turned on; off where
-        // turned off.
+        // or a PC drawing through KMS (the test runs without a desktop),
+        // never -syncrefresh; elsewhere as before, unless turned on; off
+        // where turned off.
         const auto vsync = [&](board::Family family, const QVariant &choice) {
             arcade.setBoard(family);
             arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), choice);
@@ -1251,7 +1254,14 @@ private slots:
         QVERIFY(vsync(board::Family::Pi4, QVariant()));
         QVERIFY(vsync(board::Family::Pi5, QStringLiteral("Auto")));
         QVERIFY(!vsync(board::Family::Pi5, QStringLiteral("Off")));
+#if defined(Q_PROCESSOR_X86)
+        QVERIFY(vsync(board::Family::Other, QStringLiteral("Auto")));
+        QVERIFY(!vsync(board::Family::Other, QStringLiteral("Off")));
+#else
         QVERIFY(!vsync(board::Family::Other, QStringLiteral("Auto")));
+#endif
+        QVERIFY(vsync(board::Family::Pi3, QStringLiteral("On")));
+        QVERIFY(!vsync(board::Family::Pi3, QStringLiteral("Auto")));
         QVERIFY(vsync(board::Family::Other, QStringLiteral("On")));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), QStringLiteral("Off"));
         // A Pi on a 4K TV at 30 Hz whose HDMI lists 1920x1080: MAME asks for
