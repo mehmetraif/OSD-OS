@@ -618,6 +618,7 @@ private slots:
             };
             asset("install.sh", 10, true);
             asset("OSD-OS-v0.1.0-linux-arm64.tar.gz", 20, !digest.isEmpty());
+            asset("OSD-OS-v0.1.0-linux-x86_64.tar.gz", 25, !digest.isEmpty());
             asset("OSD-OS-v0.1.0-macOS-arm64.dmg", 30, !digest.isEmpty());
             asset("OSD-OS-linux-x86_64.AppImage", 40, !digest.isEmpty());
             asset("OSD-OS-v0.1.0-windows-x64.zip", 50, !digest.isEmpty());
@@ -641,6 +642,24 @@ private slots:
         manager.handleReleaseInfo(release(QString()));
         QCOMPARE(manager.state(), QString("updateAvailable"));
         QCOMPARE(manager.m_expectedSha256, QString());
+#endif
+#if defined(Q_OS_LINUX)
+        // Each arch's tarball, for an install of install.sh's (a Pi's, a
+        // PC's); x86_64's AppImage only for an AppImage running.
+        const QByteArray appImage = qgetenv("APPIMAGE");
+        qunsetenv("APPIMAGE");
+        manager.handleReleaseInfo(release("sha256:" + sha));
+        const bool arm = QSysInfo::currentCpuArchitecture() == QLatin1String("arm64");
+        QCOMPARE(manager.m_assetName, arm ? QString("OSD-OS-v0.1.0-linux-arm64.tar.gz")
+                                          : QString("OSD-OS-v0.1.0-linux-x86_64.tar.gz"));
+        qputenv("APPIMAGE", QFile::encodeName(tmp.filePath("OSD-OS-linux-x86_64.AppImage")));
+        manager.handleReleaseInfo(release("sha256:" + sha));
+        QCOMPARE(manager.m_assetName, arm ? QString("OSD-OS-v0.1.0-linux-arm64.tar.gz")
+                                          : QString("OSD-OS-linux-x86_64.AppImage"));
+        if (appImage.isNull())
+            qunsetenv("APPIMAGE");
+        else
+            qputenv("APPIMAGE", appImage);
 #endif
         QCoreApplication::setApplicationVersion(running);
     }

@@ -171,6 +171,23 @@ out=$(bash "$T/network.sh" 2>&1) || out="exited $?"
 check "network: an older release's tarball: nothing changed" "" "$(cat "$T/sudo")"
 check "network: ...and said, the install going on" 3 "$(grep -c '^Warning: ' <<< "$out")"
 
+# The tarball for the machine's arch (its "Verify architecture" block), with
+# a stand-in uname: arm64's on a Pi or an arm64 PC, x86_64's on a PC, and
+# none on another.
+awk '/^# ── Verify architecture/ { on = 1 }
+     /^# ── Resolve version/     { exit }
+     on                          { print }' "$INSTALL_SH" > "$T/arch.sh"
+grep -q 'ARCH=x86_64' "$T/arch.sh" || { echo "FAIL: the architecture's block not found in $INSTALL_SH"; exit 1; }
+mkdir -p "$T/uname-bin"
+arch_of() {
+    printf '#!/bin/sh\necho %s\n' "$1" > "$T/uname-bin/uname"
+    chmod +x "$T/uname-bin/uname"
+    PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipefail; . "$1"; echo "$ARCH"' _ "$T/arch.sh" 2> /dev/null || echo refused
+}
+check "arm64's tarball on aarch64" "arm64" "$(arch_of aarch64)"
+check "x86_64's tarball on x86_64" "x86_64" "$(arch_of x86_64)"
+check "none on another arch" "refused" "$(arch_of armv7l | tail -n1)"
+
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"
     exit 1

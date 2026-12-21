@@ -764,7 +764,7 @@ These build jobs run in parallel:
 | Job | Runner | Output |
 |---|---|---|
 | `build-macos-arm64` | `macos-15` (Apple Silicon) | `OSD-OS-<tag>-macOS-arm64.dmg` |
-| `build-linux-arm64` | `ubuntu-24.04-arm` (native arm64), calling [os-image.yml](.github/workflows/os-image.yml): the tarball, then the image from it | `OSD-OS-<tag>-linux-arm64.tar.gz` and `OSD-OS-<tag>-raspberry-pi.img.xz` |
+| `build-linux-arm64` | `ubuntu-24.04-arm` and `ubuntu-24.04` (each arch's native runner), calling [os-image.yml](.github/workflows/os-image.yml): a tarball for each arch, then the image from arm64's | `OSD-OS-<tag>-linux-arm64.tar.gz`, `OSD-OS-<tag>-linux-x86_64.tar.gz` and `OSD-OS-<tag>-raspberry-pi.img.xz` |
 | `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage` (version-less — self-updates in place) |
 | `build-windows-x64` | `windows-2022`, calling [windows.yml](.github/workflows/windows.yml) | The `osdos\` folder, which the `release` job zips as `OSD-OS-<tag>-windows-x64.zip` |
 | `build-freebsd-amd64` | A FreeBSD 15.1 virtual machine on `ubuntu-24.04`, calling [freebsd.yml](.github/workflows/freebsd.yml) | `OSD-OS-<tag>-freebsd-amd64.pkg` |

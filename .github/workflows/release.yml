@@ -263,16 +263,18 @@ jobs:
           if-no-files-found: error
 
   # ──────────────────────────────────────────────────────────────────────────────
-  # Linux arm64, which targets Raspberry Pi OS Trixie (Debian 13), and the
-  # OSD/OS image for the Raspberry Pi made of it (os/README.md): the OS image
-  # workflow, called for the tag, on GitHub's native arm64 runner (no QEMU).
-  # Its first job builds the app's tarball, OSD-OS-<tag>-linux-arm64.tar.gz
-  # (artifact tarball-linux-arm64); its second puts that tarball and
-  # os/stage-osdos on Raspberry Pi OS Lite with pi-gen,
-  # OSD-OS-<tag>-raspberry-pi.img.xz (artifact os-image).
+  # The Linux tarballs, arm64's, which targets Raspberry Pi OS Trixie (Debian
+  # 13), and x86_64's, which targets Debian 13 on a PC, and the OSD/OS image
+  # for the Raspberry Pi made of arm64's (os/README.md): the OS image
+  # workflow, called for the tag, on GitHub's native runners (no QEMU). Its
+  # first job builds the app's tarballs, OSD-OS-<tag>-linux-arm64.tar.gz and
+  # OSD-OS-<tag>-linux-x86_64.tar.gz (artifacts tarball-linux-arm64 and
+  # tarball-linux-x86_64); its second puts arm64's and os/stage-osdos on
+  # Raspberry Pi OS Lite with pi-gen, OSD-OS-<tag>-raspberry-pi.img.xz
+  # (artifact os-image).
   # ──────────────────────────────────────────────────────────────────────────────
   build-linux-arm64:
-    name: Linux arm64 and OSD/OS image
+    name: Linux tarballs and OSD/OS image
     uses: ./.github/workflows/os-image.yml
     secrets:
       # Optional: without it the first user's password is locked.
@@ -520,11 +522,12 @@ jobs:
             echo
             echo "| System | File | What it is | Install and update |"
             echo "|---|---|---|---|"
-            echo "| **Raspberry Pi OS (arm64)** you set up yourself | \`install.sh\` | The installer, which installs the app, \`OSD-OS-${TAG}-linux-arm64.tar.gz\`, with its service | \`bash <(curl -fsSL ${REPO}/releases/latest/download/install.sh)\`: ${REPO}/blob/${TAG}/INSTALL.md#on-a-raspberry-pi. Updates: Settings → System → Update, or the same command again: ${REPO}/blob/${TAG}/INSTALL.md#update |"
+            echo "| **Raspberry Pi OS (arm64)**, **Debian 13 on a PC (x86_64)** you set up yourself | \`install.sh\` | The installer, which installs the app, \`OSD-OS-${TAG}-linux-arm64.tar.gz\` or \`OSD-OS-${TAG}-linux-x86_64.tar.gz\`, with its service | \`bash <(curl -fsSL ${REPO}/releases/latest/download/install.sh)\`: ${REPO}/blob/${TAG}/INSTALL.md#on-a-raspberry-pi. Updates: Settings → System → Update, or the same command again: ${REPO}/blob/${TAG}/INSTALL.md#update |"
             echo "| **OpenBSD ${OPENBSD} (amd64)** | \`${OPENBSD_PACKAGE}\` | An OpenBSD package: the app, with FinalBurn Neo's cores built for OpenBSD; Qt 6, SDL2 and mpv are OpenBSD's own packages, which come with it | As root: \`pkg_add -D unsigned ${OPENBSD_PACKAGE}\` (the package isn't signed with OpenBSD's key): ${REPO}/blob/${TAG}/INSTALL.md#on-openbsd-amd64. Updates: the next release's package the same way |"
             echo "| **Steam Deck, Linux PCs (x86_64)** | \`OSD-OS-linux-x86_64.AppImage\` | The app with Qt, SDL2, mpv and FinalBurn Neo's cores inside; nothing to install | Make it executable (\`chmod +x\`) and run it: ${REPO}/blob/${TAG}/INSTALL.md#on-steamos--linux-x86_64. Updates: Settings → System → Update swaps it in place, or the latest AppImage over your copy |"
             echo "| **FreeBSD ${FREEBSD%%.*} (amd64)** | \`OSD-OS-${TAG}-freebsd-amd64.pkg\` | A FreeBSD package: the app, with FinalBurn Neo's cores built for FreeBSD; Qt 6, SDL2 and mpv are FreeBSD's own packages | As root, its packages, then the app: \`pkg install -y qt6-base qt6-declarative qt6-svg sdl2 minizip mpv\` and \`pkg add OSD-OS-${TAG}-freebsd-amd64.pkg\`: ${REPO}/blob/${TAG}/INSTALL.md#on-freebsd-amd64. Updates: the next release's package the same way |"
             echo "| **Raspberry Pi OS (arm64)** you set up yourself | \`OSD-OS-${TAG}-linux-arm64.tar.gz\` | The app alone, which \`install.sh\` and the updater install | Nothing to download by hand: \`install.sh\` fetches it, and Settings → System → Update fetches the next one |"
+            echo "| **Debian 13 on a PC (x86_64)** you set up yourself | \`OSD-OS-${TAG}-linux-x86_64.tar.gz\` | The app alone, which \`install.sh\` and the updater install | Nothing to download by hand: \`install.sh\` fetches it, and Settings → System → Update fetches the next one |"
             echo "| **macOS on Apple Silicon** | \`OSD-OS-${TAG}-macOS-arm64.dmg\` | osdos.app in a disk image, with FinalBurn Neo's cores inside; mpv is not inside | Open it, move osdos.app to your Applications folder and install mpv (\`brew install mpv\`): ${REPO}/blob/${TAG}/INSTALL.md#on-macos-arm. Updates: Settings → System → Update, or the next \`.dmg\` the same way |"
             echo "| **Raspberry Pi 4 and 5** | \`OSD-OS-${TAG}-raspberry-pi.img.xz\` | The whole system: Raspberry Pi OS Lite (64-bit, Debian 13 trixie) with OSD/OS on top. The Pi boots straight into OSD/OS. What it is made of, under which licences: ${REPO}/blob/${TAG}/os/NOTICE | Flash it with Raspberry Pi Imager (**Use custom**): ${REPO}/blob/${TAG}/os/README.md#flashing. OSD/OS Setup, https://osdos.tv/setup/, chooses what the card starts with, for a TV or an arcade cabinet. Updates: Settings → System → Update in the app |"
             echo "| **Windows 11 (x64)** | \`OSD-OS-${TAG}-windows-x64.zip\` | The app in one folder, \`osdos\`, with Qt, its libraries and FinalBurn Neo's cores beside \`osdos.exe\`; mpv is not inside | Unzip it anywhere, put mpv beside it and run \`osdos.exe\`: ${REPO}/blob/${TAG}/INSTALL.md#on-windows-x64. Updates: Settings → System → Update names the new zip, whose \`osdos\` folder takes the old one's place |"
@@ -558,7 +561,8 @@ jobs:
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
           files: |
-            artifacts/tarball-linux-arm64/*.tar.gz
+            artifacts/tarball-linux-arm64/*-linux-arm64.tar.gz
+            artifacts/tarball-linux-x86_64/*-linux-x86_64.tar.gz
             artifacts/appimage-linux-x86_64/*.AppImage
             artifacts/dmg-arm64/*.dmg
             artifacts/OSD-OS-*-windows-x64.zip
