@@ -17,11 +17,43 @@
 #   2. Qt platform plugin. The bundle ships xcb only, so pin it when there is a
 #      DISPLAY rather than letting Qt probe for a wayland plugin that isn't here.
 #
+# Both are the bundle's alone: the host's values are kept for the programs the
+# app starts (below).
+#
 # Deliberately POSIX sh, no bashisms: the shell on a buildroot image is busybox
 # ash. Both behaviours yield to a value the user already set.
 # ──────────────────────────────────────────────────────────────────────────────
 
 HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+
+# What the host had in each variable this script changes below, before it does,
+# for the programs OSD/OS starts that are not the bundle's own: MAME, RetroArch,
+# a browser, a script, an mpv of the system's. Given the bundle's
+# LD_LIBRARY_PATH or its Qt settings, such a program loads the bundle's
+# libraries in place of its own, or a Qt program of the host's the wrong style.
+# The app puts the host's values back for each (src/util/ChildEnvironment.h,
+# childenv::restoreHost()): OSDOS_HOST_<NAME> holds a value the host had set,
+# OSDOS_HOST_UNSET the names it had not, and OSDOS_BUNDLE says which programs are
+# the bundle's (they keep its libraries: its mpv needs the fallback ones as the
+# app does). Kept only once: an environment that has the record already is the
+# app's own, its values the bundle's, and the record in it the host's.
+OSDOS_BUNDLE="$HERE"
+export OSDOS_BUNDLE
+if [ "${OSDOS_HOST_SAVED:-}" != "1" ]; then
+    OSDOS_HOST_UNSET=
+    for name in LD_LIBRARY_PATH QT_QPA_PLATFORM QT_QUICK_CONTROLS_STYLE \
+                QT_QUICK_CONTROLS_FALLBACK_STYLE QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE \
+                QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH; do
+        if eval "[ -n \"\${$name+set}\" ]"; then
+            eval "OSDOS_HOST_$name=\$$name"
+            export "OSDOS_HOST_$name"
+        else
+            OSDOS_HOST_UNSET="$OSDOS_HOST_UNSET $name"
+        fi
+    done
+    OSDOS_HOST_SAVED=1
+    export OSDOS_HOST_UNSET OSDOS_HOST_SAVED
+fi
 
 # Ask the dynamic linker rather than guessing from filenames.
 # LD_TRACE_LOADED_OBJECTS makes ld.so resolve the binary's whole dependency tree

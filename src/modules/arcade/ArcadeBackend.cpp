@@ -5,6 +5,7 @@
 #include "../../audio/AudioOutput.h"
 #include "../../input/ControllerProfile.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
@@ -1593,7 +1594,9 @@ void ArcadeBackend::scanNext() {
         takeMachines();
     });
     whenOver(m_scan, this, [this](const ProcessEnd &end) { onScanFinished(end); });
-    m_scan->start(mamePath(), QStringList{ QStringLiteral("-listxml"), QStringLiteral("-nodtd") } + m_asked);
+    const QString mame = mamePath();
+    m_scan->setProcessEnvironment(childenv::forProgram(mame));
+    m_scan->start(mame, QStringList{ QStringLiteral("-listxml"), QStringLiteral("-nodtd") } + m_asked);
     m_scanTimer->start();
 }
 
@@ -6065,6 +6068,7 @@ QProcess *ArcadeBackend::askVersion(const QString &program, const QStringList &a
         process->setProperty("timedOut", true);
         process->kill();
     });
+    process->setProcessEnvironment(childenv::forProgram(program));
     process->start(program, arguments);
     return process;
 }
@@ -6089,6 +6093,7 @@ libretro::JoypadDrivers ArcadeBackend::joypadDrivers(const QString &program) {
     constexpr int kFeaturesReadMs = 3000;
     QProcess features;
     features.setProcessChannelMode(QProcess::MergedChannels);
+    features.setProcessEnvironment(childenv::forProgram(program));
     features.start(program, { QStringLiteral("--features") });
     features.closeWriteChannel();
     if (features.waitForFinished(kFeaturesReadMs)) {

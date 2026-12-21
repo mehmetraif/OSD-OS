@@ -2550,10 +2550,11 @@ void MpvController::startEmbedded(const QStringList &args) {
 #if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
     // mpv draws its OSD (the deck's menu) in the app's VCR font: libass finds
     // it through fontconfig, set up as for an mpv process of its own. Only
-    // fontconfig set up afterwards reads this; Qt's own already is.
+    // fontconfig set up afterwards reads this; Qt's own already is. The
+    // app's alone: a program the app starts gets the value from before.
     const QString fcConf = fcoverride::write(m_appRoot + "/assets/fonts");
     if (!fcConf.isEmpty())
-        qputenv("FONTCONFIG_FILE", fcConf.toUtf8());
+        childenv::setForAppAlone("FONTCONFIG_FILE", fcConf.toUtf8());
 #endif
     // The screen stays the app's, even headless: nothing to hand over.
     m_headlessMode = false;

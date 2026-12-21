@@ -1,5 +1,6 @@
 #include "AudioOutput.h"
 #include "../AppCore.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/FileText.h"
 #include "../util/LegacyNames.h"
 
@@ -679,6 +680,7 @@ QString amixer() {
 // did what it was asked, and what it said.
 bool runAmixer(const QString &program, const QString &id, const QStringList &args, QByteArray *output = nullptr) {
     QProcess process;
+    process.setProcessEnvironment(childenv::forProgram(program));
     process.start(program, (id.isEmpty() ? QStringList() : QStringList { QStringLiteral("-c"), id }) + args);
     if (!process.waitForFinished(1000)) {
         process.kill();

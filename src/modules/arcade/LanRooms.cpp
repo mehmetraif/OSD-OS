@@ -1,4 +1,5 @@
 #include "LanRooms.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/NetInterfaces.h"
 #include <QHostAddress>
 #include <QFile>
@@ -555,6 +556,7 @@ void LanRooms::checkClaims() {
         if (netstat)
             netstat->deleteLater();
     });
+    m_netstat->setProcessEnvironment(childenv::forProgram(QStringLiteral("netstat")));
     m_netstat->start(QStringLiteral("netstat"), { QStringLiteral("-an") });
 #endif
 }

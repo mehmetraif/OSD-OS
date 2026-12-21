@@ -1,8 +1,11 @@
 // The environment a program OSD/OS starts is given (util/ChildEnvironment.h):
 // LD_PRELOAD without the libraries of the other word size that Steam's
-// sessions preload, whose loader error read as the program's own.
+// sessions preload, whose loader error read as the program's own; the host's
+// values of what the AppImage's AppRun changed, but for the bundle's own
+// programs; and what the app sets for itself alone kept from them.
 #include "util/ChildEnvironment.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -81,6 +84,142 @@ private slots:
 #else
         QSKIP("LD_PRELOAD is cleaned on Linux alone");
 #endif
+    }
+
+    // The app's environment as the AppImage's AppRun leaves it: the bundle's
+    // libraries and Qt settings, the host's values kept beside them.
+    QProcessEnvironment appImageEnvironment(const QString &bundle) const {
+        QProcessEnvironment env;
+        env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/bin:/bin"));
+        env.insert(QStringLiteral("HOME"), QStringLiteral("/home/deck"));
+        env.insert(QStringLiteral("LD_LIBRARY_PATH"),
+                   bundle + QStringLiteral("/usr/lib/fallback:") + bundle + QStringLiteral("/usr/lib:/host/lib"));
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+        env.insert(QStringLiteral("QT_QUICK_CONTROLS_STYLE"), QStringLiteral("Basic"));
+        env.insert(QStringLiteral("QT_QUICK_CONTROLS_FALLBACK_STYLE"), QStringLiteral("Basic"));
+        env.insert(QStringLiteral("APPDIR"), bundle);
+        env.insert(QStringLiteral("APPIMAGE"), QStringLiteral("/home/deck/Applications/OSD-OS.AppImage"));
+        env.insert(QStringLiteral("ARGV0"), QStringLiteral("OSD-OS.AppImage"));
+        env.insert(QStringLiteral("OWD"), QStringLiteral("/home/deck"));
+        env.insert(QStringLiteral("OSDOS_BUNDLE"), bundle);
+        env.insert(QStringLiteral("OSDOS_HOST_SAVED"), QStringLiteral("1"));
+        env.insert(QStringLiteral("OSDOS_HOST_LD_LIBRARY_PATH"), QStringLiteral("/host/lib"));
+        env.insert(QStringLiteral("OSDOS_HOST_QT_QUICK_CONTROLS_STYLE"), QStringLiteral("org.kde.desktop"));
+        env.insert(QStringLiteral("OSDOS_HOST_QT_PLUGIN_PATH"), QStringLiteral("/usr/lib/qt6/plugins"));
+        env.insert(QStringLiteral("OSDOS_HOST_QT_QPA_PLATFORMTHEME"), QString());
+        env.insert(QStringLiteral("OSDOS_HOST_UNSET"),
+                   QStringLiteral(" QT_QPA_PLATFORM QT_QUICK_CONTROLS_FALLBACK_STYLE QT_STYLE_OVERRIDE"));
+        return env;
+    }
+
+    static QStringList sorted(const QProcessEnvironment &env) {
+        QStringList lines = env.toStringList();
+        lines.sort();
+        return lines;
+    }
+
+    // The host's values back, the record and the AppImage's own variables
+    // gone, a value the host had set empty kept so, and everything else as
+    // it was.
+    void theHostsEnvironmentComesBack() {
+        const QString bundle = QStringLiteral("/tmp/.mount_OSD-OSa1b2c3");
+        QProcessEnvironment env = appImageEnvironment(bundle);
+        childenv::restoreHost(env);
+        QCOMPARE(sorted(env), QStringList({
+                     QStringLiteral("HOME=/home/deck"),
+                     QStringLiteral("LD_LIBRARY_PATH=/host/lib"),
+                     QStringLiteral("PATH=/usr/bin:/bin"),
+                     QStringLiteral("QT_PLUGIN_PATH=/usr/lib/qt6/plugins"),
+                     QStringLiteral("QT_QPA_PLATFORMTHEME="),
+                     QStringLiteral("QT_QUICK_CONTROLS_STYLE=org.kde.desktop") }));
+
+        // A host without LD_LIBRARY_PATH, and a bundle's folder added to it
+        // since by one of its own programs: none of the bundle is left.
+        env = appImageEnvironment(bundle);
+        env.remove(QStringLiteral("OSDOS_HOST_LD_LIBRARY_PATH"));
+        env.insert(QStringLiteral("OSDOS_HOST_UNSET"), QStringLiteral("LD_LIBRARY_PATH"));
+        childenv::restoreHost(env);
+        QVERIFY(!env.contains(QStringLiteral("LD_LIBRARY_PATH")));
+        env = appImageEnvironment(bundle);
+        env.insert(QStringLiteral("OSDOS_HOST_LD_LIBRARY_PATH"), bundle + QStringLiteral("/usr/lib:/host/lib"));
+        childenv::restoreHost(env);
+        QCOMPARE(env.value(QStringLiteral("LD_LIBRARY_PATH")), QStringLiteral("/host/lib"));
+
+        // Not an AppImage (the OSD/OS image, a package): nothing of it to do.
+        QProcessEnvironment plain;
+        plain.insert(QStringLiteral("LD_LIBRARY_PATH"), QStringLiteral("/opt/lib"));
+        plain.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("eglfs"));
+        plain.insert(QStringLiteral("APPIMAGE"), QStringLiteral("/somewhere/else.AppImage"));
+        const QStringList before = sorted(plain);
+        childenv::restoreHost(plain);
+        QCOMPARE(sorted(plain), before);
+    }
+
+    // A program of the bundle's own (an ELF file in it, its mpv) keeps the
+    // app's environment, its libraries with it, found by the bundle's name or
+    // the one its links lead to; a script in the bundle and a program of the
+    // host's get the host's.
+    void theBundlesProgramsKeepTheApps() {
+        const QString bundle = m_dir.filePath(QStringLiteral("mount"));
+        QVERIFY(QDir().mkpath(bundle + QStringLiteral("/usr/bin")));
+        QVERIFY(QDir().mkpath(bundle + QStringLiteral("/usr/share/osdos/scripts")));
+        const QString mpv = bundle + QStringLiteral("/usr/bin/mpv");
+        QVERIFY(QFile::copy(m_own, mpv));
+        const QString script = bundle + QStringLiteral("/usr/share/osdos/scripts/web-player.sh");
+        {
+            QFile file(script);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("#!/bin/sh\nexec chromium \"$@\"\n");
+        }
+        const QProcessEnvironment app = appImageEnvironment(bundle);
+
+        QCOMPARE(sorted(childenv::forProgram(mpv, app)), sorted(app));
+        const QString link = m_dir.filePath(QStringLiteral("link"));
+        QVERIFY(QFile::link(bundle, link));
+        QCOMPARE(sorted(childenv::forProgram(link + QStringLiteral("/usr/bin/mpv"), app)), sorted(app));
+        QProcessEnvironment linked = app;
+        linked.insert(QStringLiteral("OSDOS_BUNDLE"), link);
+        QCOMPARE(sorted(childenv::forProgram(mpv, linked)), sorted(linked));
+
+        QProcessEnvironment host = app;
+        childenv::restoreHost(host);
+        QCOMPARE(sorted(childenv::forProgram(script, app)), sorted(host));
+        QCOMPARE(sorted(childenv::forProgram(QStringLiteral("/usr/bin/mame"), app)), sorted(host));
+        QCOMPARE(sorted(childenv::forProgram(QStringLiteral("netstat"), app)), sorted(host));
+        // A folder beside the bundle's whose name starts as it does isn't it.
+        QVERIFY(!childenv::isWithin(bundle + QStringLiteral("-other/usr/bin/mpv"), bundle));
+    }
+
+    // What the app sets for itself alone stays its own: a program it starts,
+    // its own or the host's, gets what was there before, or nothing.
+    void theAppsOwnVariablesStayItsOwn() {
+        const auto restore = qScopeGuard([] {
+            qunsetenv("OSDOS_TEST_OWN_NEW");
+            qunsetenv("OSDOS_TEST_OWN_SET");
+        });
+        qunsetenv("OSDOS_TEST_OWN_NEW");
+        qputenv("OSDOS_TEST_OWN_SET", "host");
+        childenv::setForAppAlone("OSDOS_TEST_OWN_NEW", "app");
+        childenv::setForAppAlone("OSDOS_TEST_OWN_SET", "app");
+        childenv::setForAppAlone("OSDOS_TEST_OWN_SET", "app again");
+        QCOMPARE(qgetenv("OSDOS_TEST_OWN_NEW"), QByteArray("app"));
+        QCOMPARE(qgetenv("OSDOS_TEST_OWN_SET"), QByteArray("app again"));
+
+        const QProcessEnvironment child = childenv::forProgram(QStringLiteral("/usr/bin/mame"));
+        QVERIFY(!child.contains(QStringLiteral("OSDOS_TEST_OWN_NEW")));
+        QCOMPARE(child.value(QStringLiteral("OSDOS_TEST_OWN_SET")), QStringLiteral("host"));
+
+        const QString bundle = m_dir.filePath(QStringLiteral("mount"));
+        QVERIFY(QDir().mkpath(bundle + QStringLiteral("/usr/bin")));
+        const QString mpv = bundle + QStringLiteral("/usr/bin/mpv");
+        QVERIFY(QFile::exists(mpv) || QFile::copy(m_own, mpv));
+        QProcessEnvironment app = appImageEnvironment(bundle);
+        app.insert(QStringLiteral("OSDOS_TEST_OWN_NEW"), QStringLiteral("app"));
+        app.insert(QStringLiteral("OSDOS_TEST_OWN_SET"), QStringLiteral("app"));
+        const QProcessEnvironment own = childenv::forProgram(mpv, app);
+        QVERIFY(!own.contains(QStringLiteral("OSDOS_TEST_OWN_NEW")));
+        QCOMPARE(own.value(QStringLiteral("OSDOS_TEST_OWN_SET")), QStringLiteral("host"));
+        QCOMPARE(own.value(QStringLiteral("QT_QPA_PLATFORM")), QStringLiteral("xcb"));
     }
 };
 

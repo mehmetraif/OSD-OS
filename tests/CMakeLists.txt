@@ -509,6 +509,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME save_logs COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/save_logs_test.sh
                                      ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/save-logs.sh)
 
+    # The AppImage's AppRun (packaging/linux/AppRun) on a stand-in bundle: the
+    # host's values of what it changes kept for the programs the app starts.
+    add_test(NAME apprun COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/apprun_test.sh
+                                  ${CMAKE_CURRENT_SOURCE_DIR}/../packaging/linux/AppRun)
+
     # The web player (scripts/web-player.sh) with stand-ins for uname and
     # the browsers: the browser's version in the user agent on Arm, asked once
     # and kept in the data folder until the browser changes; Flathub's
