@@ -452,6 +452,28 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
 - Or save the page's `osdos-setup.json` in `%APPDATA%\OSD-OS\`, or in the `osdos` folder beside `osdos.exe`: OSD/OS applies it at its next start, says what it set, and deletes the file, which holds the account's password.
 - The device's name, the display output, Wi-Fi and the system's settings are set on an OSD/OS card alone, and left as they are on a PC.
 
+**LAN games through Windows Firewall**
+
+- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (RetroArch)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55435
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (rooms and ports)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 55435,55436
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (recomp engines)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 7845
+  ```
+
+  The rules go by the port, whichever program listens there, as RetroArch may be in one of several folders and the recomp engines are a program per game. They let in only the machines on the PC's own network (`LocalSubnet`), and only while Windows counts that network as private: Settings → Network & internet → the network's properties → **Network profile type** → **Private network** (Windows puts a network it joins for the first time on Public). They stay through restarts. `Get-NetFirewallRule -Group "OSD/OS"` shows them, and this removes them:
+
+  ```powershell
+  Remove-NetFirewallRule -Group "OSD/OS"
+  ```
+
+- A program turned away at Windows' question (**Cancel**), before the rules were set or after, keeps a rule that blocks it, and a rule that blocks wins over the rules above: answer **Allow** should Windows ask. This lists such rules for OSD/OS, for a RetroArch, and for the programs OSD/OS downloaded into its data folder (the recomp engines' among them); with `| Remove-NetFirewallRule` added at the end, it removes them:
+
+  ```powershell
+  Get-NetFirewallApplicationFilter | Where-Object Program -match '\\OSD-OS\\arcade\\|retroarch\.exe$|osdos\.exe$' | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' }
+  ```
+
 **LAN games ahead on Wi-Fi**
 
 - The OSD/OS image's Raspberry Pis mark the packets of a game on the local network CS4, the mark Wi-Fi sends ahead of other traffic. Windows doesn't let a program mark its own packets: a QoS policy does, and only an administrator can set one. OSD/OS sets none and never asks for an administrator; set it once yourself, in PowerShell run as administrator (Start, right-click **Terminal**, **Run as administrator**):
@@ -499,6 +521,7 @@ Settings → System → Update says when a newer version is out and names its zi
 - Delete the `osdos` folder
 - Delete `%APPDATA%\OSD-OS\`: your settings, and the MAME and RetroArch OSD/OS downloaded
 - If you set the QoS policy for LAN games, remove it: `Remove-NetQosPolicy -Name OSDOS-LAN -Confirm:$false`, in PowerShell run as administrator
+- If you set the firewall rules for LAN games, remove them: `Remove-NetFirewallRule -Group "OSD/OS"`, in PowerShell run as administrator
 
 ## On FreeBSD (amd64)
 

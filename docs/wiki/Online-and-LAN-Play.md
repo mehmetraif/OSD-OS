@@ -157,6 +157,8 @@ Windows leaves its own Wi-Fi and power settings to you. Each of these is set onc
 
 The PC's packets also go ahead on Wi-Fi only under a QoS policy ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64)).
 
+A game the PC hosts is joined only once Windows Firewall lets the other machines in: RetroArch's TCP port 55435 and UDP 55435, OSD/OS's UDP 55436, and a recomp engine's game's UDP 7845. Windows asks the first time each program waits on a port, in a box a game on the whole screen may hide; three rules set once, as administrator, let those ports in from the PC's own network on a network Windows counts as private ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64), which also lists a block left by a question answered **Cancel**, as a block wins over them).
+
 ### How a game went
 
 To tell whether a change (LAN Sync, a cable, another host) helped:
