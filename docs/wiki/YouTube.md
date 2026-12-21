@@ -20,7 +20,7 @@ YouTube without the YouTube app. Subscriptions come from each channel's RSS feed
 | **yt-dlp** | Finds streams, searches, lists playlists, fills info screens. Must be recent: a copy a few weeks old stops finding videos. | On the image, kept up to date. Elsewhere, install it. |
 | **Deno** | JavaScript runtime for yt-dlp ([EJS notes](https://github.com/yt-dlp/yt-dlp/wiki/EJS)). Without one, yt-dlp warns `No supported JavaScript runtime could be found` and finds few formats or none. | On the image. Elsewhere, install it. |
 | Network | Feeds, search and streams. | |
-| Chromium (or Google Chrome) | Only for [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in). Without a desktop, also `cage` and `wtype`. | On the image. |
+| Chromium (or Google Chrome) | Only for [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in). Without a desktop, also `cage` and `wtype`. | On the image. On SteamOS, Flathub's, from Discover. |
 | ffmpeg | Only for [Playlists](https://github.com/mehmetraif/OSD-OS/wiki/Playlists)' offline lists above 360p. | On the image. |
 
 Subscriptions and Channels list videos without yt-dlp or Deno. Playing needs them.
@@ -275,7 +275,7 @@ Signed in, YouTube asks for fewer bot checks and age-restricted videos play.
 
 - The sign-in lives in a browser profile, `youtube/browser` in the data folder. **Sign Out** deletes it.
 - Without `wtype`, close the browser with `Ctrl+W`, or wait half a minute after signing in before holding back. Otherwise the sign-in may not be saved.
-- Linux needs Chromium (`chromium`, `chromium-browser`, `google-chrome-stable` or `google-chrome`), plus `cage` and `wtype` without a desktop: `sudo apt install chromium cage wtype`.
+- Linux needs Chromium (`chromium`, `chromium-browser`, `google-chrome-stable` or `google-chrome`), plus `cage` and `wtype` without a desktop: `sudo apt install chromium cage wtype`. With none on the `PATH`, Flathub's Google Chrome (`com.google.Chrome`) or Chromium (`org.chromium.Chromium`) does: on SteamOS, install one from Discover in Desktop Mode. Its sandbox is given the profile's folder, and yt-dlp reads the sign-in where it is.
 - A Mac needs **Google Chrome**, or Chromium, in `/Applications` or `~/Applications`; otherwise the screen says **Google Chrome is not installed**.
 
 ## Settings

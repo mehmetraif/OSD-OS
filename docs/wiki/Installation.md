@@ -536,6 +536,7 @@ The AppImage is a single file with Qt, SDL2 and mpv 0.41 inside. It needs X11, o
 - **Transparent Background is dimmed**: the AppImage has no libmpv.
 - **Gamepads.** With Steam's virtual gamepad present, OSD/OS listens to it alone ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#gamepads)).
 - **Displays.** `display_index` chooses the display, as on a Mac.
+- **Netflix, Prime Video and YouTube's sign-in.** On SteamOS, install **Google Chrome** (`com.google.Chrome`), which has Widevine, or **Chromium** (`org.chromium.Chromium`) from Discover: OSD/OS finds Flathub's browsers where there is none on the `PATH` ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
 - **YouTube.** yt-dlp is not inside the AppImage. Put a copy in the data folder, where it can update itself ([EJS guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS) for its JavaScript runtime):
 
   ```sh

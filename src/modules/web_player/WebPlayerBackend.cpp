@@ -4,6 +4,9 @@
 #include "../../util/DisplayHandoff.h"
 #include "../../system/SystemLocale.h"
 #include "../../util/LegacyNames.h"
+#ifdef Q_OS_LINUX
+#include "../../util/Flatpak.h"
+#endif
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -22,6 +25,11 @@ namespace {
 // The browsers web-player.sh looks for, in its order. Keep the two in step.
 const char *const kBrowsers[] = { "chromium", "chromium-browser",
                                   "google-chrome-stable", "google-chrome" };
+
+#ifdef Q_OS_LINUX
+// Then Flathub's, Google Chrome's first, which brings Widevine.
+const char *const kFlathubBrowsers[] = { "com.google.Chrome", "org.chromium.Chromium" };
+#endif
 
 #ifdef Q_OS_MACOS
 // A Mac's, by the name of the app and of its program.
@@ -60,6 +68,13 @@ QString WebPlayerBackend::browserProgram() {
         if (!program.isEmpty())
             return program;
     }
+#ifdef Q_OS_LINUX
+    for (const char *app : kFlathubBrowsers) {
+        const QString launcher = flatpak::launcher(QLatin1String(app));
+        if (!launcher.isEmpty())
+            return launcher;
+    }
+#endif
     return QString();
 #endif
 }

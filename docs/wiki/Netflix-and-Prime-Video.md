@@ -27,7 +27,7 @@ What Netflix and Prime Video carry in your country, browsed in OSD/OS's own menu
 | Piece | Why | Where it comes from |
 |---|---|---|
 | A TMDB API key | The catalogue. | Free from themoviedb.org: [below](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#the-tmdb-api-key). |
-| Chromium | Plays the service's website. OSD/OS looks for `chromium`, `chromium-browser`, `google-chrome-stable` and `google-chrome`, in that order. | The image has it. |
+| Chromium | Plays the service's website. OSD/OS looks for `chromium`, `chromium-browser`, `google-chrome-stable` and `google-chrome`, in that order, then for Flathub's Google Chrome and Chromium. | The image has it. On SteamOS, Flathub's, from Discover. |
 | Widevine (`libwidevinecdm0`) | The DRM module both services require. | The image has it. |
 | `cage` | Gives the browser the screen when there is no desktop. | The image has it. |
 | `wtype` | Lets holding back close the browser cleanly, so a fresh sign-in is kept. | The image has it. |
@@ -41,6 +41,7 @@ sudo apt install chromium libwidevinecdm0 cage wtype
 
 - The **OSD/OS image** has all of it (about 400 MB), unless it was built with `OSDOS_STREAMING=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - A **desktop** (Raspberry Pi OS with a desktop, SteamOS, another Linux) needs only the browser with Widevine.
+- On **SteamOS**, whose system takes no packages, install **Google Chrome** (`com.google.Chrome`), which has Widevine, from Discover in Desktop Mode, or **Chromium** (`org.chromium.Chromium`). OSD/OS finds Flathub's browsers when there is none on the `PATH`, Google Chrome first.
 - A **Mac** uses Google Chrome, else Chromium, in `/Applications` or `~/Applications`, and Safari where there is neither.
 
 Both modules are off by default: Settings → TV / Movie → **Netflix** (or **Prime Video**) → **Enabled**: On.
@@ -147,6 +148,7 @@ web-player.sh --close <service>
 ```
 
 - With a desktop (`WAYLAND_DISPLAY` or `DISPLAY` set), the browser opens over OSD/OS. Without one, it runs inside `cage`, which needs the user in the `video` and `input` groups.
+- With no browser on the `PATH`, Linux's Flathub browsers are used: the launcher Flatpak exports for Google Chrome (`com.google.Chrome`), then for Chromium (`org.chromium.Chromium`), the user's installation (`~/.local/share/flatpak`) before the system's (`/var/lib/flatpak`). A Flatpak's sandbox sees nothing of the data folder, so the browser runs as `flatpak run --filesystem=<data folder>/<service> <app>`: its profile and the Scaling extension are there.
 - On a Mac, Chrome's (or Chromium's) own program runs, rather than through `open`, so that holding back can close it: its process id is kept in `<service>/pid`.
 - On an Arm board the browser tells the sites it is ChromeOS, which these players require, with its own version: asked of it once and kept in the data folder's `web-player-browser` until the browser changes. `OSDOS_WEB_PLAYER_UA` sets another user agent.
 - **Scaling** enlarges the player's picture: 8/7 for 14:9, 4/3 for Pan & Scan, 4/3 taller for Anamorphic. Letterbox adds nothing. It doesn't apply on a Mac.
@@ -217,7 +219,7 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **TMDB turned the API key down: check the TMDB Key in Settings.** | Check that the whole key or token is on one line, with nothing else on it. |
 | **Could not reach TMDB: check the network.** | No answer from `api.themoviedb.org`. |
 | A folder is empty, or titles are missing. | Check Catalog Region. Only titles on the subscription are listed. |
-| **Could not open Netflix: Chromium is not installed** (or **cage is not installed**) | `sudo apt install chromium libwidevinecdm0 cage wtype`. |
+| **Could not open Netflix: Chromium is not installed** (or **cage is not installed**) | `sudo apt install chromium libwidevinecdm0 cage wtype`. On SteamOS, Google Chrome from Flathub, in Discover. |
 | **web-player.sh is missing from the app** | Reinstall OSD/OS. |
 | **The browser closed with error N**, or **The browser did not start** | The browser's last lines under it say why. Without a desktop, the user running OSD/OS must be in the `video` and `input` groups. |
 | The screen stays black after selecting a title. | The browser can take several seconds to start on a Pi. If it stays black, hold back, then check `dpkg -l chromium libwidevinecdm0`. `sudo journalctl -u osdos -f` shows the app's log. |

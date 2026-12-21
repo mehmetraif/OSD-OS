@@ -22,7 +22,10 @@
 # Needs a Chromium-based browser with Widevine, which these players require.
 # On Raspberry Pi OS: `sudo apt install chromium libwidevinecdm0`, and `cage`
 # to give the browser a screen when there is no desktop, with `wtype` for
-# --close. On a Mac, Google Chrome or Chromium, else Safari.
+# --close. On SteamOS, whose system takes no packages: Google Chrome
+# (com.google.Chrome, which has Widevine) or Chromium (org.chromium.Chromium)
+# from Flathub, which Discover installs. On a Mac, Google Chrome or Chromium,
+# else Safari.
 #
 # The third argument is the module's Scaling setting: how a 16:9 picture fills
 # a 4:3 screen (letterbox by default). Chromium only; Safari and Google Chrome
@@ -102,8 +105,30 @@ for candidate in chromium chromium-browser google-chrome-stable google-chrome; d
         break
     fi
 done
+# Then on Linux Flathub's, which put no command on the PATH (SteamOS's, from
+# Discover): Google Chrome, which has Widevine, then Chromium, each by the
+# launcher Flatpak exports for it, the user's installation before the
+# system's, as src/util/Flatpak.h finds them.
+FLATPAK_APP=
+if [ -z "$BROWSER" ] && [ "$SYSTEM" = Linux ]; then
+    for APP in com.google.Chrome org.chromium.Chromium; do
+        for PLACE in "${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}" \
+                     "${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}"; do
+            if [ -f "$PLACE/exports/bin/$APP" ] && [ -x "$PLACE/exports/bin/$APP" ]; then
+                BROWSER=$PLACE/exports/bin/$APP
+                FLATPAK_APP=$APP
+                break 2
+            fi
+        done
+    done
+fi
 if [ -z "$BROWSER" ]; then
-    echo "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype"
+    if command -v flatpak >/dev/null 2>&1 && ! command -v apt-get >/dev/null 2>&1; then
+        # A system that takes Flathub's apps rather than packages: SteamOS.
+        echo "No Chromium found. Install Google Chrome (com.google.Chrome, with Widevine) or Chromium (org.chromium.Chromium) from Flathub: on SteamOS, with Discover in Desktop Mode"
+    else
+        echo "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype"
+    fi
     exit 127
 fi
 
@@ -191,6 +216,18 @@ case "$(uname -m)" in
 esac
 if [ -n "$UA" ]; then
     set -- "$@" --user-agent="$UA"
+fi
+
+# A Flathub browser runs in its sandbox, which sees only what its app is given:
+# Google Chrome's and Chromium's get Downloads, not the home folder. So this
+# run gives it the service's folder (the profile and the Scaling extension) at
+# the same path, where yt-dlp reads YouTube's sign-in too, through
+# `flatpak run`, which looks for the app as its launcher does, the user's
+# installation first. flatpak execs bubblewrap without a session of its own,
+# so the browser stays in this run's process group, which the app's stop ends.
+if [ -n "$FLATPAK_APP" ]; then
+    set -- run --filesystem="$DATA/$SERVICE" "$FLATPAK_APP" "$@"
+    BROWSER=$(command -v flatpak 2>/dev/null) || BROWSER=/usr/bin/flatpak
 fi
 
 # With a desktop, the browser's window simply covers OSD/OS's.

@@ -105,7 +105,8 @@ QString YouTubeBackend::cookiesFromBrowser() const {
     return (chromium ? QStringLiteral("chromium:") : QStringLiteral("chrome:")) + profile;
 #else
     // web-player.sh runs the browser with --password-store=basic: Chromium's
-    // fixed key, not a keyring's.
+    // fixed key, not a keyring's. The profile is where yt-dlp reads it with a
+    // Flathub browser too, which the script gives the folder at its own path.
     return QStringLiteral("chromium+basictext:") + profile;
 #endif
 }

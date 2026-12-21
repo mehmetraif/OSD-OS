@@ -8,6 +8,10 @@
 #   (web-player-browser) by the browser's file and time; asked again once the
 #   browser has changed, or when what is kept can't be taken; never on a PC,
 #   nor with a user agent given;
+# - Flathub's Google Chrome, then its Chromium, where no browser is on the
+#   PATH (SteamOS), each the user's installation before the system's, run with
+#   `flatpak run`, which gives its sandbox the service's folder; and the hint
+#   when there is none at all;
 # - on a Mac, Google Chrome's app, else Chromium's, run as the run itself, its
 #   pid kept for --close, which asks that browser alone to quit; Safari through
 #   open(1) where there is neither.
@@ -55,7 +59,7 @@ export PATH="$work/bin:/usr/bin:/bin"
 export DATA_ROOT="$work/data"
 export DISPLAY=:99
 unset WAYLAND_DISPLAY OSDOS_WEB_PLAYER_UA MP240_WEB_PLAYER_UA FAKE_MACHINE FAKE_VERSION FAKE_SYSTEM \
-    2>/dev/null || true
+    FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR XDG_DATA_HOME 2>/dev/null || true
 
 asked() { [ -f "$work/asked" ] && wc -l < "$work/asked" | tr -d ' ' || echo 0; }
 agent() { grep '^--user-agent=' "$work/started" | sed 's/.*Chrome\/\([^ ]*\) .*/\1/' || true; }
@@ -116,6 +120,84 @@ for tool in mkdir rm cat readlink stat grep head mv ps sleep; do
     ln -s "$(command -v "$tool")" "$tools/$tool"
 done
 ln -s "$work/bin/uname" "$tools/uname"
+
+# Flathub's browsers, as on SteamOS, which has no other: a stand-in flatpak,
+# which notes what it runs.
+mkdir -p "$work/flat"
+cat > "$work/flat/flatpak" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$work/flat/flatpak"
+# An app's launcher as Flatpak exports it: a link into the app's deployment.
+# Asked its version, it says so; never run otherwise, as flatpak runs the app.
+launcher() {
+    local installation=$1 id=$2 deployed=$1/app/$2/x86_64/stable/active/export/bin/$2
+    mkdir -p "$(dirname "$deployed")" "$installation/exports/bin"
+    cat > "$deployed" << EOF
+#!/bin/sh
+if [ "\$1" = --version ]; then
+    echo "\$0" >> "$work/asked-launcher"
+    echo "Chromium 128.0.6613.84"
+    exit 0
+fi
+echo "the launcher ran" > "$work/started"
+EOF
+    chmod +x "$deployed"
+    ln -sfn "../../app/$id/x86_64/stable/active/export/bin/$id" "$installation/exports/bin/$id"
+}
+flat() { rm -f "$work/started"; PATH="$work/flat:$tools" FAKE_MACHINE=${FAKE_MACHINE:-x86_64} /bin/sh "$script" netflix https://www.netflix.com/ letterbox; }
+export FLATPAK_USER_DIR="$work/fp-user" FLATPAK_SYSTEM_DIR="$work/fp-system"
+
+check "no browser anywhere: not found" 127 "$(flat >/dev/null 2>&1; echo $?)"
+check "no browser, no apt but Flatpak: Flathub's named" \
+    "No Chromium found. Install Google Chrome (com.google.Chrome, with Widevine) or Chromium (org.chromium.Chromium) from Flathub: on SteamOS, with Discover in Desktop Mode" \
+    "$(flat 2>&1 || true)"
+mkdir -p "$work/apt"
+printf '#!/bin/sh\n' > "$work/apt/apt-get"
+chmod +x "$work/apt/apt-get"
+check "no browser, with apt: Raspberry Pi OS's packages named" \
+    "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype" \
+    "$(PATH="$work/apt:$work/flat:$tools" /bin/sh "$script" netflix https://www.netflix.com/ 2>&1 || true)"
+
+# A file that isn't a program is no launcher.
+mkdir -p "$work/fp-system/exports/bin"
+: > "$work/fp-system/exports/bin/org.chromium.Chromium"
+check "a launcher that isn't a program: not found" 127 "$(flat >/dev/null 2>&1; echo $?)"
+rm -f "$work/fp-system/exports/bin/org.chromium.Chromium"
+
+launcher "$work/fp-system" org.chromium.Chromium
+flat || true
+check "Flathub's Chromium: run through flatpak, which gives the sandbox the service's folder" \
+    "run
+--filesystem=$work/data/netflix
+org.chromium.Chromium
+--kiosk
+--user-data-dir=$work/data/netflix/browser" "$(head -n 5 "$work/started")"
+check "Flathub's Chromium: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+check "Flathub's Chromium: on a PC, not asked its version" 0 \
+    "$([ -f "$work/asked-launcher" ] && wc -l < "$work/asked-launcher" | tr -d ' ' || echo 0)"
+
+launcher "$work/fp-user" org.chromium.Chromium
+launcher "$work/fp-system" com.google.Chrome
+flat || true
+check "Google Chrome, which has Widevine, before Chromium, the user's though it is" \
+    com.google.Chrome "$(sed -n 3p "$work/started")"
+launcher "$work/fp-user" com.google.Chrome
+FAKE_MACHINE=aarch64 flat || true
+check "Arm: the launcher asked its version, the user's installation's" \
+    "$work/fp-user/exports/bin/com.google.Chrome" "$(cat "$work/asked-launcher")"
+check "Arm: its version in the user agent flatpak runs it with" 128.0.6613.84 "$(agent)"
+check "Arm: the version kept with the deployment's file" \
+    "$(readlink -f "$work/fp-user/exports/bin/com.google.Chrome")" "$(head -n 1 "$kept" | cut -d ' ' -f 1)"
+
+# The user's installation, where no FLATPAK_USER_DIR says: XDG_DATA_HOME's.
+rm -rf "$work/fp-user" "$work/fp-system"
+unset FLATPAK_USER_DIR
+launcher "$work/xdg/flatpak" org.chromium.Chromium
+XDG_DATA_HOME="$work/xdg" flat || true
+check "the user's installation in XDG_DATA_HOME" org.chromium.Chromium "$(sed -n 3p "$work/started")"
+unset FLATPAK_SYSTEM_DIR
 
 # A Mac: Safari through open(1) where there is neither Chrome nor Chromium.
 mkdir -p "$work/mac"
