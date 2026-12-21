@@ -201,6 +201,21 @@ the image.
   Recomp downloads its project's release only when the user asks, with its
   licence and notices beside it.
 
+- SF3comp (https://github.com/tmcleroy/sf3comp), a recomp engine of the
+  Arcade module, by Tommy McLeroy and its contributors, under the GNU
+  General Public License, version 3 only: its game programs, in
+  /opt/osdos/lib/osdos/sf3comp, which come with the app since its project
+  publishes no release for Linux arm64. They are built by OSD/OS, unchanged,
+  from its source at the tag and commit scripts/engines.env names in
+  OSD/OS's source, with none of a game's code in them (each runs the
+  player's own ROM set on the project's interpreters), by
+  scripts/build-recomp-bsd.sh there. Built into them are SDL 3 (zlib
+  License), libarchive's .rar readers (BSD-2-Clause), FAAC (LGPL-2.1),
+  MAME's CPS-3 driver, minih264 and minimp4, and the stb_vorbis and dr_libs
+  decoders, as its THIRD_PARTY_NOTICES.md lists them. Its licence, its
+  notices, those licences and a SOURCE.txt naming the tag and the commit are
+  in /opt/osdos/share/osdos/sf3comp.
+
 - RetroArch (https://github.com/libretro/RetroArch), by libretro and its
   contributors, under the GNU General Public License, version 3: Debian's
   retroarch package, and /opt/osdos/lib/osdos/retroarch, which comes with

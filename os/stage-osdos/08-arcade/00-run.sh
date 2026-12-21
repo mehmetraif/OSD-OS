@@ -32,6 +32,12 @@
 #   dynamic API), and their Vulkan driver, Mesa's v3dv, from 00-packages-nr.
 #   The library is loaded here, in the image, to see that it loads on its
 #   C library and is the version pinned, with KMS/DRM.
+# - SF3comp's games, whose releases have no Linux arm64 archive, come with
+#   the app instead (/opt/osdos/lib/osdos/sf3comp, with its licences in
+#   /opt/osdos/share/osdos/sf3comp): built by OSD/OS from its source with no
+#   game code (scripts/build-recomp-bsd.sh), each game's program running the
+#   player's ROM set on the project's interpreters. Each is started here, in
+#   the image, to see that it runs on its libraries.
 #
 # FinalBurn Neo's licence lets it be shared with its text, which goes with it,
 # but never sold, nor used by a project that asks for donations; OSD/OS does
@@ -60,6 +66,23 @@ for file in lib/osdos/libSDL3.so.0 share/osdos/sdl3/licenses.txt; do
 		exit 1
 	fi
 done
+
+if [ -z "${SF3COMP_LINUX_ARM64_SHA256}" ]; then
+	if [ ! -s "${ROOTFS_DIR}/opt/osdos/share/osdos/sf3comp/SOURCE.txt" ]; then
+		echo "The app's tarball has no share/osdos/sf3comp/SOURCE.txt: SF3comp's programs come with the app" >&2
+		exit 1
+	fi
+	on_chroot <<'EOF'
+set -e
+found=
+for program in /opt/osdos/lib/osdos/sf3comp/*; do
+	[ -f "$program" ] && [ -x "$program" ] || continue
+	"$program" --list-features > /dev/null
+	found=1
+done
+[ -n "$found" ] || { echo "The app's tarball has no SF3comp program in lib/osdos/sf3comp" >&2; exit 1; }
+EOF
+fi
 
 # Debian's version of a package, without its epoch, Debian's own changes and
 # repacking: 1.20.0 of 1.20.0+dfsg-2, 0.276 of 0.276+dfsg.1-1.
