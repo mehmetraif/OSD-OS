@@ -1,4 +1,5 @@
 #pragma once
+#include <QDir>
 #include <QFile>
 #include <QString>
 #include <QStringList>
@@ -9,22 +10,33 @@
 // pkg install mame, as root", "On OpenBSD: doas pkg_add mame", on Windows
 // where to put the program, and on another Linux its distribution's own
 // package manager where the distribution is known from its os-release (apt,
-// dnf, pacman, zypper), else the program's name alone. Header only: AppCore
-// hands it to QML (installHint()), a backend puts it after its own message.
+// dnf, pacman, zypper), else the program's name alone. A Linux whose own files
+// are read-only and updated as a whole (SteamOS, Fedora's Atomic desktops,
+// Bazzite and others booted from ostree) takes no package: there the hint is
+// Flathub's app, which OSD/OS looks for, or the copy in the data folder that
+// it uses first. Header only: AppCore hands it to QML (installHint()), a
+// backend puts it after its own message.
 namespace installhint {
 
 // The system: what the hint calls it, and how it installs a package ("apt",
 // "dnf", "pacman", "zypper", "brew", "pkg", "pkg_add", "windows", or "" for
-// a Linux of a kind not known here).
+// a Linux of a kind not known here). On a Linux whose own files are
+// read-only: "discover" on SteamOS, whose Discover installs Flathub's apps,
+// and "flatpak" on any other, where `flatpak install` does.
 struct System {
     QString name;
     QString installer;
 };
 
-// A Linux from its os-release file (ID, ID_LIKE, NAME), Raspberry Pi OS
-// where it is Debian's on a Pi (raspberryPi: /etc/rpi-issue is there).
-inline System linuxSystem(const QString &osRelease, bool raspberryPi) {
-    QString id, like, name;
+// A Linux from its os-release file (ID, ID_LIKE, NAME, VARIANT_ID), Raspberry
+// Pi OS where it is Debian's on a Pi (raspberryPi: /etc/rpi-issue is there).
+// SteamOS is like Arch, and Fedora's Atomic desktops are Fedora, but neither
+// takes the packages their package managers would install: SteamOS by its
+// ID, the others as booted from ostree (ostreeBooted: /run/ostree-booted is
+// there, on Silverblue, Kinoite, Bazzite and the rest) or by Fedora's
+// VARIANT_ID for them.
+inline System linuxSystem(const QString &osRelease, bool raspberryPi, bool ostreeBooted = false) {
+    QString id, like, name, variant;
     for (const QString &line : osRelease.split(QLatin1Char('\n'))) {
         const qsizetype eq = line.indexOf(QLatin1Char('='));
         if (eq < 0)
@@ -40,6 +52,8 @@ inline System linuxSystem(const QString &osRelease, bool raspberryPi) {
             like = value.toLower();
         else if (key == QLatin1String("NAME"))
             name = value;
+        else if (key == QLatin1String("VARIANT_ID"))
+            variant = value.toLower();
     }
     // The distribution and those it is like, as words: "linuxmint ubuntu
     // debian", "opensuse-tumbleweed suse opensuse".
@@ -55,7 +69,14 @@ inline System linuxSystem(const QString &osRelease, bool raspberryPi) {
     // Raspberry Pi OS is Debian's release on a Pi; Ubuntu on one is Ubuntu.
     const bool piOs = raspberryPi && (id == QLatin1String("debian") || id == QLatin1String("raspbian"));
     system.name = piOs ? QStringLiteral("Raspberry Pi OS") : name.isEmpty() ? QStringLiteral("Linux") : name;
-    if (among({ "debian", "ubuntu", "raspbian" }))
+    const bool atomic = ostreeBooted || variant == QLatin1String("silverblue") || variant == QLatin1String("kinoite")
+                        || variant == QLatin1String("sericea") || variant == QLatin1String("onyx")
+                        || variant.endsWith(QLatin1String("-atomic"));
+    if (id == QLatin1String("steamos"))
+        system.installer = QStringLiteral("discover");
+    else if (atomic)
+        system.installer = QStringLiteral("flatpak");
+    else if (among({ "debian", "ubuntu", "raspbian" }))
         system.installer = QStringLiteral("apt");
     else if (among({ "fedora", "rhel", "centos" }))
         system.installer = QStringLiteral("dnf");
@@ -86,7 +107,8 @@ inline System current() {
                 break;
             }
         }
-        return linuxSystem(release, QFile::exists(QStringLiteral("/etc/rpi-issue")));
+        return linuxSystem(release, QFile::exists(QStringLiteral("/etc/rpi-issue")),
+                           QFile::exists(QStringLiteral("/run/ostree-booted")));
 #endif
     }();
     return cached;
@@ -112,13 +134,59 @@ inline QString packageOf(const QString &program, const System &on) {
     return program;
 }
 
+// Flathub's app for a program, as OSD/OS looks for it on Linux: MAME's and
+// RetroArch's (mame::kFlatpakId, libretro::kFlatpakId), and Google Chrome,
+// the first browser the web player looks for there, as it has Widevine.
+// Empty for a program with none OSD/OS would find.
+inline QString flathubApp(const QString &program) {
+    if (program == QLatin1String("mame"))
+        return QStringLiteral("org.mamedev.MAME");
+    if (program == QLatin1String("retroarch"))
+        return QStringLiteral("org.libretro.RetroArch");
+    if (program == QLatin1String("browser"))
+        return QStringLiteral("com.google.Chrome");
+    return QString();
+}
+
+// A folder as it would be typed: under the home folder, from "~".
+inline QString typedPath(const QString &path) {
+    const QString home = QDir::homePath();
+    if (!home.isEmpty() && home != QLatin1String("/") && path.startsWith(home + QLatin1Char('/')))
+        return QLatin1Char('~') + path.mid(home.size());
+    return path;
+}
+
 // The hint for a program ("mame", "retroarch", "yt-dlp", "mpv", "browser",
 // "cage") on a system; "" where there is nothing to say (cage on a system
-// with a desktop of its own).
-inline QString forProgram(const QString &program, const System &on) {
+// with a desktop of its own). dataRoot, the data folder, names where yt-dlp
+// goes on a system whose own files are read-only: its bin folder, which
+// OSD/OS looks in first (util/YtDlpLocator.h).
+inline QString forProgram(const QString &program, const System &on, const QString &dataRoot = QString()) {
     const QString &installer = on.installer;
     QString what;
-    if (installer == QLatin1String("windows")) {
+    if (installer == QLatin1String("discover") || installer == QLatin1String("flatpak")) {
+        const QString app = flathubApp(program);
+        if (!app.isEmpty()) {
+            if (installer == QLatin1String("discover")) {
+                const QString title = program == QLatin1String("mame")        ? QStringLiteral("MAME")
+                                      : program == QLatin1String("retroarch") ? QStringLiteral("RetroArch")
+                                                                              : QStringLiteral("Google Chrome");
+                what = QStringLiteral("install ") + title + QStringLiteral(" (") + app
+                       + QStringLiteral(") from Discover in Desktop Mode");
+            } else {
+                what = QStringLiteral("flatpak install flathub ") + app;
+            }
+        } else if (program == QLatin1String("yt-dlp")) {
+            const QString bin = dataRoot.isEmpty() ? QStringLiteral("the bin folder of OSD/OS's data folder")
+                                                   : typedPath(dataRoot + QStringLiteral("/bin"));
+            what = QStringLiteral("put yt-dlp from github.com/yt-dlp/yt-dlp in ") + bin
+                   + QStringLiteral(" and make it executable");
+        } else if (program == QLatin1String("mpv")) {
+            what = QStringLiteral("run OSD/OS's AppImage, which brings mpv");
+        } else {
+            return QString();
+        }
+    } else if (installer == QLatin1String("windows")) {
         if (program == QLatin1String("mame"))
             what = QStringLiteral("Settings → Arcade → MAME downloads it, or unpack MAME from mamedev.org beside OSD/OS "
                                   "as a folder named MAME");
@@ -158,9 +226,9 @@ inline QString forProgram(const QString &program, const System &on) {
     return QStringLiteral("On ") + on.name + QStringLiteral(": ") + what;
 }
 
-// The hint for a program on the system OSD/OS runs on.
-inline QString forProgram(const QString &program) {
-    return forProgram(program, current());
+// The hint for a program on the system OSD/OS runs on, with its data folder.
+inline QString forProgram(const QString &program, const QString &dataRoot = QString()) {
+    return forProgram(program, current(), dataRoot);
 }
 
 } // namespace installhint

@@ -2,6 +2,8 @@
 // system from its os-release, and the hint for each program on each kind of
 // system.
 #include "util/InstallHint.h"
+#include "modules/arcade/Libretro.h"
+#include "modules/arcade/Mame.h"
 
 #include <QtTest>
 
@@ -57,6 +59,88 @@ private slots:
         installhint::System none = installhint::linuxSystem(QString(), false);
         QCOMPARE(none.name, QStringLiteral("Linux"));
         QCOMPARE(none.installer, QString());
+    }
+
+    // A Linux whose own files are read-only takes no package: SteamOS (like
+    // Arch, but no pacman) by its ID, Fedora's Atomic desktops by their
+    // VARIANT_ID, and any system booted from ostree (Bazzite, which names
+    // itself) by /run/ostree-booted. Fedora's Workstation, and Arch, install
+    // as before.
+    void readOnlySystems() {
+        const QString steamOs = QStringLiteral("NAME=\"SteamOS\"\nPRETTY_NAME=\"SteamOS\"\nVERSION_CODENAME=holo\n"
+                                               "ID=steamos\nID_LIKE=arch\nVARIANT_ID=steamdeck\n");
+        installhint::System deck = installhint::linuxSystem(steamOs, false);
+        QCOMPARE(deck.name, QStringLiteral("SteamOS"));
+        QCOMPARE(deck.installer, QStringLiteral("discover"));
+        QCOMPARE(installhint::linuxSystem(steamOs, false, true).installer, QStringLiteral("discover"));
+
+        const auto fedora = [](const char *variant) {
+            return QStringLiteral("NAME=\"Fedora Linux\"\nID=fedora\nVARIANT_ID=") + QLatin1String(variant)
+                   + QLatin1Char('\n');
+        };
+        for (const char *variant : { "silverblue", "kinoite", "sericea", "onyx", "cosmic-atomic" }) {
+            installhint::System atomic = installhint::linuxSystem(fedora(variant), false);
+            QCOMPARE(atomic.name, QStringLiteral("Fedora Linux"));
+            QCOMPARE(atomic.installer, QStringLiteral("flatpak"));
+        }
+        QCOMPARE(installhint::linuxSystem(fedora("workstation"), false).installer, QStringLiteral("dnf"));
+
+        const QString bazzite = QStringLiteral("NAME=\"Bazzite\"\nID=bazzite\nID_LIKE=\"fedora\"\n"
+                                               "VARIANT_ID=bazzite-deck\n");
+        installhint::System booted = installhint::linuxSystem(bazzite, false, true);
+        QCOMPARE(booted.name, QStringLiteral("Bazzite"));
+        QCOMPARE(booted.installer, QStringLiteral("flatpak"));
+        QCOMPARE(installhint::linuxSystem(bazzite, false, false).installer, QStringLiteral("dnf"));
+
+        QCOMPARE(installhint::linuxSystem(QStringLiteral("NAME=\"Arch Linux\"\nID=arch\n"), false).installer,
+                 QStringLiteral("pacman"));
+    }
+
+    // The hint there: Flathub's app, from Discover on SteamOS and with
+    // `flatpak install` elsewhere, by the id OSD/OS looks for; yt-dlp in the
+    // data folder's bin folder, written from ~ under the home folder; mpv
+    // from the AppImage; nothing for cage, as these systems have a desktop.
+    void readOnlyHints() {
+        using installhint::forProgram;
+        QCOMPARE(installhint::flathubApp(QStringLiteral("mame")), QLatin1String(mame::kFlatpakId));
+        QCOMPARE(installhint::flathubApp(QStringLiteral("retroarch")), QLatin1String(libretro::kFlatpakId));
+
+        const installhint::System deck{ QStringLiteral("SteamOS"), QStringLiteral("discover") };
+        QCOMPARE(forProgram(QStringLiteral("mame"), deck),
+                 QStringLiteral("On SteamOS: install MAME (org.mamedev.MAME) from Discover in Desktop Mode"));
+        QCOMPARE(forProgram(QStringLiteral("retroarch"), deck),
+                 QStringLiteral("On SteamOS: install RetroArch (org.libretro.RetroArch) from Discover in Desktop Mode"));
+        QCOMPARE(forProgram(QStringLiteral("browser"), deck),
+                 QStringLiteral("On SteamOS: install Google Chrome (com.google.Chrome) from Discover in Desktop Mode"));
+        const QString data = QDir::homePath() + QStringLiteral("/.local/share/OSD-OS");
+        QCOMPARE(forProgram(QStringLiteral("yt-dlp"), deck, data),
+                 QStringLiteral("On SteamOS: put yt-dlp from github.com/yt-dlp/yt-dlp in ~/.local/share/OSD-OS/bin "
+                                "and make it executable"));
+        QCOMPARE(forProgram(QStringLiteral("yt-dlp"), deck, QStringLiteral("/srv/osdos")),
+                 QStringLiteral("On SteamOS: put yt-dlp from github.com/yt-dlp/yt-dlp in /srv/osdos/bin "
+                                "and make it executable"));
+        QCOMPARE(forProgram(QStringLiteral("yt-dlp"), deck),
+                 QStringLiteral("On SteamOS: put yt-dlp from github.com/yt-dlp/yt-dlp in the bin folder of OSD/OS's "
+                                "data folder and make it executable"));
+        QCOMPARE(forProgram(QStringLiteral("mpv"), deck), QStringLiteral("On SteamOS: run OSD/OS's AppImage, which brings mpv"));
+        QCOMPARE(forProgram(QStringLiteral("cage"), deck), QString());
+
+        const installhint::System atomic{ QStringLiteral("Fedora Linux"), QStringLiteral("flatpak") };
+        QCOMPARE(forProgram(QStringLiteral("mame"), atomic),
+                 QStringLiteral("On Fedora Linux: flatpak install flathub org.mamedev.MAME"));
+        QCOMPARE(forProgram(QStringLiteral("retroarch"), atomic),
+                 QStringLiteral("On Fedora Linux: flatpak install flathub org.libretro.RetroArch"));
+        QCOMPARE(forProgram(QStringLiteral("browser"), atomic),
+                 QStringLiteral("On Fedora Linux: flatpak install flathub com.google.Chrome"));
+        QCOMPARE(forProgram(QStringLiteral("yt-dlp"), atomic, data),
+                 QStringLiteral("On Fedora Linux: put yt-dlp from github.com/yt-dlp/yt-dlp in ~/.local/share/OSD-OS/bin "
+                                "and make it executable"));
+        QCOMPARE(forProgram(QStringLiteral("mpv"), atomic), QStringLiteral("On Fedora Linux: run OSD/OS's AppImage, which brings mpv"));
+        QCOMPARE(forProgram(QStringLiteral("cage"), atomic), QString());
+
+        // The data folder changes nothing where packages are installed.
+        const installhint::System pi{ QStringLiteral("Raspberry Pi OS"), QStringLiteral("apt") };
+        QCOMPARE(forProgram(QStringLiteral("yt-dlp"), pi, data), QStringLiteral("On Raspberry Pi OS: sudo apt install yt-dlp"));
     }
 
     // The hint on each kind of system, for each program.
@@ -118,6 +202,7 @@ private slots:
         const QString hint = installhint::forProgram(QStringLiteral("mame"));
         QVERIFY(hint.startsWith(QStringLiteral("On ")));
         QVERIFY(hint.contains(QStringLiteral("mame"), Qt::CaseInsensitive));
+        QVERIFY(installhint::forProgram(QStringLiteral("yt-dlp"), QDir::homePath()).contains(QStringLiteral("yt-dlp")));
         QCOMPARE(installhint::current().name, installhint::current().name);
     }
 };

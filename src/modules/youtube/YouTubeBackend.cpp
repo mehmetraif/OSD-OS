@@ -37,9 +37,11 @@ static const char *kPlaylistsProblem     = "Could not load the playlists: check 
                                            " and that yt-dlp is installed";
 static const char *kSearchProblem        = "Could not search YouTube: check the network,"
                                            " and that yt-dlp is up to date";
-// With how to put yt-dlp on, for this system (util/InstallHint.h).
-static QString noYtDlpProblem() {
-    return QStringLiteral("Searching needs yt-dlp, which is not installed. ") + installhint::forProgram(QStringLiteral("yt-dlp"));
+// With how to put yt-dlp on, for this system (util/InstallHint.h), in the
+// data folder where that is the way (SteamOS).
+static QString noYtDlpProblem(const QString &dataRoot) {
+    return QStringLiteral("Searching needs yt-dlp, which is not installed. ")
+           + installhint::forProgram(QStringLiteral("yt-dlp"), dataRoot);
 }
 
 static QString watchUrlFor(const QString &videoId) {
@@ -1005,7 +1007,7 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
         return entries;
     }
     if (QDateTime::currentMSecsSinceEpoch() - search.failedMs < kRetryAfterMs) {
-        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem()
+        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem(m_dataRoot)
                                                        : QString::fromLatin1(kSearchProblem));
         return QVariantList();
     }
@@ -1039,7 +1041,7 @@ void YouTubeBackend::searchPage(const QString &path) {
     const QString bin = ytdlp::locate(m_dataRoot);
     if (bin.isEmpty()) {
         search.failedMs = QDateTime::currentMSecsSinceEpoch();
-        setProblem(noYtDlpProblem());
+        setProblem(noYtDlpProblem(m_dataRoot));
         answerLater({ path });
         return;
     }

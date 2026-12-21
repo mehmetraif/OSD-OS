@@ -201,7 +201,7 @@ YouTube searches, lists and plays through yt-dlp. A problem shows in the help li
 
 | What the help line says | Cause | Fix |
 |---|---|---|
-| **Searching needs yt-dlp, which is not installed**, then how to install it | No yt-dlp at `bin/yt-dlp` in the data folder, beside OSD/OS's binary, or on the `PATH` | Install it as the line says (`sudo apt install yt-dlp` on Raspberry Pi OS). On the AppImage, put it at `~/.local/share/OSD-OS/bin/yt-dlp` and `chmod +x` it |
+| **Searching needs yt-dlp, which is not installed**, then how to install it | No yt-dlp at `bin/yt-dlp` in the data folder, beside OSD/OS's binary, or on the `PATH` | Install it as the line says (`sudo apt install yt-dlp` on Raspberry Pi OS). On the AppImage, put it at `~/.local/share/OSD-OS/bin/yt-dlp` and `chmod +x` it, which is what the line says on SteamOS and on Fedora's Atomic desktops |
 | **Could not search YouTube: check the network, and that yt-dlp is up to date** | No network, or a yt-dlp too old | Update yt-dlp (below) |
 | **Could not load the playlists: check the network, and that yt-dlp is installed** | The same, for the playlists in Settings and in `youtube_playlists.txt` | The same |
 | **Could not load the subscriptions: check the network** | The channels' feeds didn't come | Check the network, and the channel ids in Settings' Subscriptions and in `youtube_subscriptions.txt` |
@@ -259,7 +259,7 @@ A problem with the list shows under the tree, or on the screen itself when there
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `MAME is not installed`, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
+| `MAME is not installed`, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On SteamOS, Flathub's app from Discover in Desktop Mode (`org.mamedev.MAME`, `org.libretro.RetroArch`); on Fedora's Atomic desktops and Bazzite, `flatpak install flathub` with the same id. On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
 | `No games found` | The sets aren't straight in the games folder, as zip or 7z files | Move them there; the screen names the folder |
 | `The games folder can't be read: …` | A drive not plugged in, or a Games Folder that is gone | Plug the drive in, or choose **Settings → Arcade → Games Folder** again |
 | A game under **Not Recognized** | Its file isn't named as MAME names the game (`pacman.zip`, not `Pac-Man.zip`), or neither this MAME nor FinalBurn Neo plays it | Use a set made for this MAME (the image's is 0.276), or one FinalBurn Neo has |

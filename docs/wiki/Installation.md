@@ -546,6 +546,8 @@ The AppImage is a single file with Qt, SDL2 and mpv 0.41 inside. It needs X11, o
   ~/.local/share/OSD-OS/bin/yt-dlp -U    # later, to update it
   ```
 
+- **What a screen says is missing.** Under **… is not installed**, OSD/OS names Flathub's app on SteamOS, from Discover in Desktop Mode (MAME's `org.mamedev.MAME`, RetroArch's `org.libretro.RetroArch`, Google Chrome's `com.google.Chrome`), and the data folder's `bin` for yt-dlp, never a package, which SteamOS's system can't take. Fedora's Atomic desktops (Silverblue, Kinoite) and Bazzite, booted from ostree, get the same with `flatpak install flathub` and the app's id.
+
 ## On Windows (x64)
 
 On Windows 11 on x64, OSD/OS is a zip with one folder, `osdos`. Nothing is installed: the folder runs from wherever you put it.
