@@ -627,6 +627,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME launcher COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/launcher_test.sh
                                    ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/install.sh)
 
+    # The image's wait for a display before the app starts
+    # (os/stage-osdos/02-system: wait-for-display) on a stand-in
+    # /sys/class/drm: a GPU's card at once, the firmware's screen alone
+    # (simpledrm, efidrm, vesadrm) or no card waited past, never for longer
+    # than its limit.
+    add_test(NAME wait_for_display COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/wait_for_display_test.sh
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system/files/wait-for-display)
+
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.
     add_test(NAME installer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.sh
