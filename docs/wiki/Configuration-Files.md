@@ -465,8 +465,9 @@ OSD/OS caches menu music made into a WAV from a MIDI file (FluidSynth) or from a
 | In it | What it holds |
 |---|---|
 | `menu-music/` | Only the newest WAV; a changed file is made again |
-| `qmlcache/` | Qt's compiled QML, by each file's path and time |
+| `qmlcache/` | Qt's compiled QML, by each file's path and time. Not kept by the AppImage, whose files are at a new path each run: the first start of this version removes what earlier versions left there |
 | `qmlcache-built.json` | The build whose QML has all been compiled: the `osdos` binary's path, size and time, the QML folder and its `Main.qml`'s time, and Qt's version. A new build (an update) compiles its QML once the menus are idle, at the lowest priority, then writes it |
+| `appimage-caches-swept` | The AppImage removed what earlier versions left in `qmlcache/`, and fontconfig's caches of OSD/OS's fonts in `~/.cache/fontconfig` |
 
 Deleting the folder is always safe.
 
@@ -503,6 +504,7 @@ What OSD/OS makes for a video and hands to mpv goes in its **run-time folder**, 
 | `osdos-mpv-subinfo.json` | Subtitle tracks' names for the deck menu, while a server's sidecar subtitles play |
 | `osdos-logo.bgra` | Logo Image's picture, in mpv's overlay format |
 | `osdos-fonts.conf` | The fontconfig file that shows mpv the VCR font |
+| `osdos-fontconfig/` | The AppImage's only: fontconfig's cache of the VCR font for this run, as the AppImage's fonts are at a new path each run |
 
 The menu music's and Weather's music's mpv sockets, `osdos-menu-music-<pid>.sock` and `osdos-weather-music.sock`, are in the system's temporary folder (`/tmp`, or `$TMPDIR`).
 

@@ -3,7 +3,8 @@
 # host had in each variable AppRun changes is kept for the programs the app
 # starts (OSDOS_HOST_<NAME>, OSDOS_HOST_UNSET, OSDOS_BUNDLE), a value as it was
 # however it is written, and a record already there is left as it is; the
-# bundle's own settings are the app's.
+# bundle's own settings are the app's, Qt's QML cache off among them unless
+# the user set a QML cache variable.
 #
 #   apprun_test.sh <path to AppRun>
 set -euo pipefail
@@ -34,7 +35,7 @@ chmod +x "$bundle/AppRun"
 cat > "$bundle/usr/bin/osdos" << 'EOF'
 #!/bin/sh
 for name in LD_LIBRARY_PATH QT_QPA_PLATFORM QT_QUICK_CONTROLS_STYLE QT_PLUGIN_PATH \
-            OSDOS_HOST_SAVED OSDOS_HOST_UNSET OSDOS_HOST_LD_LIBRARY_PATH \
+            QML_DISABLE_DISK_CACHE QML_DISK_CACHE OSDOS_HOST_SAVED OSDOS_HOST_UNSET OSDOS_HOST_LD_LIBRARY_PATH \
             OSDOS_HOST_QT_QUICK_CONTROLS_STYLE OSDOS_HOST_QT_PLUGIN_PATH \
             OSDOS_HOST_QT_QPA_PLATFORMTHEME OSDOS_HOST_QT_QPA_PLATFORM OSDOS_BUNDLE; do
     if eval "[ -n \"\${$name+set}\" ]"; then
@@ -65,8 +66,10 @@ check "the host's values are kept and the bundle's are the app's" \
 QT_QPA_PLATFORM=[xcb]
 QT_QUICK_CONTROLS_STYLE=[Basic]
 QT_PLUGIN_PATH unset
+QML_DISABLE_DISK_CACHE=[1]
+QML_DISK_CACHE unset
 OSDOS_HOST_SAVED=[1]
-OSDOS_HOST_UNSET=[ QT_QPA_PLATFORM QT_QUICK_CONTROLS_FALLBACK_STYLE QT_STYLE_OVERRIDE QML2_IMPORT_PATH QML_IMPORT_PATH]
+OSDOS_HOST_UNSET=[ QT_QPA_PLATFORM QT_QUICK_CONTROLS_FALLBACK_STYLE QT_STYLE_OVERRIDE QML2_IMPORT_PATH QML_IMPORT_PATH QML_DISABLE_DISK_CACHE]
 OSDOS_HOST_LD_LIBRARY_PATH=[/host/lib]
 OSDOS_HOST_QT_QUICK_CONTROLS_STYLE=[org.kde.desktop]
 OSDOS_HOST_QT_PLUGIN_PATH=[/usr/lib/qt6/plugins]
@@ -84,8 +87,10 @@ check "a host without them has every name unset" \
 QT_QPA_PLATFORM unset
 QT_QUICK_CONTROLS_STYLE=[Basic]
 QT_PLUGIN_PATH unset
+QML_DISABLE_DISK_CACHE=[1]
+QML_DISK_CACHE unset
 OSDOS_HOST_SAVED=[1]
-OSDOS_HOST_UNSET=[ LD_LIBRARY_PATH QT_QPA_PLATFORM QT_QUICK_CONTROLS_STYLE QT_QUICK_CONTROLS_FALLBACK_STYLE QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH]
+OSDOS_HOST_UNSET=[ LD_LIBRARY_PATH QT_QPA_PLATFORM QT_QUICK_CONTROLS_STYLE QT_QUICK_CONTROLS_FALLBACK_STYLE QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH QML_DISABLE_DISK_CACHE]
 OSDOS_HOST_LD_LIBRARY_PATH unset
 OSDOS_HOST_QT_QUICK_CONTROLS_STYLE unset
 OSDOS_HOST_QT_PLUGIN_PATH unset
@@ -110,6 +115,15 @@ OSDOS_HOST_QT_QUICK_CONTROLS_STYLE unset" \
 "$(run OSDOS_HOST_SAVED=1 'OSDOS_HOST_UNSET= QT_QPA_PLATFORM' OSDOS_HOST_LD_LIBRARY_PATH=/host/lib \
        LD_LIBRARY_PATH=/old/bundle/usr/lib QT_QUICK_CONTROLS_STYLE=Basic \
    | grep -E '^OSDOS_HOST_(SAVED|UNSET|LD_LIBRARY_PATH|QT_QUICK_CONTROLS_STYLE)')"
+
+# Qt's QML cache is off, unless the user set a QML cache variable of their own.
+check "a QML cache variable of the user's is left be" \
+"QML_DISABLE_DISK_CACHE unset
+QML_DISK_CACHE=[qmlc]" \
+"$(run QML_DISK_CACHE=qmlc | grep -E '^QML_(DISABLE_)?DISK_CACHE')"
+check "the user's own QML_DISABLE_DISK_CACHE is kept" \
+"QML_DISABLE_DISK_CACHE=[0]" \
+"$(run QML_DISABLE_DISK_CACHE=0 | grep '^QML_DISABLE_DISK_CACHE')"
 
 # Without APPDIR (the bundle's AppRun run by hand), the bundle is AppRun's folder.
 check "without APPDIR the bundle is AppRun's folder" \

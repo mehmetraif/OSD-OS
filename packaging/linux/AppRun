@@ -43,7 +43,7 @@ if [ "${OSDOS_HOST_SAVED:-}" != "1" ]; then
     OSDOS_HOST_UNSET=
     for name in LD_LIBRARY_PATH QT_QPA_PLATFORM QT_QUICK_CONTROLS_STYLE \
                 QT_QUICK_CONTROLS_FALLBACK_STYLE QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE \
-                QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH; do
+                QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH QML_DISABLE_DISK_CACHE; do
         if eval "[ -n \"\${$name+set}\" ]"; then
             eval "OSDOS_HOST_$name=\$$name"
             export "OSDOS_HOST_$name"
@@ -152,5 +152,16 @@ QT_QUICK_CONTROLS_FALLBACK_STYLE=Basic
 export QT_QUICK_CONTROLS_STYLE QT_QUICK_CONTROLS_FALLBACK_STYLE
 unset QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE
 unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH
+
+# Qt's QML cache keeps each file's compiled form by the file's path, and this
+# bundle is mounted at a new path every run (/tmp/.mount_…): the cache never
+# found a file again, and kept tens of MB more in ~/.cache/OSD-OS/qmlcache at
+# every start, never read and never removed. So the QML is compiled as it loads,
+# as it was anyway, and nothing is written. A QML cache variable the user set
+# is theirs: then this leaves it be.
+if [ -z "${QML_DISABLE_DISK_CACHE+set}${QML_FORCE_DISK_CACHE+set}${QML_DISK_CACHE+set}${QML_DISK_CACHE_PATH+set}" ]; then
+    QML_DISABLE_DISK_CACHE=1
+    export QML_DISABLE_DISK_CACHE
+fi
 
 exec "$HERE/usr/bin/osdos" "$@"

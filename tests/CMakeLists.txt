@@ -58,6 +58,11 @@ osdos_cpp_test(reliability
 osdos_cpp_test(install_hint)
 # The environment a program OSD/OS starts is given (util/ChildEnvironment.h).
 osdos_cpp_test(child_environment)
+# The AppImage, mounted at a new path each run (util/AppImage.h): a file in
+# it named the same each run, what earlier runs left in the cache folders
+# removed once, and fontconfig's cache of the app's fonts kept per run.
+osdos_cpp_test(appimage SOURCES ../src/util/FontconfigOverride.cpp
+    DEFINITIONS OSDOS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
 # The small files the app reads whole, and its JSON told apart from a file
 # that isn't there and one that is broken (util/FileText.h).
 osdos_cpp_test(file_text)
