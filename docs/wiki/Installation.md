@@ -307,7 +307,7 @@ dtoverlay=vc4-fkms-v3d,cma-256
 
 # Overclocking
 over_voltage=2
-arm_freq=1750
+arm_freq=1800
 gpu_freq=600
 
 # --- Pi 5 ---
@@ -364,7 +364,7 @@ dtoverlay=vc4-fkms-v3d,cma-256
 
 # Overclocking
 over_voltage=2
-arm_freq=1750
+arm_freq=1800
 gpu_freq=600
 
 # --- Pi 5 ---
