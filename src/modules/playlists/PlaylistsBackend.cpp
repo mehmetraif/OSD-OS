@@ -33,6 +33,15 @@
 #include <signal.h>
 #include <unistd.h>
 #endif
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -48,16 +57,67 @@ constexpr qint64 kListingRetryMs = 15000;
 // hour at most, and from the start again once a download succeeds.
 constexpr int kRetryFirstMs = 60 * 1000;
 constexpr int kRetryMostMs = 60 * 60 * 1000;
+// What a cancelled download left is removed once its yt-dlp has ended, and
+// once more this long after, for a file the ffmpeg under it let go of last.
+constexpr int kRemoveAgainMs = 1500;
 
-// To yt-dlp and the ffmpeg under it, by their group: killed alone, yt-dlp
-// would leave ffmpeg writing on. An interrupt lets yt-dlp tidy up; the kill
-// ends what ignored it.
+#ifdef Q_OS_WIN
+// The job object a download's yt-dlp runs in (keepInJob()), on its QProcess.
+constexpr char kJobProperty[] = "osdosDownloadJob";
+
+// yt-dlp, and all it starts, in a job object of their own, which ends them
+// together (TerminateJobObject(), signalDownload()) and with the last handle
+// of it, closed as the QProcess goes (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+// Windows has no process group: a kill of yt-dlp alone left the ffmpeg it
+// runs writing on, and yt-dlp.exe, a packed Python, runs its Python as a
+// process of its own under it. Put in as soon as it has started, before it
+// has started anything: it unpacks itself and asks YouTube first.
+void keepInJob(QProcess *process) {
+    const DWORD pid = DWORD(process->processId());
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (!job) {
+        qWarning("[Playlists] no job object for yt-dlp (error %lu): a cancel ends it alone",
+                 static_cast<unsigned long>(GetLastError()));
+        return;
+    }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    HANDLE handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, pid);
+    const bool kept = handle
+                      && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, DWORD(sizeof(limits)))
+                      && AssignProcessToJobObject(job, handle);
+    const DWORD error = kept ? 0 : GetLastError();
+    if (handle)
+        CloseHandle(handle);
+    if (!kept) {
+        qWarning("[Playlists] yt-dlp couldn't be put in a job object (error %lu): a cancel ends it alone",
+                 static_cast<unsigned long>(error));
+        CloseHandle(job);
+        return;
+    }
+    process->setProperty(kJobProperty, QVariant::fromValue(reinterpret_cast<quintptr>(job)));
+    QObject::connect(process, &QObject::destroyed, [job]() { CloseHandle(job); });
+}
+
+HANDLE jobOf(const QProcess *process) {
+    return reinterpret_cast<HANDLE>(process->property(kJobProperty).value<quintptr>());
+}
+#endif
+
+// To yt-dlp and the ffmpeg under it, by their group, or on Windows by their
+// job (keepInJob()): killed alone, yt-dlp would leave ffmpeg writing on. An
+// interrupt lets yt-dlp tidy up; the kill ends what ignored it. Windows has
+// no interrupt to send a program without a console: the job ends at once.
 void signalDownload(QProcess *process, bool kill) {
 #ifdef Q_OS_UNIX
     if (process->processId() > 0) {
         ::killpg(pid_t(process->processId()), kill ? SIGKILL : SIGINT);
         return;
     }
+#elif defined(Q_OS_WIN)
+    Q_UNUSED(kill)
+    if (const HANDLE job = jobOf(process); job && TerminateJobObject(job, 1))
+        return;
 #else
     Q_UNUSED(kill)
 #endif
@@ -903,6 +963,12 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     });
     qDebug("[Playlists] downloading %s", qPrintable(key));
     process->start(program, args);
+#ifdef Q_OS_WIN
+    // Started at once there, or not at all (and ended already): in a job of
+    // its own, so that cancel() reaches the ffmpeg it runs too.
+    if (process->processId() > 0)
+        keepInJob(process);
+#endif
 }
 
 void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) {
@@ -1032,10 +1098,33 @@ void PlaylistsBackend::cancel(const QString &key) {
     // through: no list wants it now.
     const QString finalPath = m_active.finalPath;
     const QString folder = m_active.folder;
+    const QPointer<QProcess> process = m_active.process;
     stopActive();
-    if (!finalPath.isEmpty())
-        QFile::remove(finalPath);
-    removePartials(key, folder);
+    // Removed once yt-dlp has ended, and the ffmpeg under it with it: until
+    // then they may hold the files open, and Windows removes no file a
+    // program has open, while elsewhere a file removed under them was
+    // written on, or made again, as they ended. Once more a moment later,
+    // for what ffmpeg let go of last. Not where the video is queued or under
+    // way again meanwhile: what is there is that download's.
+    const auto remove = [this, key, finalPath, folder]() {
+        if (m_active.key == key || m_queue.contains(key))
+            return;
+        if (!finalPath.isEmpty())
+            QFile::remove(finalPath);
+        removePartials(key, folder);
+    };
+    const auto removeTwice = [this, remove]() {
+        remove();
+        QTimer::singleShot(kRemoveAgainMs, this, remove);
+    };
+    if (process && process->state() != QProcess::NotRunning) {
+        connect(process, &QProcess::stateChanged, this, [removeTwice](QProcess::ProcessState state) {
+            if (state == QProcess::NotRunning)
+                removeTwice();
+        });
+    } else {
+        removeTwice();
+    }
     QTimer::singleShot(0, this, &PlaylistsBackend::startNext);
 }
 
