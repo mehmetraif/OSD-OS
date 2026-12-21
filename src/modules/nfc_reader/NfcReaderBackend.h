@@ -31,13 +31,17 @@ public slots:
     void start();
 
 signals:
-    void sampled(bool readerConnected, const QString &uid, const QString &deviceName);
+    // problem: with no reader, what a driver found in the way of one (a reader
+    // the user has no permission on, NfcDriver::problem()), as the last
+    // detection said; empty otherwise.
+    void sampled(bool readerConnected, const QString &uid, const QString &deviceName, const QString &problem);
 
 private:
     void poll();
 
     std::vector<std::unique_ptr<NfcDriver>> m_drivers;
     NfcDriver *m_active = nullptr;
+    QString m_problem;
     // Detection opens device nodes, so it runs on its own slower cadence than
     // the 500 ms poll tick rather than on every miss.
     QElapsedTimer m_sinceDetect;
@@ -49,6 +53,7 @@ class NfcReaderBackend : public QObject {
     Q_PROPERTY(bool pcscAvailable READ pcscAvailable CONSTANT)
     Q_PROPERTY(bool readerConnected READ readerConnected NOTIFY readerConnectedChanged)
     Q_PROPERTY(QString readerName READ readerName NOTIFY readerConnectedChanged)
+    Q_PROPERTY(QString readerProblem READ readerProblem NOTIFY readerConnectedChanged)
     Q_PROPERTY(QString cardState READ cardState NOTIFY cardStateChanged)
     Q_PROPERTY(QString cardUid READ cardUid NOTIFY cardStateChanged)
     Q_PROPERTY(QString videoTitle READ videoTitle NOTIFY cardStateChanged)
@@ -110,6 +115,10 @@ public:
     bool readerConnected() const { return m_readerConnected; }
     // e.g. "ACS ACR122U PICC Interface" or "PN532 v1.6 (/dev/ttyUSB0)".
     QString readerName() const { return m_readerName; }
+    // With no reader connected, what stands in the way of one the user can
+    // fix: "No access to /dev/ttyUSB0: run scripts/setup-nfc-reader.sh" for a
+    // PN532 the user has no permission on. Empty otherwise.
+    QString readerProblem() const { return m_readerProblem; }
     // "none" (no card / idle), "unmatched" (card with no tag file or no path yet), "matched" (playing)
     QString cardState() const { return m_cardState; }
     QString cardUid() const { return m_cardUid; }
@@ -133,7 +142,7 @@ public slots:
     void onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value);
 
 private slots:
-    void onSampled(bool readerConnected, const QString &uid, const QString &deviceName);
+    void onSampled(bool readerConnected, const QString &uid, const QString &deviceName, const QString &problem);
 
 private:
     struct MappingEntry {
@@ -156,6 +165,7 @@ private:
     int m_respawnCount = 0;
     bool m_readerConnected = false;
     QString m_readerName;
+    QString m_readerProblem;
     QString m_cardState = "none";
     QString m_cardUid;
     QString m_videoTitle;
@@ -179,7 +189,7 @@ private:
     void setPollingEnabled(bool enabled);
     void startPolling();
     void stopPolling();
-    void setReaderConnected(bool connected, const QString &name);
+    void setReaderConnected(bool connected, const QString &name, const QString &problem = {});
     void startWorker();
     void abandonWorker(int waitMs);
     void setCardState(const QString &state, const QString &uid = {}, const QString &title = {});

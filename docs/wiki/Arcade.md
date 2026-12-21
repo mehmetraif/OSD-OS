@@ -26,12 +26,13 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
    | System | MAME | RetroArch |
    |---|---|---|
    | Raspberry Pi OS, Debian | `sudo apt install mame` | `sudo apt install retroarch` |
+   | SteamOS, or a Linux with Flatpak | **MAME** from Discover (Desktop Mode), or `flatpak install flathub org.mamedev.MAME` | **RetroArch** from Discover, or `flatpak install flathub org.libretro.RetroArch` |
    | Mac | `brew install mame` | retroarch.com, or `brew install --cask retroarch` |
    | FreeBSD | `pkg install mame` | `pkg install retroarch` |
    | OpenBSD | `doas pkg_add mame` | `doas pkg_add retroarch` |
    | Windows | **Settings → Arcade → MAME → Download MAME**, or MAME from [mamedev.org](https://www.mamedev.org/) unpacked beside OSD/OS as a folder named `MAME` | **Settings → Arcade → FinalBurn Neo → Download RetroArch**, or RetroArch from retroarch.com unpacked beside OSD/OS as a folder named `RetroArch` |
 
-   A MAME of your own goes in the data folder as `bin/mame` (`bin/mame.exe` on Windows), with its own folders beside it. The module looks there first, then for `mame` on the `PATH`, then for `/usr/games/mame`, `/usr/local/bin/mame` and `/opt/homebrew/bin/mame`. On Windows it also looks for `mame.exe` beside OSD/OS, in a `MAME` or `mame` folder there, in `C:\mame` and in `MAME` under Program Files.
+   A MAME of your own goes in the data folder as `bin/mame` (`bin/mame.exe` on Windows), with its own folders beside it. The module looks there first, then for `mame` on the `PATH`, then for `/usr/games/mame`, `/usr/local/bin/mame` and `/opt/homebrew/bin/mame`, and on Linux last for Flathub's MAME, installed for the user or for everyone. On Windows it also looks for `mame.exe` beside OSD/OS, in a `MAME` or `mame` folder there, in `C:\mame` and in `MAME` under Program Files.
 2. **The games.** Put the ROM sets in the games folder, one per game, named as MAME names the game, in lower case: `pacman.zip`, not `Pac-Man.zip`. A set is a zip, a 7z or a folder of the game's files.
    - BIOS sets (`neogeo.zip`) go beside them, or in a `bios` folder there.
    - Samples go in a `samples` folder there, a zip for each game (`dkong.zip`).
@@ -40,7 +41,7 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
    - on the OSD/OS image, `Games/Arcade` on the card's OSD-OS partition (`/media/OSD-OS/Games/Arcade`);
    - elsewhere, `Games/Arcade` in the data folder's `media` folder;
    - or the folder **Settings → Arcade → Games Folder** names.
-3. **Sets for this MAME.** A ROM set has to match the MAME that plays it: the image's is 0.276, and so are Debian trixie's and the one **Download MAME** brings on Windows. Homebrew on a Mac and the BSDs' packages bring a MAME of their own, which follows MAME's releases and is newer today, so sets made for 0.276 may not all play there, nor theirs on the image: MAME renames, splits and redumps sets from one version to the next. `mame -version` in a terminal says which one a machine has. FinalBurn Neo, which comes with OSD/OS, is the same everywhere.
+3. **Sets for this MAME.** A ROM set has to match the MAME that plays it: the image's is 0.276, and so are Debian trixie's and the one **Download MAME** brings on Windows. Homebrew on a Mac, Flathub and the BSDs' packages bring a MAME of their own, which follows MAME's releases and is newer today, so sets made for 0.276 may not all play there, nor theirs on the image: MAME renames, splits and redumps sets from one version to the next. `mame -version` in a terminal says which one a machine has. FinalBurn Neo, which comes with OSD/OS, is the same everywhere.
 4. **Turn it on**: **Settings → Arcade → Enabled**.
 5. **FinalBurn Neo** (optional), for online high scores and play with others. Its core comes with OSD/OS; it needs RetroArch.
 
@@ -650,7 +651,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - MAME and RetroArch draw the game in the display mode OSD/OS runs in (**Settings → Screen → Display Output**).
 - On a Raspberry Pi whose screen is larger than 1920x1080 (a 4K TV), or runs at less than 50 Hz, a game asks for 1920x1080 at 60 Hz where the TV offers it, and the app's log says so: `arcade: the screen is 3840x2160 at 30 Hz: the game asks for 1920x1080 at 60 Hz`. A CRT's, JAMMA's and SCART's modes, and a 1080p screen, are left as they are.
 - On a Raspberry Pi 5, MAME opens the output the display preset names. RetroArch opens the first output with a screen plugged in.
-- The sound goes to the card **Settings → Sound → Audio Output** chose ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). With no sound card that can play, the game plays without sound.
+- The sound goes to the card **Settings → Sound → Audio Output** chose, or on a PC the output, such as its HDMI ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). With no sound card that can play, the game plays without sound.
 - A Pi 5's HDMI plays sound only while that port shows the picture. On the JAMMA board or composite, a USB sound card plays.
 
 ### Emulator Video
@@ -664,8 +665,8 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 | Integer Scale | Auto, On, Off | A game's lines drawn whole, once (twice on a 480-line output), with a thin border above and below. **Off** (the default): the picture fills the screen's height. **Auto**: on on a CRT's display output. A game with more lines than the screen fills it either way | `modules.com.osdos.arcade.integer_scale` |
 | Vertical Games | Horizontal, Turned Right, Turned Left | Turns the vertical games for a monitor you turn on its side for them ([A monitor on its side](#a-monitor-on-its-side-tate)) | `modules.com.osdos.arcade.vertical_monitor` |
 | Game's Own Mode | On, Off | Puts the screen on each game's own lines and refresh rate while it plays ([A game's own video mode](#a-games-own-video-mode)). **Off** (the default): every game on the display output's mode. Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output: dimmed elsewhere ("Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output") | `modules.com.osdos.arcade.own_video_mode` |
-| MAME Video | Auto, OpenGL, BGFX, Accelerated, Software | How MAME draws. **Auto** leaves it to MAME's own settings (Debian's `mame.ini` says OpenGL). Try another when a game shows no picture | `modules.com.osdos.arcade.video` |
-| MAME Vsync | Auto, On, Off | Each frame of MAME's waits for the screen's refresh (`-waitvsync`), against tearing and judder. **Auto**: on on a Raspberry Pi 4 or 5 drawing on the console, off elsewhere. **Off** if a game runs slow with it | `modules.com.osdos.arcade.mame_vsync` |
+| MAME Video | Auto, OpenGL, BGFX, Accelerated, Software | How MAME draws. **Auto** leaves it to MAME's own settings (Debian's `mame.ini` says OpenGL). Try another when a game shows no picture. On Windows, **Accelerated** is Direct3D (`-video d3d`) and **Software** is GDI (`-video gdi`) | `modules.com.osdos.arcade.video` |
+| MAME Vsync | Auto, On, Off | Each frame of MAME's waits for the screen's refresh (`-waitvsync`), against tearing and judder. **Auto**: on on a Raspberry Pi 4 or 5 or a PC drawing on the console, off elsewhere. **Off** if a game runs slow with it | `modules.com.osdos.arcade.mame_vsync` |
 | Frame Buffers | Auto, Two, Three | How many frames RetroArch keeps queued for the screen on the console (`video_max_swapchain_images`). **Two** shows each frame a refresh sooner than RetroArch's own **Three**, but a frame that comes late is held a whole refresh. **Auto**: Two on a Raspberry Pi 5, Three on the other Pis. A desktop's RetroArch keeps its own. Only on a Raspberry Pi: dimmed elsewhere ("Only on a Raspberry Pi") | `modules.com.osdos.arcade.frame_buffers` |
 
 ### Show Stats
@@ -804,7 +805,7 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`, `recomp-tadprograms-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
 | `retroarch.cfg`, `info/fbneo_libretro.info` | RetroArch's settings and the core's information, written before each game |
-| `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets |
+| `last.log`, `system/fbneo` | What RetroArch said in the last game; links to the BIOS sets (on Windows copies of them, named in `system/fbneo/osdos-bios-copies.txt`, and a copy of a set taken out of the `bios` folder is removed before the next game) |
 | `saves`, `states`, `config` | The games' NVRAM, save states, and FinalBurn Neo's options (`config/FinalBurn Neo/FinalBurn Neo.opt`) |
 | `remaps/FinalBurn Neo/FinalBurn Neo.rmp` | The 6-Button Panel for the JAMMA board's sticks, written before a game played off line. One of your own is kept |
 | `cores/fbneo_libretro.so` (`.dylib` on a Mac, `.dll` on Windows), `fbneo-arcade.dat`, `fbneo-license.txt` | The core, its list and its licence, once downloaded |
@@ -859,7 +860,7 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | `Lobby Not Reachable`, `No Games Online` | No connection or the lobby is down; or no one there hosts a game you have, without a password. It is read again every 20 seconds |
 | `No LAN Games` | No one on your network hosts a game you have, without a password. A guest Wi-Fi, a router's client isolation or a VPN lets no game be found. Both machines need an address of a private network ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)). On a Mac, turn on **System Settings → Privacy & Security → Local Network** for OSD-OS |
 | `Network Not Reachable` | This machine isn't on a network. It is asked again every 5 seconds. On a Mac, check **Local Network** as above |
-| `Could not join the game: …` | The line says why, in RetroArch's words: `A netplay peer is running a different core`, another core on the host; `Netplay host full`, no port left. A host on Windows must let RetroArch through Windows Defender Firewall |
+| `Could not join the game: …` | The line says why, in RetroArch's words: `A netplay peer is running a different core`, another core on the host; `Netplay host full`, no port left. A host on Windows must let the game's ports through Windows Defender Firewall ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules) |
 | `Core does not support netplay`, then `Failed to initialize netplay` | Update OSD/OS on the machines that host and join. `Failed to initialize netplay` alone follows a connection that failed, which the screen names |
 | RetroArch's picture is on the other screen, or none | On a Pi with two screens plugged in, RetroArch opens the first. Unplug the other |
 | A filter isn't among the Arcade screen's | It has no games, or **Menu Filters** has it off |

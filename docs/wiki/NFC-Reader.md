@@ -4,7 +4,7 @@ Tap a card to play. Each NFC card stands for something to play: a file, a stream
 
 <img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/nfc-reader.png" width="100%" alt="NFC Reader: the cassette, saying Reader not connected and Connect a PN532 USB or PC/SC reader" />
 
-The screen is a cassette whose label shows the state: **Reader not connected**, **Tap a card to play**, **Playing ►** or **Card not matched**. Back leaves it.
+The screen is a cassette whose label shows the state: **Reader not connected**, **No access to the reader**, **Tap a card to play**, **Playing ►** or **Card not matched**. Back leaves it.
 
 ## Readers
 
@@ -65,7 +65,7 @@ SKIP_PN532=1 bash scripts/setup-nfc-reader.sh  # PC/SC only
 
 The image doesn't run the script and has no `pcscd`. A PN532 appears as `/dev/ttyUSB0` (or `/dev/ttyACM0`), which the `dialout` group may open.
 
-Run the script over SSH for a PC/SC reader, or if a PN532 still reads **Reader not connected**. Logged in as another user, name `pi`: `bash <(curl -fsSL https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/scripts/setup-nfc-reader.sh) pi`.
+Run the script over SSH for a PC/SC reader, or if a PN532 reads **No access to the reader** or still reads **Reader not connected**. Logged in as another user, name `pi`: `bash <(curl -fsSL https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/scripts/setup-nfc-reader.sh) pi`.
 
 ### macOS
 
@@ -251,6 +251,7 @@ Read the log with `sudo journalctl -u osdos -f`.
 
 | Problem | What to do |
 |---|---|
+| **No access to the reader**, with `No access to /dev/ttyUSB0: run scripts/setup-nfc-reader.sh` under it | A PN532 is plugged in, but the user OSD/OS runs as may not open its device. Run the [setup script](https://github.com/mehmetraif/OSD-OS/wiki/NFC-Reader#linux). OSD/OS tries the reader again every 2 seconds and picks it up once the user has access, without a restart; where the access comes from the `dialout` or `uucp` group, log in again first. The log says it once: `[NfcReader] /dev/ttyUSB0 can't be opened: Permission denied. Run scripts/setup-nfc-reader.sh to give this user access to it`. |
 | **Reader not connected**, with a PN532 plugged in | Run the commands below. The device should belong to `dialout` (or `uucp`) with `rw` for the group, and `id` should list that group. If not, run the [setup script](https://github.com/mehmetraif/OSD-OS/wiki/NFC-Reader#linux) and log in again. Otherwise set `OSDOS_NFC_DEBUG=1`: an id not on the list needs `OSDOS_NFC_SERIAL_DEVICE`. |
 | **Reader not connected**, with a PC/SC reader plugged in | `systemctl status pcscd` should say it is running and `pcsc_scan` should list the reader. If not, run the setup script, then unplug and replug the reader. |
 | **Connect a PN532 USB reader** (without "or PC/SC") | This build has no PC/SC support: use a PN532. |

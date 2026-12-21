@@ -93,8 +93,8 @@ Other variables:
 
 | To | Variables |
 |---|---|
-| An mpv process | `APP_ROOT`. On Linux `FONTCONFIG_FILE` names `osdos-fonts.conf` in the [run-time folder](#logs-and-temporary-files) (the VCR font). `ALSA_CARD`, as for a script. On a Linux desktop with `DISPLAY` set, `WAYLAND_DISPLAY` is removed |
-| A script (the Scripts module) and a takeover program (`web-player.sh`, MAME) | `APP_ROOT`, `DATA_ROOT`. `OSDOS_MODE` (`console` or `takeover`) and `OSDOS_VT`, also as `MP240_MODE` and `MP240_VT`. `ALSA_CARD`, when Audio Output names a card. On a Pi 5 `SDL_KMSDRM_DEVICE_INDEX`. The players' pads: `OSDOS_PLAYER1_NAME`, `_GUID`, `_DEVICE`, and players 2 to 6's |
+| An mpv process | `APP_ROOT`. On Linux `FONTCONFIG_FILE` names `osdos-fonts.conf` in the [run-time folder](#logs-and-temporary-files) (the VCR font). `ALSA_CARD` and `AUDIODEV`, as for a script. On a Linux desktop with `DISPLAY` set, `WAYLAND_DISPLAY` is removed |
+| A script (the Scripts module) and a takeover program (`web-player.sh`, MAME) | `APP_ROOT`, `DATA_ROOT`. `OSDOS_MODE` (`console` or `takeover`) and `OSDOS_VT`, also as `MP240_MODE` and `MP240_VT`. `ALSA_CARD`, when Audio Output names a card, and `AUDIODEV`, the ALSA device, when that is one of a PC's outputs apart (`hdmi:CARD=PCH,DEV=0`). On a Pi 5 `SDL_KMSDRM_DEVICE_INDEX`. The players' pads: `OSDOS_PLAYER1_NAME`, `_GUID`, `_DEVICE`, and players 2 to 6's |
 
 ## What is in it
 
@@ -162,7 +162,8 @@ A file or folder appears only once something needs it. A module's own files are 
 | `bin/yt-dlp` | Found first, before one beside the `osdos` binary and one on `PATH`. On the image a timer updates it after each boot and once a day |
 | `bin/mame` | Found first, before `mame` on `PATH` and `/usr/games/mame` ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) |
 | `arcade/`, `highscores/` | Listed in [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#files-it-keeps) and [High Scores](https://github.com/mehmetraif/OSD-OS/wiki/High-Scores#files-it-keeps) |
-| `<service>/browser/` | A Chromium profile per service, with its sign-in. Sign Out deletes it |
+| `<service>/browser/` | A Chromium profile per service, with its sign-in. Sign Out deletes it. On OpenBSD it is `~/.config/chromium/osdos-<service>/`, where its Chromium can open it |
+| `<service>/pid` | On a Mac, the process id of the service's browser, for holding back to close it |
 | `web-player-browser` | On Arm Linux, the browser's version for the web players' user agent: its file and time, then the version. Asked of the browser again when it changes; safe to delete |
 | `updates/` | The downloaded release with `staged.json` and `staged.sha256` (written at Apply), `staged.sha256.failed` (why the launcher couldn't put it in place, told once on the Software Update page), unfinished `*.part` downloads, and on an AppImage or a Mac the helper script and its `apply.log` |
 
@@ -302,7 +303,7 @@ Every key Settings writes, with its row. The values and defaults are on [Setting
 | `mouse_pointer` | Mouse Pointer | string: `"off"`, `"2"`, `"5"`, `"10"`, `"30"`, `"always"` |
 | `window_mode` | Window Mode | string: `"Off"` or `"On"`. Windows and Linux or BSD desktops only |
 | `info_screen` | Info Screen | string: `"off"`, `"key"`, `"1"`, `"2"`, `"3"`, `"5"` |
-| `audio_output` | Audio Output | object `{ "card", "name" }` (the card's ALSA id and its name), or `""` for Auto |
+| `audio_output` | Audio Output | object `{ "card", "name" }` (the card's ALSA id and the output's name), with `"device"`, the device's number, for a PC's output other than device 0, or `""` for Auto |
 | `remote_keymap` | Controls → Keyboards & Remotes → All Keyboards & Remotes | object: `up`, `down`, `left`, `right`, `select`, `back`, `play_pause`, each a key's number, a list of them for several, `0` for none |
 | `players` | Controls → a pad's page → Player | object: `"1"` to `"6"`, each `{ "key", "name" }`, a pad's key (`""` for Auto) and its name |
 | `controllers` | Controls → a controller's page | object by controller key (`pad-<SDL GUID>`, `kbd-<bus>-<vendor>-<product>`), each with `name`, `kind`, `labels`, `bindings` and a pad's `arcade` ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#how-a-controllers-settings-are-saved)) |
@@ -464,8 +465,9 @@ OSD/OS caches menu music made into a WAV from a MIDI file (FluidSynth) or from a
 | In it | What it holds |
 |---|---|
 | `menu-music/` | Only the newest WAV; a changed file is made again |
-| `qmlcache/` | Qt's compiled QML, by each file's path and time |
+| `qmlcache/` | Qt's compiled QML, by each file's path and time. Not kept by the AppImage, whose files are at a new path each run: the first start of this version removes what earlier versions left there |
 | `qmlcache-built.json` | The build whose QML has all been compiled: the `osdos` binary's path, size and time, the QML folder and its `Main.qml`'s time, and Qt's version. A new build (an update) compiles its QML once the menus are idle, at the lowest priority, then writes it |
+| `appimage-caches-swept` | The AppImage removed what earlier versions left in `qmlcache/`, and fontconfig's caches of OSD/OS's fonts in `~/.cache/fontconfig` |
 
 Deleting the folder is always safe.
 
@@ -502,6 +504,7 @@ What OSD/OS makes for a video and hands to mpv goes in its **run-time folder**, 
 | `osdos-mpv-subinfo.json` | Subtitle tracks' names for the deck menu, while a server's sidecar subtitles play |
 | `osdos-logo.bgra` | Logo Image's picture, in mpv's overlay format |
 | `osdos-fonts.conf` | The fontconfig file that shows mpv the VCR font |
+| `osdos-fontconfig/` | The AppImage's only: fontconfig's cache of the VCR font for this run, as the AppImage's fonts are at a new path each run |
 
 The menu music's and Weather's music's mpv sockets, `osdos-menu-music-<pid>.sock` and `osdos-weather-music.sock`, are in the system's temporary folder (`/tmp`, or `$TMPDIR`).
 

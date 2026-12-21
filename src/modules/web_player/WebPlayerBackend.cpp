@@ -4,6 +4,9 @@
 #include "../../util/DisplayHandoff.h"
 #include "../../system/SystemLocale.h"
 #include "../../util/LegacyNames.h"
+#ifdef Q_OS_LINUX
+#include "../../util/Flatpak.h"
+#endif
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -20,8 +23,19 @@
 namespace {
 
 // The browsers web-player.sh looks for, in its order. Keep the two in step.
+// `chrome` is FreeBSD's and OpenBSD's Chromium (www/chromium).
 const char *const kBrowsers[] = { "chromium", "chromium-browser",
-                                  "google-chrome-stable", "google-chrome" };
+                                  "google-chrome-stable", "google-chrome", "chrome" };
+
+#ifdef Q_OS_LINUX
+// Then Flathub's, Google Chrome's first, which brings Widevine.
+const char *const kFlathubBrowsers[] = { "com.google.Chrome", "org.chromium.Chromium" };
+#endif
+
+#ifdef Q_OS_MACOS
+// A Mac's, by the name of the app and of its program.
+const char *const kMacBrowsers[] = { "Google Chrome", "Chromium" };
+#endif
 
 // How long close() gives the browser to close before stopping it: a page may
 // ask to stay, and nothing here can answer.
@@ -32,15 +46,43 @@ bool haveBrowser() {
     // web-player.sh falls back to Safari, which every Mac has.
     return true;
 #else
-    for (const char *name : kBrowsers) {
-        if (!QStandardPaths::findExecutable(QLatin1String(name)).isEmpty())
-            return true;
-    }
-    return false;
+    return !WebPlayerBackend::browserProgram().isEmpty();
 #endif
 }
 
 } // namespace
+
+QString WebPlayerBackend::browserProgram() {
+#ifdef Q_OS_MACOS
+    for (const char *name : kMacBrowsers) {
+        for (const QString &folder : { QStringLiteral("/Applications"), QDir::homePath() + QStringLiteral("/Applications") }) {
+            const QFileInfo program(folder + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".app/Contents/MacOS/")
+                                    + QLatin1String(name));
+            if (program.isFile() && program.isExecutable())
+                return program.absoluteFilePath();
+        }
+    }
+    return QString();
+#elif defined(Q_OS_WIN)
+    // web-player.sh is a shell script, which Windows can't run: none, and
+    // its install hint says these players aren't there.
+    return QString();
+#else
+    for (const char *name : kBrowsers) {
+        const QString program = QStandardPaths::findExecutable(QLatin1String(name));
+        if (!program.isEmpty())
+            return program;
+    }
+#ifdef Q_OS_LINUX
+    for (const char *app : kFlathubBrowsers) {
+        const QString launcher = flatpak::launcher(QLatin1String(app));
+        if (!launcher.isEmpty())
+            return launcher;
+    }
+#endif
+    return QString();
+#endif
+}
 
 WebPlayerBackend::WebPlayerBackend(const Service &service,
                                    const QString &appRoot, const QString &dataRoot, AppCore *appCore,
@@ -83,7 +125,14 @@ bool WebPlayerBackend::running() const {
 
 QString WebPlayerBackend::browserProfile() const {
     // web-player.sh's PROFILE: keep the two in step.
+#ifdef Q_OS_OPENBSD
+    // OpenBSD's Chromium opens only the folders its unveil(2) list names
+    // (/etc/chromium/unveil.main), and of the home folder only its own and
+    // Downloads: a profile in the data folder couldn't be opened.
+    return QDir::homePath() + QStringLiteral("/.config/chromium/osdos-") + m_service;
+#else
     return m_dataRoot + QLatin1Char('/') + m_service + QStringLiteral("/browser");
+#endif
 }
 
 void WebPlayerBackend::onSettingChanged(const QString &moduleId, const QString &key,
@@ -142,6 +191,14 @@ void WebPlayerBackend::applySetting(const QString &key, const QVariant &value) {
 
 bool WebPlayerBackend::launch(const QString &url) {
     m_lastError.clear();
+#ifdef Q_OS_WIN
+    // web-player.sh is a shell script, and Windows has no shell to run it
+    // (ScriptLauncher's /bin/sh): said so, rather than a browser that seems
+    // to be missing.
+    Q_UNUSED(url)
+    m_lastError = QStringLiteral("The web player does not run on Windows");
+    return false;
+#endif
 
     const QString script = this->script();
     if (!QFileInfo::exists(script)) {
@@ -154,7 +211,7 @@ bool WebPlayerBackend::launch(const QString &url) {
     }
 #ifdef Q_OS_MACOS
     // web-player.sh's Safari fallback keeps its sign-in where nothing reads it.
-    if (m_needsChromium && !QFileInfo::exists(QStringLiteral("/Applications/Google Chrome.app"))) {
+    if (m_needsChromium && browserProgram().isEmpty()) {
         m_lastError = QStringLiteral("Google Chrome is not installed");
         return false;
     }
@@ -222,7 +279,9 @@ void WebPlayerBackend::close() {
     // The way Ctrl+W closes it, the browser saves what it holds first:
     // Chromium writes new cookies, a sign-in among them, only every half
     // minute, and stopping it outright loses them. web-player.sh --close
-    // fails where it can't ask that (no wtype, a cage too old, a desktop).
+    // asks it (Ctrl+W typed into cage; on a Mac, the browser alone asked to
+    // quit), and fails where it can't (no wtype, a cage too old, another
+    // desktop, Safari).
     m_closeTimer->start();
     auto *closer = new QProcess(this);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();

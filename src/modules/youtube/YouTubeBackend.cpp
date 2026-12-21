@@ -3,6 +3,7 @@
 #include "../../AppCore.h"
 #include "../web_player/WebPlayerBackend.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/InstallHint.h"
 #include "../../util/YtDlpFormat.h"
 #include "../../util/YtDlpLocator.h"
@@ -36,9 +37,11 @@ static const char *kPlaylistsProblem     = "Could not load the playlists: check 
                                            " and that yt-dlp is installed";
 static const char *kSearchProblem        = "Could not search YouTube: check the network,"
                                            " and that yt-dlp is up to date";
-// With how to put yt-dlp on, for this system (util/InstallHint.h).
-static QString noYtDlpProblem() {
-    return QStringLiteral("Searching needs yt-dlp, which is not installed. ") + installhint::forProgram(QStringLiteral("yt-dlp"));
+// With how to put yt-dlp on, for this system (util/InstallHint.h), in the
+// data folder where that is the way (SteamOS).
+static QString noYtDlpProblem(const QString &dataRoot) {
+    return QStringLiteral("Searching needs yt-dlp, which is not installed. ")
+           + installhint::forProgram(QStringLiteral("yt-dlp"), dataRoot);
 }
 
 static QString watchUrlFor(const QString &videoId) {
@@ -99,11 +102,14 @@ QString YouTubeBackend::cookiesFromBrowser() const {
         && !QFileInfo::exists(profile + QStringLiteral("/Default/Cookies")))
         return {};
 #ifdef Q_OS_MACOS
-    // Google Chrome, whose key to them is in the login keychain.
-    return QStringLiteral("chrome:") + profile;
+    // Google Chrome, or Chromium where there is no Chrome, whose key to them
+    // is in the login keychain under the browser's own name.
+    const bool chromium = QFileInfo(WebPlayerBackend::browserProgram()).fileName() == QLatin1String("Chromium");
+    return (chromium ? QStringLiteral("chromium:") : QStringLiteral("chrome:")) + profile;
 #else
     // web-player.sh runs the browser with --password-store=basic: Chromium's
-    // fixed key, not a keyring's.
+    // fixed key, not a keyring's. The profile is where yt-dlp reads it with a
+    // Flathub browser too, which the script gives the folder at its own path.
     return QStringLiteral("chromium+basictext:") + profile;
 #endif
 }
@@ -496,7 +502,9 @@ void YouTubeBackend::runYtDlp(const QStringList &args, std::function<void(QProce
     // time (data-dir drop-in → sibling → PATH), so app and mpv agree. Its
     // output in UTF-8, as it is read: piped on Windows, yt-dlp writes the
     // system's code page, and drops what that can't spell.
-    proc->start(ytdlp::locate(m_dataRoot), QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
+    const QString program = ytdlp::locate(m_dataRoot);
+    proc->setProcessEnvironment(childenv::forProgram(program));
+    proc->start(program, QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
 }
 
 void YouTubeBackend::spawnNextPlaylistFetch() {
@@ -999,7 +1007,7 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
         return entries;
     }
     if (QDateTime::currentMSecsSinceEpoch() - search.failedMs < kRetryAfterMs) {
-        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem()
+        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem(m_dataRoot)
                                                        : QString::fromLatin1(kSearchProblem));
         return QVariantList();
     }
@@ -1033,7 +1041,7 @@ void YouTubeBackend::searchPage(const QString &path) {
     const QString bin = ytdlp::locate(m_dataRoot);
     if (bin.isEmpty()) {
         search.failedMs = QDateTime::currentMSecsSinceEpoch();
-        setProblem(noYtDlpProblem());
+        setProblem(noYtDlpProblem(m_dataRoot));
         answerLater({ path });
         return;
     }

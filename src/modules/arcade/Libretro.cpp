@@ -1,6 +1,7 @@
 #include "Libretro.h"
 #include "Mame.h"
 #include "../../input/ControllerProfile.h"
+#include "../../util/Flatpak.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -386,7 +387,13 @@ QString programPath(const QString &dataRoot) {
         if (program.isFile() && program.isExecutable())
             return program.absoluteFilePath();
     }
+#ifdef Q_OS_LINUX
+    // Flathub's, last: on SteamOS, whose system takes no package, the one
+    // Discover installs.
+    return flatpak::launcher(QLatin1String(kFlatpakId));
+#else
     return QString();
+#endif
 }
 
 QString downloadedRetroArch(const QString &dataRoot) {
@@ -905,8 +912,10 @@ QString configText(const Launch &launch) {
         // gets -sound none.
         if (launch.sound) {
             set("audio_driver", QStringLiteral("alsa"));
-            // ALSA's default: the card Settings → Sound → Audio Output gives (ALSA_CARD).
-            set("audio_device", QString());
+            // ALSA's default: the card Settings → Sound → Audio Output gives
+            // (ALSA_CARD); or the device it gives, where ALSA's default on
+            // that card doesn't reach it (a PC's HDMI).
+            set("audio_device", launch.soundDevice);
         } else {
             set("audio_driver", QStringLiteral("null"));
         }

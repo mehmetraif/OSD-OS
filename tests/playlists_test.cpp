@@ -1,6 +1,7 @@
 #include "AppCore.h"
 #include "modules/playlists/MediaServer.h"
 #include "modules/playlists/PlaylistsBackend.h"
+#include "modules/youtube/YouTubeBackend.h"
 #include "util/AtomicFile.h"
 
 #include <QDir>
@@ -250,6 +251,45 @@ private slots:
         QTRY_VERIFY2(!exists(left.at(1)), qPrintable(left.at(1)));
         QTRY_COMPARE(state(again), QStringLiteral("failed"));
         QVERIFY(exists(mine));
+    }
+
+    // A YouTube download cancelled (its video taken off the last list that
+    // had it) leaves nothing behind: what yt-dlp got through is removed once
+    // yt-dlp has ended, not while it may still write. The stand-in for
+    // yt-dlp writes its part file again as it is interrupted, as a
+    // download's last data reaches the file on its way out; removed at once,
+    // the file was back a moment later.
+    void cancelledDownloadLeavesNothing() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        const QString ytdlp = data.path() + QStringLiteral("/bin/yt-dlp");
+        QVERIFY(writeFileAtomically(ytdlp,
+                                    "#!/bin/sh\n"
+                                    "# The folder is -o's; a part file there, written again as it is interrupted.\n"
+                                    "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\n"
+                                    "part=\"$(dirname \"$out\")/Clip [aqz-KE-bpKQ].mp4.part\"\n"
+                                    "trap 'echo more >> \"$part\"; exit 1' INT TERM\n"
+                                    "echo start > \"$part\"\n"
+                                    "echo '[download]   1.0% of 10.00MiB'\n"
+                                    "while :; do sleep 0.1; done\n"));
+        QVERIFY(QFile::setPermissions(ytdlp, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, &youtube, {});
+        const QString id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+        QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.youtube"),
+                                   { { QStringLiteral("videoId"), QStringLiteral("aqz-KE-bpKQ") },
+                                     { QStringLiteral("title"), QStringLiteral("Clip") } })
+                    .value(QStringLiteral("ok")).toBool());
+        const QString part = playlists.downloadFolder() + QStringLiteral("/YouTube/Clip [aqz-KE-bpKQ].mp4.part");
+        QTRY_VERIFY2(exists(part), qPrintable(part));
+
+        playlists.deletePlaylist(id);
+        QTRY_VERIFY2(!exists(part), qPrintable(part));
+        // Not made again by what ended last.
+        QTest::qWait(500);
+        QVERIFY2(!exists(part), qPrintable(part));
     }
 
     // A download that fails for the network (nothing answers: the router not

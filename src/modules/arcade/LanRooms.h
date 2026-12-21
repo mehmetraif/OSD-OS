@@ -114,12 +114,14 @@ public:
     // While hosting, a claim is dropped (libretro::PortClaims::expire()) once
     // RetroArch's netplay port (libretro::kLanPort) no longer has a
     // connection from its address after having had one, or has had none
-    // kClaimGraceMs after it was claimed. The connections are read from
-    // /proc/net/tcp and tcp6 every kClaimCheckMs on Linux; elsewhere from
-    // `netstat -an`, run only while a claim hasn't been seen connected
-    // (every kClaimCheckElsewhereMs) and when RetroArch's log says a client
-    // left (clientLeft()). A joiner rejoining from the same address claims
-    // anew, and is given its time again.
+    // kClaimGraceMs after it was claimed. The connections are read every
+    // kClaimCheckMs from /proc/net/tcp and tcp6 on Linux and from the
+    // system's TCP tables on Windows (GetExtendedTcpTable, whatever language
+    // the system speaks: netstat names a connection's state in it); elsewhere
+    // from `netstat -an`, run only while a claim hasn't been seen connected
+    // (every kClaimCheckElsewhereMs). On all of them too when RetroArch's log
+    // says a client left (clientLeft()). A joiner rejoining from the same
+    // address claims anew, and is given its time again.
     void clientLeft();
     static constexpr int kClaimGraceMs = 45000;
     static constexpr int kClaimCheckMs = 2000;

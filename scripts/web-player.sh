@@ -14,13 +14,19 @@
 # Holding BACK runs --close, which closes the browser the way Ctrl+W does, so
 # that it saves what it holds first: Chromium writes new cookies, a sign-in
 # among them, only every half minute, and stopping it outright loses them. It
-# types Ctrl+W into cage (0.1.5 or later, for its virtual keyboard) with wtype,
-# and exits non-zero where it can't, for the app to stop the run instead.
+# types Ctrl+W into cage (0.1.5 or later, for its virtual keyboard) with wtype;
+# on a Mac it asks the run's Chrome alone to quit (SIGTERM, which Chrome takes
+# as it takes Cmd+Q). It exits non-zero where it can't, for the app to stop the
+# run instead.
 #
 # Needs a Chromium-based browser with Widevine, which these players require.
 # On Raspberry Pi OS: `sudo apt install chromium libwidevinecdm0`, and `cage`
 # to give the browser a screen when there is no desktop, with `wtype` for
-# --close.
+# --close. On SteamOS, whose system takes no packages: Google Chrome
+# (com.google.Chrome, which has Widevine) or Chromium (org.chromium.Chromium)
+# from Flathub, which Discover installs. On FreeBSD and OpenBSD, Chromium's
+# `chrome` (which has no Widevine there: YouTube's sign-in only). On a Mac,
+# Google Chrome or Chromium, else Safari.
 #
 # The third argument is the module's Scaling setting: how a 16:9 picture fills
 # a 4:3 screen (letterbox by default). Chromium only; Safari and Google Chrome
@@ -29,11 +35,30 @@
 # Environment (optional):
 #   OSDOS_WEB_PLAYER_UA  the browser's user agent (default: see below; its
 #                        240-MP name, MP240_WEB_PLAYER_UA, still works)
+#   AUDIODEV             the ALSA device Chromium plays through where it plays
+#                        through ALSA (no sound server): Settings → Sound →
+#                        Audio Output sets it for a device ALSA's default on
+#                        its card doesn't reach, a PC's HDMI
+#                        (hdmi:CARD=PCH,DEV=0); without it ALSA's default, on
+#                        the card ALSA_CARD names
 set -u
 
 DATA=${DATA_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/OSD-OS}
 
 if [ "${1:-}" = "--close" ] && [ $# -eq 2 ]; then
+    if [ "$(uname -s)" = Darwin ]; then
+        # On a Mac the run is the browser itself (see below), its pid kept:
+        # asked to quit, as long as that pid is still the browser on this
+        # service's profile. A Safari run keeps none.
+        { [ -r "$DATA/$2/pid" ] && read -r PID < "$DATA/$2/pid"; } || exit 1
+        case "$PID" in
+            ''|*[!0-9]*) exit 1 ;;
+        esac
+        case "$(ps -ww -p "$PID" -o args= 2>/dev/null)" in
+            *" --user-data-dir=$DATA/$2/browser "*) kill -TERM "$PID" && exit 0 ;;
+        esac
+        exit 1
+    fi
     # Where the run's cage is (see the end), and wtype to type into it. A
     # moment first, for the browser to take the new keyboard's keymap: keys
     # typed straight away are sometimes lost.
@@ -51,30 +76,78 @@ fi
 SERVICE=$1
 URL=$2
 SCALING=${3:-letterbox}
+SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
-# runs. WebPlayerBackend::signOut() deletes it.
+# runs, and the Scaling extension made for each run (below).
+# WebPlayerBackend::browserProfile() says where the profile is, and signOut()
+# deletes it.
 PROFILE=$DATA/$SERVICE/browser
-mkdir -p "$PROFILE"
+SCALER=$DATA/$SERVICE/scaling
+if [ "$SYSTEM" = OpenBSD ]; then
+    # OpenBSD's Chromium opens only what its unveil(2) list names
+    # (/etc/chromium/unveil.main): of the home folder, its own folders and
+    # Downloads.
+    PROFILE=$HOME/.config/chromium/osdos-$SERVICE
+    SCALER=$HOME/.config/chromium/osdos-$SERVICE-scaling
+fi
+# The service's folder too, which is the profile's elsewhere: cage's socket
+# is noted there (below).
+mkdir -p "$DATA/$SERVICE" "$PROFILE"
 
-if [ "$(uname -s)" = Darwin ]; then
-    # A new instance on its own profile, so -W waits for exactly this one.
-    if [ -d "/Applications/Google Chrome.app" ]; then
-        exec open -W -n -a "Google Chrome" --args --kiosk --no-first-run \
-            --user-data-dir="$PROFILE" "$URL"
-    fi
+if [ "$SYSTEM" = Darwin ]; then
+    # Google Chrome's app, else Chromium's, in /Applications or ~/Applications
+    # (as WebPlayerBackend looks for them), its program run as this run
+    # itself, on its own profile: one open(1) started would be LaunchServices'
+    # child, which the app's stop doesn't reach, left open in kiosk mode. The
+    # run's pid, the browser's, kept for --close.
+    for NAME in "Google Chrome" Chromium; do
+        for FOLDER in /Applications "$HOME/Applications"; do
+            APP=$FOLDER/$NAME.app/Contents/MacOS/$NAME
+            if [ -f "$APP" ] && [ -x "$APP" ]; then
+                printf '%s\n' "$$" > "$DATA/$SERVICE/pid"
+                exec "$APP" --kiosk --no-first-run --user-data-dir="$PROFILE" "$URL"
+            fi
+        done
+    done
+    # Only open(1) hands Safari an address: a new instance, so -W waits for
+    # exactly this one, which stays open until it is quit (Cmd+Q).
+    rm -f "$DATA/$SERVICE/pid"
     exec open -W -n -a Safari "$URL"
 fi
 
-# The same browsers, in the same order, as WebPlayerBackend checks for.
+# The same browsers, in the same order, as WebPlayerBackend::browserProgram()
+# looks for. `chrome` is FreeBSD's and OpenBSD's Chromium.
 BROWSER=
-for candidate in chromium chromium-browser google-chrome-stable google-chrome; do
+for candidate in chromium chromium-browser google-chrome-stable google-chrome chrome; do
     if command -v "$candidate" >/dev/null 2>&1; then
         BROWSER=$candidate
         break
     fi
 done
+# Then on Linux Flathub's, which put no command on the PATH (SteamOS's, from
+# Discover): Google Chrome, which has Widevine, then Chromium, each by the
+# launcher Flatpak exports for it, the user's installation before the
+# system's, as src/util/Flatpak.h finds them.
+FLATPAK_APP=
+if [ -z "$BROWSER" ] && [ "$SYSTEM" = Linux ]; then
+    for APP in com.google.Chrome org.chromium.Chromium; do
+        for PLACE in "${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}" \
+                     "${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}"; do
+            if [ -f "$PLACE/exports/bin/$APP" ] && [ -x "$PLACE/exports/bin/$APP" ]; then
+                BROWSER=$PLACE/exports/bin/$APP
+                FLATPAK_APP=$APP
+                break 2
+            fi
+        done
+    done
+fi
 if [ -z "$BROWSER" ]; then
-    echo "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype"
+    if command -v flatpak >/dev/null 2>&1 && ! command -v apt-get >/dev/null 2>&1; then
+        # A system that takes Flathub's apps rather than packages: SteamOS.
+        echo "No Chromium found. Install Google Chrome (com.google.Chrome, with Widevine) or Chromium (org.chromium.Chromium) from Flathub: on SteamOS, with Discover in Desktop Mode"
+    else
+        echo "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype"
+    fi
     exit 127
 fi
 
@@ -89,6 +162,11 @@ set -- \
     --autoplay-policy=no-user-gesture-required \
     --ozone-platform-hint=auto \
     --enable-spatial-navigation
+# Audio Output's device where it gives one apart (AUDIODEV, above): Chromium's
+# ALSA output opens ALSA's default otherwise.
+if [ -n "${AUDIODEV:-}" ]; then
+    set -- "$@" --alsa-output-device="$AUDIODEV"
+fi
 
 # Scaling: a stylesheet on the player's picture, through a small extension made
 # for this run. Transforms rather than object-fit, so it works whether a player
@@ -102,7 +180,6 @@ case "$SCALING" in
     panscan)    CSS='video { transform: scale(1.333333) !important; }' ;;
     anamorphic) CSS='video { transform: scaleY(1.333333) !important; }' ;;
 esac
-SCALER=$DATA/$SERVICE/scaling
 rm -rf "$SCALER"
 if [ -n "$CSS" ]; then
     mkdir -p "$SCALER"
@@ -162,6 +239,18 @@ case "$(uname -m)" in
 esac
 if [ -n "$UA" ]; then
     set -- "$@" --user-agent="$UA"
+fi
+
+# A Flathub browser runs in its sandbox, which sees only what its app is given:
+# Google Chrome's and Chromium's get Downloads, not the home folder. So this
+# run gives it the service's folder (the profile and the Scaling extension) at
+# the same path, where yt-dlp reads YouTube's sign-in too, through
+# `flatpak run`, which looks for the app as its launcher does, the user's
+# installation first. flatpak execs bubblewrap without a session of its own,
+# so the browser stays in this run's process group, which the app's stop ends.
+if [ -n "$FLATPAK_APP" ]; then
+    set -- run --filesystem="$DATA/$SERVICE" "$FLATPAK_APP" "$@"
+    BROWSER=$(command -v flatpak 2>/dev/null) || BROWSER=/usr/bin/flatpak
 fi
 
 # With a desktop, the browser's window simply covers OSD/OS's.

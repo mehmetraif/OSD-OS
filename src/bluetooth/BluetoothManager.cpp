@@ -12,6 +12,7 @@
 #include <algorithm>
 #endif
 
+#include "../util/ChildEnvironment.h"
 #include "../util/FileText.h"
 #include "../util/ProcessOver.h"
 
@@ -508,6 +509,7 @@ void BluetoothManager::collectDetails() {
         m_details = out.join(QLatin1Char('\n'));
         emit detailsChanged();
     }, kJournalMs);
+    journal->setProcessEnvironment(childenv::forProgram(QStringLiteral("journalctl")));
     journal->start(QStringLiteral("journalctl"),
                    { QStringLiteral("-b"), QStringLiteral("--no-pager"), QStringLiteral("--no-hostname"),
                      QStringLiteral("-o"), QStringLiteral("short-monotonic"), QStringLiteral("-n"),

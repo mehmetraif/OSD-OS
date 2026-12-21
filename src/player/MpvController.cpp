@@ -5,6 +5,8 @@
 #include "../audio/AudioOutput.h"
 #include "../util/YtDlpLocator.h"
 #include "../util/MpvLocator.h"
+#include "../util/AppImage.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/DisplayHandoff.h"
 #include "../util/FontconfigOverride.h"
 #include "../util/AtomicFile.h"
@@ -171,7 +173,9 @@ const char *const kLoadOptions[] = { "load-stats-overlay", "load-console", "load
                                      "load-select", "load-positioning", "load-commands" };
 
 // Its stamp: the binary's path, size and time. Another mpv, or this one
-// updated, is asked anew.
+// updated, is asked anew. The AppImage's own mpv by the image and its place
+// in it (appimage::stablePath()): the image is mounted at a new path each
+// run, and its mpv would be asked anew at every start.
 struct MpvStamp {
     QString path;
     qint64 size = -1;
@@ -186,7 +190,7 @@ struct MpvStamp {
 
 MpvStamp stampOf(const QString &bin) {
     const QFileInfo info(bin);
-    return { info.absoluteFilePath(), info.size(), info.lastModified().toMSecsSinceEpoch() };
+    return { appimage::stablePath(info.absoluteFilePath()), info.size(), info.lastModified().toMSecsSinceEpoch() };
 }
 
 // The answer kept in the data folder from one run to the next, for the last
@@ -282,6 +286,7 @@ MpvTraits mpvTraits(const QString &bin, const QString &dataRoot) {
     const MpvStamp stamp = stampOf(bin);
     QProcess ask;
     ask.setProcessChannelMode(QProcess::MergedChannels);
+    ask.setProcessEnvironment(childenv::forProgram(bin));
     ask.start(bin, { QStringLiteral("--no-config"), QStringLiteral("--list-options") });
     const bool answered = ask.waitForStarted(2000) && ask.waitForFinished(5000)
                           && ask.exitStatus() == QProcess::NormalExit;
@@ -504,10 +509,13 @@ QString withoutStatusLines(const QString &text) {
 
 // mpv's line on what went wrong, among its output: the first that says an
 // error or a failure, past the decoders' complaints about a damaged frame,
-// which a video plays on through, and mpv's "Exiting... (Errors when loading
-// file)", which says nothing of why. Cut short for a notice, so it is given
-// the output with its secrets out already (redactSecrets()): one cut in two
-// would no longer be known for one.
+// which a video plays on through, mpv's "Exiting... (Errors when loading
+// file)", which says nothing of why, and the dynamic loader's word on a
+// library LD_PRELOAD names that it couldn't load ("ERROR: ld.so: object …
+// cannot be preloaded …: ignored."): the process starts without it, and
+// under Steam that line came first at every video, in place of mpv's own.
+// Cut short for a notice, so it is given the output with its secrets out
+// already (redactSecrets()): one cut in two would no longer be known for one.
 QString firstErrorLine(const QString &text) {
     static const QRegularExpression kError(QStringLiteral("\\b(error|failed|cannot|unable)\\b"),
                                            QRegularExpression::CaseInsensitiveOption);
@@ -515,7 +523,8 @@ QString firstErrorLine(const QString &text) {
         const QString line = raw.trimmed();
         if (line.startsWith(QLatin1String("Exiting...")) || line.startsWith(QLatin1String("[ffmpeg/video]"))
                 || line.startsWith(QLatin1String("[ffmpeg/audio]")) || line.startsWith(QLatin1String("[vd]"))
-                || line.startsWith(QLatin1String("[ad]")) || !kError.match(line).hasMatch())
+                || line.startsWith(QLatin1String("[ad]")) || line.startsWith(QLatin1String("ERROR: ld.so:"))
+                || !kError.match(line).hasMatch())
             continue;
         return line.size() > 160 ? line.left(159) + QChar(0x2026) : line;
     }
@@ -1599,7 +1608,10 @@ void MpvController::startProcess(QStringList args, const QStringList &media) {
         }
     }
 
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    // The app's environment without what is the app's alone: Steam's overlay
+    // of the wrong word size, whose loader error would otherwise read as
+    // mpv's own (childenv::forProgram()).
+    QProcessEnvironment env = childenv::forProgram(bin);
     env.insert("APP_ROOT", m_appRoot);
     // On a desktop (X11 or a Wayland compositor), prefer X11/Xwayland for
     // mpv — the Wayland VO stalls waiting for wl_surface frame-done
@@ -2206,13 +2218,27 @@ void MpvController::appendVideoArgs(QStringList &args) const {
                 args << "--vo=gpu" << "--gpu-context=drm" << "--hwdec=v4l2m2m";
             else
                 args << "--vo=drm" << "--hwdec=v4l2m2m-copy";
-        } else {
-            // Pi 5 (Full KMS) and a safe fallback for unknown headless Linux for now.
-            // Note: Sometimes on Pi5+composite CRTs the Pi5 reports its composite raster 
+        } else if (m_videoProfile == VideoProfile::PiFullKms) {
+            // Pi 5 (Full KMS).
+            // Note: Sometimes on Pi5+composite CRTs the Pi5 reports its composite raster
             // inconsistently (sometimes a narrow 704×432 instead of the standard 720×480i)
             // this can be accomodated for in mpv.conf via a monitorpixelaspect property or
             // in cmdline.txt/config.txt at the OS level vs hardcoding something here.
             args << "--vo=drm" << "--hwdec=auto-safe";
+        } else {
+#if defined(Q_PROCESSOR_X86)
+            // A PC on its console: the GPU draws and scales on KMS, and
+            // decodes through VA-API (Intel, AMD) or NVDEC. --vo=drm would
+            // copy every frame back and scale it on the CPU, and auto-safe
+            // leaves the copy-back decoders out, so a 4K or HEVC video
+            // stutters on a small PC. A GPU mpv can't render on (no GBM) falls
+            // back to --vo=drm, where VA-API's copy-back still decodes.
+            args << "--vo=gpu,drm" << "--gpu-context=drm"
+                 << "--hwdec=vaapi,vaapi-copy,nvdec-copy,no";
+#else
+            // Another board on its console: a safe fallback.
+            args << "--vo=drm" << "--hwdec=auto-safe";
+#endif
         }
         // The output the display preset names, which the launcher found for
         // the app's own screen (OSDOS_DRM_*): mpv plays on it too, in its mode,
@@ -2251,7 +2277,23 @@ void MpvController::appendVideoArgs(QStringList &args) const {
         // -copy variants catch hosts whose VO interop is unavailable, and the
         // trailing "no" degrades to software instead of hanging.
         // Fully overridable via the mpv_video_args setting handled above.
-        args << "--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no";
+        // A Raspberry Pi with a desktop (Raspberry Pi OS's labwc or X11) has
+        // neither: its own decoders, as copies, as libmpv's are in its window
+        // (the hardware frames would need the window system's display).
+        switch (m_videoProfile) {
+        case VideoProfile::Pi4:
+            args << "--hwdec=drm-copy,v4l2m2m-copy";
+            break;
+        case VideoProfile::Pi3:
+            args << "--hwdec=v4l2m2m-copy";
+            break;
+        case VideoProfile::PiFullKms:
+            args << "--hwdec=auto-copy-safe";
+            break;
+        case VideoProfile::Generic:
+            args << "--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no";
+            break;
+        }
 #endif
         // Any other desktop: leave mpv's defaults untouched.
     }
@@ -2344,7 +2386,7 @@ bool MpvController::cropUnavailable() const {
 
 bool MpvController::hasSmoothPlaybackTradeoff() const {
     // Only the Pi 3 overlay path sacrifices crop/zoom for smoothness. Every other
-    // profile (Pi 4 copy path, Pi 5/generic --vo=drm, desktop) can already crop, so
+    // profile (Pi 4 copy path, Pi 5 --vo=drm, a PC's console, desktop) can already crop, so
     // the toggle would be a no-op there, and Settings marks it unavailable.
     return m_videoProfile == VideoProfile::Pi3;
 }
@@ -2511,10 +2553,11 @@ void MpvController::startEmbedded(const QStringList &args) {
 #if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
     // mpv draws its OSD (the deck's menu) in the app's VCR font: libass finds
     // it through fontconfig, set up as for an mpv process of its own. Only
-    // fontconfig set up afterwards reads this; Qt's own already is.
+    // fontconfig set up afterwards reads this; Qt's own already is. The
+    // app's alone: a program the app starts gets the value from before.
     const QString fcConf = fcoverride::write(m_appRoot + "/assets/fonts");
     if (!fcConf.isEmpty())
-        qputenv("FONTCONFIG_FILE", fcConf.toUtf8());
+        childenv::setForAppAlone("FONTCONFIG_FILE", fcConf.toUtf8());
 #endif
     // The screen stays the app's, even headless: nothing to hand over.
     m_headlessMode = false;

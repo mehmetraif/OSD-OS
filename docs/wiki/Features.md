@@ -49,7 +49,7 @@ OSD/OS has two sides, TV / Movie and Arcade, with the same controls, look and sy
 - **The OSD/OS image**: Raspberry Pi OS Lite that boots straight into OSD/OS, with a VHS boot screen ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - **Display Output** in Settings, on the OSD/OS image: HDMI, composite or SCART RGB. An output not kept within 30 seconds goes back ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)).
 - **Made for CRTs**: shapes kept on a tube's non-square pixels ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#overscan-and-the-safe-area)).
-- **Audio Output** in Settings: the Pi's AV jack, HDMI or a USB sound card ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)).
+- **Audio Output** in Settings: the Pi's AV jack, HDMI or a USB sound card, or each of a PC's outputs ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)).
 - **Wi-Fi** in Settings: the networks in reach, joined with the on-screen keyboard ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#wi-fi)).
 - **Bluetooth** in Settings: search for a keyboard, gamepad or remote and pair it ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls)).
 - **System Information** in Settings → System: the device's name, model, memory, storage, temperature and network addresses ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#system-information)).

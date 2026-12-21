@@ -404,7 +404,7 @@ OSD/OS logs to its standard output and error: the terminal, or the journal under
 
 ## Environment variables
 
-OSD/OS reads `APP_ROOT`, `DATA_ROOT` and a set of `OSDOS_…` variables, each also read under its 240-MP name, `MP240_…`. It hands `APP_ROOT`, `DATA_ROOT`, `OSDOS_MODE`, `OSDOS_VT`, `ALSA_CARD` and the players' pads to the programs it starts. Every variable is listed in [Configuration files → Environment variables](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#environment-variables); scripts' are in [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts).
+OSD/OS reads `APP_ROOT`, `DATA_ROOT` and a set of `OSDOS_…` variables, each also read under its 240-MP name, `MP240_…`. It hands `APP_ROOT`, `DATA_ROOT`, `OSDOS_MODE`, `OSDOS_VT`, `ALSA_CARD`, `AUDIODEV` and the players' pads to the programs it starts. Every variable is listed in [Configuration files → Environment variables](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#environment-variables); scripts' are in [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts).
 
 ## Tests
 

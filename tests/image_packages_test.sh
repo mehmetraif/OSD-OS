@@ -3,7 +3,9 @@
 # OS Lite (os/stage-osdos/00-packages/00-packages-nr), so a card made from the
 # image and an installed system run with the same packages: every package the
 # installer's apt-get installs is in the image's list, less qt6-wayland
-# (desktop sessions only), and the image adds alsa-utils alone. A package
+# (desktop sessions only) and what Raspberry Pi OS Lite already has and the
+# installer adds for a minimal Debian (alsa-utils aside, which the image
+# names too: network-manager, bluez, iw, rfkill). A package
 # added to one list and not the other fails here. And the Arcade's own part
 # of the image (os/stage-osdos/08-arcade/00-packages-nr), which the installer
 # leaves to the system: MAME, its data and RetroArch, and the Vulkan driver
@@ -56,9 +58,14 @@ check() {  # what, expected, actual
 check "the installer's packages were found" "yes" "$(echo "$installer" | grep -qx mpv && echo yes || echo no)"
 check "the image's packages were found" "yes" "$(echo "$image" | grep -qx mpv && echo yes || echo no)"
 check "the installer's packages missing from the image" "" \
-      "$(comm -23 <(echo "$installer" | grep -vx qt6-wayland) <(echo "$image") | tr '\n' ' ' | sed 's/ $//')"
-check "the image's packages the installer doesn't install" "alsa-utils" \
+      "$(comm -23 <(echo "$installer" | grep -vxE 'qt6-wayland|network-manager|bluez|iw|rfkill') <(echo "$image") \
+         | tr '\n' ' ' | sed 's/ $//')"
+check "the image's packages the installer doesn't install" "" \
       "$(comm -13 <(echo "$installer") <(echo "$image") | tr '\n' ' ' | sed 's/ $//')"
+for package in alsa-utils network-manager bluez iw rfkill; do
+    check "the installer installs $package for a minimal Debian" "yes" \
+          "$(echo "$installer" | grep -qx -- "$package" && echo yes || echo no)"
+done
 for package in mame mame-data retroarch mesa-vulkan-drivers; do
     check "the Arcade's part names $package" "yes" "$(echo "$arcade" | grep -qx -- "$package" && echo yes || echo no)"
 done

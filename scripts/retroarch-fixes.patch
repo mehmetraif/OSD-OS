@@ -51,11 +51,20 @@
 #    announces again as it starts, is left in its slot, and a pad's name is
 #    read from the pad open in the slot rather than by device index. OSD/OS's
 #    own.
+# 8. gfx/drivers_context/drm_ctx.c, gfx_ctx_drm_init(), and
+#    gfx/common/drm_common.c, drm_get_connector(): the KMS context tries the
+#    card OSD/OS's launcher found for the display preset first
+#    (OSDOS_DRM_DEVICE), and takes the output it names (OSDOS_DRM_CONNECTOR,
+#    "Composite-1") where that is connected, as mpv does. RetroArch took the
+#    first card that answered and its first output connected, so a Pi 5 on
+#    a CRT preset with HDMI also connected played games on the HDMI screen.
+#    Without them, or with the output not connected, as before. OSD/OS's
+#    own.
 #
 # None of it changes RetroArch's version, its netplay protocol or what two
 # machines send each other: a RetroArch built with it plays with a stock
 # 1.20.0. Made on 2026-11-25 with git diff against the tag (part 6 added on
-# 2026-12-03, part 7 on 2026-12-21); applied with patch -p1.
+# 2026-12-03, parts 7 and 8 on 2026-12-21); applied with patch -p1.
 
 diff --git a/deps/bearssl-0.6/src/ssl/ssl_rec_cbc.c b/deps/bearssl-0.6/src/ssl/ssl_rec_cbc.c
 index c080604..2ae3558 100644
@@ -438,3 +447,96 @@ index b12a324..4c66cb6 100644
                 }
              }
              frame->have_real[client_num] = true;
+diff --git a/gfx/common/drm_common.c b/gfx/common/drm_common.c
+index 4bbc826..fc66602 100644
+--- a/gfx/common/drm_common.c
++++ b/gfx/common/drm_common.c
+@@ -13,6 +13,10 @@
+  *  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
+ #include <compat/strl.h>
+ 
+ #include <retro_miscellaneous.h>
+@@ -92,6 +96,38 @@ bool drm_get_connector(int fd, unsigned monitor_index)
+       }
+    }
+ 
++   /* OSD/OS: the output its display preset names, as its launcher found it
++    * (OSDOS_DRM_CONNECTOR, "Composite-1", "HDMI-A-1"), where it is
++    * connected; else the monitor index's. */
++   {
++      const char *osdos_connector = getenv("OSDOS_DRM_CONNECTOR");
++      if (osdos_connector && *osdos_connector)
++      {
++         for (i = 0; (int)i < g_drm_resources->count_connectors; i++)
++         {
++            char name[64];
++            const char *type;
++            drmModeConnectorPtr conn = drmModeGetConnector(
++                  fd, g_drm_resources->connectors[i]);
++
++            if (!conn)
++               continue;
++            type = drmModeGetConnectorTypeName(conn->connector_type);
++            snprintf(name, sizeof(name), "%s-%u",
++                  type ? type : "Unknown", conn->connector_type_id);
++            if (     conn->connection == DRM_MODE_CONNECTED
++                  && conn->count_modes > 0
++                  && strcmp(name, osdos_connector) == 0)
++            {
++               RARCH_LOG("[DRM]: Connector %d is %s, the display preset's.\n", i, name);
++               g_drm_connector = conn;
++               return true;
++            }
++            drmModeFreeConnector(conn);
++         }
++      }
++   }
++
+    monitor_index_count = 0;
+ 
+    for (i = 0; (int)i < g_drm_resources->count_connectors; i++)
+diff --git a/gfx/drivers_context/drm_ctx.c b/gfx/drivers_context/drm_ctx.c
+index 935e549..a3c5da4 100644
+--- a/gfx/drivers_context/drm_ctx.c
++++ b/gfx/drivers_context/drm_ctx.c
+@@ -19,6 +19,7 @@
+  */
+ 
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+ #include <math.h>
+@@ -719,6 +720,26 @@ static void *gfx_ctx_drm_init(void *video_driver)
+ 
+    gpu_descriptors = dir_list_new("/dev/dri", NULL, false, true, false, false);
+ 
++   /* OSD/OS: the card of the output its display preset names, as its
++    * launcher found it (OSDOS_DRM_DEVICE, "/dev/dri/card1"), tried first. */
++   {
++      const char *osdos_device = getenv("OSDOS_DRM_DEVICE");
++      if (gpu_descriptors && !string_is_empty(osdos_device))
++      {
++         size_t j;
++         for (j = 1; j < gpu_descriptors->size; j++)
++         {
++            if (string_is_equal(gpu_descriptors->elems[j].data, osdos_device))
++            {
++               struct string_list_elem first = gpu_descriptors->elems[0];
++               gpu_descriptors->elems[0]     = gpu_descriptors->elems[j];
++               gpu_descriptors->elems[j]     = first;
++               break;
++            }
++         }
++      }
++   }
++
+ nextgpu:
+    free_drm_resources(drm);
+ 

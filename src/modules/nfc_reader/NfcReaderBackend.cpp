@@ -108,20 +108,26 @@ void NfcPollWorker::poll() {
         // on every tick. Still emits a sample each time, because the backend's
         // watchdog treats silence as a wedged thread.
         if (m_sinceDetect.isValid() && m_sinceDetect.elapsed() < kDetectIntervalMs) {
-            emit sampled(false, {}, {});
+            emit sampled(false, {}, {}, m_problem);
             return;
         }
         m_sinceDetect.restart();
 
+        m_problem.clear();
         for (auto &driver : m_drivers) {
-            if (!driver->ensureConnected()) continue;
+            if (!driver->ensureConnected()) {
+                if (m_problem.isEmpty())
+                    m_problem = driver->problem();
+                continue;
+            }
             m_active = driver.get();
+            m_problem.clear();
             qInfo("[NfcReader] Reader connected via %s: %s",
                   qPrintable(m_active->id()), qPrintable(m_active->deviceName()));
             break;
         }
         if (!m_active) {
-            emit sampled(false, {}, {});
+            emit sampled(false, {}, {}, m_problem);
             return;
         }
     }
@@ -136,11 +142,11 @@ void NfcPollWorker::poll() {
         // Re-detect promptly: this is a reader that was working a moment ago,
         // not a cold scan of unknown devices.
         m_sinceDetect.invalidate();
-        emit sampled(false, {}, {});
+        emit sampled(false, {}, {}, {});
         return;
     }
 
-    emit sampled(true, uid, m_active->deviceName());
+    emit sampled(true, uid, m_active->deviceName(), {});
 }
 
 
@@ -275,12 +281,14 @@ void NfcReaderBackend::stopPolling() {
     qInfo("[NfcReader] Polling disabled");
 }
 
-// The reader as the worker last saw it. Losing it drops the card with it: a
-// card can't still be on a reader that is gone.
-void NfcReaderBackend::setReaderConnected(bool connected, const QString &name) {
-    if (connected == m_readerConnected && name == m_readerName) return;
+// The reader as the worker last saw it, and with none what stands in the way
+// of one. Losing it drops the card with it: a card can't still be on a reader
+// that is gone.
+void NfcReaderBackend::setReaderConnected(bool connected, const QString &name, const QString &problem) {
+    if (connected == m_readerConnected && name == m_readerName && problem == m_readerProblem) return;
     m_readerConnected = connected;
     m_readerName = name;
+    m_readerProblem = problem;
     emit readerConnectedChanged();
     if (!connected) {
         m_lastUid.clear();
@@ -653,13 +661,14 @@ QString NfcReaderBackend::resolveVideoPath(const QString &path) const {
     return path;
 }
 
-void NfcReaderBackend::onSampled(bool readerConnected, const QString &uid, const QString &deviceName) {
+void NfcReaderBackend::onSampled(bool readerConnected, const QString &uid, const QString &deviceName,
+                                 const QString &problem) {
     if (!m_pollingEnabled || sender() != m_worker) return;
 
     m_lastSampleMs = QDateTime::currentMSecsSinceEpoch();
     m_respawnCount = 0;
 
-    setReaderConnected(readerConnected, deviceName);
+    setReaderConnected(readerConnected, deviceName, readerConnected ? QString() : problem);
     if (!readerConnected) return;
 
     // Card-write capture is handled ahead of the module-active gate below,

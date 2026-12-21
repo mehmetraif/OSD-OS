@@ -4,7 +4,11 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QStringList>
 #include <QThread>
+
+#include <cerrno>
+#include <cstring>
 
 namespace {
 
@@ -217,6 +221,29 @@ bool Pn532SerialDriver::configure() {
     return true;
 }
 
+bool Pn532SerialDriver::denied(const QString &path) {
+    const int error = m_port.openError();
+    if (error != EACCES && error != EPERM) {
+        m_denied.remove(path);
+        return false;
+    }
+    m_denied.insert(path);
+    // Without NFC_DEBUG nothing else in the log says why no reader is found.
+    if (!m_deniedSaid.contains(path)) {
+        m_deniedSaid.insert(path);
+        qWarning("[NfcReader] %s can't be opened: %s. Run scripts/setup-nfc-reader.sh to give this user access to it",
+                 qPrintable(path), strerror(error));
+    }
+    return true;
+}
+
+QString Pn532SerialDriver::problem() const {
+    if (m_denied.isEmpty()) return {};
+    QStringList paths(m_denied.cbegin(), m_denied.cend());
+    paths.sort();
+    return QStringLiteral("No access to %1: run scripts/setup-nfc-reader.sh").arg(paths.first());
+}
+
 bool Pn532SerialDriver::ensureConnected() {
     if (m_port.isOpen()) return true;
 
@@ -225,7 +252,9 @@ bool Pn532SerialDriver::ensureConnected() {
     // pinned without a rebuild.
     const QString forced = legacy::env("NFC_SERIAL_DEVICE");
     if (!forced.isEmpty()) {
-        if (!probe(forced)) return false;
+        const bool answered = probe(forced);
+        denied(forced);
+        if (!answered) return false;
         if (!configure()) {
             close();
             return false;
@@ -233,30 +262,36 @@ bool Pn532SerialDriver::ensureConnected() {
         return true;
     }
 
-    const QList<SerialPortInfo> candidates = SerialPort::enumerateCandidates();
+    const QList<SerialPortInfo> found = candidates();
 
     // Forget rejections for ports that have gone away, so unplugging whatever
     // was on /dev/ttyUSB0 and plugging in a reader is picked up.
     QSet<QString> present;
-    for (const SerialPortInfo &info : candidates) present.insert(info.path);
+    for (const SerialPortInfo &info : found) present.insert(info.path);
     m_rejected.intersect(present);
+    m_denied.intersect(present);
+    m_deniedSaid.intersect(present);
 
     // Probing a device that turns out not to be a PN532 costs the full wake-up
     // retry ladder (~1 s), and the worker emits no sample while it runs. A
     // machine with several USB-serial devices would otherwise go quiet for long
     // enough on the first pass to trip the backend's stall watchdog, so the work
     // is spread across passes — rejections are remembered, so the list drains.
+    // A port open() refused costs nothing and spends none of it.
     int budget = 2;
 
-    for (const SerialPortInfo &info : candidates) {
+    for (const SerialPortInfo &info : found) {
         if (m_rejected.contains(info.path)) continue;
-        if (budget-- <= 0) break;
+        if (budget <= 0) break;
         if (nfcDebugEnabled()) {
             qDebug("[NfcReader] Probing %s (vid:pid %s, %s)", qPrintable(info.path),
                    info.vidPid.isEmpty() ? "unknown" : qPrintable(info.vidPid),
                    qPrintable(info.description));
         }
-        if (!probe(info.path)) {
+        const bool answered = probe(info.path);
+        if (denied(info.path)) continue;
+        --budget;
+        if (!answered) {
             m_rejected.insert(info.path);
             continue;
         }

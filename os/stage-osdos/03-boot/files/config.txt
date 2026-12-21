@@ -72,9 +72,10 @@ sdram_freq=500
 # Drivers & Video
 dtoverlay=vc4-fkms-v3d,cma-256
 
-# Overclocking
+# Overclocking: 1.8 GHz, the clock of the later Pi 4s and the Pi 400, which
+# a lower arm_freq would slow down; the earlier ones run it on the voltage.
 over_voltage=2
-arm_freq=1750
+arm_freq=1800
 gpu_freq=600
 
 # --- Pi 5 ---

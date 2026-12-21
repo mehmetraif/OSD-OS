@@ -4,9 +4,12 @@
 #include "../../AppCore.h"
 #include "../../audio/AudioOutput.h"
 #include "../../input/ControllerProfile.h"
+#include "../../util/AppImage.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
 #include "../../util/FileText.h"
+#include "../../util/Flatpak.h"
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/RecompSdl.h"
@@ -231,9 +234,12 @@ QVariantMap folder(const QString &name, const QString &path) {
 }
 
 // A file as it is now, to tell when it has changed: its path, then
-// mame::stampOf()'s size and time.
+// mame::stampOf()'s size and time. A file in the AppImage (FinalBurn Neo's
+// core and list) by the image and its place in it (appimage::stablePath()):
+// the image is mounted at a new path each run, and its files' versions and
+// the ROM check's FinalBurn Neo results, kept by stamp, would not be found.
 QString fileStamp(const QFileInfo &file) {
-    return file.canonicalFilePath() + QLatin1Char(':') + mame::stampOf(file);
+    return appimage::stablePath(file.canonicalFilePath()) + QLatin1Char(':') + mame::stampOf(file);
 }
 
 QVariantMap filter(const QString &id, const QString &name, qsizetype count) {
@@ -807,14 +813,14 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         m_highScores = isOn(value, true);
         emit statusIconsChanged();
     } else if (key == QLatin1String("video")) {
-        // Auto leaves it to MAME (Debian's mame.ini says opengl).
-        static const QHash<QString, QString> kVideo = {
-            { QStringLiteral("OpenGL"), QStringLiteral("opengl") },
-            { QStringLiteral("BGFX"), QStringLiteral("bgfx") },
-            { QStringLiteral("Accelerated"), QStringLiteral("accel") },
-            { QStringLiteral("Software"), QStringLiteral("soft") },
-        };
-        m_video = kVideo.value(value.toString());
+        // Auto leaves it to MAME (Debian's mame.ini says opengl). MAME for
+        // Windows names its renderers otherwise (mame::videoOption()).
+#ifdef Q_OS_WIN
+        const bool windows = true;
+#else
+        const bool windows = false;
+#endif
+        m_video = mame::videoOption(value.toString(), windows);
     } else if (key == QLatin1String("screen_shape")) {
         // Auto (or nothing saved) goes by the screen (screenShape()).
         const QString shape = value.toString();
@@ -1592,7 +1598,9 @@ void ArcadeBackend::scanNext() {
         takeMachines();
     });
     whenOver(m_scan, this, [this](const ProcessEnd &end) { onScanFinished(end); });
-    m_scan->start(mamePath(), QStringList{ QStringLiteral("-listxml"), QStringLiteral("-nodtd") } + m_asked);
+    const QString mame = mamePath();
+    m_scan->setProcessEnvironment(childenv::forProgram(mame));
+    m_scan->start(mame, QStringList{ QStringLiteral("-listxml"), QStringLiteral("-nodtd") } + m_asked);
     m_scanTimer->start();
 }
 
@@ -3045,7 +3053,8 @@ bool ArcadeBackend::play(const QString &name, int credits) {
         if (plugins.isEmpty())
             qWarning("[Arcade] MAME's hiscore plugin wasn't found: high scores won't be kept");
         else
-            args << QStringLiteral("-pluginspath") << plugins << QStringLiteral("-plugin") << QStringLiteral("hiscore");
+            args << QStringLiteral("-pluginspath") << flatpak::insidePath(program, plugins) << QStringLiteral("-plugin")
+                 << QStringLiteral("hiscore");
     }
     if (!m_video.isEmpty())
         args << QStringLiteral("-video") << m_video;
@@ -3065,6 +3074,9 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     const QStringList screen = mame::screenArguments(m_machines.value(name), m_screenSize.height(), screenShape(),
                                                      integerScale(), m_fitScreen, monitorFor(name));
     args << screen;
+    // MAME's SDL sound opens ALSA's default device on the card Settings →
+    // Sound → Audio Output gives (ALSA_CARD), or the device it gives apart
+    // (AUDIODEV: a PC's HDMI), both in its environment (ScriptLauncher).
     // Without a sound card that can play now (a Pi 5 whose picture goes out
     // through a JAMMA board or composite, its HDMI off, with no USB card),
     // the game is played in silence: MAME's SDL sound fails there, and
@@ -3194,8 +3206,16 @@ bool ArcadeBackend::mameVsync() const {
         return true;
     if (m_mameVsync == QLatin1String("Off"))
         return false;
-    // Auto: where MAME draws through KMS on a Raspberry Pi 4 or 5.
-    return onConsole() && (m_board == board::Family::Pi4 || m_board == board::Family::Pi5);
+    // Auto: where MAME draws through KMS on a Raspberry Pi 4 or 5, or on a PC,
+    // whose GPUs (i915, amdgpu) take SDL's flips without waiting for the
+    // screen when MAME doesn't wait itself, and tear.
+    if (!onConsole())
+        return false;
+#if defined(Q_PROCESSOR_X86)
+    if (m_board == board::Family::Other)
+        return true;
+#endif
+    return m_board == board::Family::Pi4 || m_board == board::Family::Pi5;
 }
 
 QString ArcadeBackend::keepModeLibrary() const {
@@ -4306,6 +4326,22 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
             QFile::remove(links.filePath());
     }
     const QString bios = otherFolder(QStringLiteral("bios"));
+#ifdef Q_OS_WIN
+    // The copies made in place of links (below), by name, as the last game
+    // left them: one of a set the bios folder no longer has goes, as a link
+    // does elsewhere; a file put there by anything else stays. Windows' names
+    // are the same in any case.
+    const QString copiesList = fbneo + QStringLiteral("/osdos-bios-copies.txt");
+    QSet<QString> stale;
+    for (const QByteArray &line : filetext::readText(copiesList, 64 * 1024).split('\n')) {
+        const QString name = QString::fromUtf8(line.trimmed()).toLower();
+        // A set's file name and nothing else: never a path out of the folder.
+        if (!name.isEmpty() && !name.contains(QLatin1Char('/')) && !name.contains(QLatin1Char('\\'))
+            && name != QLatin1String(".") && name != QLatin1String(".."))
+            stale.insert(name);
+    }
+    QStringList copies;
+#endif
     if (!bios.isEmpty()) {
         QDirIterator sets(bios, { QStringLiteral("*.zip"), QStringLiteral("*.7z") }, QDir::Files);
         while (sets.hasNext()) {
@@ -4321,14 +4357,28 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
                 QFile::remove(target);
                 QFile::copy(set.filePath(), target);
             }
+            stale.remove(sets.fileName().toLower());
+            if (QFileInfo::exists(target))
+                copies << sets.fileName();
 #else
             QFile::link(sets.filePath(), target);
 #endif
         }
     }
+#ifdef Q_OS_WIN
+    for (const QString &name : std::as_const(stale))
+        QFile::remove(fbneo + QLatin1Char('/') + name);
+    if (copies.isEmpty())
+        QFile::remove(copiesList);
+    else
+        writeFileAtomically(copiesList, copies.join(QLatin1Char('\n')).toUtf8() + '\n');
+#endif
 
     libretro::Launch launch;
-    launch.core = core;
+    // Flathub's RetroArch loads the core from the data folder where its
+    // sandbox doesn't see the core's own (an AppImage's, under /tmp): a
+    // folder of its own, not cores, where Settings puts libretro's newest.
+    launch.core = flatpak::sharedPath(program, core, home + QStringLiteral("/flatpak"));
     launch.coreKind = kind;
     launch.content = m_gamesFolder + QLatin1Char('/') + file;
     launch.config = home + QStringLiteral("/retroarch.cfg");
@@ -4342,6 +4392,7 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // A desktop's RetroArch draws in its window; the console's needs KMS.
     launch.console = onConsole();
     launch.sound = AudioOutput::hasPlaybackCard();
+    launch.soundDevice = AudioOutput::alsaDevice();
     // Emulator Video: the picture over the whole screen (Fit to Screen), or
     // in its shape on the screen, its lines whole.
     launch.fill = m_fitScreen;
@@ -6021,6 +6072,7 @@ QProcess *ArcadeBackend::askVersion(const QString &program, const QStringList &a
         process->setProperty("timedOut", true);
         process->kill();
     });
+    process->setProcessEnvironment(childenv::forProgram(program));
     process->start(program, arguments);
     return process;
 }
@@ -6045,6 +6097,7 @@ libretro::JoypadDrivers ArcadeBackend::joypadDrivers(const QString &program) {
     constexpr int kFeaturesReadMs = 3000;
     QProcess features;
     features.setProcessChannelMode(QProcess::MergedChannels);
+    features.setProcessEnvironment(childenv::forProgram(program));
     features.start(program, { QStringLiteral("--features") });
     features.closeWriteChannel();
     if (features.waitForFinished(kFeaturesReadMs)) {

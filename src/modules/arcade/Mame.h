@@ -19,9 +19,11 @@ namespace mame {
 // drop-in is), else mame on the PATH, else Debian's /usr/games/mame, which a
 // systemd service's PATH leaves out, the BSDs' and Homebrew's; on Windows
 // the one Settings → Arcade → MAME downloaded (downloadedMame()), a MAME
-// folder beside OSD/OS, or where its builds are commonly unpacked. "" for
-// none.
+// folder beside OSD/OS, or where its builds are commonly unpacked; on Linux
+// last, Flathub's (kFlatpakId), by the launcher Flatpak exports for it. ""
+// for none.
 QString programPath(const QString &dataRoot);
+inline constexpr char kFlatpakId[] = "org.mamedev.MAME";
 // Where Settings → Arcade → MAME puts mamedev's build on Windows:
 // <data>/arcade/mame/mame.exe, its own folders (plugins, hash, bgfx…)
 // beside it as the build has them.
@@ -29,7 +31,9 @@ QString downloadedMame(const QString &dataRoot);
 // The plugins folder of that MAME, with the hiscore plugin in it: beside the
 // program as installed (Debian's /usr/games/../share/games/mame/plugins,
 // Homebrew's bin/../share/mame/plugins, or a plugins folder of its own),
-// else Debian's own. "" when there is none.
+// else Debian's own; Flathub's in its own files (share/mame/plugins, which
+// its sandbox sees as /app/share/mame/plugins: flatpak::insidePath()). ""
+// when there is none.
 QString pluginsFolder(const QString &program);
 
 // A DIP switch, as -listxml has it: its port's tag, its bits (mask), the
@@ -160,6 +164,12 @@ QStringList screenArguments(const Machine &machine, int screenLines, const QStri
 // 16:9 to any set, which shows it so (a set of the old shape between bars),
 // and a picture drawn for 4:3 over it would come out a third too wide.
 QString screenShapeFor(const QString &setting, bool tube, const QSize &screen);
+// MAME's -video for Emulator Video → MAME Video (setting: "OpenGL", "BGFX",
+// "Accelerated", "Software"; "" for Auto, MAME's own). MAME built for SDL
+// (Linux, macOS) names its accelerated and software renderers accel and soft;
+// MAME for Windows (windows) names them d3d and gdi, and takes any other name
+// as gdi.
+QString videoOption(const QString &setting, bool windows);
 // A monitor turned on its side, as Settings → Screen → Rotation, Vertical
 // Games and a game's own options name it; isTurned(): whether a value is
 // either (else Horizontal, or a game's Default).

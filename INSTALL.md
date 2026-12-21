@@ -100,7 +100,7 @@ However, if you already have Raspberry Pi OS set up and working for your TV then
 
     # Overclocking
     over_voltage=2
-    arm_freq=1750
+    arm_freq=1800
     gpu_freq=600
 
     # --- Pi 5 ---
@@ -156,7 +156,7 @@ However, if you already have Raspberry Pi OS set up and working for your TV then
 
     # Overclocking
     over_voltage=2
-    arm_freq=1750
+    arm_freq=1800
     gpu_freq=600
 
     # --- Pi 5 ---
@@ -275,6 +275,7 @@ At this point you can type `osdos` at any time to start up the app.  And if you 
     - If you don't have autostart installed and want to keep it that way just answer `N`
     - And if you want to turn on autostart please answer `Y`
     - On the OSD/OS image you won't be asked: the script keeps the image's own service as it is and just brings the app and its helpers up to date
+    - On a system that starts a desktop at boot (Raspberry Pi OS with desktop), the service can't have the screen: the script offers to boot to the console instead (the desktop stays installed; `sudo systemctl set-default graphical.target` brings it back). Keeping the desktop leaves autostart off, and you start OSD/OS from a terminal with `osdos`
     - If the script warns that the user can't write `/opt/osdos`, in-app updates won't be able to apply until that user can
 4) Once that completes just run `sudo reboot` and when your pi restarts you'll be on the latest version
 
@@ -322,6 +323,7 @@ If you don't have a Raspberry Pi and would like to try OSD/OS, I also provide a 
 2. Mount it and move the osdos.app into your Applications folder
 3. Make sure you have mpv installed (OSD/OS requires MPV for playback): `brew install mpv`. For menu music in MIDI or a tracker's XM, MOD, S3M or IT, also `brew install fluid-synth libopenmpt`, with a General MIDI SoundFont (`.sf2`) in the data folder's `soundfonts` (`~/Library/Application Support/OSD-OS/soundfonts/`).
 4. Double click the app (`osdos.app`) and it should open full screen. If macOS refuses to open it because it can't check it (a release that isn't notarized; its notes say so), go to System Settings → Privacy & Security and choose **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/osdos.app` and open it again. You need to do this only the first time you open it.
+5. On macOS 15 or later, the first time OSD/OS looks on your local network (a Plex, Jellyfin or Emby server at home, LAN Play), macOS asks whether it may: choose **Allow**. To change it later: System Settings → Privacy & Security → Local Network.
 
 ### Post Install
 
@@ -329,6 +331,7 @@ If you don't have a Raspberry Pi and would like to try OSD/OS, I also provide a 
 
 - The Local Files and Playlists modules will be enabled by default and you can open settings to enable any other modules you would like to display. 
 - Please see the [Modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules) pages in the wiki for details on any additional set up that may be needed for the modules you'd like to use.
+- **Netflix, Prime Video and YouTube's sign-in** open in Google Chrome (`brew install --cask google-chrome`), or Chromium, in `/Applications` or `~/Applications`; Netflix and Prime Video open in Safari where there is neither. Holding back on a gamepad closes Chrome or Chromium as `⌘Q` does, saving a fresh sign-in; Safari is quit with `⌘Q`.
 
 **Settings from OSD/OS Setup**
 
@@ -354,7 +357,7 @@ Or manually:
 
 For **SteamOS** and other x86_64 Linux distros, OSD/OS ships as an **AppImage**. mpv is bundled, so there is nothing else to install; it runs on stock SteamOS without any additional package installs.
 
-On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet.
+On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. A minimal Debian may have no `curl`: install it first (`apt install curl`, as root). The script runs as root on a system without `sudo`, and it adds what Raspberry Pi OS Lite has and a minimal Debian may not (ALSA's mixer tools, NetworkManager, BlueZ, `iw`, `rfkill`). Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet. Settings → Sound → Audio Output lists each of the PC's sound outputs apart, its HDMI and DisplayPort ports and its analog jack (**HDMI 0 (HDA Intel PCH)**, **Analog (HDA Intel PCH)**), and on **Auto** plays through the HDMI or DisplayPort output with a screen on it, else ALSA's default. An `/etc/asound.conf` as in the Raspberry Pi's [Post Install](#post-install) keeps Auto on ALSA's default; an `audio-device=` line in `mpv.conf` doesn't apply while Auto plays through HDMI ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output#a-pcs-outputs)).
 
 ### Requirements
 
@@ -384,6 +387,10 @@ The AppImage carries its own copy of the Wayland client libraries and uses them 
 - In Desktop Mode, open **Steam → Games → Add a Non-Steam Game to My Library**, click **Browse**, and select the AppImage (`OSD-OS-linux-x86_64.AppImage`).
 - When in Gaming Mode it will appear in your library under "Non Steam Games".
 - **Controllers:** start OSD/OS from Steam (Gaming Mode, or from the library in Desktop Mode), so that Steam Input hands it each controller as a pad of its own, the Steam Deck's built-in one included, and it hands them on to the Arcade's games. Started from the file manager while Steam runs, Steam's Desktop Configuration sends keys and mouse clicks for the Deck's controls as well, and each press may then act twice.
+- **Arcade:** MAME and RetroArch can't be installed on SteamOS's system, but their Flathub apps can: **MAME** (`org.mamedev.MAME`) and **RetroArch** (`org.libretro.RetroArch`) from Discover in Desktop Mode. OSD/OS finds them there, plays MAME's games in MAME's app, and gives RetroArch's app FinalBurn Neo's core from the AppImage as a copy in its data folder. Put the games in `~/.local/share/OSD-OS/media/Games/Arcade`, or on the SD card with **Settings → Arcade → Games Folder**: both apps see them there.
+- **Netflix, Prime Video and YouTube's sign-in:** they open in a browser, which SteamOS's system can't take either, but Flathub's can be installed from Discover in Desktop Mode: **Google Chrome** (`com.google.Chrome`), which has the Widevine Netflix and Prime Video need, or **Chromium** (`org.chromium.Chromium`). OSD/OS finds them there, Chrome first, and gives the browser its profile for each service in the data folder, where the sign-in is kept and YouTube reads it.
+- **YouTube:** yt-dlp isn't inside the AppImage, and SteamOS's system can't take it, but OSD/OS looks in its data folder first: put yt-dlp from [github.com/yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) at `~/.local/share/OSD-OS/bin/yt-dlp` and make it executable (`chmod +x`), where `yt-dlp -U` keeps it up to date.
+- **What a screen says is missing:** under **… is not installed**, OSD/OS says what to do on SteamOS: the app's id to install from Discover, or the data folder's `bin` for yt-dlp, never a package. Fedora's Atomic desktops (Silverblue, Kinoite) and Bazzite get the same, with `flatpak install flathub` and the app's id.
 - There is a set of artwork available [here](https://github.com/anthonycaccese/240-MP/discussions/249#discussioncomment-18115953) that can be used for Gaming Mode grid display.
 
 **Settings from OSD/OS Setup**
@@ -447,6 +454,28 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
 - Or save the page's `osdos-setup.json` in `%APPDATA%\OSD-OS\`, or in the `osdos` folder beside `osdos.exe`: OSD/OS applies it at its next start, says what it set, and deletes the file, which holds the account's password.
 - The device's name, the display output, Wi-Fi and the system's settings are set on an OSD/OS card alone, and left as they are on a PC.
 
+**LAN games through Windows Firewall**
+
+- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (RetroArch)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55435
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (rooms and ports)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 55435,55436
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (recomp engines)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 7845
+  ```
+
+  The rules go by the port, whichever program listens there, as RetroArch may be in one of several folders and the recomp engines are a program per game. They let in only the machines on the PC's own network (`LocalSubnet`), and only while Windows counts that network as private: Settings → Network & internet → the network's properties → **Network profile type** → **Private network** (Windows puts a network it joins for the first time on Public). They stay through restarts. `Get-NetFirewallRule -Group "OSD/OS"` shows them, and this removes them:
+
+  ```powershell
+  Remove-NetFirewallRule -Group "OSD/OS"
+  ```
+
+- A program turned away at Windows' question (**Cancel**), before the rules were set or after, keeps a rule that blocks it, and a rule that blocks wins over the rules above: answer **Allow** should Windows ask. This lists such rules for OSD/OS, for a RetroArch, and for the programs OSD/OS downloaded into its data folder (the recomp engines' among them); with `| Remove-NetFirewallRule` added at the end, it removes them:
+
+  ```powershell
+  Get-NetFirewallApplicationFilter | Where-Object Program -match '\\OSD-OS\\arcade\\|retroarch\.exe$|osdos\.exe$' | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' }
+  ```
+
 **LAN games ahead on Wi-Fi**
 
 - The OSD/OS image's Raspberry Pis mark the packets of a game on the local network CS4, the mark Wi-Fi sends ahead of other traffic. Windows doesn't let a program mark its own packets: a QoS policy does, and only an administrator can set one. OSD/OS sets none and never asks for an administrator; set it once yourself, in PowerShell run as administrator (Start, right-click **Terminal**, **Run as administrator**):
@@ -494,6 +523,7 @@ Settings → System → Update says when a newer version is out and names its zi
 - Delete the `osdos` folder
 - Delete `%APPDATA%\OSD-OS\`: your settings, and the MAME and RetroArch OSD/OS downloaded
 - If you set the QoS policy for LAN games, remove it: `Remove-NetQosPolicy -Name OSDOS-LAN -Confirm:$false`, in PowerShell run as administrator
+- If you set the firewall rules for LAN games, remove them: `Remove-NetFirewallRule -Group "OSD/OS"`, in PowerShell run as administrator
 
 ## On FreeBSD (amd64)
 
@@ -523,6 +553,7 @@ For FreeBSD 15 on an amd64 PC, OSD/OS comes as a FreeBSD package, `OSD-OS-<versi
 **YouTube**
 
 - `pkg install yt-dlp` as root.
+- For **Sign In**, Chromium too: `pkg install chromium` as root, whose `chrome` opens Google's sign-in.
 
 **Settings from OSD/OS Setup**
 
@@ -573,6 +604,7 @@ The package is made for one release of OpenBSD, 8.0 for now: OpenBSD's libraries
 **YouTube**
 
 - `pkg_add yt-dlp` as root.
+- For **Sign In**, Chromium too: `pkg_add chromium` as root, whose `chrome` opens Google's sign-in. Its profile, with the sign-in, is kept in `~/.config/chromium/osdos-youtube`, as OpenBSD's Chromium can open nothing else of your home folder but Downloads (unveil).
 
 **Settings from OSD/OS Setup**
 

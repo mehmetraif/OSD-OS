@@ -1,5 +1,6 @@
 #include "ScriptLauncher.h"
 #include "../../audio/MenuMusic.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/DisplayHandoff.h"
 #include "../../audio/AudioOutput.h"
 #include "../../input/ControllerProfile.h"
@@ -33,35 +34,6 @@
 
 #ifdef Q_OS_LINUX
 namespace {
-
-// Steam's Gaming Mode session exports LD_PRELOAD holding BOTH copies of the
-// overlay hook (ubuntu12_32/ and ubuntu12_64/gameoverlayrenderer.so) so it can
-// hook games of either word size. Every child inherits it, and ld.so prints
-// "wrong ELF class ... ignored" to stderr for whichever copy doesn't match.
-// Harmless — but we merge stderr into the console pane, so it reads as if the
-// user's script printed it. Drop only the entries we can positively identify as
-// the wrong class; anything unreadable, or holding a dynamic token ($LIB,
-// $ORIGIN, $PLATFORM) that only ld.so can expand, is passed through untouched.
-QString sanitizedLdPreload(const QString &value)
-{
-    const char wantClass = (sizeof(void *) == 8) ? 2 : 1;   // ELFCLASS64 : ELFCLASS32
-
-    QStringList kept;
-    const QStringList entries = value.split(QRegularExpression(QStringLiteral("[:\\s]+")),
-                                            Qt::SkipEmptyParts);
-    for (const QString &entry : entries) {
-        if (!entry.contains(QLatin1Char('$'))) {
-            QFile f(entry);
-            char hdr[5];
-            if (f.open(QIODevice::ReadOnly) && f.read(hdr, 5) == 5
-                && std::memcmp(hdr, "\x7f" "ELF", 4) == 0 && hdr[4] != wantClass) {
-                continue;
-            }
-        }
-        kept << entry;
-    }
-    return kept.join(QLatin1Char(':'));
-}
 
 // A process group's processes, from /proc/<pid>/stat: its name (in brackets
 // that may hold anything), then its state, its parent and its group.
@@ -367,7 +339,7 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
 
     const bool wantCttyRequested = takeover && entry.meta.tty && vt > 0;
 
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = childenv::forProgram(fi.absoluteFilePath());
     env.insert(QStringLiteral("APP_ROOT"),  m_appRoot);
     env.insert(QStringLiteral("DATA_ROOT"), m_dataRoot);
     const QString modeName = takeover ? QStringLiteral("takeover") : QStringLiteral("console");
@@ -378,8 +350,9 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
         env.insert(QStringLiteral("OSDOS_VT"), QString::number(vt));
         env.insert(QStringLiteral("MP240_VT"), QString::number(vt));
     }
-    // Settings → Sound → Audio Output's card, for what plays sound through ALSA (a
-    // web player's browser among them).
+    // Settings → Sound → Audio Output's card (ALSA_CARD), and its device where
+    // that is one apart (AUDIODEV: a PC's HDMI), for what plays sound through
+    // ALSA (a web player's browser among them).
     AudioOutput::applyTo(env);
     // On a Pi 5 the launcher names the card of the output in use (as it does
     // for mpv): an SDL program (MAME) opens that card, not the first one with
@@ -406,22 +379,12 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     // On a mode of its own: what keeps the program on it.
     if (m_modeSet)
         apply(entry.modeEnvironment);
-#ifdef Q_OS_LINUX
     // Strip the wrong-word-size Steam overlay hook the Gaming Mode session hands
-    // down, so ld.so's "wrong ELF class ... ignored" warning stops appearing in
-    // the console pane as if the script had emitted it. The matching-class entry
-    // survives, so a launched app still gets the Steam overlay.
-    const QString preload = env.value(QStringLiteral("LD_PRELOAD"));
-    if (!preload.isEmpty()) {
-        const QString cleaned = sanitizedLdPreload(preload);
-        if (cleaned != preload) {
-            if (cleaned.isEmpty())
-                env.remove(QStringLiteral("LD_PRELOAD"));
-            else
-                env.insert(QStringLiteral("LD_PRELOAD"), cleaned);
-        }
-    }
-#endif
+    // down (once the entry's own are added), so ld.so's "wrong ELF class ...
+    // ignored" warning stops appearing in the console pane as if the script had
+    // emitted it. The matching-class entry survives, so a launched app still gets
+    // the Steam overlay.
+    childenv::cleanPreload(env);
 
     // NOTE: deliberately NOT removing WAYLAND_DISPLAY the way MpvController does.
     // That is an mpv-VO workaround for labwc frame-done stalls, not a general
@@ -526,13 +489,16 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     m_startTimer->start();
 
     // The sound card and the screen it was given, easy to get wrong on a
-    // Pi 5: the card ALSA_CARD names (else ALSA's default), or that none can
-    // play, and the DRM card SDL opens.
+    // Pi 5: the card ALSA_CARD names (else ALSA's default) and the device
+    // AUDIODEV names (a PC's HDMI), or that none can play, and the DRM card
+    // SDL opens.
     QString given;
     if (env.contains(QStringLiteral("ALSA_CARD")))
         given += QStringLiteral(", sound card ") + env.value(QStringLiteral("ALSA_CARD"));
     else if (!AudioOutput::hasPlaybackCard())
         given += QStringLiteral(", no sound card that can play");
+    if (env.contains(QStringLiteral("AUDIODEV")))
+        given += QStringLiteral(", sound device ") + env.value(QStringLiteral("AUDIODEV"));
     if (env.contains(QStringLiteral("SDL_KMSDRM_DEVICE_INDEX")))
         given += QStringLiteral(", DRM card ") + env.value(QStringLiteral("SDL_KMSDRM_DEVICE_INDEX"));
 #ifdef Q_OS_UNIX

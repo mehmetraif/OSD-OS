@@ -28,8 +28,11 @@ namespace libretro {
 // /usr/local/bin/retroarch or the Mac's RetroArch.app; on Windows the one
 // Settings → Arcade → FinalBurn Neo downloaded (downloadedRetroArch()), a
 // RetroArch folder beside OSD/OS, or where its builds and installers
-// commonly put it. "" for none.
+// commonly put it; on Linux last, Flathub's (kFlatpakId), by the launcher
+// Flatpak exports for it, which loads a core of OSD/OS's from where its
+// sandbox sees it (flatpak::sharedPath()). "" for none.
 QString programPath(const QString &dataRoot);
+inline constexpr char kFlatpakId[] = "org.libretro.RetroArch";
 // The RetroArch OSD/OS's Linux arm64 package brings, beside FinalBurn Neo's
 // cores (<prefix>/lib/osdos/retroarch, scripts/build-retroarch.sh): the
 // version every machine plays with, built with TLS, where Debian's has none
@@ -307,6 +310,12 @@ struct Launch {
     QString configDir;        // the core's options
     bool    console = true;   // a Linux console, not a desktop: KMS, udev, ALSA
     bool    sound = true;
+    // On the console, the ALSA device RetroArch plays through where Settings
+    // → Sound → Audio Output gives a device that ALSA's default on its card
+    // doesn't reach (AudioOutput::alsaDevice(): a PC's HDMI,
+    // "hdmi:CARD=PCH,DEV=0"); "" for ALSA's default, on the card ALSA_CARD
+    // names.
+    QString soundDevice;
     // Settings → Arcade → Emulator Video: the picture's shape in the
     // screen's pixels where they aren't square (viewportAspect()), 0 for the
     // core's on square ones; and its lines drawn whole where they fit.
@@ -928,8 +937,10 @@ private:
 // The IPv4 addresses with an established TCP connection to localPort on
 // this machine, from Linux's /proc/net/tcp or /proc/net/tcp6 (an IPv4
 // peer of an IPv6 socket as ::ffff:a.b.c.d), or from `netstat -an`'s
-// output on Windows, macOS and the BSDs ("192.168.1.5:55435" or
-// "192.168.1.5.55435" for the local address, the peer's after it).
+// output on macOS and the BSDs ("192.168.1.5:55435" or "192.168.1.5.55435"
+// for the local address, the peer's after it; Windows' form too, though
+// Windows' are read from its own tables, as its netstat names the state in
+// the system's language: LanRooms).
 QSet<QString> procNetPeers(const QByteArray &table, quint16 localPort);
 QSet<QString> netstatPeers(const QByteArray &output, quint16 localPort);
 // Whether a line of a host's RetroArch log says a client has left

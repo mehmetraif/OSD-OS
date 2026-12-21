@@ -307,7 +307,7 @@ dtoverlay=vc4-fkms-v3d,cma-256
 
 # Overclocking
 over_voltage=2
-arm_freq=1750
+arm_freq=1800
 gpu_freq=600
 
 # --- Pi 5 ---
@@ -364,7 +364,7 @@ dtoverlay=vc4-fkms-v3d,cma-256
 
 # Overclocking
 over_voltage=2
-arm_freq=1750
+arm_freq=1800
 gpu_freq=600
 
 # --- Pi 5 ---
@@ -507,6 +507,7 @@ OSD/OS runs on Apple Silicon Macs (not Intel ones), and plays videos with Homebr
 On a Mac:
 
 - Settings dims Bluetooth, Display Output and Audio Output: use macOS's own settings.
+- **Netflix, Prime Video and YouTube's sign-in** open in Google Chrome, or Chromium, in `/Applications` or `~/Applications`; Netflix and Prime Video in Safari where there is neither ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
 - With several displays, OSD/OS opens on the main one. For another, choose it in Settings → Screen → **Display**, or find its number in the log (`[main] display index 1: …`) and set `display_index` in `config.json` ([Configuration files](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files)):
 
   ```json
@@ -535,6 +536,7 @@ The AppImage is a single file with Qt, SDL2 and mpv 0.41 inside. It needs X11, o
 - **Transparent Background is dimmed**: the AppImage has no libmpv.
 - **Gamepads.** With Steam's virtual gamepad present, OSD/OS listens to it alone ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#gamepads)).
 - **Displays.** `display_index` chooses the display, as on a Mac.
+- **Netflix, Prime Video and YouTube's sign-in.** On SteamOS, install **Google Chrome** (`com.google.Chrome`), which has Widevine, or **Chromium** (`org.chromium.Chromium`) from Discover: OSD/OS finds Flathub's browsers where there is none on the `PATH` ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
 - **YouTube.** yt-dlp is not inside the AppImage. Put a copy in the data folder, where it can update itself ([EJS guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS) for its JavaScript runtime):
 
   ```sh
@@ -543,6 +545,8 @@ The AppImage is a single file with Qt, SDL2 and mpv 0.41 inside. It needs X11, o
   chmod +x ~/.local/share/OSD-OS/bin/yt-dlp
   ~/.local/share/OSD-OS/bin/yt-dlp -U    # later, to update it
   ```
+
+- **What a screen says is missing.** Under **… is not installed**, OSD/OS names Flathub's app on SteamOS, from Discover in Desktop Mode (MAME's `org.mamedev.MAME`, RetroArch's `org.libretro.RetroArch`, Google Chrome's `com.google.Chrome`), and the data folder's `bin` for yt-dlp, never a package, which SteamOS's system can't take. Fedora's Atomic desktops (Silverblue, Kinoite) and Bazzite, booted from ostree, get the same with `flatpak install flathub` and the app's id.
 
 ## On Windows (x64)
 
@@ -558,7 +562,8 @@ On Windows:
 - **Arcade.** FinalBurn Neo's core comes with OSD/OS. Settings → Arcade → **MAME** downloads MAME, and Settings → Arcade → **FinalBurn Neo** downloads RetroArch, in the versions the OSD/OS image has ([The same engines on every machine](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-same-engines-on-every-machine)).
 - **YouTube.** Put `yt-dlp.exe` in `%APPDATA%\OSD-OS\bin\`, beside `osdos.exe` or on the `PATH`, and `deno.exe` on the `PATH`.
 - **Window Mode.** Settings → Screen → Window Mode shows OSD/OS in a window. F11 or Alt+Enter switches at any time.
-- Netflix and Prime Video aren't offered. Settings dims Transparent Background, Display Output, Audio Output, Bluetooth and Wi-Fi.
+- **LAN Play.** Windows Firewall lets no machine join a game the PC hosts until it is allowed to. [INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules that let the games' ports in from the PC's own network, set once as administrator, and the command that removes them.
+- Netflix and Prime Video don't run: their player is a shell script, which Windows has no shell for, and opening one (or YouTube's sign-in) says so. Settings dims Transparent Background, Display Output, Audio Output, Bluetooth and Wi-Fi.
 
 ## On FreeBSD or OpenBSD (amd64)
 
@@ -579,7 +584,7 @@ Download the package from the [latest release](https://github.com/mehmetraif/OSD
 Then start it from the desktop's terminal: `osdos`. On the BSDs:
 
 - **Arcade.** `pkg install mame retroarch` (FreeBSD) or `pkg_add mame retroarch` (OpenBSD), as root. FinalBurn Neo's core comes with OSD/OS, in `/usr/local/lib/osdos/`.
-- **YouTube.** `pkg install yt-dlp` or `pkg_add yt-dlp`.
+- **YouTube.** `pkg install yt-dlp` or `pkg_add yt-dlp`, and for its Sign In `chromium` too, whose command is `chrome`. On OpenBSD the sign-in's profile is kept in `~/.config/chromium/osdos-youtube`, as its Chromium can open nothing else of the home folder but Downloads.
 - **Window Mode**, as on Windows.
 - Netflix and Prime Video aren't offered. Settings dims Display Output, Audio Output, Bluetooth and Wi-Fi.
 

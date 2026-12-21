@@ -1,6 +1,7 @@
 #include "UpdateManager.h"
 #include "util/LegacyNames.h"
 #include "util/AtomicFile.h"
+#include "util/ChildEnvironment.h"
 #include "util/DurableFile.h"
 #include "util/ExitCodes.h"
 #include "util/FileText.h"
@@ -38,6 +39,9 @@ const QString kDefaultFeedUrl =
 // machine the release has nothing for.
 QString assetSuffix() {
 #if defined(Q_OS_MAC)
+    // Apple Silicon's alone: a build made on an Intel Mac couldn't run it.
+    if (QSysInfo::currentCpuArchitecture() != QStringLiteral("arm64"))
+        return QString();
     return QStringLiteral("-macOS-arm64.dmg");
 #elif defined(Q_OS_WIN)
     return QStringLiteral("-windows-x64.zip");
@@ -765,7 +769,13 @@ bool UpdateManager::launchHelper(const QString &name, const char *script, const 
     const bool written = writeFileAnew(scriptPath, QByteArray(script),
                                        QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
                                            | QFile::ReadGroup | QFile::ExeGroup);
-    if (!written || !QProcess::startDetached(QStringLiteral("/bin/bash"), QStringList{ scriptPath } + args)) {
+    // The host's environment, not the app's: an AppImage started again from
+    // it sets itself up as it did the first time (childenv::forProgram()).
+    QProcess helper;
+    helper.setProgram(QStringLiteral("/bin/bash"));
+    helper.setArguments(QStringList{ scriptPath } + args);
+    helper.setProcessEnvironment(childenv::forProgram(helper.program()));
+    if (!written || !helper.startDetached()) {
         if (written)
             qWarning("[UpdateManager] Could not start %s", qPrintable(scriptPath));
         setState(QStringLiteral("error"), failure);

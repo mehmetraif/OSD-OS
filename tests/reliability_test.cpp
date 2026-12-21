@@ -1511,6 +1511,193 @@ private slots:
 #endif
     }
 
+    // A PC's sound cards, whose outputs are devices of one card (HD Audio's
+    // analog on device 0, S/PDIF on 1, HDMI on 3, 7, 8; SOF's on 3, 4, 5), or
+    // a card with no device 0 (AMD's HDMI card): each device listed apart by
+    // ALSA's name for it and the card's, given as the device itself
+    // (hdmi:CARD=…,DEV=n for HD Audio's HDMI, plughw elsewhere) on mpv's
+    // command line, in AUDIODEV and with ALSA_CARD. On Auto the HDMI whose
+    // screen's ELD says it is there and takes sound, the first; else ALSA's
+    // default where card0 has a device 0, or card0's first device where it
+    // has none; nothing while ALSA's default is set elsewhere. A setting of
+    // the card alone, as saved before devices were listed apart, is its own
+    // output: device 0, else its first.
+    void pcOutputsListedApart() {
+#ifndef Q_OS_LINUX
+        QSKIP("ALSA's cards are Linux's");
+#else
+        QTemporaryDir dir, runtime;
+        QVERIFY(dir.isValid() && runtime.isValid());
+        const QString asound = dir.path() + "/asound";
+        const auto write = [](const QString &path, const QByteArray &data) {
+            QDir().mkpath(QFileInfo(path).path()); QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        // A device as /proc/asound has it: its folder and its info.
+        const auto device = [&write, &asound](int card, int number, const QByteArray &id) {
+            return write(asound + QString("/card%1/pcm%2p/info").arg(card).arg(number),
+                         "card: " + QByteArray::number(card) + "\ndevice: " + QByteArray::number(number)
+                             + "\nsubdevice: 0\nstream: PLAYBACK\nid: " + id + "\nname: " + id
+                             + "\nsubname: subdevice #0\nclass: 0\nsubclass: 0\nsubdevices_count: 1\n"
+                               "subdevices_avail: 1\n");
+        };
+        // A port's ELD, as the HD Audio driver writes it.
+        const auto eld = [&write, &asound](const QString &name, bool present, bool valid, int chained = 0) {
+            return write(asound + "/card0/" + name,
+                         "monitor_present\t\t" + QByteArray(present ? "1" : "0") + "\neld_valid\t\t"
+                             + QByteArray(valid ? "1" : "0") + "\ncodec_pin_nid\t\t0x5\ncodec_dev_id\t\t0x"
+                             + QByteArray::number(chained, 16) + "\ncodec_cvt_nid\t\t0x2\n"
+                             + (valid ? "monitor_name\t\tTV\nconnection_type\t\tHDMI\n" : ""));
+        };
+        QVERIFY(write(asound + "/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
+                                         "                      HDA Intel PCH at 0xa1220000 irq 140\n"));
+        QVERIFY(device(0, 0, "ALC892 Analog") && device(0, 1, "ALC892 Digital") && device(0, 3, "HDMI 0")
+                && device(0, 7, "HDMI 1") && device(0, 8, "HDMI 2"));
+        QVERIFY(QDir().mkpath(asound + "/card0/pcm0c"));
+        QVERIFY(eld("eld#2.0", false, false) && eld("eld#2.1", false, false) && eld("eld#2.2", false, false));
+        const QByteArray pulse = qgetenv("PULSE_SERVER"), xdg = qgetenv("XDG_RUNTIME_DIR"),
+                         alsaCard = qgetenv("ALSA_CARD"), alsaPcmCard = qgetenv("ALSA_PCM_CARD");
+        for (const char *name : { "PULSE_SERVER", "ALSA_CARD", "ALSA_PCM_CARD" })
+            qunsetenv(name);
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("OSDOS_ASOUND_DIR", asound.toUtf8());
+        qputenv("OSDOS_DRM_DIR", (dir.path() + "/drm").toUtf8());
+        qputenv("OSDOS_ALSA_CONFIG", (dir.path() + "/asound.conf").toUtf8());
+        const auto restore = qScopeGuard([&] {
+            for (const char *name : { "OSDOS_ASOUND_DIR", "OSDOS_DRM_DIR", "OSDOS_ALSA_CONFIG" })
+                qunsetenv(name);
+            const auto put = [](const char *name, const QByteArray &value) {
+                if (value.isNull()) qunsetenv(name); else qputenv(name, value);
+            };
+            put("PULSE_SERVER", pulse); put("XDG_RUNTIME_DIR", xdg);
+            put("ALSA_CARD", alsaCard); put("ALSA_PCM_CARD", alsaPcmCard);
+        });
+        AppCore core(dir.path(), dir.path());
+        AudioOutput audio(&core);
+        QVERIFY(audio.available());
+        // What a process is given: ALSA_CARD and AUDIODEV.
+        const auto given = [] {
+            QProcessEnvironment env;
+            AudioOutput::applyTo(env);
+            return env.value("ALSA_CARD", "-") + " " + env.value("AUDIODEV", "-");
+        };
+        const auto row = [&audio](const char *key) { return audio.settingRow().value(key); };
+
+        // Each device apart, the card's own (device 0) saved as the card
+        // alone, as before.
+        QCOMPARE(row("options").toStringList(),
+                 QStringList({ "Auto", "Analog (HDA Intel PCH)", "Digital (HDA Intel PCH)", "HDMI 0 (HDA Intel PCH)",
+                               "HDMI 1 (HDA Intel PCH)", "HDMI 2 (HDA Intel PCH)" }));
+        const QVariantList values = row("values").toList();
+        QCOMPARE(values.size(), 6);
+        QCOMPARE(values.at(1).toMap(), QVariantMap({ { "card", "PCH" }, { "name", "Analog (HDA Intel PCH)" } }));
+        QCOMPARE(values.at(4).toMap(),
+                 QVariantMap({ { "card", "PCH" }, { "device", 7 }, { "name", "HDMI 1 (HDA Intel PCH)" } }));
+        QCOMPARE(row("value").toString(), QString("Auto"));
+        // No screen on HDMI: ALSA's default, card0's device 0.
+        QCOMPARE(AudioOutput::card(), QString());
+        QCOMPARE(AudioOutput::alsaDevice(), QString());
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList());
+        QCOMPARE(AudioOutput::mpvArgs(true), QStringList({ "--ao=alsa" }));
+        QCOMPARE(given(), QString("- -"));
+
+        // A screen on the second port: Auto plays through its HDMI, on a
+        // process's command line too, which ALSA_CARD alone doesn't reach.
+        QVERIFY(eld("eld#2.1", true, true));
+        QCOMPARE(row("options").toStringList().value(0), QString("Auto (HDMI 1, HDA Intel PCH)"));
+        QCOMPARE(row("value").toString(), QString("Auto (HDMI 1, HDA Intel PCH)"));
+        QCOMPARE(AudioOutput::card(), QString("PCH"));
+        QCOMPARE(AudioOutput::alsaDevice(), QString("hdmi:CARD=PCH,DEV=1"));
+        QCOMPARE(AudioOutput::mpvDevice(), QString("alsa/hdmi:CARD=PCH,DEV=1"));
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList({ "--audio-device=alsa/hdmi:CARD=PCH,DEV=1" }));
+        QCOMPARE(AudioOutput::mpvArgs(true), QStringList({ "--ao=alsa", "--audio-device=alsa/hdmi:CARD=PCH,DEV=1" }));
+        const AudioOutput::Player player = AudioOutput::forPlayer();
+        QCOMPARE(player.card, QString("PCH"));
+        QCOMPARE(player.device, QString("hdmi:CARD=PCH,DEV=1"));
+        QCOMPARE(given(), QString("PCH hdmi:CARD=PCH,DEV=1"));
+        QVERIFY(AudioOutput::hasPlaybackCard());
+        // A screen that is there but hasn't said what it takes (eld_valid 0),
+        // and a second screen chained on the first port: neither counts.
+        QVERIFY(eld("eld#2.1", true, false));
+        QVERIFY(eld("eld#2.3", true, true, 1));
+        QCOMPARE(AudioOutput::card(), QString());
+        QVERIFY(QFile::remove(asound + "/card0/eld#2.3"));
+        // Two screens: the first port's.
+        QVERIFY(eld("eld#2.1", true, true));
+        QVERIFY(eld("eld#2.2", true, true));
+        QCOMPARE(AudioOutput::alsaDevice(), QString("hdmi:CARD=PCH,DEV=1"));
+        QVERIFY(eld("eld#2.0", true, true));
+        QCOMPARE(AudioOutput::alsaDevice(), QString("hdmi:CARD=PCH,DEV=0"));
+        QVERIFY(eld("eld#2.0", false, false) && eld("eld#2.2", false, false));
+        // ALSA's default set elsewhere stands, a screen or not.
+        QVERIFY(write(dir.path() + "/asound.conf", "defaults.pcm.card \"PCH\"\n"));
+        QCOMPARE(AudioOutput::card(), QString());
+        QCOMPARE(row("options").toStringList().value(0), QString("Auto"));
+        QVERIFY(QFile::remove(dir.path() + "/asound.conf"));
+
+        // A device chosen: plughw where ALSA has no device of its own for it.
+        QVERIFY(core.save_setting(QString(), "audio_output", values.at(2)));
+        QCOMPARE(row("value").toString(), QString("Digital (HDA Intel PCH)"));
+        QCOMPARE(AudioOutput::card(), QString("PCH"));
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList({ "--audio-device=alsa/plughw:CARD=PCH,DEV=1" }));
+        QCOMPARE(given(), QString("PCH plughw:CARD=PCH,DEV=1"));
+        // The card alone, as saved before its devices were listed apart: its
+        // own output, ALSA's default device on it, as then.
+        QVERIFY(core.save_setting(QString(), "audio_output", QVariantMap{ { "card", "PCH" }, { "name", "HDA Intel PCH" } }));
+        QCOMPARE(row("value").toString(), QString("Analog (HDA Intel PCH)"));
+        QCOMPARE(AudioOutput::card(), QString("PCH"));
+        QCOMPARE(AudioOutput::alsaDevice(), QString());
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList({ "--audio-device=alsa/default:CARD=PCH" }));
+        QCOMPARE(given(), QString("PCH -"));
+        // A device chosen that is gone: marked, and sound as on Auto.
+        QVERIFY(core.save_setting(QString(), "audio_output",
+                                  QVariantMap{ { "card", "PCH" }, { "device", 9 }, { "name", "HDMI 3 (HDA Intel PCH)" } }));
+        QCOMPARE(row("value").toString(), QString("HDMI 3 (HDA Intel PCH) (Unplugged)"));
+        QCOMPARE(row("values").toList().last().toMap().value("device").toInt(), 9);
+        QCOMPARE(AudioOutput::alsaDevice(), QString("hdmi:CARD=PCH,DEV=1"));
+        QVERIFY(core.save_setting(QString(), "audio_output", QString()));
+
+        // An AMD mini-PC: card0 its HDMI alone, with no device 0, and its
+        // analog a card of one device. Auto gives card0's first device, which
+        // ALSA's default on it doesn't reach; the card alone saved is that
+        // device too.
+        QVERIFY(QDir(asound).removeRecursively());
+        QVERIFY(write(asound + "/cards", " 0 [Generic        ]: HDA-Intel - HD-Audio Generic\n"
+                                         "                      HD-Audio Generic at 0xfcd48000 irq 87\n"
+                                         " 1 [Generic_1      ]: HDA-Intel - HD-Audio Generic\n"
+                                         "                      HD-Audio Generic at 0xfcd40000 irq 88\n"));
+        QVERIFY(device(0, 3, "HDMI 0") && device(0, 7, "HDMI 1") && device(1, 0, "ALC256 Analog"));
+        QCOMPARE(row("options").toStringList(),
+                 QStringList({ "Auto (HDMI 0, HD-Audio Generic)", "HDMI 0 (HD-Audio Generic)", "HDMI 1 (HD-Audio Generic)",
+                               "HD-Audio Generic" }));
+        QCOMPARE(AudioOutput::card(), QString("Generic"));
+        QCOMPARE(given(), QString("Generic hdmi:CARD=Generic,DEV=0"));
+        QVERIFY(AudioOutput::hasPlaybackCard());
+        QVERIFY(core.save_setting(QString(), "audio_output", QVariantMap{ { "card", "Generic" }, { "name", "HD-Audio Generic" } }));
+        QCOMPARE(row("value").toString(), QString("HDMI 0 (HD-Audio Generic)"));
+        QCOMPARE(AudioOutput::alsaDevice(), QString("hdmi:CARD=Generic,DEV=0"));
+        QVERIFY(core.save_setting(QString(), "audio_output", QVariantMap{ { "card", "Generic_1" }, { "name", "HD-Audio Generic" } }));
+        QCOMPARE(AudioOutput::card(), QString("Generic_1"));
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList({ "--audio-device=alsa/default:CARD=Generic_1" }));
+        QVERIFY(core.save_setting(QString(), "audio_output", QString()));
+
+        // A laptop's SOF card: its HDMI as SOF names them ("HDMI1 (*)"), two
+        // analog devices by ALSA's whole names, and plughw for each, as ALSA
+        // has no hdmi: device for SOF.
+        QVERIFY(QDir(asound).removeRecursively());
+        QVERIFY(write(asound + "/cards", " 0 [sofhdadsp      ]: sof-hda-dsp - sof-hda-dsp\n"
+                                         "                      LENOVO-20XWCTO1WW-ThinkPadX1CarbonGen9\n"));
+        QVERIFY(device(0, 0, "HDA Analog (*)") && device(0, 3, "HDMI1 (*)") && device(0, 4, "HDMI2 (*)")
+                && device(0, 5, "HDMI3 (*)") && device(0, 31, "HDA Analog Deep Buffer (*)"));
+        QCOMPARE(row("options").toStringList(),
+                 QStringList({ "Auto", "HDA Analog (sof-hda-dsp)", "HDMI 1 (sof-hda-dsp)", "HDMI 2 (sof-hda-dsp)",
+                               "HDMI 3 (sof-hda-dsp)", "HDA Analog Deep Buffer (sof-hda-dsp)" }));
+        QVERIFY(core.save_setting(QString(), "audio_output", row("values").toList().at(3)));
+        QCOMPARE(AudioOutput::mpvArgs(), QStringList({ "--audio-device=alsa/plughw:CARD=sofhdadsp,DEV=4" }));
+        QVERIFY(core.save_setting(QString(), "audio_output", QString()));
+#endif
+    }
+
     // The card given to the players at its full level, through amixer (a
     // stand-in noting what it is asked, its controls as a file says): a
     // playback control below 0 dB to 0 dB, one without dB below 100% to

@@ -52,7 +52,20 @@ choose_under_sudo() {  # answers
 
 check "no service yet, autostart declined: the files go to the user installing" "n||me|" "$(choose 'n\n')"
 check "...under sudo, to the user who ran it, not root" "n||me|" "$(choose_under_sudo 'n\n')"
-check "no service yet, autostart chosen: pi offered" "y|pi|pi|" "$(choose 'y\n\n')"
+check "no service yet, autostart chosen: the user installing offered" "y|me|me|" "$(choose 'y\n\n')"
+check "...under sudo, the user who ran it" "y|me|me|" "$(choose_under_sudo 'y\n\n')"
+# Run as root itself: the first account made at install (UID 1000), else pi.
+mkdir -p "$T/getent-bin"
+as_root() {  # getent's line for UID 1000, answers
+    printf '#!/bin/sh\n[ "$2" = 1000 ] && [ -n "%s" ] && echo "%s"\nexit 0\n' "$1" "$1" > "$T/getent-bin/getent"
+    chmod +x "$T/getent-bin/getent"
+    local out
+    out=$(printf '%b' "$2" | env -u SUDO_USER USER=root PATH="$T/getent-bin:$PATH" bash "$T/owner.sh" 2>&1) \
+        || { echo "exited $?"; return; }
+    echo "${out##*$'\n'}"
+}
+check "...as root, the first account offered" "y|first|first|" "$(as_root 'first:x:1000:1000::/home/first:/bin/bash' 'y\n\n')"
+check "...as root on a system with none, pi offered" "y|pi|pi|" "$(as_root '' 'y\n\n')"
 check "no service yet, autostart chosen with a user" "y|kiosk|kiosk|" "$(choose 'y\nkiosk\n')"
 
 printf '[Service]\nType=simple\nUser=arcade\n' > "$T/osdos.service"
@@ -171,22 +184,38 @@ out=$(bash "$T/network.sh" 2>&1) || out="exited $?"
 check "network: an older release's tarball: nothing changed" "" "$(cat "$T/sudo")"
 check "network: ...and said, the install going on" 3 "$(grep -c '^Warning: ' <<< "$out")"
 
-# The tarball for the machine's arch (its "Verify architecture" block), with
-# a stand-in uname: arm64's on a Pi or an arm64 PC, x86_64's on a PC, and
-# none on another.
+# The tarball for the machine's arch (its "Verify architecture" and "Verify
+# release" blocks), with a stand-in uname, dpkg and os-release: arm64's on a
+# Pi or an arm64 PC, x86_64's on a PC, none on another arch, on a 32-bit
+# userland under a 64-bit kernel, or on a release before trixie.
 awk '/^# ── Verify architecture/ { on = 1 }
      /^# ── Resolve version/     { exit }
-     on                          { print }' "$INSTALL_SH" > "$T/arch.sh"
+     on                          { print }' "$INSTALL_SH" \
+    | sed "s#/etc/os-release#$T/os-release#g" > "$T/arch.sh"
 grep -q 'ARCH=x86_64' "$T/arch.sh" || { echo "FAIL: the architecture's block not found in $INSTALL_SH"; exit 1; }
+grep -q "$T/os-release" "$T/arch.sh" || { echo "FAIL: the release's block not found in $INSTALL_SH"; exit 1; }
 mkdir -p "$T/uname-bin"
+# arch_of <uname -m> [dpkg's arch] [codename]
 arch_of() {
+    local deb="${2:-}" codename="${3:-trixie}"
+    if [ -z "$deb" ]; then
+        case "$1" in aarch64) deb=arm64 ;; x86_64) deb=amd64 ;; *) deb=armhf ;; esac
+    fi
     printf '#!/bin/sh\necho %s\n' "$1" > "$T/uname-bin/uname"
-    chmod +x "$T/uname-bin/uname"
+    printf '#!/bin/sh\necho %s\n' "$deb" > "$T/uname-bin/dpkg"
+    chmod +x "$T/uname-bin/uname" "$T/uname-bin/dpkg"
+    printf 'ID=debian\nVERSION_CODENAME=%s\n' "$codename" > "$T/os-release"
     PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipefail; . "$1"; echo "$ARCH"' _ "$T/arch.sh" 2> /dev/null || echo refused
 }
 check "arm64's tarball on aarch64" "arm64" "$(arch_of aarch64)"
 check "x86_64's tarball on x86_64" "x86_64" "$(arch_of x86_64)"
 check "none on another arch" "refused" "$(arch_of armv7l | tail -n1)"
+check "none on a 32-bit userland under a 64-bit kernel" "refused" "$(arch_of aarch64 armhf | tail -n1)"
+check "none on an i386 userland under x86_64" "refused" "$(arch_of x86_64 i386 | tail -n1)"
+check "none on Bookworm" "refused" "$(arch_of aarch64 arm64 bookworm | tail -n1)"
+check "none on Bullseye" "refused" "$(arch_of x86_64 amd64 bullseye | tail -n1)"
+check "a newer release goes on" "arm64" "$(arch_of aarch64 arm64 forky | tail -n1)"
+check "...with a warning" 1 "$(PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipefail; . "$1"' _ "$T/arch.sh" 2>&1 > /dev/null | grep -c '^Warning: ')"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"

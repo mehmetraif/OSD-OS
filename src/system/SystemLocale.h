@@ -13,16 +13,20 @@
 namespace systemlocale {
 
 // The time zone: /etc/localtime's link into zoneinfo, as timedatectl sets
-// it, else /etc/timezone. Empty where neither names one.
+// it, else /etc/timezone, else the first line of /var/db/zoneinfo (FreeBSD's
+// tzsetup copies the zone to /etc/localtime and names it there). Empty where
+// none names one.
 inline QString timeZone(const QString &root = QString()) {
     static const QRegularExpression kZone(QStringLiteral("^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$"));
     const QString link = QFileInfo(root + QStringLiteral("/etc/localtime")).symLinkTarget();
     const qsizetype at = link.indexOf(QLatin1String("/zoneinfo/"));
     QString zone = at >= 0 ? link.mid(at + 10) : QString();
-    if (zone.isEmpty()) {
-        QFile file(root + QStringLiteral("/etc/timezone"));
+    for (const char *named : { "/etc/timezone", "/var/db/zoneinfo" }) {
+        if (!zone.isEmpty())
+            break;
+        QFile file(root + QLatin1String(named));
         if (file.open(QIODevice::ReadOnly))
-            zone = QString::fromUtf8(file.read(256)).trimmed();
+            zone = QString::fromUtf8(file.read(256)).section(QLatin1Char('\n'), 0, 0).trimmed();
     }
     return kZone.match(zone).hasMatch() && !zone.contains(QLatin1String("..")) ? zone : QString();
 }

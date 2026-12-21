@@ -1,4 +1,5 @@
 #include "LanRooms.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/NetInterfaces.h"
 #include <QHostAddress>
 #include <QFile>
@@ -8,6 +9,23 @@
 #include <QUdpSocket>
 #include <algorithm>
 #include <utility>
+#ifdef Q_OS_WIN
+#include <QtEndian>
+#include <vector>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// windows.h without ole2.h, whose `interface` macro would take the name of
+// the variables below.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+// Winsock 2 first (AF_INET, AF_INET6), as the IP Helper API asks.
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#include <tcpmib.h>
+#endif
 
 namespace {
 
@@ -50,6 +68,65 @@ QList<QHostAddress> broadcastAddresses() {
     }
     return targets;
 }
+
+#ifdef Q_OS_WIN
+// The IPv4 addresses with an established TCP connection to localPort on this
+// machine, from the system's own tables of its connections (an IPv4 peer of
+// an IPv6 socket as ::ffff:a.b.c.d); nothing where the IPv4 table can't be
+// read. netstat names a connection's state in the system's language
+// ("HERGESTELLT", "KURULDU"), which libretro::netstatPeers() reads in English
+// alone: on a German or a Turkish Windows it found no peer, and every claim
+// was dropped kClaimGraceMs after it was made.
+std::optional<QSet<QString>> tcpTablePeers(quint16 localPort) {
+    // A family's table of connections, in a buffer of DWORDs (the rows'
+    // alignment): asked for its size, then for the table, again while it
+    // grows between the two.
+    const auto read = [](ULONG family) -> std::optional<std::vector<DWORD>> {
+        std::vector<DWORD> buffer;
+        DWORD size = 0;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const DWORD result = GetExtendedTcpTable(buffer.empty() ? nullptr : buffer.data(), &size, FALSE, family,
+                                                     TCP_TABLE_OWNER_PID_CONNECTIONS, 0);
+            if (result == NO_ERROR && !buffer.empty())
+                return buffer;
+            if (result != NO_ERROR && result != ERROR_INSUFFICIENT_BUFFER)
+                return std::nullopt;
+            buffer.assign((size_t(size) + sizeof(DWORD) - 1) / sizeof(DWORD) + 1, 0);
+            size = DWORD(buffer.size() * sizeof(DWORD));
+        }
+        return std::nullopt;
+    };
+    // A row's port: in the low 16 bits, in network order.
+    const auto port = [](DWORD value) { return qFromBigEndian(quint16(value & 0xffff)); };
+    const DWORD established = DWORD(MIB_TCP_STATE_ESTAB);
+
+    const std::optional<std::vector<DWORD>> ipv4 = read(AF_INET);
+    if (!ipv4)
+        return std::nullopt;
+    QSet<QString> peers;
+    const auto *table4 = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID *>(ipv4->data());
+    for (DWORD i = 0; i < table4->dwNumEntries; ++i) {
+        const MIB_TCPROW_OWNER_PID &row = table4->table[i];
+        if (row.dwState == established && port(row.dwLocalPort) == localPort)
+            peers.insert(QHostAddress(qFromBigEndian(quint32(row.dwRemoteAddr))).toString());
+    }
+    // RetroArch listens on IPv6 where it can. A machine without IPv6 has no
+    // table of it, and RetroArch's connections are all in IPv4's then.
+    if (const std::optional<std::vector<DWORD>> ipv6 = read(AF_INET6)) {
+        const auto *table6 = reinterpret_cast<const MIB_TCP6TABLE_OWNER_PID *>(ipv6->data());
+        for (DWORD i = 0; i < table6->dwNumEntries; ++i) {
+            const MIB_TCP6ROW_OWNER_PID &row = table6->table[i];
+            if (row.dwState != established || port(row.dwLocalPort) != localPort)
+                continue;
+            bool mapped = false;
+            const quint32 address = QHostAddress(static_cast<const quint8 *>(row.ucRemoteAddr)).toIPv4Address(&mapped);
+            if (mapped)
+                peers.insert(QHostAddress(address).toString());
+        }
+    }
+    return peers;
+}
+#endif
 
 } // namespace
 
@@ -414,9 +491,10 @@ bool LanRooms::startClaims(int own, int most, int each, libretro::Launch::Layout
     }
     connect(m_claimSocket, &QUdpSocket::readyRead, this, &LanRooms::answerClaims);
     // The claims looked at against RetroArch's connections as the game goes
-    // on: often where it costs a small file's read (Linux, or a test's
-    // source), else only while a claim is still to be seen connected.
-#ifdef Q_OS_LINUX
+    // on: often where it costs a small file's read or a call (Linux,
+    // Windows, or a test's source), else only while a claim is still to be
+    // seen connected.
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     const bool cheap = true;
 #else
     const bool cheap = bool(m_peerSource);
@@ -455,6 +533,10 @@ void LanRooms::checkClaims() {
     }
     if (!table.trimmed().isEmpty())
         expireClaims(libretro::procNetPeers(table, libretro::kLanPort));
+#elif defined(Q_OS_WIN)
+    // The system's tables, in whatever language Windows speaks.
+    if (const std::optional<QSet<QString>> peers = tcpTablePeers(libretro::kLanPort))
+        expireClaims(*peers);
 #else
     // netstat, asked without a wait: one at a time, its answer taken as it
     // comes, nothing done where it can't run.
@@ -474,6 +556,7 @@ void LanRooms::checkClaims() {
         if (netstat)
             netstat->deleteLater();
     });
+    m_netstat->setProcessEnvironment(childenv::forProgram(QStringLiteral("netstat")));
     m_netstat->start(QStringLiteral("netstat"), { QStringLiteral("-an") });
 #endif
 }

@@ -239,6 +239,12 @@ if(APPLE)
     target_link_libraries(osdos PRIVATE "-framework AppKit")
 endif()
 
+# Windows: the IP Helper API, whose tables of TCP connections a LAN game's
+# host reads its joiners' connections from (LanRooms, GetExtendedTcpTable).
+if(WIN32)
+    target_link_libraries(osdos PRIVATE iphlpapi)
+endif()
+
 if(PCSC_FOUND)
     target_compile_definitions(osdos PRIVATE OSDOS_NFC_PCSC_AVAILABLE=1)
     if(APPLE)

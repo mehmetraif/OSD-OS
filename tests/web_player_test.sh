@@ -1,11 +1,22 @@
 #!/bin/bash
 # scripts/web-player.sh, which the Netflix, Prime Video and YouTube modules
-# run, with stand-ins for uname (an Arm Linux or a PC) and Chromium, on a
-# desktop (DISPLAY set: the browser started straight away): the user agent it
-# gives the browser on Arm, with the browser's own version, which is asked of
-# the browser once and kept in the data folder (web-player-browser) by the
-# browser's file and time; asked again once the browser has changed, or when
-# what is kept can't be taken; never on a PC, nor with a user agent given.
+# run, with stand-ins for uname (an Arm Linux or a PC, a BSD or a Mac) and the
+# browsers, on a desktop (DISPLAY set: the browser started straight away):
+#
+# - the user agent it gives the browser on Arm, with the browser's own
+#   version, which is asked of the browser once and kept in the data folder
+#   (web-player-browser) by the browser's file and time; asked again once the
+#   browser has changed, or when what is kept can't be taken; never on a PC,
+#   nor with a user agent given;
+# - Flathub's Google Chrome, then its Chromium, where no browser is on the
+#   PATH (SteamOS), each the user's installation before the system's, run with
+#   `flatpak run`, which gives its sandbox the service's folder; and the hint
+#   when there is none at all;
+# - the BSDs' `chrome`, and on OpenBSD the profile in ~/.config/chromium;
+# - on a Mac, Google Chrome's app, else Chromium's, run as the run itself, its
+#   pid kept for --close, which asks that browser alone to quit; Safari through
+#   open(1) where there is neither.
+# Audio Output's device apart (AUDIODEV) as Chromium's ALSA output device.
 #
 #   web_player_test.sh <path to web-player.sh>
 set -euo pipefail
@@ -33,7 +44,7 @@ cat > "$work/bin/uname" << 'EOF'
 #!/bin/sh
 case "$1" in
     -m) echo "${FAKE_MACHINE:-aarch64}" ;;
-    *) echo Linux ;;
+    *) echo "${FAKE_SYSTEM:-Linux}" ;;
 esac
 EOF
 cat > "$work/bin/chromium" << EOF
@@ -49,7 +60,8 @@ chmod +x "$work/bin/uname" "$work/bin/chromium"
 export PATH="$work/bin:/usr/bin:/bin"
 export DATA_ROOT="$work/data"
 export DISPLAY=:99
-unset WAYLAND_DISPLAY OSDOS_WEB_PLAYER_UA MP240_WEB_PLAYER_UA FAKE_MACHINE FAKE_VERSION 2>/dev/null || true
+unset WAYLAND_DISPLAY OSDOS_WEB_PLAYER_UA MP240_WEB_PLAYER_UA FAKE_MACHINE FAKE_VERSION FAKE_SYSTEM \
+    FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR XDG_DATA_HOME AUDIODEV 2>/dev/null || true
 
 asked() { [ -f "$work/asked" ] && wc -l < "$work/asked" | tr -d ' ' || echo 0; }
 agent() { grep '^--user-agent=' "$work/started" | sed 's/.*Chrome\/\([^ ]*\) .*/\1/' || true; }
@@ -100,6 +112,197 @@ play
 check "a PC: not asked" 4 "$(asked)"
 check "a PC: no user agent" "" "$(grep '^--user-agent=' "$work/started" || true)"
 check "a PC: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+check "Linux: --close without cage's socket fails, for the app to stop the run" 1 \
+    "$(sh "$script" --close netflix >/dev/null 2>&1; echo $?)"
+
+# A PATH with no browser on it: the tools the script uses, and nothing else.
+tools="$work/tools"
+mkdir -p "$tools"
+for tool in mkdir rm cat readlink stat grep head mv ps sleep; do
+    ln -s "$(command -v "$tool")" "$tools/$tool"
+done
+ln -s "$work/bin/uname" "$tools/uname"
+
+# Flathub's browsers, as on SteamOS, which has no other: a stand-in flatpak,
+# which notes what it runs.
+mkdir -p "$work/flat"
+cat > "$work/flat/flatpak" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$work/flat/flatpak"
+# An app's launcher as Flatpak exports it: a link into the app's deployment.
+# Asked its version, it says so; never run otherwise, as flatpak runs the app.
+launcher() {
+    local installation=$1 id=$2 deployed=$1/app/$2/x86_64/stable/active/export/bin/$2
+    mkdir -p "$(dirname "$deployed")" "$installation/exports/bin"
+    cat > "$deployed" << EOF
+#!/bin/sh
+if [ "\$1" = --version ]; then
+    echo "\$0" >> "$work/asked-launcher"
+    echo "Chromium 128.0.6613.84"
+    exit 0
+fi
+echo "the launcher ran" > "$work/started"
+EOF
+    chmod +x "$deployed"
+    ln -sfn "../../app/$id/x86_64/stable/active/export/bin/$id" "$installation/exports/bin/$id"
+}
+flat() { rm -f "$work/started"; PATH="$work/flat:$tools" FAKE_MACHINE=${FAKE_MACHINE:-x86_64} /bin/sh "$script" netflix https://www.netflix.com/ letterbox; }
+export FLATPAK_USER_DIR="$work/fp-user" FLATPAK_SYSTEM_DIR="$work/fp-system"
+
+check "no browser anywhere: not found" 127 "$(flat >/dev/null 2>&1; echo $?)"
+check "no browser, no apt but Flatpak: Flathub's named" \
+    "No Chromium found. Install Google Chrome (com.google.Chrome, with Widevine) or Chromium (org.chromium.Chromium) from Flathub: on SteamOS, with Discover in Desktop Mode" \
+    "$(flat 2>&1 || true)"
+mkdir -p "$work/apt"
+printf '#!/bin/sh\n' > "$work/apt/apt-get"
+chmod +x "$work/apt/apt-get"
+check "no browser, with apt: Raspberry Pi OS's packages named" \
+    "No Chromium found. On Raspberry Pi OS: sudo apt install chromium libwidevinecdm0 cage wtype" \
+    "$(PATH="$work/apt:$work/flat:$tools" /bin/sh "$script" netflix https://www.netflix.com/ 2>&1 || true)"
+
+# A file that isn't a program is no launcher.
+mkdir -p "$work/fp-system/exports/bin"
+: > "$work/fp-system/exports/bin/org.chromium.Chromium"
+check "a launcher that isn't a program: not found" 127 "$(flat >/dev/null 2>&1; echo $?)"
+rm -f "$work/fp-system/exports/bin/org.chromium.Chromium"
+
+launcher "$work/fp-system" org.chromium.Chromium
+flat || true
+check "Flathub's Chromium: run through flatpak, which gives the sandbox the service's folder" \
+    "run
+--filesystem=$work/data/netflix
+org.chromium.Chromium
+--kiosk
+--user-data-dir=$work/data/netflix/browser" "$(head -n 5 "$work/started")"
+check "Flathub's Chromium: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+check "Flathub's Chromium: on a PC, not asked its version" 0 \
+    "$([ -f "$work/asked-launcher" ] && wc -l < "$work/asked-launcher" | tr -d ' ' || echo 0)"
+
+launcher "$work/fp-user" org.chromium.Chromium
+launcher "$work/fp-system" com.google.Chrome
+flat || true
+check "Google Chrome, which has Widevine, before Chromium, the user's though it is" \
+    com.google.Chrome "$(sed -n 3p "$work/started")"
+launcher "$work/fp-user" com.google.Chrome
+FAKE_MACHINE=aarch64 flat || true
+check "Arm: the launcher asked its version, the user's installation's" \
+    "$work/fp-user/exports/bin/com.google.Chrome" "$(cat "$work/asked-launcher")"
+check "Arm: its version in the user agent flatpak runs it with" 128.0.6613.84 "$(agent)"
+check "Arm: the version kept with the deployment's file" \
+    "$(readlink -f "$work/fp-user/exports/bin/com.google.Chrome")" "$(head -n 1 "$kept" | cut -d ' ' -f 1)"
+
+# The user's installation, where no FLATPAK_USER_DIR says: XDG_DATA_HOME's.
+rm -rf "$work/fp-user" "$work/fp-system"
+unset FLATPAK_USER_DIR
+launcher "$work/xdg/flatpak" org.chromium.Chromium
+XDG_DATA_HOME="$work/xdg" flat || true
+check "the user's installation in XDG_DATA_HOME" org.chromium.Chromium "$(sed -n 3p "$work/started")"
+# A browser on the PATH before Flathub's: the BSDs' chrome among them.
+mkdir -p "$work/bsd"
+cat > "$work/bsd/chrome" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$work/bsd/chrome"
+rm -f "$work/started"
+XDG_DATA_HOME="$work/xdg" PATH="$work/bsd:$work/flat:$tools" FAKE_MACHINE=x86_64 \
+    /bin/sh "$script" netflix https://www.netflix.com/ letterbox || true
+check "chrome on the PATH before Flathub's" "--kiosk" "$(head -n 1 "$work/started")"
+unset FLATPAK_SYSTEM_DIR
+
+# FreeBSD: Chromium's chrome, the profile in the data folder.
+rm -f "$work/started"
+FAKE_SYSTEM=FreeBSD PATH="$work/bsd:$tools" FAKE_MACHINE=amd64 /bin/sh "$script" netflix https://www.netflix.com/ panscan || true
+check "FreeBSD: chrome on the data folder's profile" "--user-data-dir=$work/data/netflix/browser" \
+    "$(grep '^--user-data-dir=' "$work/started")"
+# OpenBSD: the profile, and the Scaling extension, where unveil lets its
+# Chromium open them.
+rm -rf "$work/started" "$work/data/youtube"
+HOME="$work/home" FAKE_SYSTEM=OpenBSD PATH="$work/bsd:$tools" FAKE_MACHINE=amd64 \
+    /bin/sh "$script" youtube https://accounts.google.com/ panscan || true
+check "OpenBSD: the profile in Chromium's own folder" "--user-data-dir=$work/home/.config/chromium/osdos-youtube" \
+    "$(grep '^--user-data-dir=' "$work/started")"
+check "OpenBSD: the profile made" yes "$([ -d "$work/home/.config/chromium/osdos-youtube" ] && echo yes || echo no)"
+check "OpenBSD: the service's folder made, for cage's socket, with no profile in it" "yes no" \
+    "$([ -d "$work/data/youtube" ] && echo yes || echo no) $([ -e "$work/data/youtube/browser" ] && echo yes || echo no)"
+check "OpenBSD: the Scaling extension beside it" \
+    "--load-extension=$work/home/.config/chromium/osdos-youtube-scaling" "$(grep '^--load-extension=' "$work/started")"
+check "OpenBSD: the extension's stylesheet" 'video { transform: scale(1.333333) !important; }' \
+    "$(cat "$work/home/.config/chromium/osdos-youtube-scaling/scaling.css")"
+
+# A Mac: Safari through open(1) where there is neither Chrome nor Chromium.
+mkdir -p "$work/mac"
+cat > "$work/mac/open" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$work/mac/open"
+mac() { HOME="$work/home" FAKE_SYSTEM=Darwin PATH="$work/mac:$tools" /bin/sh "$script" "$@"; }
+mkdir -p "$work/data/youtube"
+printf '1\n' > "$work/data/youtube/pid"
+rm -f "$work/started"
+mac youtube https://accounts.google.com/ || true
+check "Mac: Safari, a new instance waited for" "-W -n -a Safari https://accounts.google.com/" \
+    "$(tr '\n' ' ' < "$work/started" | sed 's/ $//')"
+check "Mac: Safari's run keeps no pid" no "$([ -e "$work/data/youtube/pid" ] && echo yes || echo no)"
+check "Mac: --close can't ask Safari" 1 "$(mac --close youtube >/dev/null 2>&1; echo $?)"
+# Chromium's app in ~/Applications: run as the run itself.
+chromium_app="$work/home/Applications/Chromium.app/Contents/MacOS/Chromium"
+mkdir -p "$(dirname "$chromium_app")"
+cat > "$chromium_app" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$chromium_app"
+rm -f "$work/started"
+mac youtube https://accounts.google.com/ || true
+check "Mac: Chromium's app, on the service's profile" \
+    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser https://accounts.google.com/" \
+    "$(tr '\n' ' ' < "$work/started" | sed 's/ $//')"
+# Google Chrome's before it, which stays open until it is asked to quit.
+chrome_app="$work/home/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+mkdir -p "$(dirname "$chrome_app")"
+cat > "$chrome_app" << EOF
+#!/bin/sh
+trap 'echo quit > "$work/quit"; exit 0' TERM
+printf '%s\n' "\$@" > "$work/started"
+while :; do sleep 0.1; done
+EOF
+chmod +x "$chrome_app"
+rm -f "$work/started" "$work/quit"
+# Started as a command of its own, not through mac(), so that $! is the run.
+HOME="$work/home" FAKE_SYSTEM=Darwin PATH="$work/mac:$tools" /bin/sh "$script" youtube https://accounts.google.com/ &
+run=$!
+for _ in $(seq 50); do
+    [ -s "$work/started" ] && break
+    sleep 0.1
+done
+check "Mac: Google Chrome's app before Chromium's" \
+    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser https://accounts.google.com/" \
+    "$(tr '\n' ' ' < "$work/started" | sed 's/ $//')"
+check "Mac: the run's pid is the browser's, kept" "$run" "$(cat "$work/data/youtube/pid")"
+# Another service's --close asks nothing of it.
+check "Mac: --close of a service with no run fails" 1 "$(mac --close netflix >/dev/null 2>&1; echo $?)"
+check "Mac: --close asks the browser to quit" 0 "$(mac --close youtube >/dev/null 2>&1; echo $?)"
+wait "$run" || true
+check "Mac: the browser quit as asked" quit "$(cat "$work/quit" 2>/dev/null || true)"
+# A pid kept that is now another program's: left alone.
+sleep 30 &
+other=$!
+printf '%s\n' "$other" > "$work/data/youtube/pid"
+check "Mac: --close of a pid that isn't the browser fails" 1 "$(mac --close youtube >/dev/null 2>&1; echo $?)"
+check "Mac: that program left running" yes "$(kill -0 "$other" 2>/dev/null && echo yes || echo no)"
+kill "$other" 2>/dev/null || true
+wait "$other" 2>/dev/null || true
+
+# Audio Output's device apart (AUDIODEV, a PC's HDMI): Chromium's ALSA output;
+# none without it.
+check "no AUDIODEV: no ALSA device" "" "$(grep '^--alsa-output-device=' "$work/started" || true)"
+AUDIODEV=hdmi:CARD=PCH,DEV=0 play
+check "AUDIODEV: Chromium's ALSA device" "--alsa-output-device=hdmi:CARD=PCH,DEV=0" \
+    "$(grep '^--alsa-output-device=' "$work/started")"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures failed"

@@ -19,8 +19,12 @@ QString model() {
     return cached;
 }
 
-Family family() {
-    const QString m = model();
+Family familyOf(const QString &model) {
+    // A Compute Module by the Pi it is the chip of ("Raspberry Pi Compute
+    // Module 4 Rev 1.0").
+    QString m = model;
+    if (isComputeModuleModel(m))
+        m.replace(QLatin1String("Raspberry Pi Compute Module "), QLatin1String("Raspberry Pi "));
     if (m.startsWith(QLatin1String("Raspberry Pi 5")))
         return Family::Pi5;
     if (m.startsWith(QLatin1String("Raspberry Pi 4")))
@@ -28,6 +32,18 @@ Family family() {
     if (m.startsWith(QLatin1String("Raspberry Pi 3")))
         return Family::Pi3;
     return Family::Other;
+}
+
+bool isComputeModuleModel(const QString &model) {
+    return model.startsWith(QLatin1String("Raspberry Pi Compute Module "));
+}
+
+Family family() {
+    return familyOf(model());
+}
+
+bool isComputeModule() {
+    return isComputeModuleModel(model());
 }
 
 bool isKeyboard() {

@@ -16,11 +16,13 @@
 #include "modules/arcade/RomCheck.h"
 #include "modetest/GameMode.h"
 #include "util/DisplayHandoff.h"
+#include "util/Flatpak.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -192,6 +194,7 @@ esac
 	echo "cwd $(pwd)"
 	echo "kms ${SDL_KMSDRM_DEVICE_INDEX:-}"
 	echo "alsa ${ALSA_CARD:-}"
+	echo "audiodev ${AUDIODEV:-}"
 	echo "preload ${LD_PRELOAD:-}"
 	echo "labels ${SDL_GAMECONTROLLER_USE_BUTTON_LABELS:-}"
 	echo "mappings ${SDL_GAMECONTROLLERCONFIG:-}"
@@ -782,6 +785,21 @@ private slots:
         QCOMPARE(mame::screenArguments(wide, 240, QStringLiteral("16:9"), false),
                  QStringList({ QStringLiteral("-aspect"), QStringLiteral("16:9") }));
         QVERIFY(mame::screenArguments(wide, 1080, QString(), false).isEmpty());
+
+        // MAME Video: the renderers by SDL's names, and by those MAME for
+        // Windows takes, which would draw accel or soft through GDI.
+        QCOMPARE(mame::videoOption(QStringLiteral("OpenGL"), false), QStringLiteral("opengl"));
+        QCOMPARE(mame::videoOption(QStringLiteral("BGFX"), false), QStringLiteral("bgfx"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Accelerated"), false), QStringLiteral("accel"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Software"), false), QStringLiteral("soft"));
+        QCOMPARE(mame::videoOption(QStringLiteral("OpenGL"), true), QStringLiteral("opengl"));
+        QCOMPARE(mame::videoOption(QStringLiteral("BGFX"), true), QStringLiteral("bgfx"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Accelerated"), true), QStringLiteral("d3d"));
+        QCOMPARE(mame::videoOption(QStringLiteral("Software"), true), QStringLiteral("gdi"));
+        for (const bool windows : { false, true }) {
+            QVERIFY(mame::videoOption(QStringLiteral("Auto"), windows).isEmpty());
+            QVERIFY(mame::videoOption(QString(), windows).isEmpty());
+        }
     }
 
     // -listxml read as it comes, a byte at a time as well as at once.
@@ -1137,6 +1155,9 @@ private slots:
         const auto noSets = qScopeGuard([this] { QFile::remove(m_data.path() + QStringLiteral("/modules/arcade/five-button-sets.txt")); });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
         refreshed(arcade);
+        // MAME Vsync off until its own checks below: on Auto a PC's console
+        // (the test's, on x86) has it.
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), QStringLiteral("Off"));
         // Players 1 and 2 on two pads, player 3 on one of player 1's model.
         controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600aaaa") },
                                             { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600bbbb") },
@@ -1235,9 +1256,9 @@ private slots:
         QVERIFY(!logLines().join(QLatin1Char('\n')).contains(QStringLiteral("mapdevice")));
         QVERIFY(logLines().join(QLatin1Char('\n')).contains(QStringLiteral("UI_CANCEL")));
         // MAME Vsync on Auto: each frame waits for the screen on a Pi 4 or 5
-        // drawing through KMS (the test runs without a desktop), never
-        // -syncrefresh; elsewhere as before, unless turned on; off where
-        // turned off.
+        // or a PC drawing through KMS (the test runs without a desktop),
+        // never -syncrefresh; elsewhere as before, unless turned on; off
+        // where turned off.
         const auto vsync = [&](board::Family family, const QVariant &choice) {
             arcade.setBoard(family);
             arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), choice);
@@ -1250,7 +1271,14 @@ private slots:
         QVERIFY(vsync(board::Family::Pi4, QVariant()));
         QVERIFY(vsync(board::Family::Pi5, QStringLiteral("Auto")));
         QVERIFY(!vsync(board::Family::Pi5, QStringLiteral("Off")));
+#if defined(Q_PROCESSOR_X86)
+        QVERIFY(vsync(board::Family::Other, QStringLiteral("Auto")));
+        QVERIFY(!vsync(board::Family::Other, QStringLiteral("Off")));
+#else
         QVERIFY(!vsync(board::Family::Other, QStringLiteral("Auto")));
+#endif
+        QVERIFY(vsync(board::Family::Pi3, QStringLiteral("On")));
+        QVERIFY(!vsync(board::Family::Pi3, QStringLiteral("Auto")));
         QVERIFY(vsync(board::Family::Other, QStringLiteral("On")));
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("mame_vsync"), QStringLiteral("Off"));
         // A Pi on a 4K TV at 30 Hz whose HDMI lists 1920x1080: MAME asks for
@@ -2506,6 +2534,85 @@ private slots:
                  qPrintable(usb.join(QLatin1Char('|'))));
         QCOMPARE(usb.value(1), QStringLiteral("alsa Device"));
         QVERIFY2(usb.value(2).endsWith(QStringLiteral(", sound card Device, DRM card 1)")), qPrintable(usb.value(2)));
+        QCOMPARE(logLines(QStringLiteral("audiodev")).value(0), QStringLiteral("audiodev "));
+    }
+
+    // A PC's HDMI is a device of its sound card, which ALSA's default on the
+    // card (device 0, the analog output) doesn't reach: on Auto, with a
+    // screen on HDMI, MAME's SDL is given the HDMI device itself (AUDIODEV)
+    // beside its card (ALSA_CARD), and plays; so is an AMD mini-PC's whose
+    // card0 is its HDMI alone, with no device 0. The log says both.
+    void pcHdmiSound() {
+        QTemporaryDir asound;
+        QTemporaryDir runtime;
+        QTemporaryDir data;
+        QVERIFY(asound.isValid() && runtime.isValid() && data.isValid());
+        writeFile(asound.path() + QStringLiteral("/cards"), " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
+                                                            "                      HDA Intel PCH at 0xa1220000 irq 140\n");
+        for (const char *device : { "/card0/pcm0p", "/card0/pcm3p", "/card0/pcm7p" })
+            QVERIFY(QDir().mkpath(asound.path() + QLatin1String(device)));
+        writeFile(asound.path() + QStringLiteral("/card0/pcm3p/info"), "id: HDMI 0\nname: HDMI 0\n");
+        writeFile(asound.path() + QStringLiteral("/card0/pcm7p/info"), "id: HDMI 1\nname: HDMI 1\n");
+        writeFile(asound.path() + QStringLiteral("/card0/eld#2.0"), "monitor_present\t\t1\neld_valid\t\t1\n");
+        writeFile(asound.path() + QStringLiteral("/card0/eld#2.1"), "monitor_present\t\t0\neld_valid\t\t0\n");
+        const QByteArray pulse = qgetenv("PULSE_SERVER");
+        const QByteArray xdg = qgetenv("XDG_RUNTIME_DIR");
+        const QByteArray alsaCard = qgetenv("ALSA_CARD");
+        const QByteArray audiodev = qgetenv("AUDIODEV");
+        qunsetenv("PULSE_SERVER");
+        qunsetenv("ALSA_CARD");
+        qunsetenv("AUDIODEV");
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("OSDOS_ASOUND_DIR", asound.path().toUtf8());
+        qputenv("OSDOS_ALSA_CONFIG", (asound.path() + QStringLiteral("/asound.conf")).toUtf8());
+        AppCore core(data.path(), data.path());
+        AudioOutput audio(&core);
+        static QStringList logged;
+        const auto launch = [this]() -> QStringList {
+            QFile::remove(m_log);
+            ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
+            refreshed(arcade);
+            logged.clear();
+            const QtMessageHandler previous = qInstallMessageHandler(
+                [](QtMsgType, const QMessageLogContext &, const QString &message) { logged << message; });
+            const QString reason = played(arcade, QStringLiteral("galaga")).at(1).toString();
+            qInstallMessageHandler(previous);
+            const QStringList lines = logLines(QStringLiteral("play"));
+            if (reason != QLatin1String("ok") || lines.size() != 1)
+                return { reason };
+            const QStringList running = logged.filter(QStringLiteral("[Scripts] Running 'mame'"));
+            return { lines.first(), logLines(QStringLiteral("alsa")).value(0),
+                     logLines(QStringLiteral("audiodev")).value(0), running.value(0) };
+        };
+        const QStringList intel = launch();
+        // An AMD mini-PC: card0 its HDMI alone, no device 0.
+        writeFile(asound.path() + QStringLiteral("/cards"), " 0 [Generic        ]: HDA-Intel - HD-Audio Generic\n"
+                                                            "                      HD-Audio Generic at 0xfcd48000 irq 87\n");
+        QVERIFY(QDir(asound.path() + QStringLiteral("/card0/pcm0p")).removeRecursively());
+        QVERIFY(QFile::remove(asound.path() + QStringLiteral("/card0/eld#2.0")));
+        const QStringList amd = launch();
+        qputenv("OSDOS_ASOUND_DIR", (m_data.path() + QStringLiteral("/asound")).toUtf8());
+        qunsetenv("OSDOS_ALSA_CONFIG");
+        const auto put = [](const char *name, const QByteArray &value) {
+            if (value.isNull())
+                qunsetenv(name);
+            else
+                qputenv(name, value);
+        };
+        put("PULSE_SERVER", pulse);
+        put("XDG_RUNTIME_DIR", xdg);
+        put("ALSA_CARD", alsaCard);
+        put("AUDIODEV", audiodev);
+        QVERIFY2(intel.value(0).startsWith(QStringLiteral("play ")) && !intel.value(0).contains(QStringLiteral("-sound")),
+                 qPrintable(intel.join(QLatin1Char('|'))));
+        QCOMPARE(intel.value(1), QStringLiteral("alsa PCH"));
+        QCOMPARE(intel.value(2), QStringLiteral("audiodev hdmi:CARD=PCH,DEV=0"));
+        QVERIFY2(intel.value(3).endsWith(QStringLiteral(", sound card PCH, sound device hdmi:CARD=PCH,DEV=0)")),
+                 qPrintable(intel.value(3)));
+        QVERIFY2(amd.value(0).startsWith(QStringLiteral("play ")) && !amd.value(0).contains(QStringLiteral("-sound")),
+                 qPrintable(amd.join(QLatin1Char('|'))));
+        QCOMPARE(amd.value(1), QStringLiteral("alsa Generic"));
+        QCOMPARE(amd.value(2), QStringLiteral("audiodev hdmi:CARD=Generic,DEV=0"));
     }
 
     // Recently Played and Favorites: the games still in the folder, as MAME
@@ -3165,6 +3272,12 @@ private slots:
             QVERIFY(!quiet.contains(QStringLiteral("audio_driver = \"alsa\"")));
         }
         launch.sound = true;
+        // A device Audio Output gives apart, which ALSA's default on its card
+        // doesn't reach (a PC's HDMI): RetroArch's ALSA device.
+        launch.soundDevice = QStringLiteral("hdmi:CARD=PCH,DEV=0");
+        QVERIFY(libretro::configText(launch).split(QLatin1Char('\n'))
+                    .contains(QStringLiteral("audio_device = \"hdmi:CARD=PCH,DEV=0\"")));
+        launch.soundDevice.clear();
         // RetroArch's own display queue and sound buffer unless a machine's
         // are given: two frames queued on the console of a Pi 5 (Frame
         // Buffers on Auto), RetroArch's three on a Pi 4 and everywhere else,
@@ -10261,6 +10374,138 @@ private slots:
         QCOMPARE(libretro::programPath(data.path()), data.path() + QStringLiteral("/bin/retroarch"));
     }
 
+    // MAME and RetroArch from Flathub, found last, by the launchers Flatpak
+    // exports (exports/bin/<id>, a link into the app's deployment): the
+    // user's installation before the system's; MAME's hiscore plugin in its
+    // own files, given to it as its sandbox sees them; a core the sandbox
+    // doesn't see handed over as a copy, made again only when it changes.
+    void flathubEngines() {
+#ifndef Q_OS_LINUX
+        QSKIP("Flatpak is Linux's");
+#else
+        QTemporaryDir data;
+        QTemporaryDir root;
+        QVERIFY(data.isValid() && root.isValid());
+        const QString user = root.path() + QStringLiteral("/user");
+        const QString system = root.path() + QStringLiteral("/system");
+        // An app deployed as Flatpak deploys it, its launcher exported.
+        // Its deployment's folder, or "" if it couldn't be made.
+        const auto deploy = [this](const QString &installation, const QString &id, const QString &commit) {
+            const QString app = installation + QStringLiteral("/app/") + id;
+            const QString deployment = app + QStringLiteral("/x86_64/stable/") + commit;
+            writeFile(deployment + QStringLiteral("/export/bin/") + id, "#!/bin/sh\nexit 0\n");
+            QFile::remove(app + QStringLiteral("/x86_64/stable/active"));
+            QFile::remove(app + QStringLiteral("/current"));
+            QFile::remove(installation + QStringLiteral("/exports/bin/") + id);
+            const bool made
+                = QFile::setPermissions(deployment + QStringLiteral("/export/bin/") + id,
+                                        QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)
+                  && QFile::link(commit, app + QStringLiteral("/x86_64/stable/active"))
+                  && QFile::link(QStringLiteral("x86_64/stable"), app + QStringLiteral("/current"))
+                  && QDir().mkpath(installation + QStringLiteral("/exports/bin"))
+                  && QFile::link(QStringLiteral("../../app/") + id + QStringLiteral("/current/active/export/bin/") + id,
+                                 installation + QStringLiteral("/exports/bin/") + id);
+            return made ? QFileInfo(deployment).canonicalFilePath() : QString();
+        };
+
+        const QByteArray path = qgetenv("PATH");
+        const QByteArray userDir = qgetenv("FLATPAK_USER_DIR");
+        const QByteArray systemDir = qgetenv("FLATPAK_SYSTEM_DIR");
+        const auto restore = qScopeGuard([path, userDir, systemDir] {
+            qputenv("PATH", path);
+            userDir.isNull() ? qunsetenv("FLATPAK_USER_DIR") : qputenv("FLATPAK_USER_DIR", userDir);
+            systemDir.isNull() ? qunsetenv("FLATPAK_SYSTEM_DIR") : qputenv("FLATPAK_SYSTEM_DIR", systemDir);
+            libretro::setPackagePrefix(QString());
+        });
+        // Nothing else to be found: no PATH, no package of OSD/OS's own.
+        qputenv("PATH", root.path().toLocal8Bit() + "/nowhere");
+        qputenv("FLATPAK_USER_DIR", user.toLocal8Bit());
+        qputenv("FLATPAK_SYSTEM_DIR", system.toLocal8Bit());
+        libretro::setPackagePrefix(root.path() + QStringLiteral("/prefix"));
+        for (const char *other : { "/usr/games/mame", "/usr/local/bin/mame", "/usr/bin/retroarch", "/usr/local/bin/retroarch" }) {
+            if (QFileInfo::exists(QLatin1String(other)))
+                QSKIP("This system has a MAME or a RetroArch of its own, which comes first");
+        }
+        QCOMPARE(flatpak::installations(), QStringList({ user, system }));
+        QCOMPARE(mame::programPath(data.path()), QString());
+        QCOMPARE(libretro::programPath(data.path()), QString());
+
+        const QString mameDeployment = deploy(system, QLatin1String(mame::kFlatpakId), QStringLiteral("aaa111"));
+        QVERIFY(!mameDeployment.isEmpty());
+        const QString mameFiles = mameDeployment + QStringLiteral("/files");
+        const QString mameLauncher = system + QStringLiteral("/exports/bin/org.mamedev.MAME");
+        QCOMPARE(mame::programPath(data.path()), mameLauncher);
+        QCOMPARE(flatpak::appIdOf(mameLauncher), QStringLiteral("org.mamedev.MAME"));
+        QCOMPARE(flatpak::filesOf(mameLauncher), mameFiles);
+        // Without its hiscore plugin, none; with it, its folder here, and the
+        // same folder as the sandbox sees it.
+        QCOMPARE(mame::pluginsFolder(mameLauncher), QString());
+        writeFile(mameFiles + QStringLiteral("/share/mame/plugins/hiscore/init.lua"), "-- the hiscore plugin\n");
+        const QString plugins = mame::pluginsFolder(mameLauncher);
+        QCOMPARE(plugins, mameFiles + QStringLiteral("/share/mame/plugins"));
+        QCOMPARE(flatpak::insidePath(mameLauncher, plugins), QStringLiteral("/app/share/mame/plugins"));
+        QCOMPARE(flatpak::insidePath(mameLauncher, data.path()), data.path());
+        // The user's installation before the system's.
+        QVERIFY(!deploy(user, QLatin1String(mame::kFlatpakId), QStringLiteral("bbb222")).isEmpty());
+        QCOMPARE(mame::programPath(data.path()), user + QStringLiteral("/exports/bin/org.mamedev.MAME"));
+        // One of the user's own comes first.
+        writeFile(data.path() + QStringLiteral("/bin/mame"), "#!/bin/sh\nexit 0\n");
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(mame::programPath(data.path()), data.path() + QStringLiteral("/bin/mame"));
+        QCOMPARE(flatpak::appIdOf(data.path() + QStringLiteral("/bin/mame")), QString());
+        QCOMPARE(flatpak::filesOf(data.path() + QStringLiteral("/bin/mame")), QString());
+
+        QVERIFY(!deploy(system, QLatin1String(libretro::kFlatpakId), QStringLiteral("ccc333")).isEmpty());
+        const QString retroarch = libretro::programPath(data.path());
+        QCOMPARE(retroarch, system + QStringLiteral("/exports/bin/org.libretro.RetroArch"));
+
+        // A core where the sandbox sees it, or for a RetroArch of the
+        // system's, is loaded from where it is.
+        const QString seen = QFileInfo(root.path()).canonicalFilePath() + QStringLiteral("/seen");
+        const QString hidden = root.path() + QStringLiteral("/hidden/fbneo_libretro.so");
+        const QString cores = seen + QStringLiteral("/cores");
+        writeFile(hidden, "a core");
+        writeFile(seen + QStringLiteral("/own_libretro.so"), "a core of the user's");
+        QCOMPARE(flatpak::sharedPath(retroarch, seen + QStringLiteral("/own_libretro.so"), cores, { seen }),
+                 seen + QStringLiteral("/own_libretro.so"));
+        QCOMPARE(flatpak::sharedPath(QStringLiteral("/usr/bin/retroarch"), hidden, cores, { seen }), hidden);
+        QVERIFY(!QFileInfo::exists(cores));
+        // One it doesn't see, as a copy with the core's time.
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        const auto contents = [](const QString &file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("a core"));
+        QCOMPARE(QFileInfo(cores + QStringLiteral("/fbneo_libretro.so")).lastModified(), QFileInfo(hidden).lastModified());
+        QVERIFY(!QFileInfo::exists(cores + QStringLiteral("/fbneo_libretro.so.part")));
+        // Not copied again while it is the same (a copy whose time and size
+        // are the core's is taken as it is) ...
+        {
+            QFile copy(cores + QStringLiteral("/fbneo_libretro.so"));
+            QVERIFY(copy.open(QIODevice::ReadWrite));
+            copy.write("A CORE");
+            QVERIFY(copy.flush());
+            QVERIFY(copy.setFileTime(QFileInfo(hidden).lastModified(), QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("A CORE"));
+        // ... and again once it changes (the AppImage updated).
+        writeFile(hidden, "a newer core");
+        QCOMPARE(flatpak::sharedPath(retroarch, hidden, cores, { seen }), cores + QStringLiteral("/fbneo_libretro.so"));
+        QCOMPARE(contents(cores + QStringLiteral("/fbneo_libretro.so")), QByteArray("a newer core"));
+        // A file that isn't there is given as it is, for RetroArch to say so.
+        QCOMPARE(flatpak::sharedPath(retroarch, root.path() + QStringLiteral("/gone.so"), cores, { seen }),
+                 root.path() + QStringLiteral("/gone.so"));
+        // The home folder and the mounted disks are seen.
+        QVERIFY(flatpak::sees(QDir::homePath() + QStringLiteral("/.local/share/OSD-OS/arcade")));
+        QVERIFY(flatpak::sees(QStringLiteral("/run/media/deck/card/Games")));
+        QVERIFY(!flatpak::sees(QStringLiteral("/tmp/.mount_OSD-OSabc/usr/lib/osdos/fbneo_libretro.so")));
+        QVERIFY(!flatpak::sees(QStringLiteral("/usr/lib/libretro/fbneo_libretro.so")));
+#endif
+    }
+
     // Our RetroArch's and core's versions, which the lobby's rooms are
     // matched against: still being read, then read; a read too slow asked
     // once more (a core loads faster the second time), and a file whose read
@@ -10449,6 +10694,86 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson([&] { QFile f(kept); f.open(QIODevice::ReadOnly); return f.readAll(); }())
                      .object().value(QStringLiteral("retroarch")).toObject().value(QStringLiteral("version")).toString(),
                  QStringLiteral("1.22.2"));
+    }
+
+    // From an AppImage, mounted at a new folder each run, a file in the mount
+    // (the image's FinalBurn Neo core and list) is known by the image and its
+    // place in it: what a run at another mount read of RetroArch and the core
+    // stands, and nothing is asked again. A data folder in the mount stands in
+    // for the image's own files here.
+    void ownVersionsAreKeptAcrossAppImageMounts() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString image = root.path() + QStringLiteral("/OSD-OS-linux-x86_64.AppImage");
+        writeFile(image, "an AppImage");
+        const QString askedRetroArch = root.path() + QStringLiteral("/asked-retroarch");
+        const QString askedCore = root.path() + QStringLiteral("/asked-core");
+        const QString first = root.path() + QStringLiteral("/.mount_OSD-OSaaaaaa");
+        writeFile(first + QStringLiteral("/bin/retroarch"),
+                  QStringLiteral("#!/bin/sh\necho >> '%1'\necho 'Version: 1.22.2 (Git 0a1b2c3)'\n")
+                      .arg(askedRetroArch).toUtf8());
+        writeFile(libretro::downloadedCore(first), "core");
+        writeFile(first + QStringLiteral("/bin/coreinfo"),
+                  QStringLiteral("#!/bin/sh\necho \"$2\" >> '%1'\n"
+                                 "printf 'name=FinalBurn Neo\\nversion=v1.0.0.03 6e7c2a1\\n'\n")
+                      .arg(askedCore).toUtf8());
+        for (const char *program : { "/bin/retroarch", "/bin/coreinfo" })
+            QVERIFY(QFile::setPermissions(first + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto lines = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+        };
+        const auto restore = qScopeGuard([] {
+            qunsetenv("APPIMAGE");
+            qunsetenv("APPDIR");
+        });
+        const auto ours = [](ArcadeBackend &arcade, const char *key) {
+            return arcade.lobby().value(QLatin1String(key)).toString();
+        };
+        // A run from the image mounted at `mount`: online play on, the lobby
+        // (not reached) looked at.
+        const auto run = [&](const QString &mount, const std::function<void(ArcadeBackend &)> &then) {
+            qputenv("APPIMAGE", image.toUtf8());
+            qputenv("APPDIR", mount.toUtf8());
+            ArcadeBackend arcade(mount, mount, nullptr, nullptr);
+            arcade.setLobbyUrl(QUrl(QStringLiteral("http://127.0.0.1:9/list")));
+            arcade.setCoreInfoCommand({ mount + QStringLiteral("/bin/coreinfo"), QStringLiteral("--core-info") });
+            arcade.setVersionReadTimeout(3000);
+            arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("online_play"), QStringLiteral("On"));
+            arcade.refreshRooms();
+            then(arcade);
+            QThreadPool::globalInstance()->waitForDone();
+        };
+
+        run(first, [&](ArcadeBackend &arcade) {
+            QTRY_COMPARE_WITH_TIMEOUT(ours(arcade, "yourRetroArchState"), QStringLiteral("read"), 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(ours(arcade, "yourCoreState"), QStringLiteral("read"), 5000);
+        });
+        QCOMPARE(lines(askedRetroArch), 1);
+        QCOMPARE(lines(askedCore), 1);
+
+        // The next run's mount: the same files, of the same times.
+        const QString second = root.path() + QStringLiteral("/.mount_OSD-OSbbbbbb");
+        QDirIterator files(first, QDir::Files, QDirIterator::Subdirectories);
+        while (files.hasNext()) {
+            const QString from = files.next();
+            const QString to = second + from.mid(first.size());
+            QVERIFY(QDir().mkpath(QFileInfo(to).absolutePath()));
+            QVERIFY(QFile::copy(from, to));
+            QFile copy(to);
+            QVERIFY(copy.open(QIODevice::ReadWrite));
+            QVERIFY(copy.setFileTime(QFileInfo(from).lastModified(), QFileDevice::FileModificationTime));
+        }
+        run(second, [&](ArcadeBackend &arcade) {
+            QCOMPARE(ours(arcade, "yourRetroArchState"), QStringLiteral("read"));
+            QCOMPARE(ours(arcade, "yourRetroArch"), QStringLiteral("1.22.2"));
+            QCOMPARE(ours(arcade, "yourCoreState"), QStringLiteral("read"));
+            QCOMPARE(ours(arcade, "yourCore"), QStringLiteral("v1.0.0.03 6e7c2a1"));
+            QTest::qWait(300);
+        });
+        QCOMPARE(lines(askedRetroArch), 1);
+        QCOMPARE(lines(askedCore), 1);
     }
 
     // A game started while MAME is asked about the sets stops that MAME and

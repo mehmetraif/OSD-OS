@@ -793,7 +793,7 @@ QString AppCore::licenseText(const QString &file) const {
 }
 
 QString AppCore::installHint(const QString &program) const {
-    return installhint::forProgram(program);
+    return installhint::forProgram(program, m_dataRoot);
 }
 
 // A device typically has several addresses (RPi: eth0 + wlan0; SteamOS: wlan0 plus

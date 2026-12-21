@@ -494,9 +494,9 @@ function soundRows(items) {
             options: audio.options,
             values: audio.values,
             value: audio.value,
-            description: "Which sound card plays: the AV jack, HDMI or a USB sound card, from the moment it is chosen"
+            description: "Which sound card plays: the AV jack, HDMI or a USB sound card, or on a PC each of its outputs, from the moment it is chosen"
                          + (usbNote !== "" ? ". " + usbNote : "")
-                         + "\n[AUTO] The Pi's own default, or the first card that can play while that one can't (a Pi 5's HDMI without the picture)  [UNPLUGGED] Chosen but not plugged in: sound goes as on Auto until it is back",
+                         + "\n[AUTO] A PC's HDMI with a screen on it, else the system's own default, or the first that can play while that one can't (a Pi 5's HDMI without the picture)  [UNPLUGGED] Chosen but not plugged in: sound goes as on Auto until it is back",
             moduleId: ""
         })
     } else {

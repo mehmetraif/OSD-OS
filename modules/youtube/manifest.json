@@ -21,7 +21,7 @@
       "type": "module_view",
       "account": true,
       "params": { "signIn": true },
-      "description": "Opens Google's sign-in page full screen, to sign in with a keyboard: YouTube then searches and plays as that account, with fewer bot checks\nYouTube can block an account used through yt-dlp: sign in with a spare one\nNeeds Chromium, or Google Chrome on a Mac"
+      "description": "Opens Google's sign-in page full screen, to sign in with a keyboard: YouTube then searches and plays as that account, with fewer bot checks\nYouTube can block an account used through yt-dlp: sign in with a spare one\nNeeds Chromium or Google Chrome"
     },
     {
       "key": "subscriptions",

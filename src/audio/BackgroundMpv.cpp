@@ -1,6 +1,7 @@
 #include "BackgroundMpv.h"
 #include "AudioOutput.h"
 #include "MenuMusic.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/EndProcess.h"
 #include "../util/MpvLocator.h"
 #include "../util/MpvSocket.h"
@@ -41,7 +42,8 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     if (!m_socketPath.isEmpty())
         args << QStringLiteral("--input-ipc-server=%1").arg(m_socketPath);
     // Settings → Sound → Audio Output's card, while it is plugged in; Auto's as
-    // ALSA's default (applyTo() below).
+    // ALSA's default (applyTo() below), or here where it is a device apart (a
+    // PC's HDMI).
     const AudioOutput::Player sound = AudioOutput::forPlayer();
     args << sound.mpvArgs
          // Everything after this is a file, so an entry starting with '-'
@@ -53,7 +55,7 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     // The menu music stops first: this has the sound card now.
     MenuMusic::hold(m_tag);
     m_process = new QProcess(this);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     m_process->setProcessEnvironment(env);
     // mpv ending on its own, or never starting: the menu music has the card
@@ -107,7 +109,13 @@ void BackgroundMpv::end(bool wait) {
         return;
     }
     if (process->state() != QProcess::NotRunning) {
+        // Windows has no such signal for mpv without a window (it plays no
+        // video): killed, as endProcessLater() does there.
+#ifdef Q_OS_WIN
+        process->kill();
+#else
         process->terminate();
+#endif
         process->waitForFinished(1000);
     }
     process->deleteLater();

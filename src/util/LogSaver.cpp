@@ -1,4 +1,5 @@
 #include "LogSaver.h"
+#include "ChildEnvironment.h"
 #include "LegacyNames.h"
 #include "ProcessOver.h"
 
@@ -60,6 +61,7 @@ bool LogSaver::save() {
         if (end.how != ProcessEnd::TimedOut)
             saver->deleteLater();
     }, kLimitMs);
+    saver->setProcessEnvironment(childenv::forProgram(QStringLiteral("/bin/sh")));
     saver->start(QStringLiteral("/bin/sh"),
                  { m_appRoot + QStringLiteral("/scripts/save-logs.sh"), m_dataRoot, card });
     return true;

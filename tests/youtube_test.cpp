@@ -6,11 +6,13 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -108,22 +110,117 @@ private slots:
 
     // SIGN IN's state: signed in while SIGN IN's browser keeps its profile,
     // signed out once Sign Out has moved it aside, which says so, and the
-    // profile, and one left aside before, then removed.
+    // profile, and one left aside before, then removed. The profile is the
+    // data folder's youtube/browser, but on OpenBSD in the home folder's
+    // .config/chromium, where its Chromium can open it: a home folder of the
+    // test's own here.
     void signedInWhileTheProfileIsKept() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
+        const QByteArray home = qgetenv("HOME");
+        const auto restore = qScopeGuard([home] { home.isNull() ? qunsetenv("HOME") : qputenv("HOME", home); });
+        qputenv("HOME", data.path().toLocal8Bit());
         YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        const QString profile = qobject_cast<WebPlayerBackend *>(youtube.browser())->browserProfile();
+#ifdef Q_OS_OPENBSD
+        QCOMPARE(profile, data.path() + QStringLiteral("/.config/chromium/osdos-youtube"));
+#else
+        QCOMPARE(profile, data.path() + QStringLiteral("/youtube/browser"));
+#endif
         QSignalSpy changed(&youtube, &YouTubeBackend::authStateChanged);
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
-        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser/Default")));
-        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/youtube/browser.removed-1/Default")));
+        QVERIFY(QDir().mkpath(profile + QStringLiteral("/Default")));
+        QVERIFY(QDir().mkpath(profile + QStringLiteral(".removed-1/Default")));
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("authed"));
         youtube.signOut();
         QCOMPARE(youtube.get_auth_state(), QStringLiteral("none"));
         QCOMPARE(changed.count(), 1);
-        QTRY_COMPARE(QDir(data.path() + QStringLiteral("/youtube")).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
-                     QStringList());
+        QTRY_COMPARE(QFileInfo(profile).dir().entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList());
         QCOMPARE(changed.count(), 1);
+    }
+
+    // The browser the web players open in (WebPlayerBackend::browserProgram(),
+    // as web-player.sh looks for one): a command on the PATH, the BSDs'
+    // `chrome` last among them, then Flathub's Google Chrome, which has
+    // Widevine, then its Chromium (SteamOS's, from Discover), each the user's
+    // installation before the system's. With none, nothing opens. YouTube's
+    // sign-in is read where the profile is here, which web-player.sh gives a
+    // Flatpak's sandbox at that same path.
+    void browserFromThePathThenFlathub() {
+#ifndef Q_OS_LINUX
+        QSKIP("Flatpak is Linux's");
+#else
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString bin = root.path() + QStringLiteral("/bin");
+        const QString user = root.path() + QStringLiteral("/user");
+        const QString system = root.path() + QStringLiteral("/system");
+        const auto program = [](const QString &path, bool executable = true) {
+            QFile file(path);
+            if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !file.open(QIODevice::WriteOnly)
+                || file.write("#!/bin/sh\nexit 0\n") <= 0)
+                return false;
+            file.close();
+            return file.setPermissions(executable ? QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                                                  : QFile::ReadOwner | QFile::WriteOwner);
+        };
+        const QByteArray path = qgetenv("PATH");
+        const QByteArray userDir = qgetenv("FLATPAK_USER_DIR");
+        const QByteArray systemDir = qgetenv("FLATPAK_SYSTEM_DIR");
+        const auto restore = qScopeGuard([path, userDir, systemDir] {
+            qputenv("PATH", path);
+            userDir.isNull() ? qunsetenv("FLATPAK_USER_DIR") : qputenv("FLATPAK_USER_DIR", userDir);
+            systemDir.isNull() ? qunsetenv("FLATPAK_SYSTEM_DIR") : qputenv("FLATPAK_SYSTEM_DIR", systemDir);
+        });
+        qputenv("PATH", bin.toLocal8Bit());
+        qputenv("FLATPAK_USER_DIR", user.toLocal8Bit());
+        qputenv("FLATPAK_SYSTEM_DIR", system.toLocal8Bit());
+
+        // None: nothing is started, and the module says why.
+        QCOMPARE(WebPlayerBackend::browserProgram(), QString());
+        QVERIFY(program(root.path() + QStringLiteral("/app/scripts/web-player.sh")));
+        WebPlayerBackend::Service service{};
+        service.id = QStringLiteral("netflix");
+        service.homeUrl = QStringLiteral("https://www.netflix.com/browse");
+        WebPlayerBackend netflix(service, root.path() + QStringLiteral("/app"), root.path() + QStringLiteral("/data"),
+                                 nullptr, nullptr);
+        QVERIFY(!netflix.launch());
+        QCOMPARE(netflix.lastError(), QStringLiteral("Chromium is not installed"));
+        QVERIFY(!netflix.running());
+
+        // A file that isn't a program is no launcher.
+        const QString systemChromium = system + QStringLiteral("/exports/bin/org.chromium.Chromium");
+        QVERIFY(program(systemChromium, false));
+        QCOMPARE(WebPlayerBackend::browserProgram(), QString());
+        // Flathub's Chromium, the system's installation's; the user's before it.
+        QVERIFY(program(systemChromium));
+        QCOMPARE(WebPlayerBackend::browserProgram(), systemChromium);
+        const QString userChromium = user + QStringLiteral("/exports/bin/org.chromium.Chromium");
+        QVERIFY(program(userChromium));
+        QCOMPARE(WebPlayerBackend::browserProgram(), userChromium);
+        // Google Chrome before Chromium, whichever installation it is in.
+        const QString systemChrome = system + QStringLiteral("/exports/bin/com.google.Chrome");
+        QVERIFY(program(systemChrome));
+        QCOMPARE(WebPlayerBackend::browserProgram(), systemChrome);
+        // A command on the PATH before any of Flathub's: the BSDs' chrome,
+        // google-chrome before it, and chromium before that.
+        QVERIFY(program(bin + QStringLiteral("/chrome")));
+        QCOMPARE(WebPlayerBackend::browserProgram(), bin + QStringLiteral("/chrome"));
+        QVERIFY(program(bin + QStringLiteral("/google-chrome")));
+        QCOMPARE(WebPlayerBackend::browserProgram(), bin + QStringLiteral("/google-chrome"));
+        QVERIFY(program(bin + QStringLiteral("/chromium")));
+        QCOMPARE(WebPlayerBackend::browserProgram(), bin + QStringLiteral("/chromium"));
+
+        // YouTube's sign-in, read from the profile where it is on this
+        // computer, with Chromium's fixed key (--password-store=basic).
+        const QString data = root.path() + QStringLiteral("/data");
+        YouTubeBackend youtube(data, data, nullptr, nullptr);
+        QVERIFY(!youtube.downloadArgs(true).contains(QStringLiteral("--cookies-from-browser")));
+        QVERIFY(program(data + QStringLiteral("/youtube/browser/Default/Network/Cookies"), false));
+        QCOMPARE(youtube.downloadArgs(true).mid(0, 2),
+                 QStringList({ QStringLiteral("--cookies-from-browser"),
+                               QStringLiteral("chromium+basictext:") + data + QStringLiteral("/youtube/browser") }));
+#endif
     }
 
     void channelsFourAtOnce() {

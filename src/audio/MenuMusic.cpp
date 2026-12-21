@@ -1,5 +1,6 @@
 #include "MenuMusic.h"
 #include "AudioOutput.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/MpvLocator.h"
 #include "../util/ProcessOver.h"
 #include "../util/RuntimeFiles.h"
@@ -24,7 +25,8 @@ constexpr qint64 kFailedWithinMs = 3000;
 // How often a sound card is looked for, once mpv has ended for want of one.
 constexpr int kCardWaitMs = 2000;
 // Where a system keeps its General MIDI SoundFont: Debian's and Raspberry Pi
-// OS's (fluid-soundfont-gm, timgm6mb-soundfont), others', Homebrew's.
+// OS's (fluid-soundfont-gm, timgm6mb-soundfont), others', Homebrew's, and
+// the BSDs' ports (FreeBSD's fluid-soundfont, under /usr/local).
 const char *const kSystemSoundFonts[] = {
     "/usr/share/sounds/sf2/default-GM.sf2",
     "/usr/share/sounds/sf2/FluidR3_GM.sf2",
@@ -33,6 +35,8 @@ const char *const kSystemSoundFonts[] = {
     "/usr/share/soundfonts/FluidR3_GM.sf2",
     "/opt/homebrew/share/soundfonts/default.sf2",
     "/usr/local/share/soundfonts/default.sf2",
+    "/usr/local/share/sounds/sf2/default-GM.sf2",
+    "/usr/local/share/sounds/sf2/FluidR3_GM.sf2",
 };
 } // namespace
 
@@ -253,6 +257,7 @@ void MenuMusic::render(const QString &file) {
     QDir().mkpath(dir);
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setProcessEnvironment(childenv::forProgram(program));
     whenOver(process, this, [this, process, file, part, out, dir](const ProcessEnd &end) {
         // Its exit code, -1 if it crashed or couldn't be started at all.
         const int code = end.code;
@@ -314,13 +319,14 @@ void MenuMusic::play(const QString &file) {
     const AudioOutput::Player sound = AudioOutput::forPlayer();
     args << AudioOutput::alsaAlone()
          // Settings → Sound → Audio Output's card, while it is plugged in; Auto's as
-         // ALSA's default (applyTo() below).
+         // ALSA's default (applyTo() below), or here where it is a device apart
+         // (a PC's HDMI).
          << sound.mpvArgs
          << QStringLiteral("--")
          << file;
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::ForwardedErrorChannel);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     process->setProcessEnvironment(env);
     QElapsedTimer clock;

@@ -1,5 +1,6 @@
 #include "Mame.h"
 #include "../../input/ControllerProfile.h"
+#include "../../util/Flatpak.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -161,7 +162,13 @@ QString programPath(const QString &dataRoot) {
         if (program.isFile() && program.isExecutable())
             return program.absoluteFilePath();
     }
+#ifdef Q_OS_LINUX
+    // Flathub's, last: on SteamOS, whose system takes no package, the one
+    // Discover installs.
+    return flatpak::launcher(QLatin1String(kFlatpakId));
+#else
     return QString();
+#endif
 }
 
 QString downloadedMame(const QString &dataRoot) {
@@ -169,6 +176,11 @@ QString downloadedMame(const QString &dataRoot) {
 }
 
 QString pluginsFolder(const QString &program) {
+    // Flathub's MAME has its plugins in its own files (its /app).
+    if (const QString files = flatpak::filesOf(program); !files.isEmpty()) {
+        const QString plugins = files + QStringLiteral("/share/mame/plugins");
+        return QFileInfo::exists(plugins + QStringLiteral("/hiscore/init.lua")) ? plugins : QString();
+    }
     QStringList candidates;
     if (!program.isEmpty()) {
         const QFileInfo info(program);
@@ -537,6 +549,18 @@ QString screenShapeFor(const QString &setting, bool tube, const QSize &screen) {
     if (setting == QLatin1String("4:3") && hdFrame)
         return QString();
     return setting;
+}
+
+QString videoOption(const QString &setting, bool windows) {
+    if (setting == QLatin1String("OpenGL"))
+        return QStringLiteral("opengl");
+    if (setting == QLatin1String("BGFX"))
+        return QStringLiteral("bgfx");
+    if (setting == QLatin1String("Accelerated"))
+        return windows ? QStringLiteral("d3d") : QStringLiteral("accel");
+    if (setting == QLatin1String("Software"))
+        return windows ? QStringLiteral("gdi") : QStringLiteral("soft");
+    return QString();
 }
 
 QStringList screenArguments(const Machine &machine, int screenLines, const QString &shape, bool integer, bool fill,

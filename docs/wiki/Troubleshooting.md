@@ -201,7 +201,7 @@ YouTube searches, lists and plays through yt-dlp. A problem shows in the help li
 
 | What the help line says | Cause | Fix |
 |---|---|---|
-| **Searching needs yt-dlp, which is not installed**, then how to install it | No yt-dlp at `bin/yt-dlp` in the data folder, beside OSD/OS's binary, or on the `PATH` | Install it as the line says (`sudo apt install yt-dlp` on Raspberry Pi OS). On the AppImage, put it at `~/.local/share/OSD-OS/bin/yt-dlp` and `chmod +x` it |
+| **Searching needs yt-dlp, which is not installed**, then how to install it | No yt-dlp at `bin/yt-dlp` in the data folder, beside OSD/OS's binary, or on the `PATH` | Install it as the line says (`sudo apt install yt-dlp` on Raspberry Pi OS). On the AppImage, put it at `~/.local/share/OSD-OS/bin/yt-dlp` and `chmod +x` it, which is what the line says on SteamOS and on Fedora's Atomic desktops |
 | **Could not search YouTube: check the network, and that yt-dlp is up to date** | No network, or a yt-dlp too old | Update yt-dlp (below) |
 | **Could not load the playlists: check the network, and that yt-dlp is installed** | The same, for the playlists in Settings and in `youtube_playlists.txt` | The same |
 | **Could not load the subscriptions: check the network** | The channels' feeds didn't come | Check the network, and the channel ids in Settings' Subscriptions and in `youtube_subscriptions.txt` |
@@ -226,11 +226,11 @@ The catalogue comes from TMDB. A title plays in the service's own web player, in
 | **No TMDB API key: type one in this module's settings, TMDB Key (free from themoviedb.org, Settings, API)** | No key | Select (`[ENTER]:SETTINGS`) opens the module's settings on **TMDB Key**: type a TMDB v3 key there (Settings → TV / Movie → NETFLIX or PRIME VIDEO → TMDB Key). A v4 read access token (it starts `eyJ`) is too long to type: put it on the first line of `tmdb_api_key.txt` |
 | **TMDB turned the API key down: check the TMDB Key in Settings** | TMDB answered 401 | The key was copied short, or shares its line with something else |
 | **Could not reach TMDB: check the network** | No network, or TMDB unreachable | Check the network |
-| **Chromium is not installed** | No Chromium or Chrome on the `PATH` | `sudo apt install chromium libwidevinecdm0 cage wtype` on Raspberry Pi OS (the image has it). Not on Windows; on a Mac it plays in Chrome |
+| **Chromium is not installed** | No Chromium or Chrome on the `PATH`, nor Flathub's | `sudo apt install chromium libwidevinecdm0 cage wtype` on Raspberry Pi OS (the image has it). On SteamOS, Google Chrome (`com.google.Chrome`) from Flathub, in Discover. Not on Windows; on a Mac it plays in Chrome |
 | **cage is not installed** | No desktop, and no kiosk compositor for the browser | `sudo apt install cage wtype` |
-| **Google Chrome is not installed** (a Mac, YouTube's sign-in) | YouTube's sign-in needs Chrome on a Mac | Install Google Chrome |
+| **Google Chrome is not installed** (a Mac, YouTube's sign-in) | YouTube's sign-in needs Chrome or Chromium on a Mac, in `/Applications` or `~/Applications` | Install Google Chrome |
 | The service's page says it can't play protected video | No Widevine | `sudo apt install libwidevinecdm0` |
-| The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave |
+| The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave. On a Linux desktop, close the browser with `Ctrl+W` |
 | Back does nothing in the browser | Back must be held for two seconds there, and Backspace doesn't count | Hold back for two seconds, or close the browser with Ctrl+W |
 
 More in [Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video).
@@ -259,7 +259,7 @@ A problem with the list shows under the tree, or on the screen itself when there
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `MAME is not installed`, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
+| `MAME is not installed`, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On SteamOS, Flathub's app from Discover in Desktop Mode (`org.mamedev.MAME`, `org.libretro.RetroArch`); on Fedora's Atomic desktops and Bazzite, `flatpak install flathub` with the same id. On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
 | `No games found` | The sets aren't straight in the games folder, as zip or 7z files | Move them there; the screen names the folder |
 | `The games folder can't be read: …` | A drive not plugged in, or a Games Folder that is gone | Plug the drive in, or choose **Settings → Arcade → Games Folder** again |
 | A game under **Not Recognized** | Its file isn't named as MAME names the game (`pacman.zip`, not `Pac-Man.zip`), or neither this MAME nor FinalBurn Neo plays it | Use a set made for this MAME (the image's is 0.276), or one FinalBurn Neo has |
@@ -272,7 +272,7 @@ A problem with the list shows under the tree, or on the screen itself when there
 | On Windows: `This game is known but one of your romsets is missing files for THIS VERSION of FBNeo … None of those archives was found in your paths` for a set that plays on the Pi, or `… fbneo-arcade.dat could not be put in place` | Defects of an older release | Update OSD/OS. With a reason after the second message (`Access is denied`), close RetroArch and download again |
 | RetroAchievements isn't reached on the OSD/OS image or a Raspberry Pi (`login failed: No response`) though the network is up | The clock is wrong: OSD/OS's RetroArch checks the site's certificate, dates included, and sends nothing to one that fails | Wait until the clock is set from the network, a few seconds after it comes up, and start the game again |
 | `Hardcore paused. Setting not allowed: …` as a FinalBurn Neo game starts, and no score reaches RetroAchievements | A core option or a cheat that hardcore mode disallows | Update OSD/OS. For a game with options of its own, turn the option or the cheat off in RetroArch's menu (F1 → Core Options) |
-| `Could not join the game: Failed to connect to host …` | RetroArch couldn't reach the host | Check the host still hosts the game and its firewall lets RetroArch's port through ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)) |
+| `Could not join the game: Failed to connect to host …` | RetroArch couldn't reach the host | Check the host still hosts the game and its firewall lets RetroArch's port through ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play); on a Windows host, the rules in [INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64)) |
 | `Could not host the game: Failed to bind port …` | Another RetroArch, or another program, holds the port | Close it, or wait for the other game to end |
 | `This OSD/OS has no core of its own for the local network: OSD/OS's packages bring it` | A build from source without OSD/OS's own FinalBurn Neo core | Install a release's package, or build the core ([BUILDING.md → FinalBurn Neo's cores](https://github.com/mehmetraif/OSD-OS/blob/main/BUILDING.md#finalburn-neos-cores)) |
 | `Hosting it over the network needs … of memory, and this machine has …` (or `Joining it`), or a game missing from Playable Online, Online Games or LAN Games | The game needs more memory over the network than this machine has: Cave's CV1000 games online | Play it on the local network or alone ([Online play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#online-play)) |

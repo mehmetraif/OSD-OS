@@ -45,7 +45,7 @@ public:
         TmdbCatalog::Service catalog;
         // Its sign-in is read back from the browser's profile (YouTube's, by
         // yt-dlp), so Safari, which keeps none, won't do: on a Mac it needs
-        // Google Chrome.
+        // Google Chrome or Chromium.
         bool needsChromium = false;
     };
 
@@ -61,8 +61,22 @@ public:
     bool opened() const { return m_opened; }
 
     // Where web-player.sh keeps the browser's profile for this service, and so
-    // its sign-in.
+    // its sign-in: <data>/<service>/browser, but on OpenBSD
+    // ~/.config/chromium/osdos-<service>, as its Chromium can open nothing of
+    // the home folder outside its own folders (unveil(2)).
     QString browserProfile() const;
+
+    // The browser web-player.sh opens a service in, looked for as the script
+    // looks (keep the two in step): the first of chromium, chromium-browser,
+    // google-chrome-stable, google-chrome and chrome (the BSDs' Chromium) on
+    // the PATH, then on Linux Flathub's Google Chrome, then its Chromium
+    // (SteamOS's, from Discover, which put no command on the PATH), each the
+    // user's installation before the system's (util/Flatpak.h); on a Mac
+    // Google Chrome's app, then Chromium's, in /Applications or
+    // ~/Applications. What is run: the command, the Flatpak's launcher or the
+    // app's own program; "" where there is none (always on Windows, which
+    // can't run the script), and a Mac plays in Safari.
+    static QString browserProgram();
 
     // Opens the service at url, or at its home page. Returns false, with
     // lastError() saying why, when nothing was started: no browser, or no
@@ -77,8 +91,9 @@ public:
 
     // Closes the browser and everything it started: the way back without a
     // keyboard to close it with. As Ctrl+W closes it where web-player.sh
-    // --close can, so it saves a fresh sign-in first; stopped outright where
-    // it can't, or if it is still open a few seconds on.
+    // --close can (under cage, or a Mac's Chrome, asked to quit), so it saves
+    // a fresh sign-in first; stopped outright where it can't, or if it is
+    // still open a few seconds on.
     Q_INVOKABLE void close();
 
     // manifest: sign_out (action). Deletes the browser profile, which is where

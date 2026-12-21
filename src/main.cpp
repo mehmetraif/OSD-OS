@@ -15,6 +15,7 @@
 #include <QWindow>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QThreadPool>
 #include <QTimer>
 #include <locale.h>
 #include <cstdio>
@@ -51,6 +52,7 @@
 #include "wifi/WifiManager.h"
 #include "system/SystemInfo.h"
 #include "system/SystemSettings.h"
+#include "util/AppImage.h"
 #include "util/ExecPath.h"
 #include "util/DisplayHandoff.h"
 #include "util/OsdIconProvider.h"
@@ -182,8 +184,18 @@ int main(int argc, char *argv[]) {
     // copy of the app (ArcadeBackend::readOwnVersions()), so that a core that
     // can't be loaded takes nothing else down with it.
     if (argc == 3 && std::strcmp(argv[1], "--core-info") == 0) {
+#ifdef Q_OS_WIN
+        // The core's path whole: Windows gives main() the command line in its
+        // ANSI code page, which a user folder's name (the data folder's in
+        // AppData) need not fit, and Qt reads the arguments from the Unicode
+        // command line instead.
+        QCoreApplication app(argc, argv);
+        const QString corePath = QCoreApplication::arguments().value(2);
+#else
+        const QString corePath = QString::fromLocal8Bit(argv[2]);
+#endif
         QString error;
-        const libretro::CoreInfo info = libretro::loadCoreInfo(QString::fromLocal8Bit(argv[2]), &error);
+        const libretro::CoreInfo info = libretro::loadCoreInfo(corePath, &error);
         if (info.name.isEmpty() && info.version.isEmpty()) {
             std::fprintf(stderr, "%s\n", qPrintable(error));
             return 1;
@@ -230,6 +242,13 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("OSD-OS");
     app.setApplicationVersion(QStringLiteral(APP_VERSION));
+    // An AppImage is mounted at a new path each run, and Qt's QML cache and
+    // fontconfig's are kept by path: AppRun now turns the QML cache off, and
+    // fontconfig keeps the app's fonts' cache per run (fcoverride::write()).
+    // What earlier versions left in the user's cache folders, never read
+    // again, is removed once (util/AppImage.h), off the app's thread.
+    if (appimage::running())
+        QThreadPool::globalInstance()->start([] { appimage::sweepOldCachesOnce(); });
 
     // Hide cursor — OSD/OS is keyboard/gamepad-only so the cursor serves no
     // purpose. Hidden everywhere: headless EGLFS and desktop compositors

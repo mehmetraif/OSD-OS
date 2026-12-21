@@ -1,4 +1,5 @@
 #include "RomCheck.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/FileText.h"
 #include "../../util/ProcessOver.h"
 #include "../../util/SevenZip.h"
@@ -438,6 +439,7 @@ void RomCheck::verifyNext() {
     // Before it starts: one that can't start (Windows says so inside
     // start()) ends the batch, and the check, there, stopping it.
     m_watchdog->start();
+    m_process->setProcessEnvironment(childenv::forProgram(m_job.mame));
     m_process->start(m_job.mame, QStringList{ QStringLiteral("-rompath"), m_job.rompath, QStringLiteral("-verifyroms") }
                                      + m_batch);
 }

@@ -14,15 +14,56 @@ INSTALL_DIR="/opt/osdos"
 LAUNCHER="/usr/local/bin/osdos"
 SYSTEMD_SERVICE="/etc/systemd/system/osdos.service"
 
+# Run as root on a system without sudo (a Debian installed with a root
+# password has none), its commands run as they are, and "sudo -u <user>"
+# through runuser.
+if [ "$(id -u)" -eq 0 ] && ! command -v sudo > /dev/null; then
+    sudo() {
+        if [ "${1:-}" = -u ]; then
+            local user="$2"
+            shift 2
+            runuser -u "$user" -- "$@"
+        else
+            "$@"
+        fi
+    }
+fi
+
 # ── Verify architecture ────────────────────────────────────────────────────────
 # Each has a tarball of its own: arm64's (a Raspberry Pi, an arm64 PC) and
-# x86_64's (a PC).
+# x86_64's (a PC). The packages it needs are the system's own, so dpkg's
+# architecture has to be the same: a Raspberry Pi OS with a 32-bit (armhf)
+# userland runs a 64-bit kernel on a Pi 4 or 5 and says aarch64, but has no
+# arm64 Qt for the arm64 build. Checked before anything is changed.
 case "$(uname -m)" in
-    aarch64) ARCH=arm64 ;;
-    x86_64) ARCH=x86_64 ;;
+    aarch64) ARCH=arm64 DEB_ARCH=arm64 ;;
+    x86_64) ARCH=x86_64 DEB_ARCH=amd64 ;;
     *)
         echo "Error: this installer is for arm64 (aarch64) and x86_64. Detected: $(uname -m)"
         exit 1
+        ;;
+esac
+USERLAND=$(dpkg --print-architecture 2> /dev/null || echo "not Debian packages")
+if [ "${USERLAND}" != "${DEB_ARCH}" ]; then
+    echo "Error: OSD/OS needs a 64-bit (${DEB_ARCH}) system, and this one has ${USERLAND}."
+    echo "Install the 64-bit Raspberry Pi OS (Trixie) or Debian 13, then run this again."
+    exit 1
+fi
+
+# ── Verify release ─────────────────────────────────────────────────────────────
+# The tarball is built against trixie's Qt and libraries: an older release
+# (Bookworm and before) can't run it. A newer one isn't refused, only warned
+# about.
+CODENAME=$( (. /etc/os-release 2> /dev/null && echo "${VERSION_CODENAME:-}") || true)
+case "${CODENAME}" in
+    trixie) ;;
+    buster | bullseye | bookworm)
+        echo "Error: OSD/OS needs Raspberry Pi OS Trixie or Debian 13 (trixie); this system is ${CODENAME}."
+        echo "Install the Trixie release, then run this again."
+        exit 1
+        ;;
+    *)
+        echo "Warning: OSD/OS is made for Raspberry Pi OS Trixie and Debian 13 (trixie); this system is ${CODENAME:-an unknown release}." >&2
         ;;
 esac
 
@@ -75,6 +116,12 @@ sudo apt-get install -y \
 # the system has it: without it the Arcade screen keeps its own look.
 sudo apt-get install -y qml6-module-qtquick3d qml6-module-qtquick3d-helpers \
     || echo "Qt Quick 3D isn't available: the Orb theme's Arcade screen keeps its own look"
+# What Raspberry Pi OS Lite comes with and a minimal Debian on a PC may not:
+# ALSA's mixer tools (the sound's levels set at boot, and by the app),
+# NetworkManager (Settings → Network → Wi-Fi), BlueZ (Bluetooth) and the
+# radios' switches. Already there on a Pi.
+sudo apt-get install -y alsa-utils network-manager bluez iw rfkill \
+    || echo "Warning: the sound, Wi-Fi or Bluetooth tools couldn't all be installed: those settings may be missing." >&2
 
 # ── udev rule: allow tty group to open /dev/tty0 for VT switching ─────────────
 echo 'KERNEL=="tty0", GROUP="tty", MODE="0620"' \
@@ -101,11 +148,19 @@ if [ -f /etc/osdos/boot-units ] && [ -n "${EXISTING_USER}" ]; then
     SERVICE_USER="${EXISTING_USER}"
     echo "The OSD/OS image's own service is kept; it runs the app as ${SERVICE_USER}."
 else
+    # The user offered: the service's, else the user installing (the one
+    # who ran sudo), else, run as root, the first account made at install
+    # (UID 1000), else pi.
+    DEFAULT_USER="${EXISTING_USER:-${SUDO_USER:-${USER:-$(id -un)}}}"
+    if [ "${DEFAULT_USER}" = root ]; then
+        DEFAULT_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
+    fi
+    DEFAULT_USER="${DEFAULT_USER:-pi}"
     echo ""
     read -r -p "Install systemd autostart service? [y/N] " AUTOSTART_REPLY
     if [[ "${AUTOSTART_REPLY}" =~ ^[Yy]$ ]]; then
-        read -r -p "Run service as user [default: ${EXISTING_USER:-pi}]: " SERVICE_USER
-        SERVICE_USER="${SERVICE_USER:-${EXISTING_USER:-pi}}"
+        read -r -p "Run service as user [default: ${DEFAULT_USER}]: " SERVICE_USER
+        SERVICE_USER="${SERVICE_USER:-${DEFAULT_USER}}"
     elif [ -n "${EXISTING_USER}" ]; then
         SERVICE_USER="${EXISTING_USER}"
         echo "The autostart service already installed is kept; it runs the app as ${SERVICE_USER}."
@@ -117,6 +172,26 @@ OWNER_USER="${SERVICE_USER:-${SUDO_USER:-${USER:-$(id -un)}}}"
 if ! id -u "${OWNER_USER}" > /dev/null 2>&1; then
     echo "Error: there is no user named ${OWNER_USER} on this system." >&2
     exit 1
+fi
+
+# ── A desktop at boot ─────────────────────────────────────────────────────────
+# The service draws on the console's screen, which a desktop started at boot
+# (Raspberry Pi OS with desktop, a display manager) holds: the app would fail
+# at every start. Booting to the console instead is offered; the desktop
+# stays installed. Kept, the service isn't enabled.
+CONSOLE_BOOT=""
+if [[ "${AUTOSTART_REPLY}" =~ ^[Yy]$ ]] && [ -z "${IMAGE_SERVICE}" ] \
+    && [ -e /etc/systemd/system/display-manager.service ] \
+    && [ "$(systemctl get-default 2> /dev/null || true)" = graphical.target ]; then
+    echo ""
+    echo "This system starts a desktop at boot, which keeps OSD/OS's service off the screen."
+    read -r -p "Boot to the console instead? The desktop stays installed. [Y/n] " CONSOLE_REPLY
+    if [[ "${CONSOLE_REPLY:-y}" =~ ^[Yy]$ ]]; then
+        CONSOLE_BOOT=1
+    else
+        AUTOSTART_REPLY=n
+        echo "Autostart left off: start OSD/OS from the desktop's terminal with: osdos"
+    fi
 fi
 
 # Settings → Network → Bluetooth talks to BlueZ as the user the app runs as, which
@@ -422,7 +497,7 @@ else
     # size, progressive: otherwise the display's own choice, as before.
     KMS_CARD=""; KMS_OUTPUT=""; KMS_MODE=""; want=""; mode=""
     PRESET=/boot/firmware/osdos-display.txt
-    if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -q '^Raspberry Pi 5'; then
+    if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -Eq '^Raspberry Pi (Compute Module )?5'; then
         want=$(sed -n 's/^# osdos-output: *\([A-Za-z-]*\).*/\1/p' "$PRESET" | head -n1)
         mode=$(sed -n 's/^# osdos-mode: *\([0-9]*x[0-9]*\(@[0-9]*\)\{0,1\}\).*/\1/p' "$PRESET" | head -n1)
         # Composite and DPI come from the RP1's drivers, which may register
@@ -466,18 +541,57 @@ else
     # Pi5 the v3d render node often enumerates first, so we must select the
     # right card explicitly. Prefer a connected connector; fall back to the
     # first card that has any connector at all.
+    #
+    # A PC's kernel can show the firmware's screen (simpledrm, a card with an
+    # "Unknown" connector) before the GPU's driver (i915, amdgpu) has loaded;
+    # that driver then removes the card and brings its own, and Qt left on the
+    # old one draws on nothing. So a firmware card is taken only when, after
+    # a wait of up to ten seconds, no other card has a connector.
+    firmware_card() {
+        case "$(basename "$(readlink -f "/sys/class/drm/$1/device/driver" 2> /dev/null)")" in
+            simple-framebuffer | efi-framebuffer | vesa-framebuffer) return 0 ;;
+        esac
+        return 1
+    }
+    gpu_card() {  # a card with a connector that isn't the firmware's
+        local d n
+        for d in /sys/class/drm/card*-*; do
+            [ -e "$d" ] || continue
+            n=$(basename "$d"); firmware_card "${n%%-*}" || return 0
+        done
+        return 1
+    }
+    firmware_only() {  # cards with a connector, every one the firmware's
+        local d n seen=""
+        for d in /sys/class/drm/card*-*; do
+            [ -e "$d" ] || continue
+            n=$(basename "$d"); firmware_card "${n%%-*}" || return 1
+            seen=1
+        done
+        [ -n "$seen" ]
+    }
+    SKIP_FIRMWARE=""
     if [ -z "$KMS_CARD" ]; then
+        for _ in $(seq 1 20); do
+            firmware_only || break
+            sleep 0.5
+        done
+        gpu_card && SKIP_FIRMWARE=1
         for s in /sys/class/drm/card*-*/status; do
             [ -e "$s" ] || continue
+            n=$(basename "$(dirname "$s")")
+            [ -n "$SKIP_FIRMWARE" ] && firmware_card "${n%%-*}" && continue
             if [ "$(cat "$s")" = "connected" ]; then
-                n=$(basename "$(dirname "$s")"); KMS_CARD="${n%%-*}"; break
+                KMS_CARD="${n%%-*}"; break
             fi
         done
     fi
     if [ -z "$KMS_CARD" ]; then
         for d in /sys/class/drm/card*-*; do
             [ -e "$d" ] || continue
-            n=$(basename "$d"); KMS_CARD="${n%%-*}"; break
+            n=$(basename "$d")
+            [ -n "$SKIP_FIRMWARE" ] && firmware_card "${n%%-*}" && continue
+            KMS_CARD="${n%%-*}"; break
         done
     fi
     if [ -n "$KMS_CARD" ] && [ -e "/dev/dri/$KMS_CARD" ]; then
@@ -596,6 +710,13 @@ fi
 # service there is, one kept from an install before too: the launcher above
 # offers the app everything they do (OSDOS_LAUNCHER_API).
 if [[ "${AUTOSTART_REPLY}" =~ ^[Yy]$ ]] && [ -z "${IMAGE_SERVICE}" ]; then
+    # The sound's (audio) and the GPU's render nodes (render: VA-API, Vulkan)
+    # too, where the system has them: a group it doesn't have would keep the
+    # service from starting.
+    SERVICE_GROUPS="tty video input"
+    for g in audio render; do
+        getent group "$g" > /dev/null && SERVICE_GROUPS+=" $g"
+    done
     sudo tee "${SYSTEMD_SERVICE}" > /dev/null << UNIT
 [Unit]
 Description=OSD/OS Media Player
@@ -607,7 +728,7 @@ OnFailure=osdos-terminal.service
 [Service]
 Type=simple
 User=${SERVICE_USER}
-SupplementaryGroups=tty video input
+SupplementaryGroups=${SERVICE_GROUPS}
 AmbientCapabilities=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
@@ -1427,6 +1548,10 @@ TERMINAL_UNIT
         printf '[Login]\nNAutoVTs=0\nReserveVT=0\n' | sudo tee /etc/systemd/logind.conf.d/osdos.conf > /dev/null
         sudo systemctl enable osdos.service
         echo "Service installed and enabled."
+        if [ -n "${CONSOLE_BOOT}" ]; then
+            sudo systemctl set-default multi-user.target
+            echo "The system boots to the console from the next start (the desktop again: sudo systemctl set-default graphical.target)."
+        fi
     else
         echo "The autostart service's helpers are brought up to date."
     fi

@@ -81,6 +81,12 @@ fi
 echo "$$ $media" >> "$log.pids"
 printf '%s\n' "$@" > "$log.args"
 printf '%s\n' "$FONTCONFIG_FILE" > "$log.fonts"
+printf '%s\n' "$LD_PRELOAD" > "$log.preload"
+# Under Steam: the loader's word on its overlay's 32-bit copy, ahead of
+# anything mpv says.
+if [ "$FAKE_MPV_MODE" = steam ] || [ "$FAKE_MPV_MODE" = steamstop ]; then
+  echo "ERROR: ld.so: object '/home/deck/.local/share/Steam/ubuntu12_32/gameoverlayrenderer.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored."
+fi
 echo "start $media" >> "$log"
 if [ "$FAKE_MPV_MODE" = fail ]; then
   echo "[ffmpeg/video] h264: error while decoding MB 1 2"
@@ -105,7 +111,7 @@ fi
 if [ "$FAKE_MPV_MODE" = plays ]; then
   echo "VO: [null] 640x480 yuv420p"
 fi
-if [ "$FAKE_MPV_MODE" = refused ]; then
+if [ "$FAKE_MPV_MODE" = refused ] || [ "$FAKE_MPV_MODE" = steam ]; then
   echo 'Error parsing option no-such-option (option not found)'
   echo "Setting commandline option --no-such-option=1 failed."
   echo 'Exiting... (Fatal error)'
@@ -118,6 +124,9 @@ if [ "$FAKE_MPV_MODE" = dies ]; then
 fi
 if [ "$FAKE_MPV_MODE" = ignore ]; then
   trap 'echo "term $media" >> "$log"' TERM
+elif [ "$FAKE_MPV_MODE" = steamstop ]; then
+  # mpv's own exit on a SIGTERM: 4, "quit by a signal".
+  trap 'echo "term $media" >> "$log"; exit 4' TERM
 else
   trap 'echo "term $media" >> "$log"; sleep "$FAKE_MPV_TERM_DELAY"; echo "exit $media" >> "$log"; exit 0' TERM
 fi
@@ -1903,6 +1912,63 @@ private slots:
                  qPrintable(m_mpv->lastErrorDetail()));
     }
 
+    // Under Steam, which preloads its overlay's 32-bit and 64-bit copies
+    // into every program: mpv is started without the copy of the other word
+    // size, and the loader's word on one it can't load is never taken for
+    // mpv's own (it came first, in place of mpv's line on what failed).
+    void steamsOverlayIsNotMpvsError() {
+#ifdef Q_OS_LINUX
+        const auto library = [this](const char *name, char elfClass) {
+            const QString path = m_dir.path() + QLatin1Char('/') + QLatin1String(name);
+            QByteArray header("\x7f" "ELF", 4);
+            header.append(elfClass).append('\x01').append('\x01').append(QByteArray(57, '\0'));
+            return write(path, header) ? path : QString();
+        };
+        const char own = sizeof(void *) == 8 ? 2 : 1;
+        const QString other = library("overlay-other.so", own == 2 ? 1 : 2);
+        // Of this word size, but no library the loader can load: it says so,
+        // and the stand-in runs on, as mpv does.
+        const QString kept = library("overlay-own.so", own);
+        QVERIFY(!other.isEmpty() && !kept.isEmpty());
+        const QByteArray before = qgetenv("LD_PRELOAD");
+        const bool wasSet = qEnvironmentVariableIsSet("LD_PRELOAD");
+        const auto restore = qScopeGuard([before, wasSet] {
+            if (wasSet)
+                qputenv("LD_PRELOAD", before);
+            else
+                qunsetenv("LD_PRELOAD");
+        });
+        qputenv("LD_PRELOAD", (other + QLatin1Char(':') + kept).toUtf8());
+        qputenv("FAKE_MPV_MODE", "steam");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(QString::fromUtf8(contents(m_log + QStringLiteral(".preload"))).trimmed(), kept);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("failed"));
+        QVERIFY2(m_mpv->lastErrorDetail().contains(QStringLiteral("Error parsing option")),
+                 qPrintable(m_mpv->lastErrorDetail()));
+        QVERIFY2(!m_mpv->lastErrorDetail().contains(QStringLiteral("ld.so")), qPrintable(m_mpv->lastErrorDetail()));
+#else
+        QSKIP("LD_PRELOAD is the dynamic loader's on Linux");
+#endif
+    }
+
+    // A video stopped before its first picture, under Steam: mpv ends on
+    // the SIGTERM with 4, having printed nothing of its own but the loader's
+    // line on Steam's overlay. Stopped, not failed: no notice, and Plex
+    // doesn't take it for a video to transcode.
+    void aStopUnderSteamIsNotAFailure() {
+        qputenv("FAKE_MPV_MODE", "steamstop");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        m_mpv->stop();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QVERIFY(happened("term A"));
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("stopped"));
+        QVERIFY(m_mpv->lastError().isEmpty());
+    }
+
     // How long a session's mpv has to open what it plays and show its first
     // picture: a file's while for a file and for a playlist of files, a
     // stream's for an address, for a playlist of addresses on the device
@@ -2036,6 +2102,74 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(happened("start C"), 5000);
         QCOMPARE(events().count(QStringLiteral("options kept")), 2);
         QVERIFY(arguments().contains(QStringLiteral("--subs-with-matching-audio=forced")));
+    }
+
+    // The AppImage's own mpv is at a new path each run, the image mounted
+    // anew: it is known by the image and its place in it, so the answer of a
+    // run at another mount stands, and nothing is asked again.
+    void theAppImagesMpvIsKnownAtAnotherMount() {
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([path] {
+            qputenv("PATH", path);
+            qunsetenv("FAKE_MPV_SUBS");
+            qunsetenv("APPIMAGE");
+            qunsetenv("APPDIR");
+        });
+        const QString image = m_dir.path() + QStringLiteral("/OSD-OS-linux-x86_64.AppImage");
+        QVERIFY(write(image, "an AppImage"));
+        // Its mpv at `name`'s mount, as the image has it: the same bytes and
+        // time at every mount, with a line more than the stand-in's so that
+        // this run hasn't asked it. The app runs from that mount.
+        const QDateTime built = QDateTime::fromSecsSinceEpoch(1700000000);
+        const auto runFrom = [this, &built, &image, &path](const QString &name, const QByteArray &line) {
+            const QString mount = m_dir.path() + QLatin1Char('/') + name;
+            const QString bin = mount + QStringLiteral("/usr/bin/mpv");
+            if (!QDir().mkpath(mount + QStringLiteral("/usr/bin")) || !write(bin, contents(m_dir.path() + QStringLiteral("/bin/mpv")) + line))
+                return QString();
+            QFile file(bin);
+            if (!file.setPermissions(file.permissions() | QFile::ExeOwner) || !file.open(QIODevice::ReadWrite)
+                || !file.setFileTime(built, QFileDevice::FileModificationTime))
+                return QString();
+            qputenv("APPIMAGE", image.toUtf8());
+            qputenv("APPDIR", mount.toUtf8());
+            qputenv("PATH", QFileInfo(bin).absolutePath().toUtf8() + ':' + path);
+            return bin;
+        };
+        const QFileInfo imageInfo(image);
+        const QString stable = imageInfo.absoluteFilePath() + QStringLiteral("@11:")
+                               + QString::number(imageInfo.lastModified().toMSecsSinceEpoch())
+                               + QStringLiteral("/usr/bin/mpv");
+        qputenv("FAKE_MPV_SUBS", "image");
+
+        // Asked, and kept under the image's name.
+        QVERIFY(!runFrom(QStringLiteral(".mount_OSD-OSaaaaaa"), "# the AppImage's\n").isEmpty());
+        m_mpv->warmUp();
+        QTRY_COMPARE_WITH_TIMEOUT(events().count(QStringLiteral("options image")), 1, 5000);
+        QThreadPool::globalInstance()->waitForDone();
+        const QJsonObject kept = QJsonDocument::fromJson(contents(optionsFile())).object();
+        QCOMPARE(kept.value(QStringLiteral("mpv")).toString(), stable);
+        QCOMPARE(qint64(kept.value(QStringLiteral("modified")).toDouble()), built.toMSecsSinceEpoch());
+
+        // The same mpv at another mount: the same, nothing asked.
+        QVERIFY(!runFrom(QStringLiteral(".mount_OSD-OSbbbbbb"), "# the AppImage's\n").isEmpty());
+        forcedOnly("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QCOMPARE(events().count(QStringLiteral("options image")), 1);
+        QVERIFY(arguments().contains(QStringLiteral("--subs-with-matching-audio=forced")));
+
+        // An image of another mpv at a third mount, with what a run before
+        // kept of it in the data folder, "old" there where this binary would
+        // say "forced": taken as it is.
+        const QString third = runFrom(QStringLiteral(".mount_OSD-OScccccc"), "# the AppImage's, another\n");
+        QVERIFY(!third.isEmpty());
+        QJsonObject before = kept;
+        before.insert(QStringLiteral("size"), double(QFileInfo(third).size()));
+        before.insert(QStringLiteral("forcedSubtitles"), false);
+        QVERIFY(writeOptions(QJsonDocument(before).toJson()));
+        forcedOnly("B");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
+        QCOMPARE(events().count(QStringLiteral("options image")), 1);
+        QVERIFY(arguments().filter(QStringLiteral("--subs-with-matching-audio")).isEmpty());
     }
 
     // Headless (no DISPLAY or WAYLAND_DISPLAY: the OSD/OS image, a Pi's

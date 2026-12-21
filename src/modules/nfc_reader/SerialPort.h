@@ -28,6 +28,10 @@ public:
     void close();
     bool isOpen() const { return m_fd >= 0; }
     QString path() const { return m_path; }
+    // Why the last open() failed at the open itself: its errno (EACCES for a
+    // device node the user has no permission on). 0 when it opened, or failed
+    // after (not a terminal).
+    int openError() const { return m_openError; }
 
     bool write(const QByteArray &data);
 
@@ -51,5 +55,6 @@ public:
 
 private:
     int m_fd = -1;
+    int m_openError = 0;
     QString m_path;
 };

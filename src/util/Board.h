@@ -9,8 +9,15 @@ namespace board {
 enum class Family { Other, Pi3, Pi4, Pi5 };
 
 QString model();
-// The Raspberry Pi generation: the Pi 400 is a Pi 4, the Pi 500 a Pi 5.
+// The Raspberry Pi generation: the Pi 400 is a Pi 4, the Pi 500 a Pi 5, a
+// Compute Module the Pi of its number (its chip: video decode, priorities).
 Family family();
+// A Compute Module, whose outputs are its carrier board's: no display preset
+// is offered for one.
+bool isComputeModule();
+// The same of a model's name.
+Family familyOf(const QString &model);
+bool isComputeModuleModel(const QString &model);
 // A keyboard model (Pi 400, Pi 500): no composite output of its own.
 bool isKeyboard();
 
