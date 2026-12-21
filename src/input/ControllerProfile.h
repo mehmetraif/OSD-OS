@@ -339,8 +339,9 @@ struct ArcadeBinds {
 void setPlayerArcade(const QList<ArcadeBinds> &players);
 QList<ArcadeBinds> playerArcade();
 // The line the Arcade module logs as a game starts, so that a saved log says
-// what each player played with: for each player with a pad, its name and key,
-// the layout in force for it (Auto with the row the game takes, manyButtons),
+// what each player played with: for each player with a pad, its name, its key
+// and its whole SDL GUID (playerGuids()'s, the one the engines are told the
+// pad by), the layout in force for it (Auto with the row the game takes, manyButtons),
 // the binds written for it (applied, the engine's names for Button 1 to 8,
 // Coin and Start; none for Engine's, or Auto online) and the device the
 // engine keeps for that player (devices, "" for none said); engine and

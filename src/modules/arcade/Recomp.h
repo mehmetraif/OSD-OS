@@ -3,6 +3,7 @@
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -149,6 +150,25 @@ struct Project {
     // None, and the players' Game Buttons don't reach its programs.
     QString padSettings;
     QStringList padActions;
+    // How many players' gamepads its programs read (the row's "pad"'s
+    // "players", 1 to 6): [gamepad1] to [gamepad<n>], and the players 1 to
+    // n of [controllers]. recomp-common's programs read four
+    // (kBindMaxPlayers), TAD reComp Programs' six (kMostPlayers), and
+    // OSD/OS writes every player it has up to that, so that no player's pad
+    // is left for a program to seat by itself: TAD's seats a pad its
+    // [controllers] doesn't list in the first free seat as the pad appears,
+    // and a listed pad that appears after it in its own seat, taken or not,
+    // which can put two pads on one player and leave another seat empty.
+    int padPlayers = 4;
+    // The programs' own bindings on the gamepad of what isn't a Game Button
+    // (the row's "pad"'s "tools", by action, as SDL names the input):
+    // Spelunkomp's and Neogecomp's training tools, "point_back" on
+    // "leftshoulder" and so on. Their programs fire such an action beside a
+    // Game Button bound to the same input, never checking one against the
+    // other, so a player whose Game Buttons take a tool's input has that
+    // tool written "none", unless the player bound it elsewhere in the
+    // launcher's Controllers page (withPadButtons()).
+    QMap<QString, QString> padTools;
     // Whether its programs read a set of every kind (romFormats).
     bool readsEveryFormat() const;
     // From engines.env: the version OSD/OS downloads, and each system's
@@ -285,9 +305,9 @@ QString lastError(const QString &output, const QString &gameName);
 
 // --- The players' Game Buttons (the row's "pad") ---
 
-// The players the programs bind a gamepad's inputs for ([gamepad1] to
-// [gamepad4]).
-constexpr int kPadPlayers = 4;
+// The most players a row's "pad" can name (OSD/OS's own players,
+// controllers::kPlayers).
+constexpr int kPadMostPlayers = 6;
 // What OSD/OS last wrote of the players' buttons, by section and action
 // ("gamepad1" → "lp" → "x"), kept beside the file (padWrittenPath()) to
 // tell its lines from those the player changed in the game's menu since.
@@ -299,18 +319,20 @@ using PadWritten = QMap<QString, QMap<QString, QString>>;
 QString padInputName(const QString &token);
 // settings.ini's text with each player's Game Buttons (players: for each
 // player, controllers::kArcadeInputs tokens, as ArcadeBinds::sdlFor() has
-// them; none for a player without a pad or on Engine's): under
-// [gamepad<n>], the row's action for each = its input; and which pad is
-// which player's (guids: each player's pad's SDL GUID, as
-// controllers::playerGuids() has them, "" for none), under recomp-common's
-// [controllers], <GUID> = <n> (the second pad of a kind <GUID>-2, in the
-// players' order), as MAME's mapdevice lines are, so that a program gives
-// each player the pad Settings → Controls → Players does, not the pads in
-// the order it found them; the rest of the file as it was. A line OSD/OS
-// wrote before (before) that it writes no more, still as written, is taken
-// away, the programs' own layout or order back for it (Engine's chosen
-// since, a player's pad changed); one the player changed is left. *after:
-// what it wrote now.
+// them; none for a player without a pad or on Engine's), for the row's
+// players (padPlayers): under [gamepad<n>], the row's action for each = its
+// input, and each of the row's tools (padTools) that the programs bind to
+// one of those inputs = none, unless a line of the player's own binds it
+// elsewhere; and which pad is which player's (guids: each
+// player's pad's SDL GUID, as controllers::playerGuids() has them, "" for
+// none), under recomp-common's [controllers], <GUID> = <n> (the second pad
+// of a kind <GUID>-2, in the players' order), as MAME's mapdevice lines
+// are, so that a program gives each player the pad Settings → Controls →
+// Players does, not the pads in the order it found them; the rest of the
+// file as it was. A line OSD/OS wrote before (before) that it writes no
+// more, still as written, is taken away, the programs' own layout or order
+// back for it (Engine's chosen since, a player's pad changed); one the
+// player changed is left. *after: what it wrote now.
 QString withPadButtons(const QString &ini, const Project &project, const QList<QStringList> &players,
                        const QStringList &guids, const PadWritten &before, PadWritten *after);
 // The file beside the game's settings that says what OSD/OS last wrote of
@@ -321,6 +343,26 @@ QString padWrittenPath(const QString &folder);
 // nothing for a row without "pad". False, with why, where one couldn't be.
 bool writePadButtons(const Project &project, const QString &folder, const QList<QStringList> &players,
                      const QStringList &guids, QString *error = nullptr);
+
+// The variables that fit recomp-common's in-game menu to OSD/OS's controls,
+// over the rest of the program's environment, as recomp-common's launcher
+// gives them to the games it starts from its Controllers page:
+// RECOMP_MENU_CONFIRM=east where player 1's Select / OK in Settings →
+// Controls is the right face button and not the bottom one (selectInputs:
+// the inputs of player 1's pad that do it, input.cfg's tokens, "b" the right
+// one and "a" the bottom one by their place, as OSD/OS's SDL 2 and the
+// programs' SDL 3 both name them), so that the menu confirms with the button
+// OSD/OS's own menus do and goes back with the other, where it would
+// otherwise confirm with the bottom one; and RECOMP_MENU_TABS=0 where a
+// player plays on an OSD/OS JAMMA stick (jammaStick), whose Buttons 5 and 6
+// are the shoulder buttons the menu would otherwise turn its tabs with, on
+// every pad: its tabs are then turned on its row of tabs with Left and
+// Right. Nothing for a row without the menu ("menu": false), and nothing
+// that `environment` sets already (a user's own, which the game has from
+// there).
+QList<QPair<QString, QString>> menuEnvironment(
+    const Project &project, const QStringList &selectInputs, bool jammaStick,
+    const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
 
 // --- The sets it plays (modules/arcade/recomp-sets.json, made by
 // scripts/make-recomp-sets.py from the release's game.cfg files) ---

@@ -25,7 +25,8 @@
       "piConsole": ["--features", "-display_shader"],
       "pad": {
         "settings": "settings.ini",
-        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
+        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"],
+        "players": 4
       },
       "sets": "recomp-sets.json",
       "tag": "CPS2R",
@@ -72,7 +73,8 @@
       "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
-        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"]
+        "actions": ["lp", "mp", "hp", "lk", "mk", "hk", "", "", "coin", "start"],
+        "players": 4
       },
       "sets": "sf3comp-sets.json",
       "tag": "SF3C",
@@ -116,7 +118,15 @@
       "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
-        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]
+        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"],
+        "players": 4,
+        "tools": {
+          "rewind": "lefttrigger",
+          "point_back": "leftshoulder",
+          "point_set": "rightshoulder",
+          "fast_forward": "righttrigger",
+          "point_replay": "rightstick"
+        }
       },
       "sets": "spelunkomp-sets.json",
       "tag": "SPLK",
@@ -155,7 +165,15 @@
       "crt": ["--features", "crt_output=2"],
       "pad": {
         "settings": "settings.ini",
-        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"]
+        "actions": ["b1", "b2", "b3", "b4", "", "", "", "", "coin", "start"],
+        "players": 4,
+        "tools": {
+          "rewind": "lefttrigger",
+          "point_back": "leftshoulder",
+          "point_set": "rightshoulder",
+          "fast_forward": "righttrigger",
+          "point_replay": "rightstick"
+        }
       },
       "sets": "neogecomp-sets.json",
       "tag": "NEOG",
@@ -201,7 +219,8 @@
       },
       "pad": {
         "settings": "settings.ini",
-        "actions": ["b1", "b2", "b3", "", "", "", "", "", "coin", "start"]
+        "actions": ["b1", "b2", "b3", "", "", "", "", "", "coin", "start"],
+        "players": 6
       },
       "menu": false,
       "sets": "tadrecomp-sets.json",

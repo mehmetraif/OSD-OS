@@ -4091,6 +4091,18 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
     entry.environment << console;
+    // Its SDL 3 finding each pad by the GUID its player's is written under
+    // in [controllers], as OSD/OS's SDL 2 does: the HIDAPI drivers SDL 2
+    // hasn't got turned off (recompsdl::padDriverEnvironment()).
+    entry.environment << recompsdl::padDriverEnvironment();
+    // Its in-game menu confirming with player 1's Select / OK, and its tabs
+    // not on a JAMMA stick's Buttons 5 and 6 (recomp::menuEnvironment()).
+    bool jamma = false;
+    const QStringList guids = controllers::playerGuids();
+    const QStringList names = controllers::playerNames();
+    for (int p = 0; p < guids.size(); ++p)
+        jamma = jamma || (!guids.at(p).isEmpty() && controllers::isJammaStick(names.value(p)));
+    entry.environment << recomp::menuEnvironment(project, m_menuSelect, jamma);
     if (!console.isEmpty()) {
         // There, the mode the screen is on kept, whatever the game's SDL
         // would choose (osdos_keepmode.so, as for Game's Own Mode): its

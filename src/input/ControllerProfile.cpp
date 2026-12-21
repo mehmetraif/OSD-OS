@@ -864,9 +864,15 @@ QString playersLogLine(const QString &engine, const QString &driver, bool manyBu
         QStringList shown;
         for (const QString &bind : written)
             shown << (bind.isEmpty() ? QStringLiteral("-") : bind);
-        QString line = QStringLiteral("P%1 \"%2\" %3, layout %4, ")
+        // The whole GUID beside the key, which leaves out what changes from
+        // one connection to the next: it is what an engine is told the
+        // player's pad is by (MAME's mapdevice lines, a recomp engine's
+        // [controllers]), and what its SDL must find the pad as for the
+        // player to get it.
+        QString line = QStringLiteral("P%1 \"%2\" %3, SDL GUID %4, layout %5, ")
                            .arg(p + 1)
-                           .arg(names.value(p), binds.key.isEmpty() ? padKey(guids.value(p)) : binds.key, title);
+                           .arg(names.value(p), binds.key.isEmpty() ? padKey(guids.value(p)) : binds.key,
+                                guids.value(p), title);
         line += written.isEmpty() ? (layout == QLatin1String("default") ? QStringLiteral("the engine's own buttons")
                                                                         : QStringLiteral("not applied (online)"))
                                   : QStringLiteral("buttons 1-8, coin, start: ") + shown.join(QLatin1Char(' '));

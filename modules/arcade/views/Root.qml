@@ -143,13 +143,15 @@ ModuleRouter {
     // by that code. False, with arcadeBackend.lastError(), when it couldn't be
     // started: a game that never started, or was canceled before, isn't put
     // there (a LAN game joined is, as its host is asked for the ports: it
-    // starts on the answer, or is said to have ended).
+    // starts on the answer, or is said to have ended). Player 1's Select / OK
+    // goes with it (playerOneSelect()), for a recomp engine's in-game menu.
     function startGame(set, title, online) {
         if (!arcadeBackend)
             return false
         var lan = !!online && !!online.lan
         var password = netplayPassword
         netplayPassword = ""
+        arcadeBackend.setMenuSelect(playerOneSelect())
         var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                     : online && online.room !== undefined
                       ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
@@ -162,6 +164,26 @@ ModuleRouter {
         credits = 0
         appCore.add_to_list(moduleId, "recent", { name: title || set, path: "game:" + set, isFolder: false }, 30)
         return true
+    }
+    // The inputs of player 1's pad that do Select / OK, as its page in
+    // Settings → Controls lists them (input.cfg's tokens: "a" the bottom
+    // face button, "b" the right one); [] for none, or no pad. Only
+    // InputManager knows them, its profile's and input.cfg's together; a
+    // recomp engine's in-game menu then confirms with the same button
+    // (ArcadeBackend::setMenuSelect()).
+    function playerOneSelect() {
+        if (typeof inputManager === "undefined" || !inputManager)
+            return []
+        var players = inputManager.players || []
+        var key = players.length > 0 ? players[0].playing : ""
+        if (!key)
+            return []
+        var rows = inputManager.controllerPage(key).rows || []
+        for (var i = 0; i < rows.length; ++i) {
+            if (rows[i].action === "select")
+                return (rows[i].inputs || []).map(function(input) { return input.input })
+        }
+        return []
     }
 
     // A game a view asks for (navigateTo Play.qml with its set and title,

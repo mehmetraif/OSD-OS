@@ -341,6 +341,13 @@ public:
     // SDL turns into a quit, so it saves what it keeps on the way): a
     // remote's Back held on the Play screen, which no game reads.
     Q_INVOKABLE void leaveGame();
+    // Player 1's Select / OK as Settings → Controls has it: the inputs of
+    // player 1's pad that do it (InputManager's controllerPage() row,
+    // input.cfg's tokens), told as a game is started (Root.qml's
+    // startGame()), as InputManager alone knows them. A recomp engine's
+    // in-game menu then confirms with the same face button
+    // (recomp::menuEnvironment()).
+    Q_INVOKABLE void setMenuSelect(const QStringList &inputs) { m_menuSelect = inputs; }
     // The hold's watch, for a test's stand-in pad.
     PadHold *padHold() const { return m_padHold; }
     // The engine a game plays in: a recomp project's id ("cps2recomp", CPS-2
@@ -1759,6 +1766,8 @@ private:
     bool m_recompLeaving = false;
     // Ended by leaveGame(): played out, not stopped.
     bool m_leaving = false;
+    // Player 1's Select / OK, as last told (setMenuSelect()).
+    QStringList m_menuSelect;
     // The folder's sets each engine knows checked, off the app's thread:
     // those whose archives are as they were at the last check keep what it
     // said (the file read once, as the first check starts); every other

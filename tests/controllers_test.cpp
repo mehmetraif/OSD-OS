@@ -3221,8 +3221,13 @@ private slots:
             QCOMPARE(binds.retroarch.value(0), controllers::retroarchBind("x"));
             const QString line = controllers::playersLogLine("FinalBurn Neo", "sdl2", false, { binds.retroarch },
                                                              { "XInput Controller" });
+            // The key, then the whole GUID the engines are told the pad by.
+            char guid[64] = {};
+            SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(pad.joystick), guid, sizeof guid);
+            QCOMPARE(controllers::playerGuids().value(0), QString::fromLatin1(guid));
             QVERIFY2(line.startsWith("game starts in FinalBurn Neo, joypad driver sdl2: P1 \"XInput Controller #3\" "
-                                     + key + ", layout Fighting 6, buttons 1-8, coin, start: 2 3 10 0 1 +5 9 +4 4 6"),
+                                     + key + ", SDL GUID " + QString::fromLatin1(guid)
+                                     + ", layout Fighting 6, buttons 1-8, coin, start: 2 3 10 0 1 +5 9 +4 4 6"),
                      qPrintable(line));
             QVERIFY2(line.endsWith(", device \"XInput Controller\""), qPrintable(line));
         }

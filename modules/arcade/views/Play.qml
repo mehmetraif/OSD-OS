@@ -34,8 +34,9 @@ import Components
 // Spelunkomp's) opens its
 // own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
 // seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
-// Quit is the way. TAD reComp Programs' have no menu: the two held for two
-// seconds, or Esc, end them on every system.
+// Quit is the way. TAD reComp Programs' have no menu: Coin and Start as the
+// Game Buttons written for them have them, held for two seconds, or Esc, end
+// them on every system.
 // While it runs every key reaches this view too (both read the controllers)
 // and is taken here, so none acts on the menus underneath; a remote's Back,
 // which no game reads, held for two seconds ends the game where the app
@@ -70,7 +71,9 @@ FocusScope {
     // Player 1's Coin and Start, their Arcade Buttons' off line, as their
     // controller's labels name them ("COIN + START" on a JAMMA stick, "BACK +
     // START" on a pad with A below); "" with no controller. A recomp engine's
-    // game's are the pad's own Back and Start, which its program reads.
+    // game's, where its programs have a menu, are the pad's own Back and
+    // Start, which open it; TAD reComp Programs' read their Coin and Start
+    // from the Game Buttons OSD/OS writes, so theirs are those.
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
@@ -179,7 +182,11 @@ FocusScope {
         // as it starts, so its pad's own binds are assumed here.
         var padsOwn = !!online && !(online.hosting && arcadeBackend
                                     && arcadeBackend.onlineLayout(playRoot.game, true) === "panel")
-        if (key && (padsOwn || recompGame))
+        // A recomp engine's game with its own menu opens it on the pad's own
+        // Back and Start, whatever its Game Buttons say; TAD reComp
+        // Programs', with none ("quit"), end on the Coin and Start of the
+        // Game Buttons written for it, as any other player's Arcade Buttons.
+        if (key && (padsOwn || (recompGame && wayBack !== "quit")))
             exitKeys = inputManager.buttonLabel(key, "back") + " + " + inputManager.buttonLabel(key, "start")
         else if (key)
             exitKeys = inputManager.arcadeLabel(key, "coin") + " + " + inputManager.arcadeLabel(key, "start")

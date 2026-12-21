@@ -489,6 +489,9 @@ StandInRoot {
         // The times a remote's Back held ended the game (leaveGame()).
         property int leaves: 0
         function leaveGame() { leaves++ }
+        // Player 1's Select / OK as the router last told it.
+        property var menuSelect: []
+        function setMenuSelect(inputs) { menuSelect = inputs }
         function engineChoices(set) {
             if (fbneoSets.indexOf(set) < 0)
                 return [{ id: "auto", label: "Auto (MAME)", current: true }, { id: "mame", label: "MAME", current: false }]
@@ -537,11 +540,17 @@ StandInRoot {
     }
 
     // InputManager: player 1's pad, a JAMMA stick, its buttons' labels and
-    // its Arcade Buttons' (Coin arcadeCoin's).
+    // its Arcade Buttons' (Coin arcadeCoin's), and its page's rows: its
+    // Select / OK on its buttons 1 and 3 ("a" and "x").
     QtObject {
         id: inputManager
         property var players: [{ player: 1, key: "", name: "OSD/OS JAMMA P1", playing: "pad-0600aaaa", connected: true }]
         property string arcadeCoin: "COIN"
+        function controllerPage(key) {
+            if (key !== "pad-0600aaaa") return ({ key: key, rows: [] })
+            return { key: key, rows: [{ action: "up", inputs: [{ input: "dpup", label: "UP" }] },
+                                      { action: "select", inputs: [{ input: "a", label: "1" }, { input: "x", label: "3" }] }] }
+        }
         function buttonLabel(key, token) {
             if (key !== "pad-0600aaaa") return ""
             return token === "back" ? "COIN" : token === "start" ? "START" : ""
@@ -644,6 +653,7 @@ StandInRoot {
             arcadeBackend.preparing = ""
             arcadeBackend.started = []
             arcadeBackend.leaves = 0
+            arcadeBackend.menuSelect = []
             arcadeBackend.entries = {
                 "top": [{ name: "Recently Played", path: "recent", isFolder: true },
                         { name: "Favorites", path: "favorites", isFolder: true },
@@ -5206,7 +5216,10 @@ StandInRoot {
         // its pad's Back and Start held to come back, a tap opening its menu
         // (Linux); elsewhere pressed for its menu and Quit there; on the
         // loading screen too. No credits go in, COIN buying none: its coins
-        // are its own.
+        // are its own. Programs with no menu (TAD reComp Programs') end on
+        // the Coin and Start of the Game Buttons written for them, which the
+        // pad's Arcade Buttons name (their Coin on its button 6 here), where
+        // a menu opens on the pad's own Back and Start whatever they say.
         function test_playRecomp_data() {
             return [{ tag: "cps2recomp", name: "CPS-2 Recomp" }, { tag: "sf3comp", name: "SF3comp" },
                     { tag: "spelunkomp", name: "Spelunkomp" }]
@@ -5214,6 +5227,7 @@ StandInRoot {
         function test_playRecomp(data) {
             moduleRoot.screen = "Arcade"
             moduleRoot.credits = 2
+            inputManager.arcadeCoin = "6"
             arcadeBackend.engines = { sf2: data.tag }
             var play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
             compare(play.wayBack, "hold")
@@ -5238,13 +5252,15 @@ StandInRoot {
             loader.source = ""
             arcadeBackend.recompWay = "quit"
             play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
-            verify(findText(play, "Hold COIN + START for two seconds") !== null)
+            verify(findText(play, "Hold 6 + START for two seconds") !== null)
+            verify(findText(play, "Hold COIN + START for two seconds") === null)
             verify(findText(play, "or Esc on a keyboard") !== null)
             verify(findText(play, "A tap opens the game's menu") === null)
             verify(findText(play, data.name + ": insert a coin in the game") !== null)
             arcadeBackend.recompWay = "hold"
             arcadeBackend.engines = {}
             moduleRoot.credits = 0
+            inputManager.arcadeCoin = "COIN"
         }
 
         // A game whose set its engine needs unpacked first (a .7z in
@@ -5435,7 +5451,8 @@ StandInRoot {
         }
 
         // Start Info Screen off: select plays the game straight from the
-        // list, on Recently Played, with the credits bought. While it runs,
+        // list, on Recently Played, with the credits bought and player 1's
+        // Select / OK (for a recomp engine's in-game menu). While it runs,
         // every key is kept from the list and the screen saver held off; as
         // it ends the list has the keys again, the game still selected.
         function test_rootStartInfoOff() {
@@ -5464,6 +5481,8 @@ StandInRoot {
             tryVerify(function() { return arcadeBackend.started.length === 1 })
             compare(arcadeBackend.started, ["sf2"])
             compare(arcadeBackend.credited, [1])
+            // Player 1's Select / OK told with it, for a recomp engine's menu.
+            compare(arcadeBackend.menuSelect, ["a", "x"])
             compare(router.credits, 0)
             compare(appCore.added, [["com.osdos.arcade", "recent", "game:sf2"]])
             compare(shown(router), screen)
