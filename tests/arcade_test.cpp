@@ -3376,10 +3376,11 @@ private slots:
             QCOMPARE(libretro::remapText(launch), QString());
         }
         // On the Panel layout, FinalBurn Neo's 6-Button Panel on every port
-        // (a host with a panel's players), the panel's rows as off line; a
-        // host's remap file sets every port, since a machine's players find
-        // their pads only among ports of one kind, and a machine joining
-        // takes the host's types without one.
+        // (a host with a panel's players), the panel's rows as off line, and
+        // player 1's pad on Engine's numbered as Classic numbers it off line
+        // (Button 1 on the bottom face button); a host's remap file sets every
+        // port, since a machine's players find their pads only among ports of
+        // one kind, and a machine joining takes the host's types without one.
         launch.layout = Layout::Panel;
         const QStringList everyPort{ QStringLiteral("input_libretro_device_p1 = \"261\""), QStringLiteral("input_libretro_device_p2 = \"261\""),
                                      QStringLiteral("input_libretro_device_p3 = \"261\""), QStringLiteral("input_libretro_device_p4 = \"261\""),
@@ -3388,7 +3389,8 @@ private slots:
             launch.netplay = netplay;
             config = libretro::configText(launch);
             for (const char *line : { "input_player3_y_btn = \"0\"", "input_player3_x_btn = \"1\"", "input_player3_l_btn = \"2\"",
-                                      "input_player3_b_btn = \"3\"", "input_player3_up_axis = \"-1\"", "input_player1_b_btn = \"0\"" })
+                                      "input_player3_b_btn = \"3\"", "input_player3_up_axis = \"-1\"",
+                                      "input_player1_y_btn = \"0\"", "input_player1_b_btn = \"3\"" })
                 QVERIFY2(has(QLatin1String(line)), line);
             QCOMPARE(libretro::remapText(launch).split(QLatin1Char('\n')).filter(QStringLiteral("input_libretro_device_p")), everyPort);
         }
@@ -3596,6 +3598,31 @@ private slots:
                                   "netplay_input_latency_frames_range = \"0\"" })
             QVERIFY2(has(QLatin1String(line)), line);
         QVERIFY(!config.contains(QStringLiteral("netplay_mitm_server ")));
+        // Online on the panel's layout, a player on Engine's (no panel, no
+        // Arcade Buttons) plays a game of up to four buttons as Classic
+        // numbers a pad's off line, Button 1 on the bottom face button; one of
+        // five buttons or more on the panel's own rows, where Classic puts a
+        // fighter's punches and kicks. On Classic, RetroArch's own binds.
+        {
+            libretro::Launch engines = launch;
+            engines.layout = libretro::Launch::Layout::Panel;
+            engines.panels = { false };
+            engines.arcade = { QStringList() };
+            const QString few = libretro::configText(engines);
+            for (const char *line : { "input_player1_y_btn = \"0\"", "input_player1_x_btn = \"1\"",
+                                      "input_player1_l_btn = \"2\"", "input_player1_b_btn = \"3\"",
+                                      "input_player1_a_btn = \"10\"", "input_player1_r_btn = \"9\"",
+                                      "input_player1_r2_axis = \"+5\"", "input_player1_l2_axis = \"+4\"" })
+                QVERIFY2(few.contains(QLatin1String(line)), line);
+            engines.manyButtons = true;
+            const QString many = libretro::configText(engines);
+            for (const char *line : { "input_player1_y_btn = \"2\"", "input_player1_b_btn = \"0\"",
+                                      "input_player1_l_btn = \"9\"", "input_player1_a_btn = \"1\"" })
+                QVERIFY2(many.contains(QLatin1String(line)), line);
+            engines.manyButtons = false;
+            engines.layout = libretro::Launch::Layout::Classic;
+            QVERIFY(libretro::configText(engines).contains(QStringLiteral("input_player1_b_btn = \"0\"")));
+        }
         // Hosted to play ahead (LAN Sync's Responsive): a frame of input
         // latency for every machine, so that most presses are there before
         // their frame is played, and up to three more for one that still
@@ -3723,8 +3750,9 @@ private slots:
         // game of five or six players, where one machine may bring four, one
         // more than RetroArch sends a machine's input for on the panel's. A
         // game whose players aren't known (0) keeps the panel.
-        const auto layoutOf = [](const QList<bool> &panels, const QList<QStringList> &arcade, int players = 2) {
-            return libretro::hostLayout(panels, arcade, players) == libretro::Launch::Layout::Panel
+        const auto layoutOf = [](const QList<bool> &panels, const QList<QStringList> &arcade, int players = 2,
+                                 bool lan = false) {
+            return libretro::hostLayout(panels, arcade, players, lan) == libretro::Launch::Layout::Panel
                        ? QStringLiteral("panel")
                        : QStringLiteral("classic");
         };
@@ -3737,6 +3765,13 @@ private slots:
         QCOMPARE(layoutOf({ true }, {}, 5), QStringLiteral("classic"));
         QCOMPARE(layoutOf({}, { { QStringLiteral("2") } }, 6), QStringLiteral("classic"));
         QCOMPARE(layoutOf({}, {}, 6), QStringLiteral("classic"));
+        // On the local network, where every machine joining is OSD/OS, the
+        // panel's whatever the host's players have, so that each machine's
+        // play by their own; Classic still for five or six players.
+        QCOMPARE(layoutOf({}, {}, 2, true), QStringLiteral("panel"));
+        QCOMPARE(layoutOf({ false, false }, { {}, {} }, 4, true), QStringLiteral("panel"));
+        QCOMPARE(layoutOf({}, {}, 0, true), QStringLiteral("panel"));
+        QCOMPARE(layoutOf({ true }, {}, 5, true), QStringLiteral("classic"));
         QCOMPARE(libretro::mostPortsOn(libretro::Launch::Layout::Panel), 3);
         QCOMPARE(libretro::mostPortsOn(libretro::Launch::Layout::Classic), libretro::kMostPorts);
         // The host's count: its own first, then each machine's by its
@@ -9601,11 +9636,13 @@ private slots:
         config = QString::fromUtf8(contents(configCopy));
         QCOMPARE(requested(config), QStringLiteral("1"));
         QVERIFY2(config.contains(QStringLiteral("input_player1_b_btn = \"0\"")), qPrintable(config));
-        // Two pads on Game Buttons' Auto, no stick among them: the host's
-        // layout is what it is with both on Engine's, Classic, which it
-        // tells the machines joining, and its players play RetroArch's own
-        // binds, not Auto's rows (the remap file none); a layout chosen by
-        // hand makes it the panel's, as before.
+        // Two pads on Game Buttons' Auto, no stick among them: hosted in the
+        // lobby, the host's layout is what it is with both on Engine's,
+        // Classic; on the local network, where every machine joining is
+        // OSD/OS, the panel's, which it tells the machines joining, and its
+        // players play Auto's rows for the game on FinalBurn Neo's 6-Button
+        // Panel, as off line (the remap file written). A layout chosen by hand
+        // makes the lobby's the panel's, as before.
         const Players twoPads = { { QStringLiteral("OSDOS_PLAYER1_GUID"), QStringLiteral("0600bbbb") },
                                   { QStringLiteral("OSDOS_PLAYER1_NAME"), QStringLiteral("Xbox 360 Controller") },
                                   { QStringLiteral("OSDOS_PLAYER2_GUID"), QStringLiteral("0600cccc") },
@@ -9617,17 +9654,20 @@ private slots:
         const auto noArcade = qScopeGuard([] { controllers::setPlayerArcade({}); });
         QCOMPARE(arcade.onlineLayout(QStringLiteral("sf2"), true), QStringLiteral("classic"));
         QCOMPARE(arcade.onlineLayout(QStringLiteral("galaga"), true), QStringLiteral("classic"));
+        QCOMPARE(arcade.onlineLayout(QStringLiteral("sf2"), true, true), QStringLiteral("panel"));
+        QCOMPARE(arcade.onlineLayout(QStringLiteral("sf2"), false, true), QStringLiteral("panel"));
+        QCOMPARE(arcade.onlineLayout(QStringLiteral("xmen6p"), false, true), QStringLiteral("classic"));
         QFile::remove(m_log);
         hostEnded.clear();
         QVERIFY(arcade.hostLanGame(QStringLiteral("sf2")));
         QCOMPARE(asking(libretro::claimQuery(1), 2000),
-                 libretro::claimLayout(libretro::Launch::Layout::Classic) + " / " + libretro::claimAnswer({ 2, 1 }));
+                 libretro::claimLayout(libretro::Launch::Layout::Panel) + " / " + libretro::claimAnswer({ 2, 1 }));
         QVERIFY(hostEnded.wait(10000) || !hostEnded.isEmpty());
         QCOMPARE(hostEnded.first().value(1).toString(), QStringLiteral("ok"));
-        QVERIFY(!QFile::exists(hostRemap));
+        QVERIFY(QFile::exists(hostRemap));
         config = QString::fromUtf8(contents(configCopy));
-        QVERIFY2(!config.contains(QStringLiteral("input_player1_r_axis = \"+5\"")), qPrintable(config));
-        QVERIFY(!config.contains(QStringLiteral("input_player1_y_btn = \"0\"")));
+        QVERIFY2(config.contains(QStringLiteral("input_player1_r_axis = \"+5\"")), qPrintable(config));
+        QVERIFY(config.contains(QStringLiteral("input_player1_y_btn = \"2\"")));
         controllers::ArcadeBinds chosen = autoBinds();
         chosen.automatic = false;
         controllers::setPlayerArcade({ chosen });

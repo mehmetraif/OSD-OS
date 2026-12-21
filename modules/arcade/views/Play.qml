@@ -176,12 +176,15 @@ FocusScope {
         withPassword = !!online && !!moduleRoot.netplayPassword
         var players = inputManager ? inputManager.players : []
         var key = players.length > 0 ? players[0].playing : ""
-        // Online, a pad's Arcade Buttons play only on the panel layout, a
-        // host's own choice by its players and the game's
-        // (ArcadeBackend::onlineLayout()): a game joined learns its host's
-        // as it starts, so its pad's own binds are assumed here.
-        var padsOwn = !!online && !(online.hosting && arcadeBackend
-                                    && arcadeBackend.onlineLayout(playRoot.game, true) === "panel")
+        // Online in RetroArch, a pad's Arcade Buttons play only on the panel
+        // layout (ArcadeBackend::onlineLayout()): on the local network the
+        // panel's for a game of up to four players, hosted or joined; through
+        // the lobby a host's own choice by its players and the game's, and a
+        // game joined learns its host's as it starts, so its pad's own binds
+        // are assumed. A recomp engine's game plays each machine's own.
+        var padsOwn = !!online && !recompGame
+                      && !(arcadeBackend && arcadeBackend.onlineLayout(playRoot.game, !!online.hosting,
+                                                                       !!online.lan) === "panel")
         // A recomp engine's game with its own menu opens it on the pad's own
         // Back and Start, whatever its Game Buttons say; TAD reComp
         // Programs', with none ("quit"), end on the Coin and Start of the

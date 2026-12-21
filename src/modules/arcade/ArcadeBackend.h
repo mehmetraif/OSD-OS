@@ -656,8 +656,10 @@ public:
     // players among this machine's, in a game of up to four players) or
     // "classic" (RetroArch's own): libretro::hostLayout(). A game joined is
     // "classic" until its host says, which comes with the ports, after the
-    // Play screen.
-    Q_INVOKABLE QString onlineLayout(const QString &set, bool hosting) const;
+    // Play screen. On the local network (lan), hosted or joined, "panel" for a
+    // game of up to four players, as an OSD/OS host has it whatever its
+    // players.
+    Q_INVOKABLE QString onlineLayout(const QString &set, bool hosting, bool lan = false) const;
     // LanRooms::setDiscovery(), setListenTime() and setClaimPort().
     void setLanDiscovery(const QString &address, quint16 port);
     void setLanListenTime(int ms);

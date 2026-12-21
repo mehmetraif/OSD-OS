@@ -3846,9 +3846,14 @@ int ArcadeBackend::hostPorts(const QString &set, int *most) const {
     return std::clamp(libretro::localPorts(controllers::playerGuids()), 1, players - 1);
 }
 
-QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
+QString ArcadeBackend::onlineLayout(const QString &set, bool hosting, bool lan) const {
+    const QString panel = QStringLiteral("panel"), classic = QStringLiteral("classic");
+    // On the local network, the panel's for a game of up to four players,
+    // hosted or joined (an OSD/OS host gives it, whatever its players have).
+    if (lan)
+        return libretro::hostLayout({}, {}, gamePlayers(set), true) == libretro::Launch::Layout::Panel ? panel : classic;
     if (!hosting)
-        return QStringLiteral("classic");
+        return classic;
     QList<bool> panels;
     const QStringList guids = controllers::playerGuids();
     const QStringList names = controllers::playerNames();
@@ -3859,9 +3864,8 @@ QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
         // A player on Auto counts as having none (it plays as Engine's online).
         binds << (guids.at(p).isEmpty() ? QStringList() : arcade.value(p).retroarchOnline());
     }
-    return libretro::hostLayout(panels, binds, gamePlayers(set)) == libretro::Launch::Layout::Panel
-               ? QStringLiteral("panel")
-               : QStringLiteral("classic");
+    return libretro::hostLayout(panels, binds, gamePlayers(set), false) == libretro::Launch::Layout::Panel ? panel
+                                                                                                          : classic;
 }
 
 void ArcadeBackend::leaveGame() {
@@ -4389,8 +4393,8 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
                                               : libretro::reservedDevice(guids.at(p), names.value(p), launch.padsByVendor));
         launch.panels << (!guids.at(p).isEmpty() && controllers::isJammaStick(names.value(p)));
         // Off line, Auto's row for the game; online, a player on Auto counts
-        // as having none, as on Engine's, so that the host's layout
-        // (hostLayout()) and what every machine plays with are as they were.
+        // as having none, as on Engine's, as a host chooses its layout
+        // (hostLayout()), and plays Auto's row on the panel's (below).
         const controllers::ArcadeBinds binds = arcade.value(p);
         launch.arcade << (guids.at(p).isEmpty() ? QStringList()
                           : netplay == Netplay::None ? binds.retroarchFor(many)
@@ -4448,7 +4452,19 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // file of the user's own, which leaves no port on the panel.
     launch.layout = !hosting                     ? layout
                     : tad || launch.userInput    ? libretro::Launch::Layout::Classic
-                                                 : libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name));
+                                                 : libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name),
+                                                                        netplay == Netplay::LanHost);
+    // On the panel's layout every port is FinalBurn Neo's 6-Button Panel, as
+    // a port with Arcade Buttons is off line: a player on Auto plays Auto's
+    // row for the game there, as off line, on every machine (a host's own
+    // choice of layout counted them as having none).
+    launch.manyButtons = many;
+    if (netplay != Netplay::None && launch.layout == libretro::Launch::Layout::Panel && !tad) {
+        for (int p = 0; p < guids.size(); ++p) {
+            if (!guids.at(p).isEmpty())
+                launch.arcade[p] = arcade.value(p).retroarchFor(many);
+        }
+    }
     // The game's ports this machine's players take, as playRetroArch() is
     // declared to give them. On OSD/OS's LAN core the host's player 1 is
     // player 1 and the others take their places in the order they come in, a

@@ -392,7 +392,7 @@ StandInRoot {
         function lanLinkWarning(room) { linkAsked = linkAsked.concat([room]); return linkWarning }
         function hostAdvice() { return advice }
         // The layout a game hosted plays with: RetroArch's own.
-        function onlineLayout(set, hosting) { return "classic" }
+        function onlineLayout(set, hosting, lan) { return lan ? "panel" : "classic" }
         // The engine a game is played in over the network (netEngine()): its
         // recomp engine's, else FinalBurn Neo's. What Host Password does for
         // a game, by set (hostPassword(): taken, note), else as RetroArch

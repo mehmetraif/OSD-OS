@@ -349,6 +349,10 @@ struct Launch {
     // Neo's 6-Button Panel where it has Button 1 to 6, in place of a panel's
     // or the Standard Gamepad's.
     QList<QStringList> arcade;
+    // Whether the game has five buttons or more (ArcadeBackend::manyButtons()):
+    // online on the Panel layout, a player on Engine's keeps the panel's own
+    // rows then, and Classic's numbered buttons else (kClassicOnPanel).
+    bool manyButtons = false;
     // Where RetroArch looks for remap files (coreRemapPath()).
     QString remapDir;
     // Whether a file of the user's own sets the controllers over OSD/OS's
@@ -441,8 +445,10 @@ constexpr bool hosts(Launch::Netplay netplay) {
 // players is on an arcade panel (panels) or has Arcade Buttons (arcade),
 // unless the game plays five or six players at once (players; 0 where not
 // known), where one machine may bring more than the Panel layout's ports
-// (kPanelPorts): Classic then, as without a panel.
-Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players);
+// (kPanelPorts): Classic then, as without a panel. On the local network (lan),
+// where every machine joining is OSD/OS, Panel whatever the host's players
+// have, so that each machine's players play by their own settings.
+Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players, bool lan);
 // Emulator Video → Frame Buffers (choice: "Auto", "Two", "Three"; "" is
 // Auto) for Launch::swapchainImages, on a console (KMS, Launch::console)
 // alone: RetroArch's own three queue a frame without waiting for the screen

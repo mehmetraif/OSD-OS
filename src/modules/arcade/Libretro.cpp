@@ -169,6 +169,15 @@ const char *const kArcadeSlots[controllers::kArcadeInputs] = { "y", "x", "l", "b
 // as kArcadePanelClassic has a panel's: TAD reComp's Button 1 to 3 on B, A
 // and Y, the rest where FinalBurn Neo's Classic types read them.
 const char *const kNumberedSlots[controllers::kArcadeInputs] = { "b", "a", "y", "x", "r", "l", "r2", "l2", "select", "start" };
+// A pad's buttons as FinalBurn Neo's Classic types play a game of up to four
+// buttons by number, as Arcade Buttons for the 6-Button Panel's slots: Button 1
+// on the bottom face button (SDL's 0, the RetroPad's B), 2 on the right (A),
+// 3 on the left (Y), 4 on the top (X), 5 on R, 6 on L, 7 on R2, 8 on L2. A
+// player on Engine's plays so off line, on Classic; online on the Panel
+// layout, where every port is the panel, this keeps it so (configText()). A
+// game of five buttons or more stays on the panel's own rows, Y X L above and
+// B A R below, which are where Classic puts a fighter's punches and kicks.
+const char *const kClassicOnPanel[controllers::kArcadeInputs] = { "0", "1", "2", "3", "10", "9", "+5", "+4", "4", "6" };
 
 // Whether the controller types are OSD/OS's to give: not where a file of the
 // user's own sets the controllers (Launch::userInput), played alone or
@@ -975,6 +984,12 @@ QString configText(const Launch &launch) {
         }
         if (withArcade(launch, p - 1))
             binds = arcadeBinds(binds, launch.arcade.value(p - 1), launch.coreKind == Core::Tad);
+        else if (!panel && !launch.manyButtons && launch.netplay != Launch::Netplay::None && panelsPlay(launch)) {
+            QStringList classic;
+            for (const char *bind : kClassicOnPanel)
+                classic << QString::fromLatin1(bind);
+            binds = arcadeBinds(binds, classic, false);
+        }
         if (joypad == Joypad::Mfi) {
             for (auto &bind : binds)
                 bind.second = mfiBind(bind.second);
@@ -2000,7 +2015,7 @@ std::optional<Launch::Layout> readClaimLayout(const QByteArray &packet) {
     return std::nullopt;
 }
 
-Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players) {
+Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players, bool lan) {
     // One machine takes one port fewer than the game's players at most (a
     // host leaves the machines joining one, and they find its own taken): up
     // to four players, three at most, as the panel's layout takes; five or
@@ -2009,6 +2024,12 @@ Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &a
     // given three ports at most (PortClaims::each()).
     if (players > kPanelPorts + 1)
         return Launch::Layout::Classic;
+    // On the local network every machine joining is OSD/OS, told the layout
+    // with its ports: the panel's, on which each machine's players play as
+    // they do off line, by their own Game Buttons, panels and Engine's
+    // (configText()), whatever the host's own players have.
+    if (lan)
+        return Launch::Layout::Panel;
     for (int p = 0; p < kMostPorts; ++p) {
         if (panels.value(p) || !arcade.value(p).isEmpty())
             return Launch::Layout::Panel;
