@@ -138,6 +138,11 @@ jobs:
         run: |
           APP="${GITHUB_WORKSPACE}/install/osdos.app"
           "${QT_ROOT_DIR}/bin/macdeployqt" "$APP" -qmldir="${GITHUB_WORKSPACE}" -verbose=2
+          # macOS 15 asks the user before an app reaches the local network
+          # (LAN Play's rooms, a media server at home), with this reason.
+          plutil -replace NSLocalNetworkUsageDescription \
+            -string "OSD/OS finds media servers and LAN Play games on your local network." \
+            "$APP/Contents/Info.plist"
 
       # OSD/OS's FinalBurn Neo cores, the whole one and the LAN one,
       # in the bundle's Frameworks, where the app looks for them
