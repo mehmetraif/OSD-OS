@@ -34,10 +34,13 @@ import Components
 // Spelunkomp's) opens its
 // own menu on those (ArcadeBackend::wayBack()): on Linux the two held for two
 // seconds end it (PadHold), a tap opening the menu; elsewhere its menu's
-// Quit is the way. TAD reComp Programs' have no menu: the two held for two
-// seconds, or Esc, end them on every system.
+// Quit is the way. TAD reComp Programs' have no menu: Coin and Start as the
+// Game Buttons written for them have them, held for two seconds, or Esc, end
+// them on every system.
 // While it runs every key reaches this view too (both read the controllers)
-// and is taken here, so none acts on the menus underneath.
+// and is taken here, so none acts on the menus underneath; a remote's Back,
+// which no game reads, held for two seconds ends the game where the app
+// reads the keys beside it (the Pi's console).
 FocusScope {
     id: playRoot
 
@@ -68,7 +71,9 @@ FocusScope {
     // Player 1's Coin and Start, their Arcade Buttons' off line, as their
     // controller's labels name them ("COIN + START" on a JAMMA stick, "BACK +
     // START" on a pad with A below); "" with no controller. A recomp engine's
-    // game's are the pad's own Back and Start, which its program reads.
+    // game's, where its programs have a menu, are the pad's own Back and
+    // Start, which open it; TAD reComp Programs' read their Coin and Start
+    // from the Game Buttons OSD/OS writes, so theirs are those.
     property string exitKeys: ""
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
@@ -171,13 +176,20 @@ FocusScope {
         withPassword = !!online && !!moduleRoot.netplayPassword
         var players = inputManager ? inputManager.players : []
         var key = players.length > 0 ? players[0].playing : ""
-        // Online, a pad's Arcade Buttons play only on the panel layout, a
-        // host's own choice by its players and the game's
-        // (ArcadeBackend::onlineLayout()): a game joined learns its host's
-        // as it starts, so its pad's own binds are assumed here.
-        var padsOwn = !!online && !(online.hosting && arcadeBackend
-                                    && arcadeBackend.onlineLayout(playRoot.game, true) === "panel")
-        if (key && (padsOwn || recompGame))
+        // Online in RetroArch, a pad's Arcade Buttons play only on the panel
+        // layout (ArcadeBackend::onlineLayout()): on the local network the
+        // panel's for a game of up to four players, hosted or joined; through
+        // the lobby a host's own choice by its players and the game's, and a
+        // game joined learns its host's as it starts, so its pad's own binds
+        // are assumed. A recomp engine's game plays each machine's own.
+        var padsOwn = !!online && !recompGame
+                      && !(arcadeBackend && arcadeBackend.onlineLayout(playRoot.game, !!online.hosting,
+                                                                       !!online.lan) === "panel")
+        // A recomp engine's game with its own menu opens it on the pad's own
+        // Back and Start, whatever its Game Buttons say; TAD reComp
+        // Programs', with none ("quit"), end on the Coin and Start of the
+        // Game Buttons written for it, as any other player's Arcade Buttons.
+        if (key && (padsOwn || (recompGame && wayBack !== "quit")))
             exitKeys = inputManager.buttonLabel(key, "back") + " + " + inputManager.buttonLabel(key, "start")
         else if (key)
             exitKeys = inputManager.arcadeLabel(key, "coin") + " + " + inputManager.arcadeLabel(key, "start")
@@ -233,6 +245,11 @@ FocusScope {
                 return
             }
         }
+        // A remote's Back, which no game reads, held while the game runs.
+        if (event.key === Qt.Key_Back && playRoot.phase === "running") {
+            remoteHold.restart()
+            return
+        }
         if (!root.isBack(event))
             return
         if (playRoot.phase === "opening") {
@@ -242,7 +259,21 @@ FocusScope {
             playRoot.goBack()
         }
     }
-    Keys.onReleased: function(event) { event.accepted = true }
+    Keys.onReleased: function(event) {
+        event.accepted = true
+        if (event.key === Qt.Key_Back && !event.isAutoRepeat)
+            remoteHold.stop()
+    }
+    // A remote's Back held for two seconds ends the game the way its own way
+    // back does (ArcadeBackend::leaveGame()): a way back with a remote alone.
+    Timer {
+        id: remoteHold
+        interval: 2000
+        onTriggered: {
+            if (playRoot.phase === "running" && arcadeBackend)
+                arcadeBackend.leaveGame()
+        }
+    }
 
     // ---
     // UI

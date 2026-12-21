@@ -4,7 +4,8 @@
 // SDL_VIDEO_DRIVER=kmsdrm; nothing on a desktop (Wayland or X11), without the
 // library, with a folder in its place or a comma in its path; a user's own
 // variable left out; the app's own environment by default. Off Linux, nothing.
-// And on a Pi, Vulkan's loader limited to the board's own driver.
+// And on a Pi, Vulkan's loader limited to the board's own driver. On every
+// system, SDL 3's HIDAPI drivers that SDL 2 lacks turned off.
 #include "util/RecompSdl.h"
 
 #include <QDir>
@@ -40,6 +41,34 @@ class RecompSdlTest : public QObject {
 
 private slots:
     void initTestCase() { QVERIFY(m_dir.isValid()); }
+
+    // On every system: SDL 3's HIDAPI drivers that OSD/OS's SDL 2 lacks or
+    // keeps off, turned off for the game's SDL, so that it finds a pad by
+    // the GUID OSD/OS writes for its player; a user's own hint left out.
+    void padDrivers_off() {
+        const Entries entries = recompsdl::padDriverEnvironment(console());
+        QCOMPARE(entries.size(), recompsdl::padDriverHints().size());
+        for (const auto &entry : entries) {
+            QVERIFY2(entry.first.startsWith(QLatin1String("SDL_JOYSTICK_HIDAPI_")), qPrintable(entry.first));
+            QCOMPARE(entry.second, QStringLiteral("0"));
+        }
+        const QStringList hints = recompsdl::padDriverHints();
+        for (const char *hint : { "SDL_JOYSTICK_HIDAPI_8BITDO", "SDL_JOYSTICK_HIDAPI_FLYDIGI", "SDL_JOYSTICK_HIDAPI_GIP",
+                                  "SDL_JOYSTICK_HIDAPI_SINPUT", "SDL_JOYSTICK_HIDAPI_ZUIKI", "SDL_JOYSTICK_HIDAPI_STEAM",
+                                  "SDL_JOYSTICK_HIDAPI_SWITCH2" })
+            QVERIFY2(hints.contains(QLatin1String(hint)), hint);
+        // Drivers SDL 2 has on by default stay as they are.
+        QVERIFY(!hints.contains(QStringLiteral("SDL_JOYSTICK_HIDAPI_PS5")));
+        QVERIFY(!hints.contains(QStringLiteral("SDL_JOYSTICK_HIDAPI_SWITCH")));
+        QVERIFY(!hints.contains(QStringLiteral("SDL_JOYSTICK_HIDAPI_PS4")));
+        // The user's own, either way.
+        QProcessEnvironment own = console();
+        own.insert(QStringLiteral("SDL_JOYSTICK_HIDAPI_8BITDO"), QStringLiteral("1"));
+        const Entries left = recompsdl::padDriverEnvironment(own);
+        QCOMPARE(left.size(), entries.size() - 1);
+        for (const auto &entry : left)
+            QVERIFY(entry.first != QLatin1String("SDL_JOYSTICK_HIDAPI_8BITDO"));
+    }
 
 #ifdef Q_OS_LINUX
     // On a console with the library: both, the library by its canonical

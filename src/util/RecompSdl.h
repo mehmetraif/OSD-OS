@@ -54,4 +54,27 @@ QList<QPair<QString, QString>> vulkanDriverEnvironment(
     const QString &stem, const QStringList &folders = vulkanDriverFolders(),
     const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
 
+// SDL 3's hints that turn off the HIDAPI drivers it has and SDL 2 (2.26 to
+// 2.32, OSD/OS's own) lacks or keeps off: 8BitDo's, Flydigi's, GIP's (wired
+// pads that speak that protocol, more kinds of them than SDL 2's own driver
+// for such pads takes), Logitech's wheels',
+// SInput's, ZUIKI's, HORI's Steam pad's and the Switch 2's, and the Steam
+// Controller's, which SDL 2 leaves off by default where SDL 3 has it on.
+// A pad that one of them drives has another SDL GUID in SDL 3 (driver byte
+// 'h', and a checksum of its maker's and its product's names) than the one
+// OSD/OS's SDL 2 gives it through the system's driver, so the GUID OSD/OS
+// writes for its player in a recomp engine's settings ([controllers])
+// wouldn't match it, and the program would seat it as a pad not listed.
+// Turned off, SDL 3 reads such a pad through the system's driver as SDL 2
+// does, by the same GUID.
+QStringList padDriverHints();
+
+// The variables a recomp engine's game's program is started with, over the
+// rest of its environment, so that its SDL 3 finds the pads as OSD/OS does:
+// each of padDriverHints() = 0, on every system, but one `environment` sets
+// already (a user's own, which the game has from there). SDL 3 reads a hint
+// from the environment over what the program itself sets.
+QList<QPair<QString, QString>> padDriverEnvironment(
+    const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
+
 } // namespace recompsdl

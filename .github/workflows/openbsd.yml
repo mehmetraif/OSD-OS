@@ -7,10 +7,12 @@ name: OpenBSD build
 # the local network (scripts/build-fbneo-lan.sh), with TAD reComp's core
 # built from its source (scripts/build-tadrecomp.sh), and with CPS-2 Recomp's
 # game programs built from its source with no game code
-# (scripts/build-cps2recomp.sh), for want of an OpenBSD release of its. The
+# (scripts/build-cps2recomp.sh), and Neogecomp's, Spelunkomp's and SF3comp's
+# (scripts/build-recomp-bsd.sh, in a job each of their own), for want of an
+# OpenBSD release of theirs. The
 # package is then installed in the same machine as a user installs it, the
-# cores loaded from it, CPS-2 Recomp's programs and the app started from it,
-# and removed again. It is uploaded as the artifact
+# cores loaded from it, the recomp engines' programs and the app started from
+# it, and removed again. It is uploaded as the artifact
 # osdos-openbsd-amd64; the release workflow calls this one for the tag and
 # publishes it. GitHub has no OpenBSD runners: the job starts an OpenBSD
 # virtual machine on a Linux runner, with the repository copied into it and
@@ -47,7 +49,8 @@ on:
       - 'scripts/fbneo-lan.patch'
       - 'scripts/build-tadrecomp.sh'
       - 'scripts/build-cps2recomp.sh'
-      - 'scripts/cps2recomp-bsd.patch'
+      - 'scripts/build-recomp-bsd.sh'
+      - 'scripts/*-bsd.patch'
       - 'scripts/engines.env'
       - 'scripts/bsd-package.sh'
       - 'scripts/bsd-ci.sh'
@@ -72,8 +75,103 @@ env:
   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
 
 jobs:
+  # The other recomp engines whose game programs the package brings, built
+  # from their source with no game code by scripts/build-recomp-bsd.sh: their
+  # ids, a job each below.
+  recomp-engines:
+    name: Recomp engines
+    runs-on: ubuntu-24.04
+    outputs:
+      ids: ${{ steps.list.outputs.ids }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The engines
+        id: list
+        run: echo "ids=$(bash scripts/build-recomp-bsd.sh list | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+  # An engine's programs take as long to build as the package's own job
+  # takes for everything else: built in a job of their own, in an OpenBSD
+  # virtual machine of their own, and kept from a run before for the same
+  # version, commit, release, script and patch. They go to the package's job
+  # as the artifact recomp-<id>-openbsd, an archive that keeps the programs'
+  # modes (recomp-<id>.tar.gz).
+  recomp:
+    name: Recomp programs
+    needs: recomp-engines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJSON(needs.recomp-engines.outputs.ids) }}
+    env:
+      ID: ${{ matrix.id }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The engine's version
+        id: pins
+        run: |
+          . scripts/engines.env
+          pins=$(tr '[:lower:]' '[:upper:]' <<< "$ID")
+          version=${pins}_VERSION commit=${pins}_COMMIT
+          echo "key=$ID-openbsd-$OPENBSD_RELEASE-${!version}-${!commit}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the programs
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: recomp/${{ matrix.id }}
+          key: ${{ steps.pins.outputs.key }}-${{ hashFiles('scripts/build-recomp-bsd.sh', format('scripts/{0}-bsd.patch', matrix.id)) }}
+
+      # The tag scripts/engines.env names, checked to be its commit, and the
+      # archives its build compiles in (libarchive's, and FAAC's where it
+      # records video), checked against their SHA-256: downloaded once here,
+      # not once a game in the machine.
+      - name: Download the source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-recomp-bsd.sh "$ID" download
+
+      # CMake, Ninja, SDL 3, Python 3 (SF3comp's build writes each game's
+      # settings with it) and ccache; the compiler, zlib and patch are the
+      # system's.
+      - name: Build in an OpenBSD VM
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        with:
+          release: ${{ env.OPENBSD_RELEASE }}
+          envs: 'ID'
+          mem: 6144
+          sync: rsync
+          copyback: true
+          prepare: pkg_add -I cmake ninja bash sdl3 python%3 ccache
+          run: bash scripts/build-recomp-bsd.sh "$ID" build "recomp/$ID/lib/osdos/$ID" "recomp/$ID/share/osdos/$ID"
+
+      - name: Keep the programs
+        if: steps.cache.outputs.cache-hit != 'true' && hashFiles(format('recomp/{0}/share/osdos/{0}/SOURCE.txt', matrix.id)) != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: recomp/${{ matrix.id }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Pack the programs
+        run: tar -C "recomp/$ID" -czf "recomp-$ID.tar.gz" lib share
+
+      - name: Upload the programs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recomp-${{ matrix.id }}-openbsd
+          path: recomp-${{ matrix.id }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   build-openbsd-amd64:
     name: OpenBSD amd64
+    needs: recomp
     # The virtual machine's host named, as the other workflows' are:
     # ubuntu-latest moves to a newer Ubuntu under the jobs.
     runs-on: ubuntu-24.04
@@ -85,6 +183,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The other recomp engines' programs, from their jobs above:
+      # recomp-<id>.tar.gz each, which scripts/bsd-ci.sh puts in the package.
+      - name: The recomp engines' programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: recomp-*-openbsd
+          merge-multiple: true
 
       - name: The release built for
         id: release

@@ -223,19 +223,32 @@ QList<Project> readProjects(const QString &path, QString *error) {
         const QJsonObject pad = o.value(QLatin1String("pad")).toObject();
         p.padSettings = pad.value(QLatin1String("settings")).toString();
         p.padActions = stringsOf(pad.value(QLatin1String("actions")));
-        // A file in the game's folder, and each action a word of the
-        // programs' own: else no buttons written.
+        p.padPlayers = pad.value(QLatin1String("players")).toInt(p.padPlayers);
+        const QJsonObject tools = pad.value(QLatin1String("tools")).toObject();
+        for (auto t = tools.constBegin(); t != tools.constEnd(); ++t)
+            p.padTools.insert(t.key(), t.value().toString());
+        // A file in the game's folder, each action and each tool's input a
+        // word of the programs' own, and players OSD/OS has: else no
+        // buttons written.
         static const QRegularExpression actionWord(QStringLiteral("^[a-z0-9_]*$"));
+        const auto word = [](const QString &a) { return actionWord.match(a).hasMatch(); };
+        const auto toolWord = [&word](const QString &a) { return !a.isEmpty() && word(a); };
+        const QStringList toolNames = p.padTools.keys();
+        const QStringList toolInputs = p.padTools.values();
         if (!p.padSettings.isEmpty()
             && (!relativeInside(p.padSettings) || p.padActions.size() > kArcadeInputs
-                || !std::all_of(p.padActions.cbegin(), p.padActions.cend(),
-                                [](const QString &a) { return actionWord.match(a).hasMatch(); }))) {
+                || !std::all_of(p.padActions.cbegin(), p.padActions.cend(), word)
+                || !std::all_of(toolNames.cbegin(), toolNames.cend(), toolWord)
+                || !std::all_of(toolInputs.cbegin(), toolInputs.cend(), toolWord)
+                || p.padPlayers < 1 || p.padPlayers > kPadMostPlayers)) {
             qWarning("[Arcade] %s: its row's pad isn't one, so the players' buttons aren't written for it",
                      qPrintable(p.id));
             p.padSettings.clear();
         }
-        if (p.padSettings.isEmpty())
+        if (p.padSettings.isEmpty()) {
             p.padActions.clear();
+            p.padTools.clear();
+        }
         const bool formatsKnown = !p.romFormats.isEmpty()
                                   && std::all_of(p.romFormats.cbegin(), p.romFormats.cend(),
                                                  [](const QString &f) { return kFormats.contains(f); });
@@ -562,7 +575,8 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
     }
     // A section's lines as OSD/OS has them now; those it wrote before and
     // no more taken away where still as written.
-    const auto put = [&lines, &before, &written](const QString &section, const QMap<QString, QString> &now) {
+    QSet<QString> done;
+    const auto put = [&lines, &before, &written, &done](const QString &section, const QMap<QString, QString> &now) {
         for (auto it = now.cbegin(); it != now.cend(); ++it)
             iniSet(lines, section, it.key(), it.value());
         const QMap<QString, QString> was = before.value(section);
@@ -574,8 +588,10 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
         }
         if (!now.isEmpty())
             written.insert(section, now);
+        done.insert(section);
     };
-    for (int p = 0; p < kPadPlayers; ++p) {
+    for (int p = 0; p < project.padPlayers; ++p) {
+        const QString section = QStringLiteral("gamepad%1").arg(p + 1);
         const QStringList inputs = players.value(p);
         QMap<QString, QString> now;
         if (!inputs.isEmpty()) {
@@ -583,15 +599,48 @@ QString withPadButtons(const QString &ini, const Project &project, const QList<Q
                 if (!project.padActions.at(i).isEmpty())
                     now.insert(project.padActions.at(i), padInputName(inputs.value(i)));
             }
+            // A tool on an input the player's Game Buttons take would fire
+            // with the button (Coin on the left shoulder, as the Saturn
+            // layout has it, would also jump back to the practice point), so
+            // it is bound to nothing for this player while they do; OSD/OS's
+            // line for it is taken back, as any other, once the layout no
+            // longer needs it. A line of the player's own that binds the tool
+            // elsewhere than the programs do is the player's choice, made in
+            // the launcher's Controllers page, and is left as it is; one that
+            // binds it where the programs do (that page writes a line for
+            // every action) counts as none.
+            QSet<QString> taken;
+            for (const QString &input : std::as_const(now)) {
+                if (input != QLatin1String("none"))
+                    taken.insert(input);
+            }
+            const QMap<QString, QString> was = before.value(section);
+            for (auto t = project.padTools.cbegin(); t != project.padTools.cend(); ++t) {
+                if (now.contains(t.key()))
+                    continue;
+                QString inFile;
+                const bool playersOwn = iniFind(lines, section, t.key(), &inFile) >= 0
+                                        && !(was.contains(t.key()) && was.value(t.key()) == inFile);
+                if (playersOwn && inFile != t.value())
+                    continue;
+                if (taken.contains(t.value()))
+                    now.insert(t.key(), QStringLiteral("none"));
+            }
         }
-        put(QStringLiteral("gamepad%1").arg(p + 1), now);
+        put(section, now);
+    }
+    // A player past the row's players that OSD/OS wrote for before (a row
+    // that read more): its lines taken back as any others are.
+    for (auto s = before.cbegin(); s != before.cend(); ++s) {
+        if (s.key().startsWith(QLatin1String("gamepad")) && !done.contains(s.key()))
+            put(s.key(), {});
     }
     // Which pad is which player's, by its GUID as SDL names it (a second of
     // the same kind as the programs number it, "-2"); a pad not named goes
     // to the first player without one, as the programs do by themselves.
     QMap<QString, QString> pads;
     QHash<QString, int> kinds;
-    for (int p = 0; p < kPadPlayers && p < guids.size(); ++p) {
+    for (int p = 0; p < project.padPlayers && p < guids.size(); ++p) {
         const QString guid = guids.at(p).trimmed().toLower();
         if (guid.isEmpty())
             continue;
@@ -647,6 +696,20 @@ bool writePadButtons(const Project &project, const QString &folder, const QList<
         }
     }
     return true;
+}
+
+QList<QPair<QString, QString>> menuEnvironment(const Project &project, const QStringList &selectInputs,
+                                               bool jammaStick, const QProcessEnvironment &environment) {
+    QList<QPair<QString, QString>> entries;
+    if (!project.menu)
+        return entries;
+    // (the bottom one beside it confirms already, as the menu has it)
+    const bool east = selectInputs.contains(QLatin1String("b")) && !selectInputs.contains(QLatin1String("a"));
+    if (east && environment.value(QStringLiteral("RECOMP_MENU_CONFIRM")).isEmpty())
+        entries << qMakePair(QStringLiteral("RECOMP_MENU_CONFIRM"), QStringLiteral("east"));
+    if (jammaStick && environment.value(QStringLiteral("RECOMP_MENU_TABS")).isEmpty())
+        entries << qMakePair(QStringLiteral("RECOMP_MENU_TABS"), QStringLiteral("0"));
+    return entries;
 }
 
 QString packagedFolder(const Project &project, const QString &libraryFolder) {

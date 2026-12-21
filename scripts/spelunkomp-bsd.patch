@@ -1,0 +1,116 @@
+# OSD/OS's changes to Spelunkomp 0.10.4-beta.1 (tag v0.10.4-beta.1, commit
+# f4e1965c43eead4797b69058a582282073783758), which scripts/build-recomp-bsd.sh
+# applies before it builds the game programs, with no translated code, for
+# OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
+# (scripts/cps2recomp-bsd.patch), whose kit Spelunkomp shares: the link on
+# FreeBSD, and what its source gets wrong on both systems at run time.
+# Each part, and why:
+#
+# 1. CMakeLists.txt: every game's program links CMake's Threads::Threads.
+#    Its display shader, its log and online play start threads
+#    (std::thread, std::async), and
+#    FreeBSD's compiler links no thread library to a C++ program unless it
+#    is asked to (the link stops at pthread_create), where Linux's C
+#    library has the threads in it and OpenBSD's compiler links them anyway.
+# 2. port/netplay.cpp, UdpSocket::Open(): online play's socket is IPv6 with
+#    IPv4 through it where the system lets an IPv6 socket be both. OpenBSD
+#    has no IPv4-mapped addresses: it refuses IPV6_V6ONLY off (EINVAL,
+#    sys/netinet6/ip6_output.c) and every send to such an address
+#    (EADDRNOTAVAIL, udp6_output.c), so the socket the game kept, IPv6
+#    alone, sent nothing to the relay, the STUN servers or any player with
+#    IPv4. A refusal now takes the IPv4 socket the function already falls
+#    back to. Nothing changes where the system lets the socket be both.
+# 3. port/netplay.cpp, UdpSocket::Resolve(): an IPv4 address, given as IPv6
+#    sees it, carries its length (sin6_len) where the system's addresses
+#    have one, as the BSDs' do. The addresses the socket receives carry it,
+#    and NetAddress compares the bytes, so on FreeBSD, where the socket is
+#    both, a packet from the relay, a STUN server or a player never
+#    compared equal to the address resolved for them, and was dropped.
+#    CPS-2 Recomp's and Neogecomp's Resolve() have this line.
+# 4. port/netplay.cpp, UdpSocket::Receive(): on the IPv4 socket, a
+#    sender's address is given in the form the socket that is both gives
+#    it, IPv4 as IPv6 sees it, the form UdpSocket::Resolve() gives every
+#    address the game looks up. As it was, a packet from the relay, a STUN
+#    server or a player never compared equal to the address resolved for
+#    them, and was dropped.
+#
+# None of it changes the version the programs say, their online protocol
+# or what two programs send each other. Made on 2026-12-21 for
+# 0.10.4-beta.1, with diff -u against the tag; applied with patch -p1
+# --fuzz=0.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -33,6 +33,9 @@
+ endif()
+ 
+ find_package(ZLIB REQUIRED)
++# (the game's threads, std::thread: FreeBSD's compiler links no thread library unless it is asked to, where Linux's C
++# library has the threads in it and OpenBSD's compiler links them to every C++ program)
++find_package(Threads REQUIRED)
+ # (the ROM sets' .zip and .7z: recomp-common/archive.h)
+ include(recomp-common/archive.cmake)
+ 
+@@ -223,7 +226,7 @@
+ endif()
+ set_target_properties(game PROPERTIES OUTPUT_NAME ${GAME})
+ recomp_icon(game)
+-target_link_libraries(game PRIVATE spelunk_game spelunk_machine spelunk_gen spelunk_game_config SDL3::SDL3)
++target_link_libraries(game PRIVATE spelunk_game spelunk_machine spelunk_gen spelunk_game_config SDL3::SDL3 Threads::Threads)
+ # (no translations: the program runs the game on the interpreters, and says so as it starts and to the launcher,
+ # port/build_note.h. CI's builds are these; the app's and the releases' never are, unless asked: tools/check_gen.sh)
+ if(NOT GEN_SOURCES)
+--- a/port/netplay.cpp
++++ b/port/netplay.cpp
+@@ -260,12 +260,14 @@
+     six = true;
+     if (s != static_cast<SocketHandle>(-1)) {
+         int off = 0;
+-        setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&off), sizeof(off));
++        // (a system whose IPv6 sockets reach no IPv4 address refuses this, OpenBSD's: the IPv4 socket below then,
++        // which reaches the relay and the players who have only IPv4, where the IPv6 one would send them nothing)
++        const bool both = setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char *>(&off), sizeof(off)) == 0;
+         sockaddr_in6 any{};
+         any.sin6_family = AF_INET6;
+         any.sin6_port = htons(static_cast<uint16_t>(port));
+         any.sin6_addr = in6addr_any;
+-        if (bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
++        if (!both || bind(s, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
+             closesocket(s);
+             s = static_cast<SocketHandle>(-1);
+         }
+@@ -308,6 +310,9 @@
+     if (use->ai_family == AF_INET) {
+         sockaddr_in6 mapped{};
+         mapped.sin6_family = AF_INET6;
++#ifdef SIN6_LEN
++        mapped.sin6_len = sizeof(mapped); // (as received addresses have it, so the two compare equal)
++#endif
+         mapped.sin6_port = reinterpret_cast<const sockaddr_in *>(use->ai_addr)->sin_port;
+         mapped.sin6_addr.s6_addr[10] = 0xFF;
+         mapped.sin6_addr.s6_addr[11] = 0xFF;
+@@ -365,6 +370,24 @@
+         return -1;
+     }
+     from = NetAddress{};
++    if (!six && address.ss_family == AF_INET) {
++        // (on the IPv4 socket, the sender as the socket that is both has it, an IPv4 address as IPv6 sees it: the
++        // form Resolve gives, so that it compares equal to the addresses resolved, and is answered as IPv4)
++        sockaddr_in6 mapped{};
++        mapped.sin6_family = AF_INET6;
++#ifdef SIN6_LEN
++        mapped.sin6_len = sizeof(mapped);
++#endif
++        mapped.sin6_port = reinterpret_cast<const sockaddr_in *>(&address)->sin_port;
++        mapped.sin6_addr.s6_addr[10] = 0xFF;
++        mapped.sin6_addr.s6_addr[11] = 0xFF;
++        memcpy(&mapped.sin6_addr.s6_addr[12], &reinterpret_cast<const sockaddr_in *>(&address)->sin_addr, 4);
++        memcpy(from.storage.data(), &mapped, sizeof(mapped));
++        from.length = sizeof(mapped);
++        memcpy(from.four.data(), &address, sizeof(sockaddr_in));
++        from.hasFour = true;
++        return got;
++    }
+     memcpy(from.storage.data(), &address, std::min<size_t>(length, sizeof(from.storage)));
+     from.length = static_cast<int>(length);
+     return got;

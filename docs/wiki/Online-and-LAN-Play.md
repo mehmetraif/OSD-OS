@@ -71,7 +71,9 @@ Up to six players play across the machines, in the games that take them, seated 
 - A player who left keeps their place for whoever comes in on the same channel.
 - A machine that leaves gives its channels back to the host. If that message is lost, or the machine crashed or lost its Wi-Fi, the host frees them once RetroArch has no connection from that machine (at the latest 45 seconds after it asked, for one that never connected), so the next machine to join still gets them.
 
-The host's button layout holds for every machine:
+On the local network every machine plays by its own settings. In a game of up to four players the host puts FinalBurn Neo's 6-Button Panel on every port, and each machine's players play as they do alone: a cabinet on its panel, Game Buttons as chosen, a pad on **Auto** with Auto's buttons for the game, and one on **Engine's** with FinalBurn Neo's usual pad layout (a game of five buttons or more on the panel's rows, Y, X and LB above B, A and RB). A game of five or six players plays FinalBurn Neo's usual pad layout on every machine.
+
+Online, through the lobby, the host's button layout holds for every machine:
 
 | The host | Layout |
 |---|---|

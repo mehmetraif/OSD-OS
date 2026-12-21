@@ -70,4 +70,23 @@ QList<QPair<QString, QString>> vulkanDriverEnvironment(const QString &stem, cons
     return entries;
 }
 
+QStringList padDriverHints() {
+    // SDL 3.4's names for them (SDL_hints.h); the Steam Controller's hint
+    // turns its Triton driver off too.
+    return { QStringLiteral("SDL_JOYSTICK_HIDAPI_8BITDO"),     QStringLiteral("SDL_JOYSTICK_HIDAPI_FLYDIGI"),
+             QStringLiteral("SDL_JOYSTICK_HIDAPI_GIP"),        QStringLiteral("SDL_JOYSTICK_HIDAPI_LG4FF"),
+             QStringLiteral("SDL_JOYSTICK_HIDAPI_SINPUT"),     QStringLiteral("SDL_JOYSTICK_HIDAPI_STEAM"),
+             QStringLiteral("SDL_JOYSTICK_HIDAPI_STEAM_HORI"), QStringLiteral("SDL_JOYSTICK_HIDAPI_SWITCH2"),
+             QStringLiteral("SDL_JOYSTICK_HIDAPI_ZUIKI") };
+}
+
+QList<QPair<QString, QString>> padDriverEnvironment(const QProcessEnvironment &environment) {
+    QList<QPair<QString, QString>> entries;
+    for (const QString &hint : padDriverHints()) {
+        if (environment.value(hint).isEmpty())
+            entries << qMakePair(hint, QStringLiteral("0"));
+    }
+    return entries;
+}
+
 } // namespace recompsdl

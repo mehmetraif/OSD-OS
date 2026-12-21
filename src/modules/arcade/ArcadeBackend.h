@@ -337,6 +337,17 @@ public:
     // own, with no menu (a recomp engine's whose row says "menu": false,
     // TAD reComp Programs').
     Q_INVOKABLE QString wayBack(const QString &engine) const;
+    // The game playing ended as its own way back ends it (SIGTERM, which its
+    // SDL turns into a quit, so it saves what it keeps on the way): a
+    // remote's Back held on the Play screen, which no game reads.
+    Q_INVOKABLE void leaveGame();
+    // Player 1's Select / OK as Settings → Controls has it: the inputs of
+    // player 1's pad that do it (InputManager's controllerPage() row,
+    // input.cfg's tokens), told as a game is started (Root.qml's
+    // startGame()), as InputManager alone knows them. A recomp engine's
+    // in-game menu then confirms with the same face button
+    // (recomp::menuEnvironment()).
+    Q_INVOKABLE void setMenuSelect(const QStringList &inputs) { m_menuSelect = inputs; }
     // The hold's watch, for a test's stand-in pad.
     PadHold *padHold() const { return m_padHold; }
     // The engine a game plays in: a recomp project's id ("cps2recomp", CPS-2
@@ -645,8 +656,10 @@ public:
     // players among this machine's, in a game of up to four players) or
     // "classic" (RetroArch's own): libretro::hostLayout(). A game joined is
     // "classic" until its host says, which comes with the ports, after the
-    // Play screen.
-    Q_INVOKABLE QString onlineLayout(const QString &set, bool hosting) const;
+    // Play screen. On the local network (lan), hosted or joined, "panel" for a
+    // game of up to four players, as an OSD/OS host has it whatever its
+    // players.
+    Q_INVOKABLE QString onlineLayout(const QString &set, bool hosting, bool lan = false) const;
     // LanRooms::setDiscovery(), setListenTime() and setClaimPort().
     void setLanDiscovery(const QString &address, quint16 port);
     void setLanListenTime(int ms);
@@ -1505,6 +1518,12 @@ private:
     // roomsChanged(); the process, till then.
     QProcess *askVersion(const QString &program, const QStringList &arguments,
                          const std::function<void(const QByteArray &output, bool timedOut)> &take);
+    // The joypad drivers the RetroArch at program has, for the game's config
+    // (libretro::Launch::joypads), read once for each file (its fileStamp()):
+    // on a Mac from the libraries it loads (libretro::machOLibraries()), on
+    // Windows none read (RetroArch's builds there all have SDL2), elsewhere
+    // asked of it (--features), a few seconds at most.
+    libretro::JoypadDrivers joypadDrivers(const QString &program);
     // RetroArch's folder in <data>/arcade, and its config and log there.
     QString retroarchHome() const { return m_home + QStringLiteral("/retroarch"); }
     // fbneoPlays() but for FinalBurn Neo being ready, asked once for many.
@@ -1753,6 +1772,10 @@ private:
     // asked to end for it: its end is the player's, not a stop.
     PadHold *m_padHold = nullptr;
     bool m_recompLeaving = false;
+    // Ended by leaveGame(): played out, not stopped.
+    bool m_leaving = false;
+    // Player 1's Select / OK, as last told (setMenuSelect()).
+    QStringList m_menuSelect;
     // The folder's sets each engine knows checked, off the app's thread:
     // those whose archives are as they were at the last check keep what it
     // said (the file read once, as the first check starts); every other
@@ -1834,6 +1857,9 @@ private:
     QSet<QString> m_slowVersions;
     QStringList m_coreInfoCommand;
     int m_versionReadMs = 0;
+    // joypadDrivers()' last answer, and the stamp of the file it is of.
+    libretro::JoypadDrivers m_joypadDrivers;
+    QString m_joypadDriversOf;
     // LAN Play's sockets: the rooms on the local network, and the ports a
     // game hosted there gives the machines joining it (LanRooms); the LAN
     // Games folder's entries as the views were last told of them; and the

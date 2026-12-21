@@ -39,11 +39,23 @@
 #    the config it starts it with. Without one in the config the dialog
 #    opens as before. The dialog's callback, handshake_password(), sends
 #    through the same function. OSD/OS's own.
+# 7. input/drivers_joypad/sdl_joypad.c, sdl_pad_connect(), sdl_joypad_poll()
+#    and sdl_joypad_name(): a pad SDL reports plugged in goes into the first
+#    free slot (RetroArch's port for it), and one it reports unplugged leaves
+#    the slot that holds it. 1.20.0 used the event's number as the slot both
+#    ways, but SDL numbers an added pad by its place among the pads plugged
+#    in now and a removed one by an instance ID that grows with every
+#    connection: a pad that dropped out and came back opened over another
+#    player's, and once some 16 connections had been made a removal cleared
+#    memory past the end of the slots. A pad already open, which SDL
+#    announces again as it starts, is left in its slot, and a pad's name is
+#    read from the pad open in the slot rather than by device index. OSD/OS's
+#    own.
 #
 # None of it changes RetroArch's version, its netplay protocol or what two
 # machines send each other: a RetroArch built with it plays with a stock
 # 1.20.0. Made on 2026-11-25 with git diff against the tag (part 6 added on
-# 2026-12-03); applied with patch -p1.
+# 2026-12-03, part 7 on 2026-12-21); applied with patch -p1.
 
 diff --git a/deps/bearssl-0.6/src/ssl/ssl_rec_cbc.c b/deps/bearssl-0.6/src/ssl/ssl_rec_cbc.c
 index c080604..2ae3558 100644
@@ -114,6 +126,120 @@ index 0bf276f..036f501 100644
  	ctx->hbuf = data;
  	ctx->hlen = len;
  	br_x509_decoder_run(&ctx->cpu);
+diff --git a/input/drivers_joypad/sdl_joypad.c b/input/drivers_joypad/sdl_joypad.c
+index 64a96a8..74bb907 100644
+--- a/input/drivers_joypad/sdl_joypad.c
++++ b/input/drivers_joypad/sdl_joypad.c
+@@ -55,9 +55,13 @@ static const char *sdl_joypad_name(unsigned pad)
+       return NULL;
+ 
+ #ifdef HAVE_SDL2
++   /* By the pad open in the slot: a slot is no longer SDL's device index
++    * once a pad has come and gone (sdl_pad_connect()). */
+    if (sdl_pads[pad].controller)
+-      return SDL_GameControllerNameForIndex(pad);
+-   return SDL_JoystickNameForIndex(pad);
++      return SDL_GameControllerName(sdl_pads[pad].controller);
++   if (sdl_pads[pad].joypad)
++      return SDL_JoystickName(sdl_pads[pad].joypad);
++   return NULL;
+ #else
+    return SDL_JoystickName(pad);
+ #endif
+@@ -92,9 +96,16 @@ static int16_t sdl_pad_get_axis(sdl_joypad_t *pad, unsigned axis)
+    return SDL_JoystickGetAxis(pad->joypad, axis);
+ }
+ 
+-static void sdl_pad_connect(unsigned id)
++/* Opens SDL's joystick at device index device into a slot of sdl_pads, the
++ * port RetroArch knows it by. A device index is SDL's place for the pad
++ * among those plugged in now, which moves as pads come and go, and a
++ * removal names the pad by its instance ID instead: so the slot is the
++ * first free one, never the device index, and a pad already open (SDL
++ * announces again the pads it found as it started) is left as it is. */
++static void sdl_pad_connect(unsigned device)
+ {
+-   sdl_joypad_t *pad          = (sdl_joypad_t*)&sdl_pads[id];
++   sdl_joypad_t *pad          = NULL;
++   unsigned id                = 0;
+    bool success               = false;
+    int32_t product            = 0;
+    int32_t vendor             = 0;
+@@ -102,10 +113,28 @@ static void sdl_pad_connect(unsigned id)
+ #ifdef HAVE_SDL2
+    SDL_JoystickGUID guid;
+    uint16_t *guid_ptr         = NULL;
++   SDL_JoystickID instance    = SDL_JoystickGetDeviceInstanceID(device);
++
++   for (id = 0; id < MAX_USERS; id++)
++      if (sdl_pads[id].joypad && SDL_JoystickInstanceID(sdl_pads[id].joypad) == instance)
++         return;
++   for (id = 0; id < MAX_USERS; id++)
++      if (!sdl_pads[id].joypad)
++         break;
++#else
++   id = device;
++#endif
++   if (id >= MAX_USERS)
++   {
++      RARCH_WARN("[SDL]: No port free for joystick #%u.\n", device);
++      return;
++   }
++   pad = &sdl_pads[id];
+ 
+-   if (SDL_IsGameController(id))
++#ifdef HAVE_SDL2
++   if (SDL_IsGameController(device))
+    {
+-      pad->controller = SDL_GameControllerOpen(id);
++      pad->controller = SDL_GameControllerOpen(device);
+       pad->joypad     = SDL_GameControllerGetJoystick(pad->controller);
+ 
+       success = pad->joypad != NULL && pad->controller != NULL;
+@@ -113,13 +142,13 @@ static void sdl_pad_connect(unsigned id)
+    else
+ #endif
+    {
+-      pad->joypad = SDL_JoystickOpen(id);
++      pad->joypad = SDL_JoystickOpen(device);
+       success = pad->joypad != NULL;
+    }
+ 
+    if (!success)
+    {
+-      RARCH_ERR("[SDL]: Couldn't open joystick #%u: %s.\n", id, SDL_GetError());
++      RARCH_ERR("[SDL]: Couldn't open joystick #%u: %s.\n", device, SDL_GetError());
+ 
+       if (pad->joypad)
+          SDL_JoystickClose(pad->joypad);
+@@ -453,6 +482,7 @@ static void sdl_joypad_poll(void)
+ {
+ #ifdef HAVE_SDL2
+    SDL_Event event;
++   unsigned i;
+ 
+    SDL_PumpEvents();
+ 
+@@ -462,10 +492,18 @@ static void sdl_joypad_poll(void)
+       switch (event.type)
+       {
+          case SDL_JOYDEVICEADDED:
++            /* which is a device index here... */
+             sdl_pad_connect(event.jdevice.which);
+             break;
+          case SDL_JOYDEVICEREMOVED:
+-            sdl_pad_disconnect(event.jdevice.which);
++            /* ...and an instance ID here: the slot is the one holding it. */
++            for (i = 0; i < MAX_USERS; i++)
++               if (sdl_pads[i].joypad
++                     && SDL_JoystickInstanceID(sdl_pads[i].joypad) == event.jdevice.which)
++               {
++                  sdl_pad_disconnect(i);
++                  break;
++               }
+             break;
+       }
+    }
 diff --git a/input/input_driver.c b/input/input_driver.c
 index e47a935..ce81332 100644
 --- a/input/input_driver.c

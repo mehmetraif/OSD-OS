@@ -224,6 +224,15 @@ bool PadShape::has(const QString &token) const {
     return inputs.contains(withoutSign(token));
 }
 
+PadShape fullPadShape() {
+    PadShape shape;
+    for (const char *input : { "a", "b", "x", "y", "back", "guide", "start", "leftstick", "rightstick",
+                               "leftshoulder", "rightshoulder", "dpup", "dpdown", "dpleft", "dpright",
+                               "leftx", "lefty", "rightx", "righty", "lefttrigger", "righttrigger" })
+        shape.inputs.insert(QLatin1String(input));
+    return shape;
+}
+
 QStringList arcadeLayouts() {
     QStringList names;
     for (const Layout &l : kLayouts)
@@ -465,6 +474,32 @@ QString sharedPadKey(const QString &key, const QString &name, const QHash<QStrin
             return other;
     }
     return key;
+}
+
+QString guidDevicePart(const QString &sdlGuid) {
+    const QString guid = sdlGuid.trimmed().toLower();
+    return isHexGuid(guid) && hasVendorAndProduct(guid) ? guid.mid(8, 20) : QString();
+}
+
+bool guidVendorProduct(const QString &sdlGuid, quint16 *vendor, quint16 *product) {
+    const QString guid = sdlGuid.trimmed().toLower();
+    if (!isHexGuid(guid) || !hasVendorAndProduct(guid))
+        return false;
+    // Two bytes each, little-endian.
+    const auto number = [&guid](int at) { return quint16(guid.mid(at + 2, 2).toUInt(nullptr, 16) << 8 | guid.mid(at, 2).toUInt(nullptr, 16)); };
+    *vendor = number(8);
+    *product = number(16);
+    return true;
+}
+
+bool sameModel(const QString &keyA, const QString &nameA, const QString &keyB, const QString &nameB) {
+    const QString a = keyA.mid(kPadKeyPrefix.size());
+    const QString b = keyB.mid(kPadKeyPrefix.size());
+    if (!isPadKey(keyA) || !isPadKey(keyB) || !isHexGuid(a) || !isHexGuid(b) || !hasVendorAndProduct(a)
+        || !hasVendorAndProduct(b) || guidVendor(a) == QLatin1String("0000") || guidVendor(a) != guidVendor(b))
+        return false;
+    const QString model = padModelName(nameA);
+    return !model.isEmpty() && model == padModelName(nameB);
 }
 
 bool isPadKey(const QString &key) {
@@ -766,6 +801,40 @@ QStringList playerNames() {
     return playerValues("_NAME");
 }
 
+QString joystickDeviceOrder(const QStringList &devices) {
+    QStringList nodes;
+    for (const QString &device : devices) {
+        // Not one with ':' in it, which SDL would read as two.
+        if (device.startsWith(QLatin1String("/dev/input/event")) && !device.contains(QLatin1Char(':'))
+            && !nodes.contains(device))
+            nodes << device;
+    }
+    return nodes.join(QLatin1Char(':'));
+}
+
+QString playerJoystickDevices() {
+    return joystickDeviceOrder(playerValues("_DEVICE"));
+}
+
+bool nodeBefore(const QString &a, const QString &b) {
+    // The path without the number at its end, and that number (-1 for none).
+    const auto split = [](const QString &path) {
+        int digits = int(path.size());
+        while (digits > 0 && path.at(digits - 1).isDigit())
+            --digits;
+        bool ok = false;
+        const qlonglong number = path.mid(digits).toLongLong(&ok);
+        return std::make_pair(path.left(digits), ok ? number : -1);
+    };
+    const auto [stemA, numberA] = split(a);
+    const auto [stemB, numberB] = split(b);
+    if (stemA != stemB)
+        return a < b;
+    if (numberA != numberB)
+        return numberA < numberB;
+    return a < b;
+}
+
 void setPlayerArcade(const QList<ArcadeBinds> &players) {
     playerArcadeBinds() = players;
 }
@@ -774,6 +843,19 @@ QList<ArcadeBinds> playerArcade() {
     QList<ArcadeBinds> binds = playerArcadeBinds();
     binds.resize(kPlayers);
     return binds;
+}
+
+static bool &sdlOnSdl3() {
+    static bool onSdl3 = false;
+    return onSdl3;
+}
+
+void setSdl2OnSdl3(bool onSdl3) {
+    sdlOnSdl3() = onSdl3;
+}
+
+bool sdl2OnSdl3() {
+    return sdlOnSdl3();
 }
 
 QString playersLogLine(const QString &engine, const QString &driver, bool manyButtons,
@@ -795,9 +877,15 @@ QString playersLogLine(const QString &engine, const QString &driver, bool manyBu
         QStringList shown;
         for (const QString &bind : written)
             shown << (bind.isEmpty() ? QStringLiteral("-") : bind);
-        QString line = QStringLiteral("P%1 \"%2\" %3, layout %4, ")
+        // The whole GUID beside the key, which leaves out what changes from
+        // one connection to the next: it is what an engine is told the
+        // player's pad is by (MAME's mapdevice lines, a recomp engine's
+        // [controllers]), and what its SDL must find the pad as for the
+        // player to get it.
+        QString line = QStringLiteral("P%1 \"%2\" %3, SDL GUID %4, layout %5, ")
                            .arg(p + 1)
-                           .arg(names.value(p), binds.key.isEmpty() ? padKey(guids.value(p)) : binds.key, title);
+                           .arg(names.value(p), binds.key.isEmpty() ? padKey(guids.value(p)) : binds.key,
+                                guids.value(p), title);
         line += written.isEmpty() ? (layout == QLatin1String("default") ? QStringLiteral("the engine's own buttons")
                                                                         : QStringLiteral("not applied (online)"))
                                   : QStringLiteral("buttons 1-8, coin, start: ") + shown.join(QLatin1Char(' '));

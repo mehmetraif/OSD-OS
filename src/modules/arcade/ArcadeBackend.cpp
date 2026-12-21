@@ -346,6 +346,13 @@ QList<QPair<QString, QString>> padEnvironment(const QString &dataRoot) {
         lines.prepend(own);
     if (!lines.isEmpty())
         environment << qMakePair(QStringLiteral("SDL_GAMECONTROLLERCONFIG"), lines.join(QLatin1Char('\n')));
+    // The players' pads first, in the players' order, so that the game
+    // numbers them as the players are numbered, two pads of one model
+    // included (controllers::playerJoystickDevices()); not over one the
+    // system's environment names already.
+    const QString devices = controllers::playerJoystickDevices();
+    if (!devices.isEmpty() && qEnvironmentVariableIsEmpty("SDL_JOYSTICK_DEVICE"))
+        environment << qMakePair(QStringLiteral("SDL_JOYSTICK_DEVICE"), devices);
     return environment;
 }
 
@@ -373,6 +380,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         // at the next opening.
         markChanged();
         QString reason = launcherReason;
+        // Ended by leaveGame(): as by the game's own way back.
+        if (std::exchange(m_leaving, false) && reason == QLatin1String("stopped"))
+            reason = QStringLiteral("ok");
         QString notice;
         bool refused = false;
         m_netplayWatch->stop();
@@ -2951,19 +2961,62 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     }
     QList<QStringList> arcade;
     const bool many = manyButtons(name);
-    for (const controllers::ArcadeBinds &binds : controllers::playerArcade())
+    const QList<controllers::ArcadeBinds> players = controllers::playerArcade();
+    for (const controllers::ArcadeBinds &binds : players)
         arcade << binds.mameFor(many);
+    // Each player's pad as MAME names it: by SDL's GUID through its sdlgame
+    // provider, on Windows by XInput's slot or DirectInput's product
+    // (winhybrid), each provider asked for by name below.
+#ifdef Q_OS_WIN
+    const bool windows = true;
+    const QString provider = QStringLiteral("winhybrid");
+#else
+    const bool windows = false;
+    const QString provider = QStringLiteral("sdlgame");
+#endif
+    const QStringList guids = controllers::playerGuids();
+    const QList<mame::PadDevice> devices = mame::padDevices(guids, windows, windows ? mame::xinputSlots() : QList<mame::XInputSlot>());
+    QStringList deviceIds;
+    for (int p = 0; p < devices.size(); ++p) {
+        const mame::PadDevice &device = devices.at(p);
+        deviceIds << device.id;
+        if (device.ownButtons && !arcade.value(p).isEmpty()) {
+            arcade[p].clear();
+            qInfo("[Arcade] MAME: player %d's pad is a DirectInput one, whose buttons MAME numbers as the pad does: "
+                  "its Game Buttons are MAME's own", p + 1);
+        } else if (device.xinputArcade && p < arcade.size()) {
+            arcade[p] = mame::xinputArcadeInputs(arcade.at(p));
+        }
+        if (device.byOrder)
+            qInfo("[Arcade] MAME: player %d's pad goes where MAME's order puts it: MAME names it in a way OSD/OS "
+                  "can't tell", p + 1);
+    }
+    // What was bound in MAME's own menu (its cfg files) comes before the
+    // controller file, so before the players' Game Buttons.
+    for (const QString &cfgName : { QStringLiteral("default"), name }) {
+        QFile cfg(m_home + QStringLiteral("/cfg/") + cfgName + QStringLiteral(".cfg"));
+        const QStringList bound = cfg.open(QIODevice::ReadOnly) ? mame::boundPorts(cfg.read(4 * 1024 * 1024)) : QStringList();
+        if (!bound.isEmpty())
+            qInfo("[Arcade] MAME: %s binds %s in MAME's own Input settings, which come before the players' Game "
+                  "Buttons", qPrintable(cfg.fileName()), qPrintable(bound.join(QStringLiteral(", "))));
+    }
+    // MAME takes the pads that are there as it starts, not one that comes
+    // later.
+    for (int p = 0; p < players.size(); ++p) {
+        if (players.at(p).away)
+            qInfo("[Arcade] MAME: player %d's pad (%s) isn't connected: MAME takes only the pads there as a game "
+                  "starts", p + 1, qPrintable(players.at(p).name));
+    }
     // The files made for each game (this one, the credits' script, FinalBurn
     // Neo's info and config below) are written in place, without a wait for
     // the card each.
     if (!writeFileAnew(m_home + QStringLiteral("/ctrlr/osdos.cfg"),
-                       mame::controllerConfig(controllers::playerGuids(), arcade).toUtf8())) {
+                       mame::controllerConfig(deviceIds, arcade).toUtf8())) {
         m_lastError = QStringLiteral("MAME's controller file could not be written");
         return false;
     }
-    // What each player plays with: MAME picks its own joystick provider.
-    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(QStringLiteral("MAME"), QStringLiteral("MAME's default"),
-                                                                many, arcade, controllers::playerGuids())));
+    // What each player plays with.
+    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(QStringLiteral("MAME"), provider, many, arcade, deviceIds)));
 
     QStringList args{ name,
                       QStringLiteral("-rompath"), rompath(),
@@ -2972,6 +3025,7 @@ bool ArcadeBackend::play(const QString &name, int credits) {
         args << QLatin1String(option) << m_home + QLatin1Char('/') + QLatin1String(dir);
     args << QStringLiteral("-ctrlrpath") << m_home + QStringLiteral("/ctrlr")
          << QStringLiteral("-ctrlr") << QStringLiteral("osdos")
+         << QStringLiteral("-joystickprovider") << provider
          << QStringLiteral("-skip_gameinfo");
     // The link boards of the games that have one (CPS-2's Communication
     // setting, Model 1/2/3, System 32 and others) listen on this machine
@@ -3792,9 +3846,14 @@ int ArcadeBackend::hostPorts(const QString &set, int *most) const {
     return std::clamp(libretro::localPorts(controllers::playerGuids()), 1, players - 1);
 }
 
-QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
+QString ArcadeBackend::onlineLayout(const QString &set, bool hosting, bool lan) const {
+    const QString panel = QStringLiteral("panel"), classic = QStringLiteral("classic");
+    // On the local network, the panel's for a game of up to four players,
+    // hosted or joined (an OSD/OS host gives it, whatever its players have).
+    if (lan)
+        return libretro::hostLayout({}, {}, gamePlayers(set), true) == libretro::Launch::Layout::Panel ? panel : classic;
     if (!hosting)
-        return QStringLiteral("classic");
+        return classic;
     QList<bool> panels;
     const QStringList guids = controllers::playerGuids();
     const QStringList names = controllers::playerNames();
@@ -3805,9 +3864,16 @@ QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
         // A player on Auto counts as having none (it plays as Engine's online).
         binds << (guids.at(p).isEmpty() ? QStringList() : arcade.value(p).retroarchOnline());
     }
-    return libretro::hostLayout(panels, binds, gamePlayers(set)) == libretro::Launch::Layout::Panel
-               ? QStringLiteral("panel")
-               : QStringLiteral("classic");
+    return libretro::hostLayout(panels, binds, gamePlayers(set), false) == libretro::Launch::Layout::Panel ? panel
+                                                                                                          : classic;
+}
+
+void ArcadeBackend::leaveGame() {
+    if (m_playing.isEmpty() || !m_launcher->isRunning())
+        return;
+    qInfo("[Arcade] A remote's Back held: ending %s", qPrintable(m_playing));
+    m_leaving = true;
+    m_launcher->requestStop();
 }
 
 QString ArcadeBackend::wayBack(const QString &engine) const {
@@ -4029,6 +4095,20 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // its own SDL draws (recompsdl::consoleEnvironment()).
     entry.environment = padEnvironment(m_dataRoot);
     entry.environment << console;
+    // Its SDL 3 finding each pad by the GUID its player's is written under
+    // in [controllers], as OSD/OS's SDL 2 does: the HIDAPI drivers SDL 2
+    // hasn't got turned off (recompsdl::padDriverEnvironment()), unless
+    // OSD/OS's SDL 2 is sdl2-compat and sees the pads through them itself.
+    if (!controllers::sdl2OnSdl3())
+        entry.environment << recompsdl::padDriverEnvironment();
+    // Its in-game menu confirming with player 1's Select / OK, and its tabs
+    // not on a JAMMA stick's Buttons 5 and 6 (recomp::menuEnvironment()).
+    bool jamma = false;
+    const QStringList guids = controllers::playerGuids();
+    const QStringList names = controllers::playerNames();
+    for (int p = 0; p < guids.size(); ++p)
+        jamma = jamma || (!guids.at(p).isEmpty() && controllers::isJammaStick(names.value(p)));
+    entry.environment << recomp::menuEnvironment(project, m_menuSelect, jamma);
     if (!console.isEmpty()) {
         // There, the mode the screen is on kept, whatever the game's SDL
         // would choose (osdos_keepmode.so, as for Game's Own Mode): its
@@ -4087,6 +4167,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     m_romCheck->pause();
     QString error;
     m_recompLeaving = false;
+    m_leaving = false;
     if (!m_launcher->start(entry, &error)) {
         m_lastError = error;
         resumeMame();
@@ -4304,13 +4385,16 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     const QList<controllers::ArcadeBinds> arcade = controllers::playerArcade();
     const bool many = manyButtons(name);
     launch.padsByVendor = libretro::kPadsByVendor;
+    // The joypad driver the binds are written for: SDL2's, or on the Mac's
+    // official RetroArch, made without SDL2, mfi's.
+    launch.joypads = joypadDrivers(program);
     for (int p = 0; p < guids.size(); ++p) {
         launch.pads << (guids.at(p).isEmpty() ? QString()
                                               : libretro::reservedDevice(guids.at(p), names.value(p), launch.padsByVendor));
         launch.panels << (!guids.at(p).isEmpty() && controllers::isJammaStick(names.value(p)));
         // Off line, Auto's row for the game; online, a player on Auto counts
-        // as having none, as on Engine's, so that the host's layout
-        // (hostLayout()) and what every machine plays with are as they were.
+        // as having none, as on Engine's, as a host chooses its layout
+        // (hostLayout()), and plays Auto's row on the panel's (below).
         const controllers::ArcadeBinds binds = arcade.value(p);
         launch.arcade << (guids.at(p).isEmpty() ? QStringList()
                           : netplay == Netplay::None ? binds.retroarchFor(many)
@@ -4330,6 +4414,33 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     launch.relay = relay();
     launch.lanSync = m_lanFollow ? libretro::Launch::LanSync::Follow : libretro::Launch::LanSync::Predict;
     const bool hosting = libretro::hosts(netplay);
+    // A file of the user's own that sets the controllers over OSD/OS's, saved
+    // from RetroArch's menu: the remap file RetroArch loads for the game (its
+    // own, its folder's or the core's) where it isn't OSD/OS's, and any
+    // config override (the core's, the folder's, the game's) with an input
+    // setting in it. It stays as it is and is loaded, and the players' binds
+    // are ones that don't need FinalBurn Neo's 6-Button Panel, which OSD/OS's
+    // remap file would give them (libretro::Launch::userInput).
+    const QString userRemap = libretro::userRemap(launch.remapDir, kind, launch.content);
+    QStringList userOverrides;
+    for (const QString &path : libretro::overridePaths(launch.configDir, kind, launch.content)) {
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly) && libretro::overridesInput(QString::fromUtf8(file.readAll())))
+            userOverrides << path;
+    }
+    launch.userInput = !userRemap.isEmpty() || !userOverrides.isEmpty();
+    // Which file wins, in the log: joining, the host's types are the game's
+    // all the same, and TAD reComp's core has no panel to leave.
+    const QLatin1String withoutPanel(tad || (netplay != Netplay::None && !hosting)
+                                         ? ""
+                                         : ": the players play on binds without FinalBurn Neo's 6-Button Panel");
+    if (!userRemap.isEmpty())
+        qInfo("[Arcade] %s is the user's own remap file, which RetroArch loads for the game%s",
+              qPrintable(userRemap), withoutPanel.data());
+    if (!userOverrides.isEmpty())
+        qInfo("[Arcade] the user's own config overrides set the controllers over OSD/OS's settings, the last "
+              "over the others (%s)%s",
+              qPrintable(userOverrides.join(QStringLiteral(", "))), withoutPanel.data());
     // The controller types every port plays with online: a host's own
     // choice, by its players (the panel's, with a stick or Arcade Buttons
     // among them) and the game's (Classic for five or six players, where one
@@ -4337,10 +4448,23 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // machines joining on the local network with their ports; a machine
     // joining takes what it was told, Classic from a host that said nothing
     // (RetroArch alone, an older OSD/OS, or a room of the lobby).
-    // TAD reComp's core has the RetroPad alone: Classic.
-    launch.layout = !hosting ? layout
-                    : tad    ? libretro::Launch::Layout::Classic
-                             : libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name));
+    // TAD reComp's core has the RetroPad alone: Classic. So it is under a
+    // file of the user's own, which leaves no port on the panel.
+    launch.layout = !hosting                     ? layout
+                    : tad || launch.userInput    ? libretro::Launch::Layout::Classic
+                                                 : libretro::hostLayout(launch.panels, launch.arcade, gamePlayers(name),
+                                                                        netplay == Netplay::LanHost);
+    // On the panel's layout every port is FinalBurn Neo's 6-Button Panel, as
+    // a port with Arcade Buttons is off line: a player on Auto plays Auto's
+    // row for the game there, as off line, on every machine (a host's own
+    // choice of layout counted them as having none).
+    launch.manyButtons = many;
+    if (netplay != Netplay::None && launch.layout == libretro::Launch::Layout::Panel && !tad) {
+        for (int p = 0; p < guids.size(); ++p) {
+            if (!guids.at(p).isEmpty())
+                launch.arcade[p] = arcade.value(p).retroarchFor(many);
+        }
+    }
     // The game's ports this machine's players take, as playRetroArch() is
     // declared to give them. On OSD/OS's LAN core the host's player 1 is
     // player 1 and the others take their places in the order they come in, a
@@ -4372,15 +4496,18 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
         m_lan->startClaims(launch.ports, most, kind != Core::FbNeo ? libretro::mostPortsOn(launch.layout) : 1,
                            launch.layout);
     // FinalBurn Neo's remap file: the arcade panels' players, and those with
-    // Arcade Buttons, on its 6-Button Panel; none without one, nor online.
-    // One of the user's own stays as it is, loaded in its place.
+    // Arcade Buttons, on its 6-Button Panel; none without one, nor online,
+    // nor under a file of the user's own (above). One of the user's own
+    // stays as it is, loaded in its place unless a game's or a folder's is
+    // there (which the log says above).
     const QString remap = libretro::coreRemapPath(launch.remapDir, kind);
     const QString remapText = libretro::remapText(launch);
     QString remapBefore;
     bool written = true;
-    if (!libretro::ownsRemap(remap, &remapBefore))
-        qInfo("[Arcade] %s is the user's own: left as it is", qPrintable(remap));
-    else if (remapText.isEmpty())
+    if (!libretro::ownsRemap(remap, &remapBefore)) {
+        if (remap != userRemap)
+            qInfo("[Arcade] %s is the user's own: left as it is", qPrintable(remap));
+    } else if (remapText.isEmpty())
         QFile::remove(remap);
     else if (remapText != remapBefore)
         // Whole, not in place as the other files: one cut short (the power
@@ -4438,9 +4565,32 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
         m_lan->stopClaims();
         return false;
     }
-    // What each player plays with, the joypad driver as configText() writes it.
-    qInfo("[Arcade] %s", qPrintable(controllers::playersLogLine(engineName, QStringLiteral("sdl2"), many, launch.arcade,
-                                                                launch.pads)));
+    // What each player plays with, the joypad driver as configText() writes
+    // it (with the binds in its numbers, and no pad kept for a player on
+    // mfi), and a word where it isn't SDL2's.
+    const libretro::Joypad joypad = libretro::joypadFor(launch.joypads);
+    const QString joypadName = libretro::joypadName(joypad, launch.joypads);
+    QList<QStringList> applied = launch.arcade;
+    if (joypad == libretro::Joypad::Mfi) {
+        for (QStringList &binds : applied) {
+            for (QString &bind : binds)
+                bind = libretro::mfiBind(bind);
+        }
+    }
+    qInfo("[Arcade] %s",
+          qPrintable(controllers::playersLogLine(engineName,
+                                                 joypadName.isEmpty() ? QStringLiteral("RetroArch's own") : joypadName,
+                                                 many, applied,
+                                                 joypad == libretro::Joypad::Mfi ? QStringList() : launch.pads)));
+    if (joypad == libretro::Joypad::Mfi)
+        qInfo("[Arcade] %s has no SDL2: it reads the pads through Apple's Game Controller framework (mfi), the "
+              "binds are written in its numbers, and the players have the pads in the order macOS gives them, "
+              "four at most",
+              qPrintable(program));
+    else if (joypad == libretro::Joypad::Other)
+        qWarning("[Arcade] %s has no SDL2 joypad driver: it reads the pads with %s, by numbers of its own, and "
+                 "the binds OSD/OS writes, which are SDL's, may not be where the menus have them",
+                 qPrintable(program), joypadName.isEmpty() ? "a joypad driver of its own" : "udev's joypad driver");
     // This run's log: the last one's mustn't speak for it.
     QFile::remove(launch.log);
 
@@ -5873,6 +6023,40 @@ QProcess *ArcadeBackend::askVersion(const QString &program, const QStringList &a
     });
     process->start(program, arguments);
     return process;
+}
+
+libretro::JoypadDrivers ArcadeBackend::joypadDrivers(const QString &program) {
+    const QString stamp = fileStamp(QFileInfo(program));
+    if (stamp == m_joypadDriversOf)
+        return m_joypadDrivers;
+    libretro::JoypadDrivers drivers;
+#if defined(Q_OS_WIN)
+    // Every RetroArch for Windows libretro builds has SDL2 (its SDL2.dll),
+    // and asking one would start it: as before, SDL2's.
+    drivers.known = drivers.sdl2 = true;
+#elif defined(Q_OS_MACOS)
+    QFile file(program);
+    if (file.open(QIODevice::ReadOnly))
+        drivers = libretro::readMachOLibraries(libretro::machOLibraries(file));
+#else
+    // Asked as the game starts, once for each file: RetroArch prints them and
+    // ends at once. One that says nothing in time plays on SDL2's, as before,
+    // and isn't asked again for this file.
+    constexpr int kFeaturesReadMs = 3000;
+    QProcess features;
+    features.setProcessChannelMode(QProcess::MergedChannels);
+    features.start(program, { QStringLiteral("--features") });
+    features.closeWriteChannel();
+    if (features.waitForFinished(kFeaturesReadMs)) {
+        drivers = libretro::readFeatures(features.readAll());
+    } else {
+        features.kill();
+        features.waitForFinished(1000);
+    }
+#endif
+    m_joypadDrivers = drivers;
+    m_joypadDriversOf = stamp;
+    return drivers;
 }
 
 // A room's name in a list of Online Games' or LAN Games': its engine's mark

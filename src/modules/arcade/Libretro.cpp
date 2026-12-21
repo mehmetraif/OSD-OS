@@ -73,7 +73,11 @@ QString packagePrefix() {
 
 // RetroArch's built-in Standard Gamepad (SDL2_DEFAULT_BINDS in its
 // input_autodetect_builtin.c): each RetroPad input on SDL's game controller
-// buttons and axes, a player's binds without "input_playerN_".
+// buttons and axes, a player's binds without "input_playerN_". The right
+// stick's Y is the left's way round, down on +3: 1.20.0's table has it
+// upside down (r_y_plus on -3), which RetroArch's later sources put right,
+// and FinalBurn Neo's games that aim with the right stick and TAD reComp's
+// trackball sets read it.
 constexpr std::pair<const char *, const char *> kStandardGamepad[] = {
     { "a_btn", "1" }, { "b_btn", "0" }, { "x_btn", "3" }, { "y_btn", "2" },
     { "start_btn", "6" }, { "select_btn", "4" },
@@ -81,7 +85,7 @@ constexpr std::pair<const char *, const char *> kStandardGamepad[] = {
     { "l_btn", "9" }, { "r_btn", "10" }, { "l2_axis", "+4" }, { "r2_axis", "+5" },
     { "l3_btn", "7" }, { "r3_btn", "8" },
     { "l_x_plus_axis", "+0" }, { "l_x_minus_axis", "-0" }, { "l_y_plus_axis", "+1" }, { "l_y_minus_axis", "-1" },
-    { "r_x_plus_axis", "+2" }, { "r_x_minus_axis", "-2" }, { "r_y_plus_axis", "-3" }, { "r_y_minus_axis", "+3" },
+    { "r_x_plus_axis", "+2" }, { "r_x_minus_axis", "-2" }, { "r_y_plus_axis", "+3" }, { "r_y_minus_axis", "-3" },
 };
 
 // An arcade panel's, a JAMMA board's stick as SDL maps osdos-jamma's pad
@@ -126,6 +130,27 @@ constexpr std::pair<const char *, const char *> kStickAsJoystick[] = {
     { "up_axis", "-1" }, { "down_axis", "+1" }, { "left_axis", "-0" }, { "right_axis", "+0" },
 };
 
+// RetroArch's hotkeys that configText() takes off the keyboard ("nul"), each
+// a key of its config as input_<name>: every one of 1.20.0's (its
+// configuration.c's meta binds, whose defaults config.def.keybinds.h gives)
+// and of the versions after it a Mac or Windows may have, which an older
+// RetroArch doesn't read; all but exit_emulator (Esc) and menu_toggle (F1).
+constexpr const char *kHotkeysOff[] = {
+    "enable_hotkey", "close_content", "reset", "toggle_fast_forward", "hold_fast_forward", "toggle_slowmotion",
+    "hold_slowmotion", "rewind", "pause_toggle", "frame_advance", "audio_mute", "volume_up", "volume_down",
+    "load_state", "save_state", "state_slot_increase", "state_slot_decrease", "play_replay", "record_replay",
+    "halt_replay", "replay_slot_increase", "replay_slot_decrease", "disk_eject_toggle", "disk_next", "disk_prev",
+    "shader_toggle", "shader_next", "shader_prev", "cheat_toggle", "cheat_index_plus", "cheat_index_minus",
+    "screenshot", "recording_toggle", "streaming_toggle", "grab_mouse_toggle", "game_focus_toggle",
+    "toggle_fullscreen", "desktop_menu_toggle", "toggle_vrr_runloop", "runahead_toggle", "preempt_toggle",
+    "fps_toggle", "toggle_statistics", "ai_service", "netplay_ping_toggle", "netplay_host_toggle",
+    "netplay_game_watch", "netplay_player_chat", "netplay_fade_chat_toggle", "overlay_next", "osk_toggle",
+    // Later versions'.
+    "blank_unused_toggle", "headset_edit_screens", "headset_recenter", "headset_view_toggle",
+    "laser_pointer_toggle", "next_replay_checkpoint", "prev_replay_checkpoint", "save_replay_checkpoint",
+    "shader_hold", "turbo_fire_toggle", "video_filter_toggle",
+};
+
 // FinalBurn Neo's name for RetroArch, which names its remap folder and file.
 const QLatin1String kCoreName("FinalBurn Neo");
 // How the remap file OSD/OS writes begins (remapText()), by which it knows
@@ -144,14 +169,34 @@ const char *const kArcadeSlots[controllers::kArcadeInputs] = { "y", "x", "l", "b
 // as kArcadePanelClassic has a panel's: TAD reComp's Button 1 to 3 on B, A
 // and Y, the rest where FinalBurn Neo's Classic types read them.
 const char *const kNumberedSlots[controllers::kArcadeInputs] = { "b", "a", "y", "x", "r", "l", "r2", "l2", "select", "start" };
+// A pad's buttons as FinalBurn Neo's Classic types play a game of up to four
+// buttons by number, as Arcade Buttons for the 6-Button Panel's slots: Button 1
+// on the bottom face button (SDL's 0, the RetroPad's B), 2 on the right (A),
+// 3 on the left (Y), 4 on the top (X), 5 on R, 6 on L, 7 on R2, 8 on L2. A
+// player on Engine's plays so off line, on Classic; online on the Panel
+// layout, where every port is the panel, this keeps it so (configText()). A
+// game of five buttons or more stays on the panel's own rows, Y X L above and
+// B A R below, which are where Classic puts a fighter's punches and kicks.
+const char *const kClassicOnPanel[controllers::kArcadeInputs] = { "0", "1", "2", "3", "10", "9", "+5", "+4", "4", "6" };
+
+// Whether the controller types are OSD/OS's to give: not where a file of the
+// user's own sets the controllers (Launch::userInput), played alone or
+// hosted. Joining, they are the host's either way.
+bool ownTypes(const Launch &launch) {
+    return !launch.userInput || launch.netplay == Launch::Netplay::Join
+           || launch.netplay == Launch::Netplay::LanJoin;
+}
 
 // Whether the players' own layouts play, the 6-Button Panel's rows: off line,
 // and online on the Panel layout, where every port has that type. Online on
 // Classic, RetroArch gives every player the host's Classic types, on which a
 // panel's binds would scatter its buttons. Never on TAD reComp's core, which
-// has the RetroPad alone.
+// has the RetroPad alone, nor where the types aren't OSD/OS's to give
+// (ownTypes()): a remap file of the user's own sets the ports' types itself,
+// or none, and a player OSD/OS's file would have put on the panel stays on
+// RetroArch's Classic.
 bool panelsPlay(const Launch &launch) {
-    return launch.coreKind != Core::Tad
+    return launch.coreKind != Core::Tad && ownTypes(launch)
            && (launch.netplay == Launch::Netplay::None || launch.layout == Launch::Layout::Panel);
 }
 
@@ -662,6 +707,146 @@ QString reservedDevice(const QString &guid, const QString &name, bool byVendor) 
     return name;
 }
 
+JoypadDrivers readFeatures(const QByteArray &output) {
+    JoypadDrivers drivers;
+    drivers.known = output.contains("Features:");
+    // RetroArch 1.20 prints "  SDL2            - SDL2 input/audio/video
+    // drivers: yes", older ones the name on a line of its own and the rest
+    // on the next: what follows the description is the same in both.
+    drivers.sdl2 = output.contains("SDL2 input/audio/video drivers: yes");
+    drivers.udev = output.contains("UDEV/EVDEV input driver: yes");
+    return drivers;
+}
+
+QStringList machOLibraries(QIODevice &file) {
+    const auto big32 = [](const QByteArray &bytes, qsizetype at) {
+        return qFromBigEndian<quint32>(bytes.constData() + at);
+    };
+    const auto little32 = [](const QByteArray &bytes, qsizetype at) {
+        return qFromLittleEndian<quint32>(bytes.constData() + at);
+    };
+    if (!file.seek(0))
+        return {};
+    const QByteArray head = file.read(8);
+    if (head.size() < 8)
+        return {};
+    // A universal file: its architectures' files, where its table says, the
+    // table's numbers big-endian (fat_arch, or fat_arch_64 with 64-bit
+    // offsets). Java's class files begin with the same 0xcafebabe, followed
+    // by their version, which no table of a few architectures is.
+    QList<qint64> offsets;
+    const quint32 magic = big32(head, 0);
+    if (magic == 0xcafebabe || magic == 0xcafebabf) {
+        const quint32 count = big32(head, 4);
+        const int entry = magic == 0xcafebabf ? 32 : 20;
+        if (count == 0 || count > 16)
+            return {};
+        const QByteArray table = file.read(qint64(count) * entry);
+        if (table.size() < qsizetype(count) * entry)
+            return {};
+        for (quint32 i = 0; i < count; ++i) {
+            const char *at = table.constData() + qsizetype(i) * entry + 8;
+            offsets << (magic == 0xcafebabf ? qint64(qFromBigEndian<quint64>(at)) : qint64(qFromBigEndian<quint32>(at)));
+        }
+    } else {
+        offsets << 0;
+    }
+    QStringList libraries;
+    for (const qint64 offset : std::as_const(offsets)) {
+        // A Mach-O header, little-endian (every Mac's since the PowerPC):
+        // its magic, then how many load commands follow it and their size.
+        if (!file.seek(offset))
+            continue;
+        const QByteArray header = file.read(32);
+        if (header.size() < 28)
+            continue;
+        const quint32 own = little32(header, 0);
+        if (own != 0xfeedface && own != 0xfeedfacf)
+            continue;
+        const quint32 commands = little32(header, 16);
+        const quint32 size = little32(header, 20);
+        if (size > 16 * 1024 * 1024 || !file.seek(offset + (own == 0xfeedfacf ? 32 : 28)))
+            continue;
+        const QByteArray loads = file.read(size);
+        qsizetype at = 0;
+        for (quint32 i = 0; i < commands && at + 12 <= loads.size(); ++i) {
+            const quint32 command = little32(loads, at);
+            const quint32 length = little32(loads, at + 4);
+            if (length < 8 || at + length > loads.size())
+                break;
+            // LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB,
+            // LC_LAZY_LOAD_DYLIB and LC_LOAD_UPWARD_DYLIB: a dylib_command,
+            // the library's path at the offset its third field gives.
+            const bool library = command == 0xc || command == 0x80000018 || command == 0x8000001f
+                                 || command == 0x20 || command == 0x80000023;
+            const quint32 name = library ? little32(loads, at + 8) : 0;
+            if (library && name >= 12 && name < length) {
+                const QByteArray path = loads.mid(at + name, length - name);
+                libraries << QString::fromUtf8(path.left(path.indexOf('\0') < 0 ? path.size() : path.indexOf('\0')));
+            }
+            at += length;
+        }
+    }
+    libraries.removeDuplicates();
+    return libraries;
+}
+
+JoypadDrivers readMachOLibraries(const QStringList &libraries) {
+    JoypadDrivers drivers;
+    drivers.known = !libraries.isEmpty();
+    for (const QString &library : libraries) {
+        if (library.section(QLatin1Char('/'), -1).startsWith(QLatin1String("libSDL2"))
+            || library.contains(QLatin1String("SDL2.framework/")))
+            drivers.sdl2 = true;
+        if (library.contains(QLatin1String("GameController.framework/")))
+            drivers.mfi = true;
+    }
+    return drivers;
+}
+
+Joypad joypadFor(const JoypadDrivers &drivers) {
+    if (!drivers.known || drivers.sdl2)
+        return Joypad::Sdl2;
+    return drivers.mfi ? Joypad::Mfi : Joypad::Other;
+}
+
+QString joypadName(Joypad joypad, const JoypadDrivers &drivers) {
+    switch (joypad) {
+    case Joypad::Sdl2:
+        return QStringLiteral("sdl2");
+    case Joypad::Mfi:
+        return QStringLiteral("mfi");
+    case Joypad::Other:
+        break;
+    }
+    return drivers.udev ? QStringLiteral("udev") : QString();
+}
+
+QString mfiBind(const QString &sdlBind) {
+    const QLatin1String nul("nul");
+    if (sdlBind.isEmpty() || sdlBind == nul)
+        return sdlBind;
+    bool number = false;
+    const QChar sign = sdlBind.at(0);
+    if (sign == QLatin1Char('+') || sign == QLatin1Char('-')) {
+        // Both drivers' axes are the left stick's X and Y, the right's, then
+        // the triggers', 0 to 5.
+        const int axis = sdlBind.mid(1).toInt(&number);
+        if (!number || axis < 0 || axis > 5)
+            return nul;
+        if (axis == 1 || axis == 3)
+            return QLatin1Char(sign == QLatin1Char('+') ? '-' : '+') + QString::number(axis);
+        return sdlBind;
+    }
+    // SDL's A, B, X, Y, Back, Guide, Start, the sticks' buttons, the
+    // shoulders and the D-pad's up, down, left and right, in mfi's numbers.
+    static constexpr int kMfiButtons[] = { 0, 8, 1, 9, 2, 16, 3, 14, 15, 10, 11, 4, 5, 6, 7 };
+    const int button = sdlBind.toInt(&number);
+    if (!number || button < 0 || button >= int(std::size(kMfiButtons)))
+        return nul;
+    return QString::number(kMfiButtons[button]);
+}
+
 QString configText(const Launch &launch) {
     QStringList lines{ QStringLiteral("# Written by OSD/OS for each game it starts: what is changed here is lost at the next.") };
     const auto set = [&lines](const char *key, const QString &value) { lines << configLine(key, value); };
@@ -772,7 +957,15 @@ QString configText(const Launch &launch) {
     // Arcade Buttons those, where the panels play (onPanel()); a panel under
     // Classic types its buttons by number (kArcadePanelClassic), as on TAD
     // reComp's core, where Arcade Buttons are numbered too (kNumberedSlots).
-    set("input_joypad_driver", QStringLiteral("sdl2"));
+    // A RetroArch without SDL2 (the official Mac app, made with Xcode) would
+    // take a driver of its own for an "sdl2" it doesn't have, and read these
+    // binds by its numbers: on a Mac, mfi, whose binds are written in its
+    // numbers instead (mfiBind()); elsewhere its own, named where it is
+    // udev's (joypadName()), the binds as they are.
+    const Joypad joypad = joypadFor(launch.joypads);
+    const QString joypadDriver = joypadName(joypad, launch.joypads);
+    if (!joypadDriver.isEmpty())
+        set("input_joypad_driver", joypadDriver);
     set("input_autodetect_enable", on(false));
     for (int p = 1; p <= controllers::kPlayers; ++p) {
         QList<std::pair<QByteArray, QString>> binds;
@@ -791,6 +984,16 @@ QString configText(const Launch &launch) {
         }
         if (withArcade(launch, p - 1))
             binds = arcadeBinds(binds, launch.arcade.value(p - 1), launch.coreKind == Core::Tad);
+        else if (!panel && !launch.manyButtons && launch.netplay != Launch::Netplay::None && panelsPlay(launch)) {
+            QStringList classic;
+            for (const char *bind : kClassicOnPanel)
+                classic << QString::fromLatin1(bind);
+            binds = arcadeBinds(binds, classic, false);
+        }
+        if (joypad == Joypad::Mfi) {
+            for (auto &bind : binds)
+                bind.second = mfiBind(bind.second);
+        }
         const QByteArray player = QByteArray("input_player") + QByteArray::number(p) + '_';
         for (const auto &[name, value] : std::as_const(binds))
             set((player + name).constData(), value);
@@ -820,14 +1023,25 @@ QString configText(const Launch &launch) {
     // doesn't match to its player (by vendor and product where its SDL reads
     // them, else by name) takes the first port free, where kept that
     // player's port would stay empty waiting for it. One it matches goes to
-    // its player either way.
-    for (int p = 0; p < launch.pads.size(); ++p) {
+    // its player either way. None on mfi, which names every pad alike
+    // ("mFi Controller") without a vendor or a product: the players have the
+    // pads in the order macOS gives them.
+    for (int p = 0; p < launch.pads.size() && joypad != Joypad::Mfi; ++p) {
         if (launch.pads.at(p).isEmpty())
             continue;
         const QByteArray player = QByteArray("input_player") + QByteArray::number(p + 1);
         set((player + "_device_reservation_type").constData(), QStringLiteral("1"));
         set((player + "_reserved_device").constData(), launch.pads.at(p));
     }
+    // RetroArch's hotkeys on the keyboard, but for Esc's way out (above) and
+    // the menu's F1: none. Its defaults are live in a game, with no key to
+    // hold for them, and many are keys a game plays with on MAME's keyboard
+    // layout (Space fast-forwards, P pauses, R rewinds, H resets, F leaves
+    // full screen, F2 and F4 save and load a state, F3 shows the frame rate
+    // Show Stats sets). F1 is none of a game's, and its menu is where a
+    // game's core options are (a TAD reComp game's DIP switches).
+    for (const char *hotkey : kHotkeysOff)
+        set((QByteArray("input_") + hotkey).constData(), QStringLiteral("nul"));
     set("system_directory", launch.systemDir);
     set("savefile_directory", launch.saveDir);
     set("savestate_directory", launch.stateDir);
@@ -1053,8 +1267,9 @@ QString coreRemapPath(const QString &remapDir, Core core) {
 }
 
 QString remapText(const Launch &launch) {
-    // TAD reComp's core has the RetroPad alone: nothing to choose.
-    if (launch.coreKind == Core::Tad)
+    // TAD reComp's core has the RetroPad alone: nothing to choose. Nor are
+    // the types OSD/OS's under a file of the user's own (ownTypes()).
+    if (launch.coreKind == Core::Tad || !ownTypes(launch))
         return QString();
     QStringList lines;
     const auto port = [&lines](int p) {
@@ -1097,6 +1312,45 @@ bool ownsRemap(const QString &path, QString *text) {
     if (text)
         *text = read;
     return true;
+}
+
+// A file of the core's in folder, named for the game (the content's name, to
+// its last dot, as RetroArch cuts it), for its folder (the content's
+// folder's name) and for the core (its name), with extension.
+static QStringList perGamePaths(const QString &folder, Core core, const QString &content, const QString &extension) {
+    const QFileInfo info(content);
+    const QString dir = folder + QLatin1Char('/') + nameOf(core) + QLatin1Char('/');
+    return { dir + info.completeBaseName() + extension, dir + info.dir().dirName() + extension,
+             dir + nameOf(core) + extension };
+}
+
+QStringList remapPaths(const QString &remapDir, Core core, const QString &content) {
+    return perGamePaths(remapDir, core, content, QStringLiteral(".rmp"));
+}
+
+QString userRemap(const QString &remapDir, Core core, const QString &content) {
+    for (const QString &path : remapPaths(remapDir, core, content)) {
+        if (QFileInfo(path).isFile())
+            return ownsRemap(path) ? QString() : path;
+    }
+    return QString();
+}
+
+QStringList overridePaths(const QString &configDir, Core core, const QString &content) {
+    QStringList paths = perGamePaths(configDir, core, content, QStringLiteral(".cfg"));
+    // The core's first: each laid over the one before.
+    std::reverse(paths.begin(), paths.end());
+    return paths;
+}
+
+bool overridesInput(const QString &text) {
+    for (const QString &line : text.split(QLatin1Char('\n'))) {
+        const QString key = line.section(QLatin1Char('='), 0, 0).trimmed();
+        if (line.contains(QLatin1Char('=')) && !key.startsWith(QLatin1Char('#'))
+            && (key.startsWith(QLatin1String("input_")) || key == QLatin1String("auto_remaps_enable")))
+            return true;
+    }
+    return false;
 }
 
 QString coreOptionsPath(const QString &configDir) {
@@ -1761,7 +2015,7 @@ std::optional<Launch::Layout> readClaimLayout(const QByteArray &packet) {
     return std::nullopt;
 }
 
-Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players) {
+Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &arcade, int players, bool lan) {
     // One machine takes one port fewer than the game's players at most (a
     // host leaves the machines joining one, and they find its own taken): up
     // to four players, three at most, as the panel's layout takes; five or
@@ -1770,6 +2024,12 @@ Launch::Layout hostLayout(const QList<bool> &panels, const QList<QStringList> &a
     // given three ports at most (PortClaims::each()).
     if (players > kPanelPorts + 1)
         return Launch::Layout::Classic;
+    // On the local network every machine joining is OSD/OS, told the layout
+    // with its ports: the panel's, on which each machine's players play as
+    // they do off line, by their own Game Buttons, panels and Engine's
+    // (configText()), whatever the host's own players have.
+    if (lan)
+        return Launch::Layout::Panel;
     for (int p = 0; p < kMostPorts; ++p) {
         if (panels.value(p) || !arcade.value(p).isEmpty())
             return Launch::Layout::Panel;
