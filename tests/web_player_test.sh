@@ -1,6 +1,6 @@
 #!/bin/bash
 # scripts/web-player.sh, which the Netflix, Prime Video and YouTube modules
-# run, with stand-ins for uname (an Arm Linux or a PC, or a Mac) and the
+# run, with stand-ins for uname (an Arm Linux or a PC, a BSD or a Mac) and the
 # browsers, on a desktop (DISPLAY set: the browser started straight away):
 #
 # - the user agent it gives the browser on Arm, with the browser's own
@@ -12,6 +12,7 @@
 #   PATH (SteamOS), each the user's installation before the system's, run with
 #   `flatpak run`, which gives its sandbox the service's folder; and the hint
 #   when there is none at all;
+# - the BSDs' `chrome`, and on OpenBSD the profile in ~/.config/chromium;
 # - on a Mac, Google Chrome's app, else Chromium's, run as the run itself, its
 #   pid kept for --close, which asks that browser alone to quit; Safari through
 #   open(1) where there is neither.
@@ -197,7 +198,38 @@ unset FLATPAK_USER_DIR
 launcher "$work/xdg/flatpak" org.chromium.Chromium
 XDG_DATA_HOME="$work/xdg" flat || true
 check "the user's installation in XDG_DATA_HOME" org.chromium.Chromium "$(sed -n 3p "$work/started")"
+# A browser on the PATH before Flathub's: the BSDs' chrome among them.
+mkdir -p "$work/bsd"
+cat > "$work/bsd/chrome" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$work/started"
+EOF
+chmod +x "$work/bsd/chrome"
+rm -f "$work/started"
+XDG_DATA_HOME="$work/xdg" PATH="$work/bsd:$work/flat:$tools" FAKE_MACHINE=x86_64 \
+    /bin/sh "$script" netflix https://www.netflix.com/ letterbox || true
+check "chrome on the PATH before Flathub's" "--kiosk" "$(head -n 1 "$work/started")"
 unset FLATPAK_SYSTEM_DIR
+
+# FreeBSD: Chromium's chrome, the profile in the data folder.
+rm -f "$work/started"
+FAKE_SYSTEM=FreeBSD PATH="$work/bsd:$tools" FAKE_MACHINE=amd64 /bin/sh "$script" netflix https://www.netflix.com/ panscan || true
+check "FreeBSD: chrome on the data folder's profile" "--user-data-dir=$work/data/netflix/browser" \
+    "$(grep '^--user-data-dir=' "$work/started")"
+# OpenBSD: the profile, and the Scaling extension, where unveil lets its
+# Chromium open them.
+rm -rf "$work/started" "$work/data/youtube"
+HOME="$work/home" FAKE_SYSTEM=OpenBSD PATH="$work/bsd:$tools" FAKE_MACHINE=amd64 \
+    /bin/sh "$script" youtube https://accounts.google.com/ panscan || true
+check "OpenBSD: the profile in Chromium's own folder" "--user-data-dir=$work/home/.config/chromium/osdos-youtube" \
+    "$(grep '^--user-data-dir=' "$work/started")"
+check "OpenBSD: the profile made" yes "$([ -d "$work/home/.config/chromium/osdos-youtube" ] && echo yes || echo no)"
+check "OpenBSD: the service's folder made, for cage's socket, with no profile in it" "yes no" \
+    "$([ -d "$work/data/youtube" ] && echo yes || echo no) $([ -e "$work/data/youtube/browser" ] && echo yes || echo no)"
+check "OpenBSD: the Scaling extension beside it" \
+    "--load-extension=$work/home/.config/chromium/osdos-youtube-scaling" "$(grep '^--load-extension=' "$work/started")"
+check "OpenBSD: the extension's stylesheet" 'video { transform: scale(1.333333) !important; }' \
+    "$(cat "$work/home/.config/chromium/osdos-youtube-scaling/scaling.css")"
 
 # A Mac: Safari through open(1) where there is neither Chrome nor Chromium.
 mkdir -p "$work/mac"

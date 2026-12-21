@@ -24,8 +24,9 @@
 # to give the browser a screen when there is no desktop, with `wtype` for
 # --close. On SteamOS, whose system takes no packages: Google Chrome
 # (com.google.Chrome, which has Widevine) or Chromium (org.chromium.Chromium)
-# from Flathub, which Discover installs. On a Mac, Google Chrome or Chromium,
-# else Safari.
+# from Flathub, which Discover installs. On FreeBSD and OpenBSD, Chromium's
+# `chrome` (which has no Widevine there: YouTube's sign-in only). On a Mac,
+# Google Chrome or Chromium, else Safari.
 #
 # The third argument is the module's Scaling setting: how a 16:9 picture fills
 # a 4:3 screen (letterbox by default). Chromium only; Safari and Google Chrome
@@ -71,9 +72,21 @@ URL=$2
 SCALING=${3:-letterbox}
 SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
-# runs. WebPlayerBackend::signOut() deletes it.
+# runs, and the Scaling extension made for each run (below).
+# WebPlayerBackend::browserProfile() says where the profile is, and signOut()
+# deletes it.
 PROFILE=$DATA/$SERVICE/browser
-mkdir -p "$PROFILE"
+SCALER=$DATA/$SERVICE/scaling
+if [ "$SYSTEM" = OpenBSD ]; then
+    # OpenBSD's Chromium opens only what its unveil(2) list names
+    # (/etc/chromium/unveil.main): of the home folder, its own folders and
+    # Downloads.
+    PROFILE=$HOME/.config/chromium/osdos-$SERVICE
+    SCALER=$HOME/.config/chromium/osdos-$SERVICE-scaling
+fi
+# The service's folder too, which is the profile's elsewhere: cage's socket
+# is noted there (below).
+mkdir -p "$DATA/$SERVICE" "$PROFILE"
 
 if [ "$SYSTEM" = Darwin ]; then
     # Google Chrome's app, else Chromium's, in /Applications or ~/Applications
@@ -97,9 +110,9 @@ if [ "$SYSTEM" = Darwin ]; then
 fi
 
 # The same browsers, in the same order, as WebPlayerBackend::browserProgram()
-# looks for.
+# looks for. `chrome` is FreeBSD's and OpenBSD's Chromium.
 BROWSER=
-for candidate in chromium chromium-browser google-chrome-stable google-chrome; do
+for candidate in chromium chromium-browser google-chrome-stable google-chrome chrome; do
     if command -v "$candidate" >/dev/null 2>&1; then
         BROWSER=$candidate
         break
@@ -156,7 +169,6 @@ case "$SCALING" in
     panscan)    CSS='video { transform: scale(1.333333) !important; }' ;;
     anamorphic) CSS='video { transform: scaleY(1.333333) !important; }' ;;
 esac
-SCALER=$DATA/$SERVICE/scaling
 rm -rf "$SCALER"
 if [ -n "$CSS" ]; then
     mkdir -p "$SCALER"

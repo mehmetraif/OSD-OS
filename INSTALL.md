@@ -528,6 +528,7 @@ For FreeBSD 15 on an amd64 PC, OSD/OS comes as a FreeBSD package, `OSD-OS-<versi
 **YouTube**
 
 - `pkg install yt-dlp` as root.
+- For **Sign In**, Chromium too: `pkg install chromium` as root, whose `chrome` opens Google's sign-in.
 
 **Settings from OSD/OS Setup**
 
@@ -578,6 +579,7 @@ The package is made for one release of OpenBSD, 8.0 for now: OpenBSD's libraries
 **YouTube**
 
 - `pkg_add yt-dlp` as root.
+- For **Sign In**, Chromium too: `pkg_add chromium` as root, whose `chrome` opens Google's sign-in. Its profile, with the sign-in, is kept in `~/.config/chromium/osdos-youtube`, as OpenBSD's Chromium can open nothing else of your home folder but Downloads (unveil).
 
 **Settings from OSD/OS Setup**
 

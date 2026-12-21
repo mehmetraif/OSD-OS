@@ -27,7 +27,7 @@ What Netflix and Prime Video carry in your country, browsed in OSD/OS's own menu
 | Piece | Why | Where it comes from |
 |---|---|---|
 | A TMDB API key | The catalogue. | Free from themoviedb.org: [below](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#the-tmdb-api-key). |
-| Chromium | Plays the service's website. OSD/OS looks for `chromium`, `chromium-browser`, `google-chrome-stable` and `google-chrome`, in that order, then for Flathub's Google Chrome and Chromium. | The image has it. On SteamOS, Flathub's, from Discover. |
+| Chromium | Plays the service's website. OSD/OS looks for `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` and `chrome`, in that order, then for Flathub's Google Chrome and Chromium. | The image has it. On SteamOS, Flathub's, from Discover. |
 | Widevine (`libwidevinecdm0`) | The DRM module both services require. | The image has it. |
 | `cage` | Gives the browser the screen when there is no desktop. | The image has it. |
 | `wtype` | Lets holding back close the browser cleanly, so a fresh sign-in is kept. | The image has it. |

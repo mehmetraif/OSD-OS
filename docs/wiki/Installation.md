@@ -581,7 +581,7 @@ Download the package from the [latest release](https://github.com/mehmetraif/OSD
 Then start it from the desktop's terminal: `osdos`. On the BSDs:
 
 - **Arcade.** `pkg install mame retroarch` (FreeBSD) or `pkg_add mame retroarch` (OpenBSD), as root. FinalBurn Neo's core comes with OSD/OS, in `/usr/local/lib/osdos/`.
-- **YouTube.** `pkg install yt-dlp` or `pkg_add yt-dlp`.
+- **YouTube.** `pkg install yt-dlp` or `pkg_add yt-dlp`, and for its Sign In `chromium` too, whose command is `chrome`. On OpenBSD the sign-in's profile is kept in `~/.config/chromium/osdos-youtube`, as its Chromium can open nothing else of the home folder but Downloads.
 - **Window Mode**, as on Windows.
 - Netflix and Prime Video aren't offered. Settings dims Display Output, Audio Output, Bluetooth and Wi-Fi.
 

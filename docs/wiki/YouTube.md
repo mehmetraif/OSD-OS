@@ -275,8 +275,9 @@ Signed in, YouTube asks for fewer bot checks and age-restricted videos play.
 
 - The sign-in lives in a browser profile, `youtube/browser` in the data folder. **Sign Out** deletes it.
 - Without `wtype`, close the browser with `Ctrl+W`, or wait half a minute after signing in before holding back. Otherwise the sign-in may not be saved.
-- Linux needs Chromium (`chromium`, `chromium-browser`, `google-chrome-stable` or `google-chrome`), plus `cage` and `wtype` without a desktop: `sudo apt install chromium cage wtype`. With none on the `PATH`, Flathub's Google Chrome (`com.google.Chrome`) or Chromium (`org.chromium.Chromium`) does: on SteamOS, install one from Discover in Desktop Mode. Its sandbox is given the profile's folder, and yt-dlp reads the sign-in where it is.
+- Linux needs Chromium (`chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` or `chrome`), plus `cage` and `wtype` without a desktop: `sudo apt install chromium cage wtype`. With none on the `PATH`, Flathub's Google Chrome (`com.google.Chrome`) or Chromium (`org.chromium.Chromium`) does: on SteamOS, install one from Discover in Desktop Mode. Its sandbox is given the profile's folder, and yt-dlp reads the sign-in where it is.
 - A Mac needs **Google Chrome**, or Chromium, in `/Applications` or `~/Applications`; otherwise the screen says **Google Chrome is not installed**.
+- FreeBSD and OpenBSD need Chromium (`pkg install chromium`, `pkg_add chromium`), whose command is `chrome`. On OpenBSD the profile is `~/.config/chromium/osdos-youtube`: its Chromium can open nothing else of the home folder but Downloads (unveil).
 
 ## Settings
 
@@ -312,7 +313,7 @@ All in the data folder: `~/.local/share/OSD-OS/` on Linux, `~/Library/Applicatio
 | `youtube_history.json` | Recently Watched and resume points, the 100 most recent | OSD/OS |
 | `youtube_watch_later.json` | Watch Later | OSD/OS |
 | `lists.json` | Favorites, under `"com.osdos.youtube"` → `"favorites"` | OSD/OS |
-| `youtube/browser/` | The sign-in's Chromium profile | The browser |
+| `youtube/browser/` | The sign-in's Chromium profile (on OpenBSD `~/.config/chromium/osdos-youtube/`) | The browser |
 | `bin/yt-dlp` | The yt-dlp OSD/OS uses first | You, or the image |
 
 Every `config.json` key the module reads. Edit the file only while OSD/OS is closed.

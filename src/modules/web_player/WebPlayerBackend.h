@@ -61,18 +61,21 @@ public:
     bool opened() const { return m_opened; }
 
     // Where web-player.sh keeps the browser's profile for this service, and so
-    // its sign-in.
+    // its sign-in: <data>/<service>/browser, but on OpenBSD
+    // ~/.config/chromium/osdos-<service>, as its Chromium can open nothing of
+    // the home folder outside its own folders (unveil(2)).
     QString browserProfile() const;
 
     // The browser web-player.sh opens a service in, looked for as the script
     // looks (keep the two in step): the first of chromium, chromium-browser,
-    // google-chrome-stable and google-chrome on the PATH, then on Linux
-    // Flathub's Google Chrome, then its Chromium (SteamOS's, from Discover,
-    // which put no command on the PATH), each the user's installation before
-    // the system's (util/Flatpak.h); on a Mac Google Chrome's app, then
-    // Chromium's, in /Applications or ~/Applications. What is run: the
-    // command, the Flatpak's launcher or the app's own program; "" where
-    // there is none, and a Mac plays in Safari.
+    // google-chrome-stable, google-chrome and chrome (the BSDs' Chromium) on
+    // the PATH, then on Linux Flathub's Google Chrome, then its Chromium
+    // (SteamOS's, from Discover, which put no command on the PATH), each the
+    // user's installation before the system's (util/Flatpak.h); on a Mac
+    // Google Chrome's app, then Chromium's, in /Applications or
+    // ~/Applications. What is run: the command, the Flatpak's launcher or the
+    // app's own program; "" where there is none (always on Windows, which
+    // can't run the script), and a Mac plays in Safari.
     static QString browserProgram();
 
     // Opens the service at url, or at its home page. Returns false, with

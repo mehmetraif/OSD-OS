@@ -23,8 +23,9 @@
 namespace {
 
 // The browsers web-player.sh looks for, in its order. Keep the two in step.
+// `chrome` is FreeBSD's and OpenBSD's Chromium (www/chromium).
 const char *const kBrowsers[] = { "chromium", "chromium-browser",
-                                  "google-chrome-stable", "google-chrome" };
+                                  "google-chrome-stable", "google-chrome", "chrome" };
 
 #ifdef Q_OS_LINUX
 // Then Flathub's, Google Chrome's first, which brings Widevine.
@@ -61,6 +62,10 @@ QString WebPlayerBackend::browserProgram() {
                 return program.absoluteFilePath();
         }
     }
+    return QString();
+#elif defined(Q_OS_WIN)
+    // web-player.sh is a shell script, which Windows can't run: none, and
+    // its install hint says these players aren't there.
     return QString();
 #else
     for (const char *name : kBrowsers) {
@@ -120,7 +125,14 @@ bool WebPlayerBackend::running() const {
 
 QString WebPlayerBackend::browserProfile() const {
     // web-player.sh's PROFILE: keep the two in step.
+#ifdef Q_OS_OPENBSD
+    // OpenBSD's Chromium opens only the folders its unveil(2) list names
+    // (/etc/chromium/unveil.main), and of the home folder only its own and
+    // Downloads: a profile in the data folder couldn't be opened.
+    return QDir::homePath() + QStringLiteral("/.config/chromium/osdos-") + m_service;
+#else
     return m_dataRoot + QLatin1Char('/') + m_service + QStringLiteral("/browser");
+#endif
 }
 
 void WebPlayerBackend::onSettingChanged(const QString &moduleId, const QString &key,
