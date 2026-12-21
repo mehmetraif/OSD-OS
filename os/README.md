@@ -4,6 +4,8 @@ A Raspberry Pi OS Lite (64-bit, Trixie) image that boots straight into OSD/OS: f
 
 It is a folder of its own because the image is a build of its own: pi-gen's, not the app's CMake, run by its own workflow (`.github/workflows/os-image.yml`) from the app's release tarball, which it puts on the image as `scripts/install.sh` would.
 
+For PCs, the same stage goes on Debian 13, on an image for a USB stick: see [The PC image](#the-pc-image).
+
 ## What it is built on
 
 - **Raspberry Pi OS Lite (64-bit)**, the system without a desktop that Raspberry Pi makes for its boards. It is based on **Debian 13 "trixie"**: its packages are Debian's, with Raspberry Pi's own from Raspberry Pi's archive on top (the kernel, the firmware, a patched FFmpeg, Widevine and more).
@@ -257,6 +259,38 @@ journalctl -b -u osdos | grep '\[boot\]'
 systemd-analyze critical-chain osdos.service
 systemd-analyze blame
 ```
+
+## The PC image
+
+The same stage on a PC: **Debian 13 "trixie"** for x86_64, as a disk image for a USB stick the PC boots from, made with [mkosi](https://github.com/systemd/mkosi) (`os/pc`) from the app's x86_64 tarball. There is no installer: write `OSD-OS-<version>-pc-x86_64.img.xz` to a stick with Raspberry Pi Imager, balenaEtcher or `dd`, pick the stick in the PC's boot menu, and the app comes up first, as on a Pi.
+
+- **Booting.** UEFI only, with Secure Boot on or off: Debian's shim, which Microsoft signs, then Debian's signed GRUB and kernel, with no menu. The kernel's command line is quiet, as on the Pi, with `usbhid.jspoll=1`.
+- **Graphics.** Intel and AMD, through Mesa, with their firmware and VA-API video decoding (`intel-media-va-driver`, `mesa-va-drivers`). NVIDIA's cards aren't supported yet.
+- **The stick.** A 512 MiB EFI system partition, mounted at `/boot/firmware`, where OSD/OS Setup's `osdos-setup.json` goes as on a Pi's card, and the system. On the first boot `osdos-disk-layout.service` (`/usr/lib/osdos/disk-layout`, through `systemd-repart`) grows the system to 16 GiB and makes the rest of the stick the exFAT **OSD-OS** partition for films and games, as on a Pi's card. With less than 2 GiB left over, the system takes the whole stick.
+- **The user** is `osdos` (`FIRST_USER_NAME`), with no password unless the image was built with one, as `pi` on the Pi's image.
+- **What only a Pi has is left out:** `03-boot` (the firmware's `config.txt` and `cmdline.txt`, Display Output's presets), the JAMMA board's service and `rpi-swap`. Swap is in compressed memory alone, as on the Pi: `systemd-zram-generator`, half the RAM up to 4 GiB.
+- **Netflix and Prime Video don't play yet:** Debian's Chromium has no Widevine. YouTube, its sign-in and the other modules work.
+- **Settings without `raspi-config`.** Settings → System → Keyboard writes `/etc/default/keyboard`. Settings → Network → Wi-Fi's country is an option of the Wi-Fi driver (`/etc/modprobe.d/osdos-wifi-country.conf`), set at once with `iw`; `osdos-wifi-country.service` sets it again at each boot, before NetworkManager.
+- **What starts.** mkosi applies systemd's presets to the image once it is built, and Debian's would turn every unit on, `systemd-networkd` beside NetworkManager among them. `/etc/systemd/system-preset/00-osdos.preset` lists the units the build enabled and turns every other off, so the apt timers, SSH (unless it is on) and the rest stay off, as on the Pi's image.
+
+**On GitHub:** the **OS image** workflow's **PC image (x86_64)** job builds it after the app's x86_64 tarball, then starts it in QEMU as a PC with UEFI, with Secure Boot on and off (`tests/pc_image_boot_test.py`): the app's first frame on a 640×480 screen, the power button shutting it down, and the stick laid out on the first boot. The image is the run's `osdos-pc-image` artifact (a week), the screens `pc-image-boot-test`. Releases don't carry it yet.
+
+**Locally:** on a Debian or Ubuntu x86_64 host, as root (or with `sudo`):
+
+```bash
+FIRST_USER_PASS='…' os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz
+```
+
+It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd and xz. The image lands in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
+
+| Variable | Default | |
+|---|---|---|
+| `FIRST_USER_NAME` | `osdos` | The user the app runs as. |
+| `OSDOS_ROOT_SIZE` | `16` | GiB the system keeps of the stick; the rest becomes the film partition on the first boot. `0`: the system takes the whole stick. |
+| `OSDOS_PC_CMDLINE` | — | More for the kernel's command line (`console=ttyS0,115200` to follow a boot in a virtual machine). |
+| `OSDOS_PC_COMPRESS` | `1` | `0` leaves the image as `.img`, without xz. |
+
+To start it the way the CI does: `python3 tests/pc_image_boot_test.py <image> <folder> --secure-boot on` (QEMU and OVMF; KVM when `/dev/kvm` opens).
 
 ## Licences
 

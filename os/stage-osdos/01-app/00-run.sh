@@ -69,5 +69,5 @@ echo "TAD reComp's core loads in the image: ${info//$'\n'/, }"
 # has none of. The build goes on without it: the first start compiles it.
 on_chroot << EOF || echo "OSD/OS's QML wasn't compiled ahead: its first start compiles it"
 timeout 600 runuser -u "${FIRST_USER_NAME}" -- env HOME="/home/${FIRST_USER_NAME}" \
-	QML2_IMPORT_PATH=/usr/lib/aarch64-linux-gnu/qt6/qml /opt/osdos/bin/osdos --compile-qml
+	QML2_IMPORT_PATH="/usr/lib/\$(uname -m)-linux-gnu/qt6/qml" /opt/osdos/bin/osdos --compile-qml
 EOF

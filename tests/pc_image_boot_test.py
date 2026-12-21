@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""The OSD/OS PC image (os/pc) started in a virtual PC, as from a USB stick.
+
+QEMU with UEFI (OVMF), Secure Boot on with Microsoft's keys enrolled, as a PC
+comes, or off; the image on a USB stick bigger than the image itself. The test
+waits for the app's first frame on the screen, keeps a screenshot of what it
+shows (640x480, the virtual screen's own mode), shuts the PC down as its power
+button would, and then reads the stick: on the first boot the system's
+partition grew to OSDOS_ROOT_SIZE (16 GiB) and the rest became the film
+partition, exFAT, labelled OSD-OS.
+
+The first frame is a screen mostly not black: the firmware's logo and the
+kernel's quiet boot leave it black but for a corner, while the app's boot
+screen fills it with its background.
+
+  pc_image_boot_test.py <image.img[.xz]> <out dir> [--secure-boot on|off]
+                        [--root-gib 16] [--timeout 900] [--settle 45]
+
+Needs qemu-system-x86_64, OVMF (Ubuntu's and Debian's paths), xz, sfdisk and
+blkid. Uses KVM when /dev/kvm can be opened, else QEMU's own emulation, which
+is many times slower.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+OVMF = {
+    "on": ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
+    "off": ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+}
+STICK_GIB = 32
+FILM_PARTITION_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+
+
+class Qmp:
+    """QEMU's machine protocol, enough to take a screenshot and press power."""
+
+    def __init__(self, path, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.connect(path)
+                break
+            except OSError:
+                self.sock.close()
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
+        self.file = self.sock.makefile("rw")
+        self.read()  # the greeting
+        self.command("qmp_capabilities")
+
+    def read(self):
+        while True:
+            line = self.file.readline()
+            if not line:
+                raise ConnectionError("QEMU closed its machine protocol")
+            message = json.loads(line)
+            if "event" not in message:
+                return message
+
+    def command(self, name, **arguments):
+        self.file.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
+        self.file.flush()
+        answer = self.read()
+        if "error" in answer:
+            raise RuntimeError(f"{name}: {answer['error']}")
+        return answer.get("return")
+
+
+def read_ppm(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    # P6\n<width> <height>\n<max>\n<pixels>, whitespace anywhere between.
+    fields, pos = [], 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        start = pos
+        while not data[pos:pos + 1].isspace():
+            pos += 1
+        fields.append(data[start:pos])
+    if fields[0] != b"P6":
+        raise ValueError(f"{path}: not a binary PPM")
+    width, height = int(fields[1]), int(fields[2])
+    return width, height, data[pos + 1:pos + 1 + width * height * 3]
+
+
+def lit_share(pixels):
+    """The share of pixels that aren't black, sampling every 7th."""
+    step = 3 * 7
+    total = lit = 0
+    for i in range(0, len(pixels) - 2, step):
+        total += 1
+        if pixels[i] + pixels[i + 1] + pixels[i + 2] > 48:
+            lit += 1
+    return lit / max(total, 1)
+
+
+def write_png(path, width, height, pixels):
+    rows = b"".join(b"\x00" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(rows, 9)))
+        f.write(chunk(b"IEND", b""))
+
+
+def kvm():
+    try:
+        fd = os.open("/dev/kvm", os.O_RDWR)
+        os.close(fd)
+        return True
+    except OSError:
+        return False
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("image")
+    parser.add_argument("out")
+    parser.add_argument("--secure-boot", choices=("on", "off"), default="on")
+    parser.add_argument("--root-gib", type=int, default=16)
+    parser.add_argument("--timeout", type=int, default=900, help="seconds to the first frame")
+    parser.add_argument("--settle", type=int, default=45, help="seconds from the first frame to the screenshot")
+    args = parser.parse_args()
+
+    failures = []
+
+    def check(what, ok, detail=""):
+        print(("PASS" if ok else "FAIL") + f": {what}" + (f" ({detail})" if detail else ""), flush=True)
+        if not ok:
+            failures.append(what)
+
+    out = os.path.abspath(args.out)
+    os.makedirs(out, exist_ok=True)
+    disk = os.path.join(out, "stick.img")
+    if args.image.endswith(".xz"):
+        with open(disk, "wb") as f:
+            subprocess.run(["xz", "-dc", args.image], stdout=f, check=True)
+    else:
+        shutil.copyfile(args.image, disk)
+    image_bytes = os.path.getsize(disk)
+    os.truncate(disk, STICK_GIB * 1024 ** 3)
+
+    code, vars_template = OVMF[args.secure_boot]
+    vars_file = os.path.join(out, "vars.fd")
+    shutil.copyfile(vars_template, vars_file)
+    qmp_path = os.path.join(out, "qmp.sock")
+    if os.path.exists(qmp_path):
+        os.unlink(qmp_path)
+
+    accel = ["-accel", "kvm", "-cpu", "host"] if kvm() else ["-accel", "tcg", "-cpu", "max"]
+    qemu = [
+        "qemu-system-x86_64", "-machine", "q35,smm=on", *accel,
+        "-m", "4096", "-smp", "4",
+        "-global", f"driver=cfi.pflash01,property=secure,value={args.secure_boot}",
+        "-drive", f"if=pflash,format=raw,unit=0,file={code},readonly=on",
+        "-drive", f"if=pflash,format=raw,unit=1,file={vars_file}",
+        # The image on a USB stick, as people start it.
+        "-device", "qemu-xhci,id=xhci",
+        "-drive", f"if=none,id=stick,format=raw,file={disk}",
+        "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0",
+        # A screen whose own mode is 640x480, the app's screenshots' size.
+        "-vga", "none", "-device", "bochs-display,xres=640,yres=480",
+        "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
+        # A network card, with nothing beyond the host: the test asks nothing
+        # of the internet, and the guest never reaches it.
+        "-nic", "user,model=virtio-net-pci,restrict=on",
+        "-display", "none", "-serial", f"file:{os.path.join(out, 'serial.log')}",
+        "-qmp", f"unix:{qmp_path},server=on,wait=off",
+    ]
+    print(" ".join(qemu), flush=True)
+    vm = subprocess.Popen(qemu)
+    started = time.monotonic()
+    shot = os.path.join(out, "screen.ppm")
+    try:
+        qmp = Qmp(qmp_path, 30)
+        first = None
+        share = 0.0
+        while time.monotonic() - started < args.timeout:
+            if vm.poll() is not None:
+                break
+            time.sleep(3)
+            try:
+                qmp.command("screendump", filename=shot)
+                _, _, pixels = read_ppm(shot)
+            except (RuntimeError, ValueError, OSError):
+                continue
+            share = lit_share(pixels)
+            if share > 0.3:
+                first = time.monotonic() - started
+                break
+        check(f"the app's first frame, Secure Boot {args.secure_boot}", first is not None,
+              f"after {first:.0f} s" if first is not None else f"screen {share:.0%} lit at {args.timeout} s")
+        if first is not None:
+            time.sleep(args.settle)
+            qmp.command("screendump", filename=shot)
+        width, height, pixels = read_ppm(shot)
+        write_png(os.path.join(out, f"screen-secure-boot-{args.secure_boot}.png"), width, height, pixels)
+        check("the screen is 640x480", (width, height) == (640, 480), f"{width}x{height}")
+
+        # The power button: systemd shuts the system down.
+        qmp.command("system_powerdown")
+        try:
+            vm.wait(180)
+            check("it shuts down from its power button", True)
+        except subprocess.TimeoutExpired:
+            check("it shuts down from its power button", False, "still running after 180 s")
+    finally:
+        if vm.poll() is None:
+            vm.kill()
+            vm.wait()
+
+    # The disk as the first boot left it.
+    table = json.loads(subprocess.run(["sfdisk", "-J", disk], capture_output=True, text=True,
+                                      check=True).stdout)["partitiontable"]
+    parts = table["partitions"]
+    sector = table.get("sectorsize", 512)
+    print(json.dumps(parts, indent=1))
+    check("three partitions: the ESP, the system and the films", len(parts) == 3, f"{len(parts)}")
+    if len(parts) >= 2:
+        root_gib = parts[1]["size"] * sector / 1024 ** 3
+        check(f"the system's partition grew to {args.root_gib} GiB",
+              abs(root_gib - args.root_gib) < 0.01 and parts[1]["size"] * sector > image_bytes,
+              f"{root_gib:.2f} GiB")
+    if len(parts) == 3:
+        media = parts[2]
+        check("the film partition's type is Windows' basic data", media["type"].upper() == FILM_PARTITION_TYPE,
+              media["type"])
+        end_gib = (media["start"] + media["size"]) * sector / 1024 ** 3
+        check("the film partition reaches the end of the stick", STICK_GIB - end_gib < 0.01,
+              f"ends at {end_gib:.2f} of {STICK_GIB} GiB")
+        probe = subprocess.run(["blkid", "-p", "-o", "export", "--offset", str(media["start"] * sector),
+                                "--size", str(media["size"] * sector), disk],
+                               capture_output=True, text=True).stdout
+        fields = dict(line.split("=", 1) for line in probe.splitlines() if "=" in line)
+        check("the film partition is exFAT, labelled OSD-OS",
+              fields.get("TYPE") == "exfat" and fields.get("LABEL") == "OSD-OS",
+              f"{fields.get('TYPE')} {fields.get('LABEL')}")
+
+    print(f"Totals: {len(failures)} failed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

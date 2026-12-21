@@ -15,7 +15,11 @@ ETC="${ROOTFS_DIR}/etc"
 LIB="${ROOTFS_DIR}/usr/lib/osdos"
 
 install -m 644 files/osdos.service "${ETC}/systemd/system/osdos.service"
-sed -i "s/@FIRST_USER_NAME@/${FIRST_USER_NAME}/" "${ETC}/systemd/system/osdos.service"
+# Debian's Qt QML modules are in the machine's own folder: aarch64-linux-gnu
+# on a Pi, x86_64-linux-gnu on a PC. Asked of the image, whatever the host.
+MACHINE=$(on_chroot <<< 'uname -m')
+sed -i -e "s/@FIRST_USER_NAME@/${FIRST_USER_NAME}/" -e "s/@MACHINE@/${MACHINE}/" \
+	"${ETC}/systemd/system/osdos.service"
 install -m 644 files/osdos-terminal.service "${ETC}/systemd/system/"
 install -m 644 files/osdos-cloud-init-once.service "${ETC}/systemd/system/"
 install -m 755 files/osdos-stop "${ROOTFS_DIR}/usr/local/bin/osdos-stop"
@@ -152,12 +156,16 @@ EOF
 # are written back to on a timer: writes to the card at random times, which
 # the image keeps away elsewhere (the timers 01-run-chroot.sh disables). zram
 # alone needs no file, and rpi-swap deletes one left there (swap.conf(5)).
-install -d "${ETC}/rpi/swap.conf.d"
-cat > "${ETC}/rpi/swap.conf.d/osdos.conf" << 'EOF'
+# The PC image has no rpi-swap: systemd's zram generator does it there
+# (os/pc).
+if [ "${OSDOS_TARGET:-pi}" = "pi" ]; then
+	install -d "${ETC}/rpi/swap.conf.d"
+	cat > "${ETC}/rpi/swap.conf.d/osdos.conf" << 'EOF'
 # OSD/OS image: swap in compressed RAM only, never on the card (swap.conf(5)).
 [Main]
 Mechanism=zram
 EOF
+fi
 
 # Bluetooth is switched on and off in Settings → Network → Bluetooth, through BlueZ, and
 # rfkill has no business keeping it off. Raspberry Pi OS starts every radio

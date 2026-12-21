@@ -145,11 +145,19 @@ case " ${sdl} " in
 		exit 1
 		;;
 esac
-if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/broadcom_icd*.json" > /dev/null; then
-	echo "The image has no Vulkan driver for the Pi's GPU (mesa-vulkan-drivers' v3dv)," \
-		"which CPS-2 Recomp's games draw with" >&2
-	exit 1
+# On a PC, Mesa's drivers for Intel's GPUs (anv) and AMD's (radv).
+if [ "${OSDOS_TARGET:-pi}" = "pi" ]; then
+	icds="broadcom"
+else
+	icds="intel radeon"
 fi
+for icd in ${icds}; do
+	if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/${icd}_icd*.json" > /dev/null; then
+		echo "The image has no Vulkan driver ${icd}_icd (mesa-vulkan-drivers)," \
+			"which CPS-2 Recomp's games draw with" >&2
+		exit 1
+	fi
+done
 
 echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame}," \
 	"FinalBurn Neo ${FBNEO_COMMIT:0:7}, TAD reComp ${TADRECOMP_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's" \

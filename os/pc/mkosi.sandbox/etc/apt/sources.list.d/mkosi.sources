@@ -1,0 +1,16 @@
+# Where mkosi's apt takes the PC image's packages from: Debian 13 (trixie),
+# its point-release updates and its security updates, over HTTPS. mkosi
+# writes a list of its own only when there is none here, and its own reaches
+# the security archive over plain HTTP, which some networks refuse. The image
+# itself gets the same list (mkosi.postinst).
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: https://security.debian.org/debian-security
+Suites: trixie-security
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

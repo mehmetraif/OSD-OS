@@ -14,9 +14,15 @@
 # as, where that user can replace it.
 YTDLP_URL=https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download
 # Deno, pinned like pi-gen: bump deliberately, with files/deno-LICENSE.md from
-# the same tag.
+# the same tag and both builds' SHA-256: the Pi's (aarch64) and the PC's
+# (x86_64), picked by the image's own machine.
 DENO_VERSION=v2.9.9
-DENO_SHA256=038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1
+DENO_MACHINE=$(on_chroot <<< 'uname -m')
+case "${DENO_MACHINE}" in
+	aarch64) DENO_SHA256=038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1 ;;
+	x86_64) DENO_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909 ;;
+	*) echo "No Deno pinned for ${DENO_MACHINE}" >&2; exit 1 ;;
+esac
 
 DOWNLOADS=$(mktemp -d)
 trap 'rm -rf "${DOWNLOADS}"' EXIT
@@ -34,12 +40,14 @@ fetch "${DOWNLOADS}/SHA2-256SUMS" "${YTDLP_URL}/SHA2-256SUMS"
 ( cd "${DOWNLOADS}" && grep ' yt-dlp$' SHA2-256SUMS | sha256sum -c - )
 
 fetch "${DOWNLOADS}/deno.zip" \
-	"https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-aarch64-unknown-linux-gnu.zip"
+	"https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-${DENO_MACHINE}-unknown-linux-gnu.zip"
 echo "${DENO_SHA256}  ${DOWNLOADS}/deno.zip" | sha256sum -c -
 # Unpacked by the image's own unzip (00-packages-nr), as pi-gen's build host
 # has no zip reader: its depends and Dockerfile list zip, not unzip or bsdtar.
-# In /var/tmp, which on_chroot leaves as it is (it mounts a tmpfs over /tmp).
-UNPACK=/var/tmp/osdos-deno
+# In /usr/local/src, which the chroot sees as the image has it: pi-gen's
+# on_chroot mounts a tmpfs over /tmp, and mkosi's (the PC image's) over
+# /var/tmp too.
+UNPACK=/usr/local/src/osdos-deno
 rm -rf "${ROOTFS_DIR}${UNPACK}"
 install -d "${ROOTFS_DIR}${UNPACK}"
 install -m 644 "${DOWNLOADS}/deno.zip" "${ROOTFS_DIR}${UNPACK}/deno.zip"

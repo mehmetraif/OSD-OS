@@ -1,0 +1,85 @@
+#!/bin/bash
+# OSD/OS PC image, on the first boot (osdos-disk-layout.service): the
+# system partition, as small as the image made it, grows to ROOT_GIB GiB, and
+# the rest of the disk becomes a partition of its own in exFAT, labelled
+# OSD-OS, as on the Pi (os/stage-osdos/05-media/files/resize_early). Windows
+# and macOS open it too, so films copied into its Movies folder from a
+# computer show up in Local Files (it is mounted at /media/OSD-OS). With too
+# little left over for films, or ROOT_GIB 0, the system takes the whole disk.
+#
+# systemd-repart lays the partitions out on the disk the system runs from,
+# moving the partition table's backup copy to the end of a disk bigger than
+# the image, and tells the kernel while the system is mounted; resize2fs then
+# grows the mounted filesystem into its partition.
+#
+# Nothing here may stop the boot: what fails is logged, the disk is left as
+# far as it got, and the next boot doesn't try again.
+#
+#   disk-layout <ROOT_GIB>
+
+ROOT_GIB=${1:-16}
+DONE=/var/lib/osdos/disk-layout
+MEDIA_MIN_MIB=2048     # less than this left for films: no film partition
+MEDIA_TYPE=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7   # Microsoft basic data, where Windows looks for exFAT
+DEFS=/run/osdos-disk-layout
+
+finish() {
+	install -d "${DONE%/*}"
+	touch "${DONE}"
+	rm -rf "${DEFS}"
+	exit 0
+}
+
+ROOT_DEV=$(findmnt -nvo SOURCE /)
+ROOT_NAME=$(lsblk -dno KNAME "${ROOT_DEV}" 2> /dev/null)
+DISK_NAME=$(lsblk -dno PKNAME "${ROOT_DEV}" 2> /dev/null)
+if [ -z "${ROOT_NAME}" ] || [ -z "${DISK_NAME}" ] || [ ! -r "/sys/block/${DISK_NAME}/${ROOT_NAME}/start" ]; then
+	echo "The system's partition (${ROOT_DEV:-not found}) isn't on a disk: nothing to lay out"
+	finish
+fi
+DISK="/dev/${DISK_NAME}"
+
+# In bytes; sysfs counts 512-byte sectors whatever the disk's own.
+DISK_BYTES=$(( $(cat "/sys/block/${DISK_NAME}/size") * 512 ))
+ROOT_START=$(( $(cat "/sys/block/${DISK_NAME}/${ROOT_NAME}/start") * 512 ))
+ROOT_BYTES=$(( ROOT_GIB * 1024 * 1024 * 1024 ))
+# What the system's partition can have: the rest of the disk, less the
+# partition table's backup copy and alignment at the end.
+ROOM=$(( DISK_BYTES - ROOT_START - 4 * 1024 * 1024 ))
+
+rm -rf "${DEFS}"
+install -d "${DEFS}"
+printf '[Partition]\nType=esp\n' > "${DEFS}/00-esp.conf"
+if [ "${ROOT_GIB}" -gt 0 ] && [ $(( (ROOM - ROOT_BYTES) / 1024 / 1024 )) -ge "${MEDIA_MIN_MIB}" ]; then
+	# The system takes ROOT_GIB before the films take anything: space goes
+	# by weight, up to a partition's most.
+	printf '[Partition]\nType=root\nSizeMaxBytes=%s\nWeight=1000000\n' "${ROOT_BYTES}" > "${DEFS}/10-root.conf"
+	printf '[Partition]\nType=%s\nLabel=OSD-OS\nWeight=1\n' "${MEDIA_TYPE}" > "${DEFS}/20-media.conf"
+	echo "The system gets ${ROOT_GIB} GiB of ${DISK} ($(( DISK_BYTES / 1024 / 1024 / 1024 )) GiB), the films the rest"
+else
+	printf '[Partition]\nType=root\n' > "${DEFS}/10-root.conf"
+	echo "The system gets all of ${DISK} ($(( DISK_BYTES / 1024 / 1024 / 1024 )) GiB): too small for a film partition"
+fi
+
+if ! systemd-repart --dry-run=no --no-pager --definitions="${DEFS}" "${DISK}"; then
+	echo "systemd-repart couldn't lay out ${DISK}: the disk stays as the image made it" >&2
+	finish
+fi
+udevadm settle --timeout=10 2> /dev/null
+
+if ! resize2fs "${ROOT_DEV}"; then
+	echo "The system's filesystem couldn't grow into its partition" >&2
+fi
+
+MEDIA=$(lsblk -lnpo NAME,PARTLABEL "${DISK}" | awk '$2 == "OSD-OS" { print $1; exit }')
+if [ -n "${MEDIA}" ]; then
+	# The film partition's mount (05-media's fstab line) was tried before it
+	# was there; it is tried again once this is done, before the app starts.
+	if mkfs.exfat -L OSD-OS "${MEDIA}"; then
+		udevadm settle --timeout=10 2> /dev/null
+		systemctl start --no-block 'media-OSD\x2dOS.mount'
+	else
+		echo "The film partition ${MEDIA} couldn't be formatted" >&2
+	fi
+fi
+finish

@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# ──────────────────────────────────────────────────────────────────────────────
+# Builds the OSD/OS image for PCs: Debian 13 (trixie) on a disk image for a USB
+# stick, made with mkosi, plus the stage in os/stage-osdos, as os/build.sh
+# makes the Raspberry Pi's. See os/README.md.
+#
+# Usage:
+#   [FIRST_USER_PASS=...] os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz
+#
+# The tarball is the release workflow's. Needs mkosi (25 or later) and what it
+# runs (systemd-repart, apt with Debian's archive keyring, mtools, dosfstools,
+# e2fsprogs, cpio, zstd), and xz; as root, or with sudo where unprivileged
+# user namespaces are off. The image lands in $WORK/deploy as
+# OSD-OS-<version>-pc-x86_64.img.xz.
+#
+# Settings (environment), as os/build.sh's where they share a name:
+#   FIRST_USER_PASS   password of the user the app runs as; without one the
+#                     account is locked
+#   FIRST_USER_NAME   default "osdos"; the user the app runs as
+#   ENABLE_SSH        0 (default) or 1
+#   PUBKEY_ONLY_SSH   1: SSH takes keys alone, even with a password
+#   OSDOS_STREAMING   1 (default) or 0: Chromium and cage for the Netflix and
+#                     Prime Video modules and YouTube's sign-in
+#   OSDOS_YOUTUBE     1 (default) or 0: yt-dlp and Deno
+#   OSDOS_ARCADE      1 (default) or 0: MAME and RetroArch
+#   OSDOS_ROOT_SIZE   GiB the system keeps of the disk, 16 by default; the rest
+#                     becomes the exFAT film partition on the first boot. 0: no
+#                     film partition, the system takes the whole disk
+#   OSDOS_PC_CMDLINE  more for the kernel's command line (console=ttyS0 for a
+#                     test in a virtual machine)
+#   OSDOS_PC_COMPRESS 1 (default) or 0: the image as it is, .img, not .img.xz
+#   WORK              scratch directory (default os/pc/work)
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+TARBALL=${1:-${OSDOS_TARBALL:-}}
+if [ -z "${TARBALL}" ] || [ ! -f "${TARBALL}" ]; then
+    echo "usage: [FIRST_USER_PASS=...] $0 <OSD-OS-<version>-linux-x86_64.tar.gz>" >&2
+    exit 2
+fi
+TARBALL=$(realpath "${TARBALL}")
+
+# The tarball's architecture is the image's: OSD-OS-<version>-linux-<arch>.tar.gz.
+NAME=$(basename "${TARBALL}" .tar.gz)
+case "${NAME}" in
+    OSD-OS-*-linux-x86_64) ARCH=x86_64 MKOSI_ARCH=x86-64 ;;
+    *)
+        echo "error: ${NAME}.tar.gz isn't an x86_64 tarball (OSD-OS-<version>-linux-x86_64.tar.gz)" >&2
+        exit 2
+        ;;
+esac
+VERSION=${NAME#OSD-OS-}
+VERSION=${VERSION%-linux-*}
+
+export FIRST_USER_NAME=${FIRST_USER_NAME:-osdos}
+export ENABLE_SSH=${ENABLE_SSH:-0}
+export PUBKEY_ONLY_SSH=${PUBKEY_ONLY_SSH:-0}
+export OSDOS_ROOT_SIZE=${OSDOS_ROOT_SIZE:-16}
+OSDOS_LOCK_FIRST_USER=0
+if [ -z "${FIRST_USER_PASS:-}" ]; then
+    OSDOS_LOCK_FIRST_USER=1
+    echo "note: no FIRST_USER_PASS; the first user's password will be locked." >&2
+fi
+
+WORK=${WORK:-${HERE}/work}
+TREE="${WORK}/mkosi"
+DEPLOY="${WORK}/deploy"
+rm -rf "${TREE}"
+mkdir -p "${TREE}" "${DEPLOY}"
+
+# ── mkosi's configuration, with the pieces made for this build ────────────────
+cp -a "${HERE}/mkosi.conf" "${HERE}/mkosi.conf.d" "${HERE}/mkosi.sandbox" \
+    "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/files" "${TREE}/"
+chmod +x "${TREE}/mkosi.postinst"
+
+# The ESP's partition UUID, new for each build, which the image's fstab
+# mounts it by (mkosi.postinst).
+ESP_UUID=$(cat /proc/sys/kernel/random/uuid)
+sed -i "s/@ESP_UUID@/${ESP_UUID}/" "${TREE}/mkosi.repart/00-esp.conf"
+
+# The stage, as os/build.sh hands it to pi-gen.
+# shellcheck source=os/stage.sh
+. "${HERE}/../stage.sh"
+osdos_prepare_stage "${TREE}/stage-osdos" "${TARBALL}"
+
+# The stage's packages, from its sub-stages' lists as pi-gen would install
+# them, less the Pi's own: its boot partition's (03-boot), its build of
+# Chromium's tweaks and Widevine (04-streaming). A sub-stage left out (SKIP)
+# brings none.
+PI_ONLY="rpi-chromium-mods libwidevinecdm0"
+{
+    echo "# The OSD/OS stage's packages (os/pc/build.sh)."
+    echo "[Content]"
+    echo "Packages="
+    for list in "${TREE}"/stage-osdos/[0-9][0-9]-*/[0-9][0-9]-packages-nr; do
+        dir=${list%/*}
+        [ "${dir##*/}" != 03-boot ] && [ ! -e "${dir}/SKIP" ] || continue
+        sed 's/#.*//' "${list}" | tr -s ' \t' '\n\n' | sed '/^$/d'
+    done | sort -u | grep -vxF -f <(tr ' ' '\n' <<< "${PI_ONLY}") | sed 's/^/        /'
+} > "${TREE}/mkosi.conf.d/50-stage.conf"
+
+if [ "${OSDOS_LOCK_FIRST_USER}" = "0" ]; then
+    trap 'rm -f "${TREE}/first-user-pass"' EXIT
+    (umask 077 && printf '%s' "${FIRST_USER_PASS}" > "${TREE}/first-user-pass")
+fi
+
+# ── Build ─────────────────────────────────────────────────────────────────────
+cmdline=()
+if [ -n "${OSDOS_PC_CMDLINE:-}" ]; then
+    cmdline=(--kernel-command-line="${OSDOS_PC_CMDLINE}")
+fi
+mkosi -C "${TREE}" --force \
+    --architecture="${MKOSI_ARCH}" \
+    --output-directory="${WORK}/out" \
+    "${cmdline[@]}" \
+    --environment=FIRST_USER_NAME="${FIRST_USER_NAME}" \
+    --environment=ENABLE_SSH="${ENABLE_SSH}" \
+    --environment=PUBKEY_ONLY_SSH="${PUBKEY_ONLY_SSH}" \
+    --environment=OSDOS_LOCK_FIRST_USER="${OSDOS_LOCK_FIRST_USER}" \
+    --environment=OSDOS_ROOT_SIZE="${OSDOS_ROOT_SIZE}" \
+    --environment=OSDOS_ESP_UUID="${ESP_UUID}" \
+    build
+
+IMAGE="${DEPLOY}/OSD-OS-${VERSION}-pc-${ARCH}.img"
+rm -f "${IMAGE}" "${IMAGE}.xz"
+mv "${WORK}/out/osdos-pc.raw" "${IMAGE}"
+if [ "${OSDOS_PC_COMPRESS:-1}" = "1" ]; then
+    xz -T0 -6 "${IMAGE}"
+    IMAGE="${IMAGE}.xz"
+fi
+echo "Image: ${IMAGE}"

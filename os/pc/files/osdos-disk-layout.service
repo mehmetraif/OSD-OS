@@ -1,0 +1,19 @@
+[Unit]
+Description=OSD/OS: the disk shared between the system and the films, on the first boot
+# The system's partition grows to @ROOT_SIZE@ GiB and the rest becomes the film
+# partition (/usr/lib/osdos/disk-layout says how). Once: the script marks it
+# done whatever became of it.
+DefaultDependencies=no
+After=systemd-remount-fs.service systemd-udevd.service
+Before=local-fs.target osdos.service shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=!/var/lib/osdos/disk-layout
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/osdos/disk-layout @ROOT_SIZE@
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=local-fs.target
