@@ -17,6 +17,7 @@
 #include "modetest/GameMode.h"
 #include "util/DisplayHandoff.h"
 
+#include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -2660,6 +2661,294 @@ private slots:
         QCOMPARE(added(signedIn, libretro::configText(launch)), fps);
     }
 
+    // The joypad driver RetroArch is told to read the pads with: SDL2's
+    // where the program has it (what --features says, or what a Mac's
+    // program loads); mfi's on a Mac's RetroArch made without it, every bind
+    // in mfi's numbers and no pad kept for a player; else the program's own.
+    // And RetroArch's keyboard hotkeys taken off but for Esc and F1.
+    void libretroJoypads() {
+        // --features as 1.20 prints it, as older versions did (a name on a
+        // line, the rest on the next), without SDL2, and nothing said.
+        libretro::JoypadDrivers drivers = libretro::readFeatures(
+            "Features:\n  LibretroDB      - LibretroDB support: yes\n"
+            "  SDL2            - SDL2 input/audio/video drivers: yes\n"
+            "  UDEV            - UDEV/EVDEV input driver: yes\n");
+        QVERIFY(drivers.known && drivers.sdl2 && drivers.udev && !drivers.mfi);
+        drivers = libretro::readFeatures("Features:\n  SDL2:\n\t\tSDL2 input/audio/video drivers: yes\n"
+                                         "  UDEV:\n\t\tUDEV/EVDEV input driver: no\n");
+        QVERIFY(drivers.known && drivers.sdl2 && !drivers.udev);
+        drivers = libretro::readFeatures("Features:\n  UDEV            - UDEV/EVDEV input driver: yes\n");
+        QVERIFY(drivers.known && !drivers.sdl2 && drivers.udev);
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Other);
+        QCOMPARE(libretro::joypadName(libretro::Joypad::Other, drivers), QStringLiteral("udev"));
+        drivers = libretro::readFeatures("Features:\n  Threads         - Threading support: yes\n");
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Other);
+        QCOMPARE(libretro::joypadName(libretro::Joypad::Other, drivers), QString());
+        drivers = libretro::readFeatures(QByteArray());
+        QVERIFY(!drivers.known);
+        // Nothing known: SDL2's, as before anything was read.
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Sdl2);
+        QCOMPARE(libretro::joypadName(libretro::Joypad::Sdl2, drivers), QStringLiteral("sdl2"));
+
+        // A Mac's program: the libraries its Mach-O file loads, thin (64- or
+        // 32-bit) or universal, read without starting it.
+        const auto machO = [](const QStringList &libraries, bool wide) {
+            // A command of another kind first (LC_UUID), then each library's
+            // (LC_LOAD_DYLIB, the first; LC_LOAD_WEAK_DYLIB, the rest).
+            QByteArray commands(24, '\0');
+            qToLittleEndian<quint32>(0x1b, commands.data());
+            qToLittleEndian<quint32>(24, commands.data() + 4);
+            for (const QString &library : libraries) {
+                QByteArray name = library.toUtf8() + '\0';
+                while ((24 + name.size()) % 8)
+                    name += '\0';
+                QByteArray command(24, '\0');
+                qToLittleEndian<quint32>(commands.size() == 24 ? 0xc : 0x80000018, command.data());
+                qToLittleEndian<quint32>(quint32(24 + name.size()), command.data() + 4);
+                qToLittleEndian<quint32>(24, command.data() + 8);
+                commands += command + name;
+            }
+            QByteArray header(wide ? 32 : 28, '\0');
+            qToLittleEndian<quint32>(wide ? 0xfeedfacf : 0xfeedface, header.data());
+            qToLittleEndian<quint32>(quint32(libraries.size() + 1), header.data() + 16);
+            qToLittleEndian<quint32>(quint32(commands.size()), header.data() + 20);
+            return header + commands + QByteArray(64, '\0');
+        };
+        const auto universal = [](const QList<QByteArray> &files) {
+            QByteArray out(8 + 20 * files.size(), '\0');
+            qToBigEndian<quint32>(0xcafebabe, out.data());
+            qToBigEndian<quint32>(quint32(files.size()), out.data() + 4);
+            for (int i = 0; i < files.size(); ++i) {
+                out += QByteArray(4096 - out.size() % 4096, '\0');
+                qToBigEndian<quint32>(quint32(out.size()), out.data() + 8 + 20 * i + 8);
+                qToBigEndian<quint32>(quint32(files.at(i).size()), out.data() + 8 + 20 * i + 12);
+                out += files.at(i);
+            }
+            return out;
+        };
+        const auto libraries = [](QByteArray bytes) {
+            QBuffer buffer(&bytes);
+            buffer.open(QIODevice::ReadOnly);
+            return libretro::machOLibraries(buffer);
+        };
+        // The official app, made with Xcode: the Game Controller framework,
+        // no SDL2.
+        const QStringList official{ QStringLiteral("/usr/lib/libSystem.B.dylib"),
+                                    QStringLiteral("/System/Library/Frameworks/GameController.framework/Versions/A/GameController"),
+                                    QStringLiteral("/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit") };
+        QCOMPARE(libraries(machO(official, true)), official);
+        QCOMPARE(libraries(machO(official, false)), official);
+        QCOMPARE(libraries(universal({ machO(official, true), machO(official, true) })), official);
+        drivers = libretro::readMachOLibraries(libraries(universal({ machO(official, true), machO(official, true) })));
+        QVERIFY(drivers.known && drivers.mfi && !drivers.sdl2);
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Mfi);
+        QCOMPARE(libretro::joypadName(libretro::Joypad::Mfi, drivers), QStringLiteral("mfi"));
+        // One built with its Makefile against Homebrew's SDL2, or with SDL2's
+        // framework: SDL2's.
+        drivers = libretro::readMachOLibraries(libraries(machO(
+            { QStringLiteral("/usr/lib/libSystem.B.dylib"), QStringLiteral("/opt/homebrew/opt/sdl2/lib/libSDL2-2.0.0.dylib") },
+            true)));
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Sdl2);
+        drivers = libretro::readMachOLibraries(
+            libraries(machO({ QStringLiteral("@rpath/SDL2.framework/Versions/A/SDL2"), official.at(1) }, true)));
+        QVERIFY(drivers.sdl2 && drivers.mfi);
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Sdl2);
+        // Neither: the program's own.
+        drivers = libretro::readMachOLibraries(libraries(machO({ official.at(0) }, true)));
+        QCOMPARE(libretro::joypadFor(drivers), libretro::Joypad::Other);
+        // Not a Mach-O file (a script, a Java class, which begins as a
+        // universal file does, or a file cut short): nothing known.
+        QVERIFY(libraries("#!/bin/sh\necho RetroArch\n").isEmpty());
+        QVERIFY(libraries(QByteArray::fromHex("cafebabe0000003400")).isEmpty());
+        QVERIFY(libraries(machO(official, true).left(40)).isEmpty());
+        QVERIFY(!libretro::readMachOLibraries({}).known);
+
+        // SDL's numbers in mfi's: the buttons as the RetroPad's ids, the
+        // sticks' Y the other way up, what mfi has no button for none.
+        const char *const sdl[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14",
+                                    "15", "16", "20", "21", "h0up", "+0", "-0", "+1", "-1", "+2", "-2", "+3", "-3",
+                                    "+4", "+5", "-5", "+6", "nul", "" };
+        const char *const mfi[] = { "0", "8", "1", "9", "2", "16", "3", "14", "15", "10", "11", "4", "5", "6", "7",
+                                    "nul", "nul", "nul", "nul", "nul", "+0", "-0", "-1", "+1", "+2", "-2", "-3", "+3",
+                                    "+4", "+5", "-5", "nul", "nul", "" };
+        for (size_t i = 0; i < std::size(sdl); ++i)
+            QCOMPARE(libretro::mfiBind(QLatin1String(sdl[i])), QLatin1String(mfi[i]));
+
+        // The config on each: SDL2's by default and where the program has
+        // it; on mfi's every player's binds in its numbers, the Standard
+        // Gamepad's exactly RetroArch's own for mfi (MFI_DEFAULT_BINDS), the
+        // left stick's joystick, an arcade panel's rows and Arcade Buttons
+        // too, and no pad kept for a player.
+        const auto binds = [](std::initializer_list<const char *> list) {
+            QStringList out;
+            for (const char *b : list)
+                out << QLatin1String(b);
+            return out;
+        };
+        libretro::Launch launch;
+        launch.content = QStringLiteral("/games/sf2.zip");
+        launch.pads = { QStringLiteral("2dc8:6101 8BitDo Pro 2"), QStringLiteral("Pad Two"),
+                        QStringLiteral("0001:0001 OSD/OS JAMMA P1") };
+        launch.panels = { false, false, true };
+        launch.arcade = { {}, binds({ "2", "3", "10", "0", "1", "+5", "7", "-2", "4", "6" }) };
+        const auto lines = [&launch] { return libretro::configText(launch).split(QLatin1Char('\n')); };
+        QVERIFY(lines().contains(QStringLiteral("input_joypad_driver = \"sdl2\"")));
+        QVERIFY(lines().contains(QStringLiteral("input_player1_reserved_device = \"2dc8:6101 8BitDo Pro 2\"")));
+        launch.joypads = libretro::readMachOLibraries(official);
+        QStringList config = lines();
+        for (const char *line : { "input_joypad_driver = \"mfi\"",
+                                  "input_player1_a_btn = \"8\"", "input_player1_b_btn = \"0\"", "input_player1_x_btn = \"9\"",
+                                  "input_player1_y_btn = \"1\"", "input_player1_start_btn = \"3\"",
+                                  "input_player1_select_btn = \"2\"", "input_player1_up_btn = \"4\"",
+                                  "input_player1_down_btn = \"5\"", "input_player1_left_btn = \"6\"",
+                                  "input_player1_right_btn = \"7\"", "input_player1_l_btn = \"10\"",
+                                  "input_player1_r_btn = \"11\"", "input_player1_l2_axis = \"+4\"",
+                                  "input_player1_r2_axis = \"+5\"", "input_player1_l3_btn = \"14\"",
+                                  "input_player1_r3_btn = \"15\"", "input_player1_l_x_plus_axis = \"+0\"",
+                                  "input_player1_l_x_minus_axis = \"-0\"", "input_player1_l_y_plus_axis = \"-1\"",
+                                  "input_player1_l_y_minus_axis = \"+1\"", "input_player1_r_x_plus_axis = \"+2\"",
+                                  "input_player1_r_x_minus_axis = \"-2\"", "input_player1_r_y_plus_axis = \"-3\"",
+                                  "input_player1_r_y_minus_axis = \"+3\"",
+                                  "input_player1_up_axis = \"+1\"", "input_player1_down_axis = \"-1\"",
+                                  "input_player1_left_axis = \"-0\"", "input_player1_right_axis = \"+0\"",
+                                  // Arcade Buttons: 1 2 3 on Y X L, 4 5 6 on B A R.
+                                  "input_player2_y_btn = \"1\"", "input_player2_x_btn = \"9\"",
+                                  "input_player2_l_btn = \"11\"", "input_player2_b_btn = \"0\"",
+                                  "input_player2_a_btn = \"8\"", "input_player2_r_axis = \"+5\"",
+                                  "input_player2_r_btn = \"nul\"", "input_player2_r2_btn = \"14\"",
+                                  "input_player2_l2_axis = \"-2\"", "input_player2_select_btn = \"2\"",
+                                  "input_player2_start_btn = \"3\"",
+                                  // The panel's rows.
+                                  "input_player3_y_btn = \"0\"", "input_player3_x_btn = \"8\"",
+                                  "input_player3_l_btn = \"1\"", "input_player3_b_btn = \"9\"",
+                                  "input_player3_a_btn = \"10\"", "input_player3_r_btn = \"11\"",
+                                  "input_player3_up_axis = \"+1\"", "input_player3_r2_axis = \"+4\"" })
+            QVERIFY2(config.contains(QLatin1String(line)), line);
+        QVERIFY(config.filter(QStringLiteral("_reserved_device")).isEmpty());
+        QVERIFY(config.filter(QStringLiteral("_device_reservation_type")).isEmpty());
+        // A RetroArch with neither: its own driver, udev's named where it
+        // has it, and the binds SDL's.
+        launch.joypads = libretro::readFeatures("Features:\n  UDEV            - UDEV/EVDEV input driver: yes\n");
+        config = lines();
+        QVERIFY(config.contains(QStringLiteral("input_joypad_driver = \"udev\"")));
+        QVERIFY(config.contains(QStringLiteral("input_player1_a_btn = \"1\"")));
+        QVERIFY(config.contains(QStringLiteral("input_player1_reserved_device = \"2dc8:6101 8BitDo Pro 2\"")));
+        launch.joypads = libretro::readFeatures("Features:\n");
+        QVERIFY(lines().filter(QStringLiteral("input_joypad_driver")).isEmpty());
+
+        // The hotkeys: every one of RetroArch's off the keyboard, written
+        // once, but Esc's way out and F1's menu (its default, not written).
+        launch.joypads = {};
+        config = lines();
+        for (const char *hotkey : { "enable_hotkey", "toggle_fast_forward", "hold_fast_forward", "hold_slowmotion",
+                                    "rewind", "pause_toggle", "frame_advance", "reset", "audio_mute", "volume_up",
+                                    "volume_down", "save_state", "load_state", "state_slot_increase",
+                                    "state_slot_decrease", "shader_toggle", "shader_next", "shader_prev", "cheat_toggle",
+                                    "cheat_index_plus", "cheat_index_minus", "screenshot", "game_focus_toggle",
+                                    "grab_mouse_toggle", "toggle_fullscreen", "desktop_menu_toggle", "fps_toggle",
+                                    "netplay_game_watch", "netplay_player_chat", "close_content", "turbo_fire_toggle" })
+            QVERIFY2(config.contains(QStringLiteral("input_%1 = \"nul\"").arg(QLatin1String(hotkey))), hotkey);
+        QVERIFY(config.contains(QStringLiteral("input_exit_emulator = \"escape\"")));
+        QVERIFY(config.filter(QRegularExpression(QStringLiteral("^input_menu_toggle "))).isEmpty());
+        QStringList keys;
+        for (const QString &line : std::as_const(config)) {
+            if (line.contains(QStringLiteral(" = ")))
+                keys << line.section(QStringLiteral(" = "), 0, 0);
+        }
+        const int written = keys.size();
+        keys.removeDuplicates();
+        QCOMPARE(keys.size(), written);
+    }
+
+    // A file of the user's own that sets the controllers over OSD/OS's:
+    // the remap file RetroArch loads for a game (the game's, its folder's,
+    // the core's, the first there) where OSD/OS didn't write it, and a
+    // config override with an input setting in it. Played alone or hosted,
+    // the players then have binds that don't need FinalBurn Neo's 6-Button
+    // Panel, which only OSD/OS's remap file gives them, and OSD/OS writes
+    // no remap file; joining, the host's types decide, as without.
+    void libretroUserFiles() {
+        using libretro::Core;
+        QCOMPARE(libretro::remapPaths(QStringLiteral("/ra/remaps"), Core::FbNeo, QStringLiteral("/games/Arcade/sf2.zip")),
+                 QStringList({ QStringLiteral("/ra/remaps/FinalBurn Neo/sf2.rmp"),
+                               QStringLiteral("/ra/remaps/FinalBurn Neo/Arcade.rmp"),
+                               QStringLiteral("/ra/remaps/FinalBurn Neo/FinalBurn Neo.rmp") }));
+        // The game's name cut at its last dot, as RetroArch cuts it.
+        QCOMPARE(libretro::remapPaths(QStringLiteral("/ra/remaps"), Core::Lan, QStringLiteral("/games/Arcade/sf2.v2.zip"))
+                     .value(0),
+                 QStringLiteral("/ra/remaps/OSD-OS LAN Core/sf2.v2.rmp"));
+        QCOMPARE(libretro::remapPaths(QStringLiteral("/ra/remaps"), Core::FbNeo, QStringLiteral("/games/Arcade/sf2.zip"))
+                     .value(2),
+                 libretro::coreRemapPath(QStringLiteral("/ra/remaps")));
+        QCOMPARE(libretro::overridePaths(QStringLiteral("/ra/config"), Core::Tad, QStringLiteral("/games/Arcade/bloodbro.zip")),
+                 QStringList({ QStringLiteral("/ra/config/TAD reComp/TAD reComp.cfg"),
+                               QStringLiteral("/ra/config/TAD reComp/Arcade.cfg"),
+                               QStringLiteral("/ra/config/TAD reComp/bloodbro.cfg") }));
+        QVERIFY(!libretro::overridesInput(QString()));
+        QVERIFY(!libretro::overridesInput(QStringLiteral("video_smooth = \"true\"\naudio_latency = \"64\"\n")));
+        QVERIFY(!libretro::overridesInput(QStringLiteral("# input_player1_a_btn = \"3\"\n")));
+        QVERIFY(libretro::overridesInput(QStringLiteral("video_smooth = \"true\"\ninput_player1_a_btn = \"3\"\n")));
+        QVERIFY(libretro::overridesInput(QStringLiteral("input_libretro_device_p1 = \"1\"")));
+        QVERIFY(libretro::overridesInput(QStringLiteral("  auto_remaps_enable = \"false\"\n")));
+
+        // The first remap file there is the one loaded: the user's where
+        // OSD/OS didn't write it.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString remaps = dir.path() + QStringLiteral("/remaps");
+        const QString content = QStringLiteral("/games/Arcade/sf2.zip");
+        const QStringList paths = libretro::remapPaths(remaps, Core::FbNeo, content);
+        QCOMPARE(libretro::userRemap(remaps, Core::FbNeo, content), QString());
+        libretro::Launch launch;
+        launch.content = content;
+        launch.panels = { false, false, true };
+        writeFile(paths.at(2), libretro::remapText(launch).toUtf8());
+        QCOMPARE(libretro::userRemap(remaps, Core::FbNeo, content), QString());
+        writeFile(paths.at(1), "input_player1_btn_b = \"8\"\n");
+        QCOMPARE(libretro::userRemap(remaps, Core::FbNeo, content), paths.at(1));
+        writeFile(paths.at(0), "input_player1_btn_b = \"0\"\n");
+        QCOMPARE(libretro::userRemap(remaps, Core::FbNeo, content), paths.at(0));
+        QFile::remove(paths.at(0));
+        QFile::remove(paths.at(1));
+        writeFile(paths.at(2), "input_libretro_device_p1 = \"1\"\n");
+        QCOMPARE(libretro::userRemap(remaps, Core::FbNeo, content), paths.at(2));
+
+        // Off line: the panel's player on its Classic binds, the Arcade
+        // Buttons not written, no remap file of OSD/OS's.
+        launch.arcade = { {}, { QStringLiteral("2"), QStringLiteral("3"), QStringLiteral("10"), QStringLiteral("0"),
+                                QStringLiteral("1"), QStringLiteral("+5"), QStringLiteral("7"), QStringLiteral("-2"),
+                                QStringLiteral("4"), QStringLiteral("6") } };
+        QVERIFY(!libretro::remapText(launch).isEmpty());
+        launch.userInput = true;
+        const auto lines = [&launch] { return libretro::configText(launch).split(QLatin1Char('\n')); };
+        QStringList config = lines();
+        for (const char *line : { "input_player3_b_btn = \"0\"", "input_player3_a_btn = \"1\"", "input_player3_y_btn = \"2\"",
+                                  "input_player3_up_axis = \"-1\"", "input_player2_l_btn = \"9\"",
+                                  "input_player2_l3_btn = \"7\"", "input_player2_b_btn = \"0\"" })
+            QVERIFY2(config.contains(QLatin1String(line)), line);
+        QCOMPARE(libretro::remapText(launch), QString());
+        // Hosted on the Panel layout (which the host doesn't choose then),
+        // the same; joined on it, the panel's rows, as without.
+        using Netplay = libretro::Launch::Netplay;
+        launch.layout = libretro::Launch::Layout::Panel;
+        for (const auto netplay : { Netplay::Host, Netplay::LanHost }) {
+            launch.netplay = netplay;
+            QVERIFY(lines().contains(QStringLiteral("input_player3_b_btn = \"0\"")));
+            QCOMPARE(libretro::remapText(launch), QString());
+        }
+        for (const auto netplay : { Netplay::Join, Netplay::LanJoin }) {
+            launch.netplay = netplay;
+            QVERIFY(lines().contains(QStringLiteral("input_player3_y_btn = \"0\"")));
+            QVERIFY(lines().contains(QStringLiteral("input_player2_l3_btn = \"nul\"")));
+        }
+        // TAD reComp's core, whose Arcade Buttons are numbered on its plain
+        // RetroPad: as they were.
+        launch.netplay = Netplay::None;
+        launch.layout = libretro::Launch::Layout::Classic;
+        launch.coreKind = Core::Tad;
+        QVERIFY(lines().contains(QStringLiteral("input_player2_b_btn = \"2\"")));
+    }
+
     // What RetroArch with FinalBurn Neo is asked and what is made of what it
     // says: its list of games, the controllers kept for the players, its
     // config and arguments, its log, the token it saves, the netplay
@@ -2789,7 +3078,12 @@ private slots:
                                   "input_autodetect_enable = \"false\"", "input_player1_b_btn = \"0\"",
                                   "input_player1_a_btn = \"1\"", "input_player1_start_btn = \"6\"",
                                   "input_player1_select_btn = \"4\"", "input_player2_up_btn = \"11\"",
-                                  "input_player6_l_x_minus_axis = \"-0\"", "input_player6_r_y_plus_axis = \"-3\"",
+                                  "input_player6_l_x_minus_axis = \"-0\"",
+                                  // Both sticks down on their Y axis's plus side, as
+                                  // SDL has it (1.20.0's own table has the right
+                                  // stick's upside down).
+                                  "input_player6_l_y_plus_axis = \"+1\"", "input_player6_r_y_plus_axis = \"+3\"",
+                                  "input_player6_r_y_minus_axis = \"-3\"",
                                   // The left stick a joystick beside the D-pad, as
                                   // its directions: online, the stick goes as these.
                                   "input_player1_up_axis = \"-1\"", "input_player1_down_axis = \"+1\"",
@@ -3014,7 +3308,9 @@ private slots:
         QVERIFY(!config.contains(QStringLiteral("input_player2_reserved_device")));
         QVERIFY(!config.contains(QStringLiteral("input_player5_select = ")));
         QVERIFY(!config.contains(QStringLiteral("input_player7_")));
-        QVERIFY(!config.contains(QStringLiteral("netplay_")));
+        // No netplay setting (RetroArch's netplay hotkeys, input_netplay_...,
+        // are taken off the keyboard with the others).
+        QVERIFY(!config.contains(QStringLiteral("\nnetplay_")));
         // Off line, the user's own core options, as RetroArch keeps them.
         for (const char *key : { "global_core_options", "core_options_path", "game_specific_options" })
             QVERIFY2(!config.contains(QLatin1String(key)), key);
@@ -3380,7 +3676,7 @@ private slots:
         QCOMPARE(requested(), QStringLiteral("1 2 3 4 5 6"));
         launch.netplay = libretro::Launch::Netplay::None;
         config = libretro::configText(launch);
-        QVERIFY(!config.contains(QStringLiteral("netplay_")));
+        QVERIFY(!config.contains(QStringLiteral("\nnetplay_")));
         launch.netplay = libretro::Launch::Netplay::LanHost;
         launch.portsFrom = 0;
         launch.ports = 0;
@@ -4643,6 +4939,9 @@ private slots:
         QVERIFY(config.contains(QStringLiteral("cheevos_username = \"player\"")));
         QVERIFY(config.contains(QStringLiteral("config_save_on_exit = \"true\"")));
         QVERIFY(config.contains(reservedLine(1, QStringLiteral("045e:028e Xbox 360 Controller"))));
+        // Its pads read with SDL2's driver, which its features say it has.
+        QVERIFY(config.contains(QStringLiteral("input_joypad_driver = \"sdl2\"")));
+        QVERIFY(config.contains(QStringLiteral("input_toggle_fast_forward = \"nul\"")));
         QVERIFY(config.contains(QStringLiteral("system_directory = \"%1/system\"").arg(home)));
         QVERIFY(config.contains(QStringLiteral("aspect_ratio_index = \"20\"")));
         QVERIFY(config.contains(QStringLiteral("video_aspect_ratio = \"3.000000\"")));
@@ -4770,7 +5069,15 @@ private slots:
         played(arcade, QStringLiteral("sf2"));
         QVERIFY(!QFileInfo::exists(remap));
         // One the user saved from RetroArch's menu is theirs: neither removed
-        // without a panel nor written over with one.
+        // without a panel nor written over with one. With it, a panel's
+        // player plays on binds that don't need the 6-Button Panel, which
+        // that file doesn't give them (the cabinet's buttons by number), and
+        // the log says which file RetroArch loads.
+        static QStringList said;
+        said.clear();
+        const QtMessageHandler previousHandler = qInstallMessageHandler(
+            [](QtMsgType, const QMessageLogContext &, const QString &message) { said << message; });
+        auto restoreHandler = qScopeGuard([previousHandler] { qInstallMessageHandler(previousHandler); });
         const QByteArray own("input_libretro_device_p1 = \"1\"\ninput_player1_btn_b = \"8\"\n");
         writeFile(remap, own);
         played(arcade, QStringLiteral("sf2"));
@@ -4778,23 +5085,82 @@ private slots:
         controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_NAME"), QStringLiteral("OSD/OS JAMMA P1") },
                                             { QStringLiteral("OSDOS_PLAYER1_GUID"),
                                               QStringLiteral("06002868010000000100000001000000") } });
+        said.clear();
         played(arcade, QStringLiteral("sf2"));
         QCOMPARE(contents(remap), own);
+        config = QString::fromUtf8(contents(configCopy));
+        for (const char *line : { "input_player1_b_btn = \"0\"", "input_player1_a_btn = \"1\"", "input_player1_y_btn = \"2\"" })
+            QVERIFY2(config.contains(QLatin1String(line)), line);
+        QVERIFY2(!said.filter(remap + QStringLiteral(" is the user's own remap file")).isEmpty(), qPrintable(said.join(u'\n')));
         QFile::remove(remap);
+        // OSD/OS's own again without it; a game's remap file of the user's,
+        // or its folder's, which RetroArch loads before the core's: the same,
+        // and OSD/OS's goes, which RetroArch would never load.
+        played(arcade, QStringLiteral("sf2"));
+        QVERIFY(QFileInfo::exists(remap) && libretro::ownsRemap(remap));
+        QVERIFY(contents(configCopy).contains("input_player1_y_btn = \"0\""));
+        const QString folderRemap = home + QStringLiteral("/remaps/FinalBurn Neo/Arcade.rmp");
+        const QString gameRemap = home + QStringLiteral("/remaps/FinalBurn Neo/sf2.rmp");
+        for (const QString &path : { folderRemap, gameRemap }) {
+            writeFile(path, own);
+            said.clear();
+            played(arcade, QStringLiteral("sf2"));
+            QVERIFY(!QFileInfo::exists(remap));
+            QCOMPARE(contents(path), own);
+            QVERIFY(contents(configCopy).contains("input_player1_b_btn = \"0\""));
+            QVERIFY2(!said.filter(path + QStringLiteral(" is the user's own remap file")).isEmpty(),
+                     qPrintable(said.join(u'\n')));
+        }
+        QVERIFY(said.filter(folderRemap).isEmpty());
+        QFile::remove(folderRemap);
+        QFile::remove(gameRemap);
+        // A config override with an input setting in it, the same; one of
+        // other settings alone changes nothing of the controllers.
+        const QString override = home + QStringLiteral("/config/FinalBurn Neo/Arcade.cfg");
+        writeFile(override, "video_smooth = \"false\"\n");
+        played(arcade, QStringLiteral("sf2"));
+        QVERIFY(QFileInfo::exists(remap));
+        QVERIFY(contents(configCopy).contains("input_player1_y_btn = \"0\""));
+        writeFile(override, "video_smooth = \"false\"\ninput_player1_a_btn = \"5\"\n");
+        said.clear();
+        played(arcade, QStringLiteral("sf2"));
+        QVERIFY(!QFileInfo::exists(remap));
+        QVERIFY(contents(configCopy).contains("input_player1_b_btn = \"0\""));
+        QVERIFY2(!said.filter(QStringLiteral("the user's own config overrides")).filter(override).isEmpty(),
+                 qPrintable(said.join(u'\n')));
+        QFile::remove(override);
         controllers::setPlayerEnvironment({ { QStringLiteral("OSDOS_PLAYER1_NAME"), QStringLiteral("Xbox 360 Controller") },
                                             { QStringLiteral("OSDOS_PLAYER1_GUID"),
                                               QStringLiteral("030000005e0400008e02000014010000") } });
         // RetroAchievements not reached: still signed in, the token kept.
+        // And a RetroArch built without SDL2 (a BSD's package can be), asked
+        // its features again by a backend that hasn't: udev's driver, the
+        // binds as they are, and a warning that they may not match.
         writeFile(kept, "{\"user\": \"player\", \"token\": \"offline\"}");
         {
+            qputenv("RA_NO_SDL2", "1");
+            const auto withSdl2 = qScopeGuard([] { qunsetenv("RA_NO_SDL2"); });
             ArcadeBackend offline(data.path(), data.path(), nullptr, nullptr);
             refreshed(offline);
             offline.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("RetroAchievements"));
+            said.clear();
             played(offline, QStringLiteral("sf2"));
             QCOMPARE(offline.achievementsState(), QStringLiteral("signedIn"));
             QCOMPARE(QJsonDocument::fromJson(contents(kept)).object().value(QStringLiteral("token")).toString(),
                      QStringLiteral("offline"));
+            config = QString::fromUtf8(contents(configCopy));
+            QVERIFY(config.contains(QStringLiteral("input_joypad_driver = \"udev\"")));
+            QVERIFY(config.contains(QStringLiteral("input_player1_a_btn = \"1\"")));
+            QVERIFY2(!said.filter(QStringLiteral("joypad driver udev:")).isEmpty(), qPrintable(said.join(u'\n')));
+            QVERIFY2(!said.filter(QStringLiteral("has no SDL2 joypad driver")).isEmpty(), qPrintable(said.join(u'\n')));
         }
+        // The backend that asked first keeps its answer for the same file.
+        said.clear();
+        played(arcade, QStringLiteral("sf2"));
+        QVERIFY(contents(configCopy).contains("input_joypad_driver = \"sdl2\""));
+        QVERIFY2(!said.filter(QStringLiteral("joypad driver sdl2:")).isEmpty(), qPrintable(said.join(u'\n')));
+        restoreHandler.dismiss();
+        qInstallMessageHandler(previousHandler);
         writeFile(kept, "{\"user\": \"player\", \"token\": \"expired\"}");
         // A config left by a game the app didn't see end goes as it starts.
         writeFile(home + QStringLiteral("/retroarch.cfg"), "cheevos_password = \"secret\"\n");

@@ -13,6 +13,7 @@
 #include "../../util/Board.h"
 
 class QHostAddress;
+class QIODevice;
 namespace mame { struct Machine; }
 
 // The Arcade module's second engine: RetroArch with the FinalBurn Neo core
@@ -207,6 +208,55 @@ inline constexpr bool kPadsByVendor = false;
 // whatever the GUID's checksum, else name.
 QString reservedDevice(const QString &guid, const QString &name, bool byVendor);
 
+// The joypad drivers a RetroArch program has, as far as they can be told
+// without playing a game with it: whether anything was read at all (known),
+// and whether it has SDL2's (sdl2), the one OSD/OS's binds are numbered for,
+// Apple's Game Controller framework's (mfi) and udev's (udev).
+struct JoypadDrivers {
+    bool known = false;
+    bool sdl2 = false;
+    bool mfi = false;
+    bool udev = false;
+};
+// What RetroArch's --features says of them: "SDL2 input/audio/video drivers:
+// yes" and "UDEV/EVDEV input driver: yes", in 1.20's layout or the older
+// one's (a line each, or the name on a line and the rest on the next); a
+// line a build leaves out counts as no. The list has no line for MFi, which
+// is a Mac's alone (readMachOLibraries()). Not known for an output without
+// its "Features:" line: a program that said nothing.
+JoypadDrivers readFeatures(const QByteArray &output);
+// The libraries a Mac's program loads (a Mach-O file's LC_LOAD_DYLIB and
+// kindred commands, of every architecture of a universal one), read from
+// the file rather than asked: RetroArch.app opens as an app before it reads
+// its arguments. None for a file that isn't one.
+QStringList machOLibraries(QIODevice &file);
+// The drivers those say it has: SDL2 for SDL2's library or framework, MFi
+// for the Game Controller framework. The official RetroArch for the Mac
+// (made with Xcode, Homebrew's cask among them) has MFi and HID's and no
+// SDL2; one built with its Makefile has SDL2 where SDL2 was there to build
+// it with. Not known for none.
+JoypadDrivers readMachOLibraries(const QStringList &libraries);
+
+// The joypad driver a game's config names (input_joypad_driver,
+// Launch::joypad): SDL2's wherever the program has it, or where nothing was
+// read of it (as OSD/OS always asked for before it read any); else, on a Mac,
+// mfi; else the program's own (Other), udev's where it has that, which reads
+// the pads by numbers of its own: OSD/OS's binds are SDL's.
+enum class Joypad { Sdl2, Mfi, Other };
+Joypad joypadFor(const JoypadDrivers &drivers);
+// Its name in the config and the log: "sdl2", "mfi", "udev", or "" for
+// RetroArch's own choice (no line written).
+QString joypadName(Joypad joypad, const JoypadDrivers &drivers);
+// A bind in SDL's game controller numbers (the menus', the Standard
+// Gamepad's, Arcade Buttons'; RetroArch's "nul" for none) in mfi's: its
+// buttons are numbered as the RetroPad's ids are (Apple's A is the RetroPad's
+// B, 0; B its A, 8; X its Y, 1; Y its X, 9; Options Select, 2; Menu Start,
+// 3; the D-pad 4 to 7; the shoulders 10 and 11, the sticks' buttons 14 and
+// 15; Home 16), and its sticks' Y axes point up where SDL's point down, so a
+// direction on axis 1 or 3 takes the other sign. An input mfi has no button
+// for (a pad's Misc, paddles or touchpad), or a hat, is "nul".
+QString mfiBind(const QString &sdlBind);
+
 // What FinalBurn Neo logs once a game runs, which readLog() takes for a game
 // started; TAD reComp logs the game's title and set as its only line of
 // RetroArch's INFO level ("[libretro INFO] Blood Bros. (bloodbro)"), once the
@@ -282,6 +332,13 @@ struct Launch {
     // by name; a pad it doesn't match takes the first port free.
     QStringList pads;
     bool padsByVendor = true;
+    // The joypad drivers the program has (readFeatures(),
+    // readMachOLibraries()); none known, as by default, plays on SDL2's. On
+    // mfi's (joypadFor()) every bind is written in its numbers (mfiBind()),
+    // and no pad is kept for a player: mfi names every pad alike ("mFi
+    // Controller", with no vendor or product) and gives them to the players
+    // in the order macOS does, four at most.
+    JoypadDrivers joypads;
     // Which players' controllers are arcade panels, a JAMMA board's sticks:
     // the cabinet's rows of buttons as FinalBurn Neo's 6-Button Panel has
     // them (configText()'s binds, remapText()'s device), off line only.
@@ -294,6 +351,15 @@ struct Launch {
     QList<QStringList> arcade;
     // Where RetroArch looks for remap files (coreRemapPath()).
     QString remapDir;
+    // Whether a file of the user's own sets the controllers over OSD/OS's
+    // (userRemap(), overridesInput()): a remap file RetroArch loads in place
+    // of OSD/OS's, which then never gives a player FinalBurn Neo's 6-Button
+    // Panel, or a config override over this config. Played alone, or hosted,
+    // every player's binds are then ones that don't need that panel: an
+    // arcade panel's under Classic types (kArcadePanelClassic), a pad's the
+    // Standard Gamepad's, Arcade Buttons only where they are numbered (TAD
+    // reComp's core). Joining, the host's types decide, as without.
+    bool    userInput = false;
     // Where it reads the core's info file (coreInfoPath()).
     QString infoDir;
     // RetroAchievements: the account, signed in with its token, or with its
@@ -456,7 +522,8 @@ QString coreRemapPath(const QString &remapDir, Core core = Core::FbNeo);
 // on FinalBurn Neo's 6-Button Panel, its controller type for such a panel;
 // hosting on the Panel layout, every port on it, the machines joining taking
 // the host's types; "" for none, when no file is needed (joining: the host's
-// types come with the connection; TAD reComp, which has the RetroPad alone).
+// types come with the connection; TAD reComp, which has the RetroPad alone;
+// a file of the user's own setting the controllers, Launch::userInput).
 QString remapText(const Launch &launch);
 // Whether the remap file at path is OSD/OS's to write over or remove: there
 // is none, or remapText() wrote it. One saved from RetroArch's menu (Save
@@ -464,6 +531,23 @@ QString remapText(const Launch &launch);
 // With text, what OSD/OS's holds ("" for none, or the user's), so that one
 // as it is to be isn't written again.
 bool ownsRemap(const QString &path, QString *text = nullptr);
+// The remap files RetroArch looks for with a game, in its order: the game's
+// own (<core name>/<the content's name>.rmp), its folder's (<core
+// name>/<the folder's name>.rmp), then the core's (coreRemapPath()). It
+// loads the first there and no other.
+QStringList remapPaths(const QString &remapDir, Core core, const QString &content);
+// Of those, the one RetroArch loads where it is the user's own (one OSD/OS
+// didn't write, ownsRemap()): "" where it loads OSD/OS's or none.
+QString userRemap(const QString &remapDir, Core core, const QString &content);
+// The config overrides RetroArch lays over the config it is started with
+// (configText()'s), saved from its menu in configDir (rgui_config_directory):
+// the core's (<core name>/<core name>.cfg), the game's folder's and the
+// game's own, each over the ones before, as it lays them.
+QStringList overridePaths(const QString &configDir, Core core, const QString &content);
+// Whether an override's text sets anything of the controllers: a key of
+// RetroArch's input (input_..., the binds, the joypad driver, the
+// controller types) or whether remap files are loaded (auto_remaps_enable).
+bool overridesInput(const QString &text);
 // FinalBurn Neo's core options file in configDir, where RetroArch keeps a
 // core's options (<core name>/<core name>.opt, global_core_options off), and
 // its text with the option RetroAchievements' hardcore mode wants: RetroArch

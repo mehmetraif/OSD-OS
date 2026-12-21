@@ -31,10 +31,21 @@
 # while after OSD/OS starts); and runs until it is stopped.
 #
 # Asked its version, it says it as a recent RetroArch prints it, and does
-# nothing else.
+# nothing else. Asked its features, it lists some as RetroArch 1.20 prints
+# them, SDL2's and udev's among them, or without SDL2's with $RA_NO_SDL2 set
+# (a BSD's package built without it), and does nothing else.
 if [ "$1" = "--version" ]; then
 	echo "RetroArch - Frontend for libretro"
 	echo "Version: 1.22.2 (Git c4f8f5f) Oct 20 2026"
+	exit 0
+fi
+if [ "$1" = "--features" ]; then
+	echo "Features:"
+	echo "  LibretroDB      - LibretroDB support: yes"
+	echo "  Network Command - Network Command interface support: yes"
+	[ -z "${RA_NO_SDL2:-}" ] && echo "  SDL2            - SDL2 input/audio/video drivers: yes"
+	echo "  UDEV            - UDEV/EVDEV input driver: yes"
+	echo "  Threads         - Threading support: yes"
 	exit 0
 fi
 log=""; config=""; content=""; prev=""

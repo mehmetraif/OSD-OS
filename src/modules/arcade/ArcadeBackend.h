@@ -1516,6 +1516,12 @@ private:
     // roomsChanged(); the process, till then.
     QProcess *askVersion(const QString &program, const QStringList &arguments,
                          const std::function<void(const QByteArray &output, bool timedOut)> &take);
+    // The joypad drivers the RetroArch at program has, for the game's config
+    // (libretro::Launch::joypads), read once for each file (its fileStamp()):
+    // on a Mac from the libraries it loads (libretro::machOLibraries()), on
+    // Windows none read (RetroArch's builds there all have SDL2), elsewhere
+    // asked of it (--features), a few seconds at most.
+    libretro::JoypadDrivers joypadDrivers(const QString &program);
     // RetroArch's folder in <data>/arcade, and its config and log there.
     QString retroarchHome() const { return m_home + QStringLiteral("/retroarch"); }
     // fbneoPlays() but for FinalBurn Neo being ready, asked once for many.
@@ -1849,6 +1855,9 @@ private:
     QSet<QString> m_slowVersions;
     QStringList m_coreInfoCommand;
     int m_versionReadMs = 0;
+    // joypadDrivers()' last answer, and the stamp of the file it is of.
+    libretro::JoypadDrivers m_joypadDrivers;
+    QString m_joypadDriversOf;
     // LAN Play's sockets: the rooms on the local network, and the ports a
     // game hosted there gives the machines joining it (LanRooms); the LAN
     // Games folder's entries as the views were last told of them; and the

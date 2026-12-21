@@ -497,7 +497,8 @@ FinalBurn Neo is a second arcade emulator, played here in RetroArch as a libretr
 - Come back as from MAME. A keyboard's coin and start are **5** and **1** for player 1, 6 and 2 for player 2, and so on to player 4. Player 1's buttons are Z, X, A, S, Q, W and the arrows.
 - The JAMMA board's sticks, and a pad with Game Buttons of its own, have FinalBurn Neo's **6-Button Panel**: buttons 1 to 3 in the top row and 4 to 6 below.
 - RetroArch's menu is **F1** on a keyboard. A change made there lasts that game; FinalBurn Neo's own **Core Options** are kept.
-- A game's state is saved with **F2** and loaded with **F4**, except in hardcore mode.
+- A game's state is saved and loaded in that menu (**Quick Menu → Save State**, **Load State**), except in hardcore mode. RetroArch's other keyboard shortcuts (F2 and F4 for the states, Space to fast-forward, P to pause, R to rewind and the rest) are off: many are keys the games play with.
+- On a Mac, RetroArch from retroarch.com or Homebrew reads pads through Apple's Game Controller framework rather than SDL. OSD/OS writes the buttons in its numbers, but the players have the pads in the order macOS gives them, four at most. RetroArch 1.22 and older give FinalBurn Neo a pad's buttons there where Apple puts them, whatever OSD/OS binds, so the 6-Button Panel and Game Buttons can't move them: the sticks follow the binds, and so do TAD reComp's buttons.
 
 **Online High Scores**, set to **RetroAchievements**, plays FinalBurn Neo's games signed in to your RetroAchievements account, in **hardcore** mode: no save states, rewinding or cheats. Only hardcore scores go on the leaderboards.
 
@@ -532,7 +533,7 @@ FinalBurn Neo comes with OSD/OS on every system, built from one commit of it. Re
 
 OSD/OS's core is in the bundle on a Mac and beside `osdos.exe` on Windows. Elsewhere it is in `lib/osdos/` under the app's folder (`/opt/osdos` on the image, `/usr/local` on the BSDs). Its licence is on **Settings → System → About**: it may be used and shared, never sold.
 
-A core remap file of your own (**Save Core Remap File** in RetroArch's menu) is loaded in place of OSD/OS's: delete it to have OSD/OS's back.
+A remap file of your own (**Save Core Remap File**, **Save Content Directory Remap File** or **Save Game Remap File** in RetroArch's menu) is loaded in place of OSD/OS's, and a config override of yours that changes the controls (**Quick Menu → Overrides**) is laid over OSD/OS's settings. With either, the JAMMA board's sticks play the cabinet's buttons by number rather than on the 6-Button Panel, and a pad's Game Buttons are left out, played alone and hosted; the log names the file. Delete it to have OSD/OS's back.
 
 **Download RetroArch**, on Windows only, shows while no RetroArch is found. It works as Download MAME does ([MAME's page](#mames-page)), except that libretro publishes no SHA-256 for its build, so the file is not checked against one (the log says so).
 
