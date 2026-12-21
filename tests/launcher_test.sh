@@ -263,6 +263,34 @@ check "...naming no output, which stays the display connected" "" "$(grep '^# os
 rm -rf "$T/sys/class/drm/card1-HDMI-A-2" "$T/service-run"
 echo connected > "$T/sys/class/drm/card1-HDMI-A-1/status"
 
+# A PC whose firmware's screen (simpledrm: card0, an Unknown connector) is up
+# before the GPU's driver: the GPU's card once it comes, not the firmware's;
+# the firmware's only when nothing else comes.
+pc_kms() {
+    rm -rf "$T/service-run"; mkdir -p "$T/service-run"
+    env -u XDG_RUNTIME_DIR RUNTIME_DIRECTORY="$T/service-run" DATA_ROOT="$T/data" WAYLAND_DISPLAY= DISPLAY= \
+        "$T/osdos" > /dev/null 2> "$T/stderr"
+    cat "$T/service-run/osdos-kms.json"
+}
+mv "$T/boot/osdos-display.txt" "$T/boot/osdos-display.pi5"
+mv "$T/model" "$T/model.pi5"
+rm -rf "$T/sys/class/drm/card1-HDMI-A-1"
+mkdir -p "$T/sys/class/drm/card0-Unknown-1" "$T/sys/class/drm/card0/device" "$T/drivers/simple-framebuffer"
+echo connected > "$T/sys/class/drm/card0-Unknown-1/status"
+ln -s "$T/drivers/simple-framebuffer" "$T/sys/class/drm/card0/device/driver"
+touch "$T/dev/dri/card0"
+( sleep 0.5; mkdir -p "$T/sys/class/drm/card1-HDMI-A-1"; echo connected > "$T/sys/class/drm/card1-HDMI-A-1/status" ) &
+check "a PC takes its GPU's card once its driver is up, not the firmware's screen" \
+      '{ "device": "'"$T"'/dev/dri/card1" }' "$(pc_kms)"
+wait
+rm -rf "$T/sys/class/drm/card1-HDMI-A-1"
+check "...and the firmware's screen when nothing else comes" '{ "device": "'"$T"'/dev/dri/card0" }' "$(pc_kms)"
+rm -rf "$T/sys/class/drm/card0-Unknown-1" "$T/sys/class/drm/card0" "$T/dev/dri/card0" "$T/service-run"
+mkdir -p "$T/sys/class/drm/card1-HDMI-A-1"
+echo connected > "$T/sys/class/drm/card1-HDMI-A-1/status"
+mv "$T/boot/osdos-display.pi5" "$T/boot/osdos-display.txt"
+mv "$T/model.pi5" "$T/model"
+
 # Qt's KMS configuration (the display connected, card1): in the service's
 # run-time folder (RuntimeDirectory=), or the session's; with neither, in a
 # file of its own in the temp folder, never at a name there someone else could

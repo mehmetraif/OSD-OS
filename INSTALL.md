@@ -275,6 +275,7 @@ At this point you can type `osdos` at any time to start up the app.  And if you 
     - If you don't have autostart installed and want to keep it that way just answer `N`
     - And if you want to turn on autostart please answer `Y`
     - On the OSD/OS image you won't be asked: the script keeps the image's own service as it is and just brings the app and its helpers up to date
+    - On a system that starts a desktop at boot (Raspberry Pi OS with desktop), the service can't have the screen: the script offers to boot to the console instead (the desktop stays installed; `sudo systemctl set-default graphical.target` brings it back). Keeping the desktop leaves autostart off, and you start OSD/OS from a terminal with `osdos`
     - If the script warns that the user can't write `/opt/osdos`, in-app updates won't be able to apply until that user can
 4) Once that completes just run `sudo reboot` and when your pi restarts you'll be on the latest version
 
@@ -354,7 +355,7 @@ Or manually:
 
 For **SteamOS** and other x86_64 Linux distros, OSD/OS ships as an **AppImage**. mpv is bundled, so there is nothing else to install; it runs on stock SteamOS without any additional package installs.
 
-On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet.
+On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. A minimal Debian may have no `curl`: install it first (`apt install curl`, as root). The script runs as root on a system without `sudo`, and it adds what Raspberry Pi OS Lite has and a minimal Debian may not (ALSA's mixer tools, NetworkManager, BlueZ, `iw`, `rfkill`). Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet.
 
 ### Requirements
 
