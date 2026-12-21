@@ -4562,6 +4562,38 @@ private slots:
         QTRY_VERIFY(!downloading(arcade, sf3));
         QVERIFY(!QFileInfo::exists(recomp::installFolder(projectOf(sf3), data.path())));
         QVERIFY(arcade.recompInfo(QStringLiteral("spelunkomp")).value(QStringLiteral("canDownload")).toBool());
+        // OSD/OS's Linux arm64 package, which brings SF3comp's programs (its
+        // own build of them, with no game code): offered there, installed
+        // with nothing to download, its version its SOURCE.txt's tag.
+        {
+            const QString prefix = data.path() + QStringLiteral("/prefix");
+            const QString programs = prefix + QStringLiteral("/lib/osdos/sf3comp");
+            const QString program = programs + QStringLiteral("/street");
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            writeFile(prefix + QStringLiteral("/share/osdos/sf3comp/SOURCE.txt"),
+                      QStringLiteral("SF3comp %1's game programs, built by OSD/OS (scripts/build-recomp-bsd.sh)\n"
+                                     "from https://github.com/tmcleroy/sf3comp at tag v%1, commit "
+                                     "0123456789abcdef0123456789abcdef01234567,\n")
+                          .arg(projectOf(sf3).version)
+                          .toUtf8());
+            libretro::setPackagePrefix(prefix);
+            const auto unpackage = qScopeGuard([&arcade] {
+                libretro::setPackagePrefix(QString());
+                arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
+            });
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("arm64"));
+            QVERIFY(capabilities().contains(QStringLiteral("recomp_sf3comp")));
+            QVERIFY(arcade.recompInstalled(sf3));
+            sf3Info = arcade.recompInfo(sf3);
+            QVERIFY(sf3Info.value(QStringLiteral("offered")).toBool());
+            QVERIFY(sf3Info.value(QStringLiteral("packaged")).toBool());
+            QVERIFY(!sf3Info.value(QStringLiteral("canDownload")).toBool());
+            QCOMPARE(sf3Info.value(QStringLiteral("why")).toString(), QString());
+            QCOMPARE(sf3Info.value(QStringLiteral("folder")).toString(), programs);
+            QCOMPARE(sf3Info.value(QStringLiteral("version")).toString(), projectOf(sf3).version);
+        }
+        QVERIFY(!capabilities().contains(QStringLiteral("recomp_sf3comp")));
         for (const auto &[os, arch] : { std::pair{ "linux", "x86_64" }, std::pair{ "windows", "x86_64" },
                                         std::pair{ "macos", "arm64" } }) {
             arcade.setRecompSystem(QLatin1String(os), QLatin1String(arch));

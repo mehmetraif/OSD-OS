@@ -1674,9 +1674,10 @@ StandInRoot {
             tryVerify(function() { return root.backs === 1 }, 1000)
         }
 
-        // The package's own programs (FreeBSD's and OpenBSD's): its version
-        // and folder, saying how they are built, and the games it plays,
-        // with nothing to download or remove.
+        // The package's own programs (FreeBSD's and OpenBSD's, and SF3comp's
+        // in the Linux arm64 package): its version and folder, saying how
+        // they are built, and the games it plays, with nothing to download
+        // or remove.
         function test_recompPackaged() {
             var downloads = arcadeBackend.recompDownloads
             var removals = arcadeBackend.recompRemovals

@@ -17,7 +17,11 @@
 # and SOURCE.txt, the archives and work folders removed; CMake finding
 # translated code, a program without the words the build with no translated
 # code gives it, a patch that does not apply and archives not downloaded
-# refused; and the usage for no engine and one it doesn't build.
+# refused; and the usage for no engine and one it doesn't build. For Linux
+# arm64 (RECOMP_FOR=linux-arm64): the engines whose release has no archive
+# for it, SDL's release archive downloaded too, no patch, a static SDL built
+# first and each game linked to it and to the compiler's libraries
+# statically, SDL's licence and SOURCE.txt.
 #
 #   recomp_bsd_build_test.sh <path to build-recomp-bsd.sh>
 set -euo pipefail
@@ -170,7 +174,10 @@ echo "curl $*" >> "$CALLS"
 out= from=$STANDIN_FAAC
 while [ $# -gt 0 ]; do
     if [ "$1" = -o ]; then out=$2; shift; fi
-    case "$1" in */libarchive/*) from=$STANDIN_LIBARCHIVE ;; esac
+    case "$1" in
+        */libarchive/*) from=$STANDIN_LIBARCHIVE ;;
+        */libsdl-org/*) from=$STANDIN_SDL ;;
+    esac
     shift
 done
 cp "$from" "$out"
@@ -180,6 +187,15 @@ cat > "$work/bin/cmake" << 'EOF'
 set -euo pipefail
 if [ "$1" = --build ]; then
     . "$2/standin"
+    if [ -n "${sdl_prefix:-}" ]; then
+        # SDL's: installed, its CMake package where the games' configure
+        # looks for it.
+        [ "$3 $4" = "--target install" ]
+        mkdir -p "$sdl_prefix/lib/cmake/SDL3"
+        echo "SDL3 config" > "$sdl_prefix/lib/cmake/SDL3/SDL3Config.cmake"
+        echo "cmake $*" | sed "s|$PWD/|./|g" >> "$CALLS"
+        exit 0
+    fi
     target=${STANDIN_TARGET:-game}
     [ "$target" != id ] || target=$game
     [ "$3 $4" = "--target $target" ]
@@ -195,6 +211,13 @@ if [ "$1" = --build ]; then
 fi
 echo "cmake $*" |
     sed -e "s| -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache||" -e "s|$PWD/|./|g" >> "$CALLS"
+if grep -q "SDL 3's stand-in" "$2/CMakeLists.txt"; then
+    mkdir -p "$4"
+    for arg in "$@"; do
+        case "$arg" in -DCMAKE_INSTALL_PREFIX=*) echo "sdl_prefix=${arg#-DCMAKE_INSTALL_PREFIX=}" > "$4/standin" ;; esac
+    done
+    exit 0
+fi
 translations= given=()
 for arg in "$@"; do
     case "$arg" in
@@ -416,6 +439,73 @@ if STANDIN_TARGET=id build; then status=0; else status=$?; fi
 check "a source with a work folder refused, nothing built" "1 the source has a work folder " \
     "$status $(grep -o 'the source has a work folder' "$work/run/build.log") $(cat "$CALLS")"
 rm -rf "$work/sf3comp" sf3comp-*
+
+# For Linux arm64 (RECOMP_FOR=linux-arm64): the engines whose release has no
+# archive for it listed (SF3comp's); SDL's release archive of the version
+# engines.env names downloaded too and held to its SHA-256; no patch
+# applied; a static SDL built and installed first, each game configured with
+# it and linked to the compiler's libraries statically; SDL's licence in
+# place of the patch, and SOURCE.txt saying so.
+check "the engines with no Linux arm64 archive" "sf3comp" "$(RECOMP_FOR=linux-arm64 bash "$script" list)"
+if RECOMP_FOR=linux-x86 bash "$script" list > /dev/null 2>&1; then status=0; else status=$?; fi
+check "a system it doesn't build for refused" "2" "$status"
+mkdir -p "$work/sdl/SDL3-$RECOMP_SDL_VERSION"
+echo "SDL 3's stand-in" > "$work/sdl/SDL3-$RECOMP_SDL_VERSION/CMakeLists.txt"
+echo "zlib License" > "$work/sdl/SDL3-$RECOMP_SDL_VERSION/LICENSE.txt"
+tar -czf "$work/sdl.tar.gz" -C "$work/sdl" "SDL3-$RECOMP_SDL_VERSION"
+sdl_sum=$(sha256sum "$work/sdl.tar.gz" | cut -d' ' -f1)
+sed -i "s/^RECOMP_SDL_SHA256=.*/RECOMP_SDL_SHA256=$sdl_sum/" "$work/scripts/engines.env"
+sdl_url=https://github.com/libsdl-org/SDL/releases/download/release-$RECOMP_SDL_VERSION/SDL3-$RECOMP_SDL_VERSION.tar.gz
+export STANDIN_SDL="$work/sdl.tar.gz"
+engine=sf3comp
+standin_source "$work/sf3comp" sf3comp
+: > "$CALLS"
+STANDIN_COMMIT=$SF3COMP_COMMIT STANDIN_SOURCE="$work/sf3comp" RECOMP_FOR=linux-arm64 bash "$script" sf3comp download > /dev/null 2> "$work/run/err" ||
+    { echo "FAIL: SF3comp's download for Linux arm64"; cat "$work/run/err"; exit 1; }
+check "SF3comp's tag, libarchive, FAAC and SDL's release archive fetched for Linux arm64" \
+    "git clone -q --depth 1 --branch v$SF3COMP_VERSION https://github.com/tmcleroy/sf3comp.git
+curl -fsSL --retry 3 -o sf3comp-libarchive.tar.xz $libarchive_url
+curl -fsSL --retry 3 -o sf3comp-faac.tar.gz $faac_url
+curl -fsSL --retry 3 -o sf3comp-sdl.tar.gz $sdl_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+: > "$CALLS"
+rm -rf out
+STANDIN_TARGET=id RECOMP_FOR=linux-arm64 bash "$script" sf3comp build out/lib/osdos/sf3comp out/share/osdos/sf3comp \
+    > "$work/run/build.log" 2>&1 || { echo "FAIL: SF3comp's build for Linux arm64"; cat "$work/run/build.log"; exit 1; }
+src=./sf3comp-src/sf3comp build_dir=./sf3comp-build libarchive=./sf3comp-libarchive/libarchive-3.8.9
+faac=./sf3comp-faac/faac-faac-2.2 sdl=./sf3comp-sdl/SDL3-$RECOMP_SDL_VERSION
+linked="-DCMAKE_PREFIX_PATH=$build_dir/sdl-prefix -DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"
+check "a static SDL built first, each game configured with it and linked statically" \
+    "cmake -S $sdl -B $build_dir/sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX=$build_dir/sdl-prefix -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build $build_dir/sdl --target install
+cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac $linked
+download imgui
+download inter
+strip ./out/lib/osdos/sf3comp/aaa
+cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac -DFETCHCONTENT_SOURCE_DIR_IMGUI=$build_dir/game-aaa/_deps/imgui-src -DFETCHCONTENT_SOURCE_DIR_INTER=$build_dir/game-aaa/_deps/inter-src $linked
+strip ./out/lib/osdos/sf3comp/bbb" "$(cat "$CALLS")"
+check "SF3comp's programs for Linux arm64 from the source as it is" "aaa free_play unpatched
+bbb free_play unpatched" "$(out/lib/osdos/sf3comp/aaa --list-features | grep free_play
+    out/lib/osdos/sf3comp/bbb --list-features | grep free_play)"
+check "SF3comp's licences for Linux arm64: SDL's, no patch" "LICENSE.txt
+SOURCE.txt
+THIRD_PARTY_NOTICES.md
+licenses/FAAC-LGPL-2.1.txt
+licenses/SDL3.txt
+licenses/libarchive-BSD-2-Clause.txt
+licenses/sound-decoders.txt
+licenses/video-encoders.txt" "$(cd out/share/osdos/sf3comp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+check "SDL's licence from its archive" "zlib License" "$(cat out/share/osdos/sf3comp/licenses/SDL3.txt)"
+if grep -q "at tag v$SF3COMP_VERSION, commit $SF3COMP_COMMIT," out/share/osdos/sf3comp/SOURCE.txt &&
+    grep -q "^Built for OSD/OS's Linux arm64 package" out/share/osdos/sf3comp/SOURCE.txt &&
+    grep -qx "$sdl_url." out/share/osdos/sf3comp/SOURCE.txt && ! grep -q "Modified by OSD/OS" out/share/osdos/sf3comp/SOURCE.txt; then
+    echo "PASS: SOURCE.txt names the tag, the commit, the package and SDL's archive, and no patch"
+else
+    echo "FAIL: SOURCE.txt for Linux arm64"
+    cat out/share/osdos/sf3comp/SOURCE.txt
+    failures=$((failures + 1))
+fi
+check "SF3comp's work folders and SDL's removed" "" "$(ls -d sf3comp-* 2> /dev/null || true)"
+rm -rf "$work/sf3comp"
 engine=neogecomp
 
 if bash "$script" > /dev/null 2>&1; then status=0; else status=$?; fi

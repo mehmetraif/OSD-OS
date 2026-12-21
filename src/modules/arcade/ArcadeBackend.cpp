@@ -1011,7 +1011,8 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.recompVersions.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
-            // (FreeBSD's and OpenBSD's), else a download's.
+            // (FreeBSD's and OpenBSD's, and Linux arm64's of SF3comp), else a
+            // download's.
             if (const QString packaged = recompPackagedFolder(*engine); !packaged.isEmpty()) {
                 m_programs.recomp.insert(engine->project.id, packaged);
                 m_programs.recompPackaged.insert(engine->project.id);

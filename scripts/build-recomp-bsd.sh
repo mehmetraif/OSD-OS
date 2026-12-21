@@ -52,14 +52,42 @@
 # LGPL-2.1, the sound decoders' and video encoders' statements and
 # Neogecomp's tables of the sets' files' MIT), OSD/OS's patch, and
 # SOURCE.txt, which names the source: the tag, the commit and the patch.
+#
+# With RECOMP_FOR=linux-arm64, for both steps, it builds the programs of an
+# engine whose releases have no Linux arm64 archive (SF3comp's) for OSD/OS's
+# Linux arm64 package, the one the Raspberry Pi installs, as its project's
+# own CI builds them there (tools/release/linux.sh with NO_GAME_CODE=1): the
+# source as the tag has it, no patch, and SDL 3 linked in. download also
+# fetches SDL's release archive of the version engines.env names for the
+# recomp engines' games (RECOMP_SDL_VERSION, held to RECOMP_SDL_SHA256) into
+# <id>-sdl.tar.gz; build makes a static SDL 3 of it, with the features its
+# configure finds, links each program to it and to the compiler's C++ and
+# support libraries statically, as a release's programs are linked, and adds
+# SDL's licence (licenses/SDL3.txt). With SDL's dynamic API in them, the
+# programs take OSD/OS's own SDL 3 on a console as a release's do
+# (src/util/RecompSdl.h).
 set -euo pipefail
 
 usage="usage: build-recomp-bsd.sh list | <id> download | <id> build <folder for the programs> <folder for the licences>"
 here=$(cd "$(dirname "$0")" && pwd)
 engines="neogecomp spelunkomp sf3comp"
+case "${RECOMP_FOR:-}" in
+    "" | linux-arm64) ;;
+    *) echo "RECOMP_FOR is linux-arm64 or not set, not $RECOMP_FOR" >&2; exit 2 ;;
+esac
 
 if [ "${1:-}" = list ]; then
-    printf '%s\n' $engines
+    if [ -n "${RECOMP_FOR:-}" ]; then
+        # Those whose release has no archive for it: no SHA-256 pinned.
+        # shellcheck source-path=SCRIPTDIR source=engines.env
+        . "$here/engines.env"
+        for id in $engines; do
+            sum=$(tr '[:lower:]-' '[:upper:]_' <<< "${id}_$RECOMP_FOR")_SHA256
+            [ -n "${!sum:-}" ] || echo "$id"
+        done
+    else
+        printf '%s\n' $engines
+    fi
     exit 0
 fi
 
@@ -104,6 +132,7 @@ source_archive="$id-src.tar.gz"
 faac_archive="$id-faac.tar.gz"
 libarchive_xz="$id-libarchive.tar.xz"
 libarchive_archive="$id-libarchive.tar.gz"
+sdl_archive="$id-sdl.tar.gz"
 patch_file=$here/$id-bsd.patch
 
 sha256_of() {
@@ -181,12 +210,18 @@ case "${2:-}" in
             fetch "$faac_archive" "$(fetched "$work/src/CMakeLists.txt" faac)" FAAC 'https://*/faac/*.tar.gz'
             archives+=", $faac_archive"
         fi
+        if [ -n "${RECOMP_FOR:-}" ]; then
+            fetch "$sdl_archive" "https://github.com/libsdl-org/SDL/releases/download/release-$RECOMP_SDL_VERSION/SDL3-$RECOMP_SDL_VERSION.tar.gz
+$RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download/*'
+            archives+=", $sdl_archive"
+        fi
         echo "$name v$version (${commit:0:8}): $archives" ;;
     build)
         out=${3:?$usage}
         licenses=${4:?$usage}
         archives=("$source_archive" "$libarchive_archive")
         [ "$records" = no ] || archives+=("$faac_archive")
+        [ -z "${RECOMP_FOR:-}" ] || archives+=("$sdl_archive")
         for f in "${archives[@]}"; do
             [ -f "$f" ] || { echo "$f is not here: build-recomp-bsd.sh $id download first" >&2; exit 1; }
         done
@@ -206,17 +241,40 @@ case "${2:-}" in
             faac=$(cd "$faac" && pwd)
             fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_FAAC="$faac")
         fi
-        rm -f "$source_archive" "$faac_archive" "$libarchive_archive" "$libarchive_xz"
+        if [ -n "${RECOMP_FOR:-}" ]; then
+            sdl=$(unpack "$sdl_archive" "$id-sdl")
+            sdl=$(cd "$sdl" && pwd)
+        fi
+        rm -f "$source_archive" "$faac_archive" "$libarchive_archive" "$libarchive_xz" "$sdl_archive"
         [ "$(cat "$src/VERSION")" = "$version" ] || { echo "the source is not $name $version" >&2; exit 1; }
         # (translated code is kept in work/, which the tag has none of)
         [ ! -e "$src/work" ] || { echo "the source has a work folder, translated code: refused" >&2; exit 1; }
 
-        # OSD/OS's changes, made against this tag: all of them or none.
-        if ! (cd "$src" && patch -p1 --batch --forward --fuzz=0 --dry-run -i "$patch_file" > /dev/null); then
-            echo "scripts/$id-bsd.patch does not apply to $name v$version: it is made against its own tag and must be made again for this one" >&2
-            exit 1
+        # OSD/OS's changes, made against this tag: all of them or none. Not
+        # for Linux, which the source builds and runs on as it is.
+        if [ -z "${RECOMP_FOR:-}" ]; then
+            if ! (cd "$src" && patch -p1 --batch --forward --fuzz=0 --dry-run -i "$patch_file" > /dev/null); then
+                echo "scripts/$id-bsd.patch does not apply to $name v$version: it is made against its own tag and must be made again for this one" >&2
+                exit 1
+            fi
+            (cd "$src" && patch -p1 --batch --forward --fuzz=0 -i "$patch_file")
         fi
-        (cd "$src" && patch -p1 --batch --forward --fuzz=0 -i "$patch_file")
+
+        # For Linux, SDL 3 as a static library the programs link in, and the
+        # compiler's C++ and support libraries linked in too, as the
+        # project's tools/release/linux.sh builds its programs.
+        system_parts=()
+        if [ -n "${RECOMP_FOR:-}" ]; then
+            cmake -S "$sdl" -B "$build/sdl" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
+                -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+                -DCMAKE_INSTALL_PREFIX="$build/sdl-prefix" -DCMAKE_INSTALL_LIBDIR=lib \
+                > "$build/sdl-configure.log" || { cat "$build/sdl-configure.log" >&2; exit 1; }
+            cmake --build "$build/sdl" --target install > "$build/sdl-build.log" ||
+                { tail -n 50 "$build/sdl-build.log" >&2; exit 1; }
+            [ -f "$build/sdl-prefix/lib/cmake/SDL3/SDL3Config.cmake" ] ||
+                { echo "SDL 3's build installed no lib/cmake/SDL3/SDL3Config.cmake" >&2; exit 1; }
+            system_parts=(-DCMAKE_PREFIX_PATH="$build/sdl-prefix" "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc")
+        fi
 
         if [ "$(uname -s)" = OpenBSD ]; then
             # Its larger files take more memory to compile than a process may
@@ -244,7 +302,8 @@ case "${2:-}" in
         first=
         for game in "${games[@]}"; do
             cmake -S "$src" -B "$build/game-$game" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME="$game" \
-                ${no_code[@]+"${no_code[@]}"} "${fetched_parts[@]}" ${launcher[@]+"${launcher[@]}"} \
+                ${no_code[@]+"${no_code[@]}"} "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} \
+                ${launcher[@]+"${launcher[@]}"} \
                 > "$build/$game-configure.log" || { cat "$build/$game-configure.log" >&2; exit 1; }
             if ! grep -q "$game: $configure_says" "$build/$game-configure.log" ||
                 grep -q "translated code found\|translated code too" "$build/$game-configure.log"; then
@@ -282,9 +341,10 @@ case "${2:-}" in
         done
 
         # The licences, as the project's release archives carry them
-        # (tools/release/lib.sh's add_notices), but for the launcher's and
-        # SDL's, neither of which is here (the system's SDL 3 is used), and
-        # with libarchive's and the sound decoders', which are built in.
+        # (tools/release/lib.sh's add_notices), but for the launcher's, which
+        # is not here, and SDL's but for Linux (the BSDs' programs use the
+        # system's SDL 3), and with libarchive's and the sound decoders',
+        # which are built in.
         cp "$src/LICENSE" "$licenses/LICENSE.txt"
         cp "$src/THIRD_PARTY_NOTICES.md" "$licenses/"
         cp "$libarchive/COPYING" "$licenses/licenses/libarchive-BSD-2-Clause.txt"
@@ -311,7 +371,11 @@ case "${2:-}" in
                 done
             } > "$licenses/licenses/sound-decoders.txt"
         fi
-        cp "$patch_file" "$licenses/"
+        if [ -n "${RECOMP_FOR:-}" ]; then
+            cp "$sdl/LICENSE.txt" "$licenses/licenses/SDL3.txt"
+        else
+            cp "$patch_file" "$licenses/"
+        fi
         libarchive_url=$(fetched "$src/${kit}recomp-common/archive.cmake" libarchive | sed -n 1p)
         {
             echo "$name $version's game programs, built by OSD/OS (scripts/build-recomp-bsd.sh)"
@@ -319,11 +383,18 @@ case "${2:-}" in
             echo "with no translated game code (NO_GAME_CODE=1: each program runs the player's"
             echo "ROM set on the project's interpreters) and without the launcher."
             echo
-            echo "Modified by OSD/OS: $id-bsd.patch, beside this file and in OSD/OS's"
-            echo "source (scripts/$id-bsd.patch, https://github.com/mehmetraif/OSD-OS),"
-            echo "changes the source before the build so that it builds and runs on FreeBSD"
-            echo "and OpenBSD. Its header lists each change. The source of these programs is"
-            echo "that tag with that patch applied."
+            if [ -n "${RECOMP_FOR:-}" ]; then
+                echo "Built for OSD/OS's Linux arm64 package, which $name's releases have no"
+                echo "archive for. The source of these programs is that tag, unchanged. SDL $RECOMP_SDL_VERSION"
+                echo "(the zlib License, licenses/SDL3.txt) is built in unchanged from"
+                echo "https://github.com/libsdl-org/SDL/releases/download/release-$RECOMP_SDL_VERSION/SDL3-$RECOMP_SDL_VERSION.tar.gz."
+            else
+                echo "Modified by OSD/OS: $id-bsd.patch, beside this file and in OSD/OS's"
+                echo "source (scripts/$id-bsd.patch, https://github.com/mehmetraif/OSD-OS),"
+                echo "changes the source before the build so that it builds and runs on FreeBSD"
+                echo "and OpenBSD. Its header lists each change. The source of these programs is"
+                echo "that tag with that patch applied."
+            fi
             echo
             echo "$name is under the GNU General Public License, version 3 (LICENSE.txt)."
             echo "The code built into it from other projects is listed in THIRD_PARTY_NOTICES.md,"
@@ -337,7 +408,7 @@ case "${2:-}" in
                 echo "$libarchive_url."
             fi
         } > "$licenses/SOURCE.txt"
-        rm -rf "$build" "$id-src" "$id-faac" "$id-libarchive"
+        rm -rf "$build" "$id-src" "$id-faac" "$id-libarchive" "$id-sdl"
         echo "$name v$version (${commit:0:8}), no game code: $count programs in $out," \
              "$(( $(du -sk "$out" | cut -f1) / 1024 )) MB" ;;
     *)

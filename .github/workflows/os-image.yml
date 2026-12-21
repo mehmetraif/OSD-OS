@@ -24,6 +24,7 @@ on:
       - 'views/BootScreen.qml'
       - 'views/Components/VhsCassette.qml'
       - 'scripts/install.sh'
+      - 'scripts/build-recomp-bsd.sh'
       - '.github/actions/apt-packages/**'
       - '.github/workflows/os-image.yml'
 
@@ -128,6 +129,84 @@ jobs:
         with:
           library-dir: install/usr/local/lib/osdos
           licenses: install/usr/local/share/osdos/sdl3/licenses.txt
+          # (arm64's: SDL is built once more below, into the programs)
+          install-packages: ${{ matrix.arch == 'arm64' }}
+
+      # The game programs of the recomp engines whose releases have no
+      # Linux arm64 archive (SF3comp's), which the package brings itself:
+      # built by OSD/OS from the project's source with no game code, each
+      # game's program running the player's ROM set on the project's
+      # interpreters, with SDL 3 linked in as a release's programs have it
+      # (scripts/build-recomp-bsd.sh with RECOMP_FOR=linux-arm64), into the
+      # package's library folder (recomp::packagedFolder()), their licences
+      # and SOURCE.txt into share/osdos/<id>. Kept from a run before for the
+      # same versions, commits, SDL, script and runner image.
+      - name: The recomp engines the package brings
+        if: matrix.arch == 'arm64'
+        id: recomp
+        run: |
+          . scripts/engines.env
+          ids=$(RECOMP_FOR=linux-arm64 bash scripts/build-recomp-bsd.sh list | tr '\n' ' ')
+          key="recomp-linux-arm64-${ImageOS:-$RUNNER_OS}-sdl-$RECOMP_SDL_VERSION"
+          for id in $ids; do
+            pins=$(tr '[:lower:]' '[:upper:]' <<< "$id")
+            version=${pins}_VERSION commit=${pins}_COMMIT
+            key+="-$id-${!version}-${!commit}"
+          done
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          mkdir -p recomp-linux
+
+      - name: Restore the recomp engines' programs
+        if: matrix.arch == 'arm64' && steps.recomp.outputs.ids != ''
+        id: recomp-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: recomp-linux
+          key: ${{ steps.recomp.outputs.key }}-${{ hashFiles('scripts/build-recomp-bsd.sh') }}
+
+      # zlib, Ninja and Python 3 (SF3comp's build writes each game's
+      # settings with it); SDL's development packages are the SDL 3 step's.
+      - name: The recomp engines' build dependencies
+        if: matrix.arch == 'arm64' && steps.recomp.outputs.ids != '' && steps.recomp-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/apt-packages
+        with:
+          packages: |
+            zlib1g-dev
+            ninja-build
+            python3
+
+      - name: Build the recomp engines' programs
+        if: matrix.arch == 'arm64' && steps.recomp.outputs.ids != '' && steps.recomp-cache.outputs.cache-hit != 'true'
+        env:
+          IDS: ${{ steps.recomp.outputs.ids }}
+          RECOMP_FOR: linux-arm64
+        run: |
+          mkdir -p recomp-work
+          cd recomp-work
+          for id in $IDS; do
+            bash ../scripts/build-recomp-bsd.sh "$id" download
+            bash ../scripts/build-recomp-bsd.sh "$id" build "../recomp-linux/lib/osdos/$id" "../recomp-linux/share/osdos/$id"
+          done
+
+      - name: Keep the recomp engines' programs
+        if: matrix.arch == 'arm64' && steps.recomp.outputs.ids != '' && steps.recomp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: recomp-linux
+          key: ${{ steps.recomp-cache.outputs.cache-primary-key }}
+
+      - name: Put the recomp engines' programs in the package
+        if: matrix.arch == 'arm64' && steps.recomp.outputs.ids != ''
+        env:
+          IDS: ${{ steps.recomp.outputs.ids }}
+        run: |
+          for id in $IDS; do
+            test -s "recomp-linux/share/osdos/$id/SOURCE.txt"
+            mkdir -p "install/usr/local/lib/osdos/$id" "install/usr/local/share/osdos/$id"
+            cp -a "recomp-linux/lib/osdos/$id/." "install/usr/local/lib/osdos/$id/"
+            cp -a "recomp-linux/share/osdos/$id/." "install/usr/local/share/osdos/$id/"
+          done
 
       - name: Create tarball
         run: |
