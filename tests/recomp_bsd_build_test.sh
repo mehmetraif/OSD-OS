@@ -1,9 +1,12 @@
 #!/bin/bash
 # scripts/build-recomp-bsd.sh, the BSD packages' build of the recomp engines'
-# game programs with no game code (Neogecomp's), on a stand-in of the
-# project's source (two games, the files whose licences the script gathers)
-# with stand-ins for git, curl, CMake and strip. The list of engines it
-# builds. The download: the tag fetched and refused when its commit isn't
+# game programs with no game code, on a stand-in of a project's source (two
+# games, the files whose licences the script gathers) with stand-ins for
+# git, curl, CMake and strip: Neogecomp's in full, then what Spelunkomp's
+# (no video recording, so no FAAC) and SF3comp's (its kit in cps3recomp/,
+# a target per game, no folder of translations to give, no words in its
+# programs, its launcher's parts downloaded once) do otherwise. The list of
+# engines it builds. The download: the tag fetched and refused when its commit isn't
 # engines.env's, FAAC's archive from the address the source's CMakeLists.txt
 # names and held to its SHA-256, and libarchive's from the address
 # recomp-common/archive.cmake names (an xz archive, kept as a gzip'd one
@@ -41,7 +44,7 @@ cp "$source_dir/build-recomp-bsd.sh" "$source_dir/engines.env" "$work/scripts/"
 script="$work/scripts/build-recomp-bsd.sh"
 # shellcheck source-path=SCRIPTDIR source=../scripts/engines.env
 . "$work/scripts/engines.env"
-cat > "$work/scripts/neogecomp-bsd.patch" << 'EOF'
+cat > "$work/scripts/test-bsd.patch" << 'EOF'
 The test's patch: a header before the hunks, as OSD/OS's has.
 
 --- a/features
@@ -52,8 +55,13 @@ The test's patch: a header before the hunks, as OSD/OS's has.
 +free_play patched
  widescreen
 EOF
+for engine in neogecomp spelunkomp sf3comp; do
+    cp "$work/scripts/test-bsd.patch" "$work/scripts/$engine-bsd.patch"
+done
 
-check "the engines it builds" "neogecomp" "$(bash "$script" list)"
+check "the engines it builds" "neogecomp
+spelunkomp
+sf3comp" "$(bash "$script" list)"
 
 # FAAC's archive as GitHub serves a tag's: one folder, its COPYING in it.
 mkdir -p "$work/faac/faac-faac-2.2"
@@ -74,31 +82,51 @@ libarchive_url=https://github.com/libarchive/libarchive/releases/download/v3.8.9
 # their licence's first line, the sets' tables' licence), FAAC's address and
 # SHA-256 in CMakeLists.txt among other lines, and libarchive's in
 # recomp-common/archive.cmake. What the stand-in CMake builds from it:
-# `features`, which the test's patch changes, and `kind`, the words in the
-# program.
+# `features`, which the test's patch changes, `kind`, the words in the
+# program, and `configure`, what its configure says, GAME for the game's id.
+# standin_source <folder> [<engine>]: Spelunkomp's has no FAAC, no encoders
+# and no decoders; SF3comp's has its kit in cps3recomp/, other words, and
+# `launcher-parts`, what its configure downloads for the launcher.
 standin_source() {
-    local s=$1
-    mkdir -p "$s/games/aaa" "$s/games/bbb" "$s/third_party/neogeo-launcher" "$s/recomp-common"
+    local s=$1 engine=${2:-neogecomp} kit=
+    [ "$engine" != sf3comp ] || kit=cps3recomp/
+    mkdir -p "$s/games/aaa" "$s/games/bbb" "$s/${kit}third_party" "$s/${kit}recomp-common"
     echo "rom_set = aaa" > "$s/games/aaa/game.cfg"
     echo "rom_set = bbb" > "$s/games/bbb/game.cfg"
-    echo "$NEOGECOMP_VERSION" > "$s/VERSION"
+    case "$engine" in
+        neogecomp) echo "$NEOGECOMP_VERSION" ;;
+        spelunkomp) echo "$SPELUNKOMP_VERSION" ;;
+        sf3comp) echo "$SF3COMP_VERSION" ;;
+    esac > "$s/VERSION"
     echo "GNU GENERAL PUBLIC LICENSE Version 3" > "$s/LICENSE"
     echo "# Third-party notices" > "$s/THIRD_PARTY_NOTICES.md"
-    echo "MIT License" > "$s/third_party/neogeo-launcher/LICENSE"
-    for f in minih264e minimp4; do
-        printf '#ifndef X\n#define X\n/*\n    %s statement\n*/\ncode\n' "$f" > "$s/third_party/$f.h"
-    done
-    printf 'code\nALTERNATIVE A - MIT License\nstb text\n' > "$s/third_party/stb_vorbis.c"
-    for f in dr_flac dr_mp3 dr_wav; do
-        printf 'code\nALTERNATIVE 1 - Public Domain\n%s text\n' "$f" > "$s/third_party/$f.h"
-    done
-    printf 'find_package(ZLIB REQUIRED)\nFetchContent_Declare(faac\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\nFetchContent_MakeAvailable(faac)\n' \
-        "$faac_url" "$faac_sum" > "$s/CMakeLists.txt"
+    if [ "$engine" = neogecomp ]; then
+        mkdir -p "$s/third_party/neogeo-launcher"
+        echo "MIT License" > "$s/third_party/neogeo-launcher/LICENSE"
+    fi
+    echo 'find_package(ZLIB REQUIRED)' > "$s/CMakeLists.txt"
+    if [ "$engine" != spelunkomp ]; then
+        for f in minih264e minimp4; do
+            printf '#ifndef X\n#define X\n/*\n    %s statement\n*/\ncode\n' "$f" > "$s/${kit}third_party/$f.h"
+        done
+        printf 'code\nALTERNATIVE A - MIT License\nstb text\n' > "$s/${kit}third_party/stb_vorbis.c"
+        for f in dr_flac dr_mp3 dr_wav; do
+            printf 'code\nALTERNATIVE 1 - Public Domain\n%s text\n' "$f" > "$s/${kit}third_party/$f.h"
+        done
+        printf 'FetchContent_Declare(faac\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\nFetchContent_MakeAvailable(faac)\n' \
+            "$faac_url" "$faac_sum" >> "$s/CMakeLists.txt"
+    fi
     printf 'if(RECOMP_ARCHIVE_RAR)\n    FetchContent_Declare(libarchive\n        URL %s\n        URL_HASH SHA256=%s\n        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\nendif()\n' \
-        "$libarchive_url" "$libarchive_sum" > "$s/recomp-common/archive.cmake"
+        "$libarchive_url" "$libarchive_sum" > "$s/${kit}recomp-common/archive.cmake"
     printf 'debug_menu\nfree_play unpatched\nwidescreen\n' > "$s/features"
-    echo "interpreted build: no translated code" > "$s/kind"
-    echo "interpreted build: no translated code in" > "$s/configure"
+    if [ "$engine" = sf3comp ]; then
+        echo "no words" > "$s/kind"
+        echo "sf3comp: GAME: no translated code of its own (interpreter, or registered code)" > "$s/configure"
+        echo "imgui inter" > "$s/launcher-parts"
+    else
+        echo "interpreted build: no translated code" > "$s/kind"
+        echo "GAME: interpreted build: no translated code in" > "$s/configure"
+    fi
 }
 standin_source "$work/source"
 
@@ -107,13 +135,15 @@ standin_source "$work/source"
 # STANDIN_LIBARCHIVE for libarchive's address.
 # Both, CMake's configure and strip write what they were given to $CALLS,
 # the run's folder written "." and ccache's launcher left out. CMake's
-# configure says what the source's `configure` says after the game's id,
-# once the folder of translations is there and empty and FAAC's and
-# libarchive's unpacked source are there; its build of the target game
-# writes the game's program, named by its id, which has the source's `kind`
-# in it and lists its `features`, and then, as the real programs' lists run
-# to tens of kilobytes, more than a pipe holds: a check that stops reading
-# at the feature it looks for fails it.
+# configure says what the source's `configure` says, once the folder of
+# translations, where it is given one, is there and empty and the unpacked
+# sources it is given are there; the launcher's parts it is not given it
+# downloads into the build's _deps, which it writes to $CALLS. Its build of
+# the target game (STANDIN_TARGET's, the game's id for "id") writes the
+# game's program, named by its id, which has the source's `kind` in it and
+# lists its `features`, and then, as the real programs' lists run to tens
+# of kilobytes, more than a pipe holds: a check that stops reading at the
+# feature it looks for fails it.
 cat > "$work/bin/git" << 'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -150,7 +180,9 @@ cat > "$work/bin/cmake" << 'EOF'
 set -euo pipefail
 if [ "$1" = --build ]; then
     . "$2/standin"
-    [ "$3 $4" = "--target game" ]
+    target=${STANDIN_TARGET:-game}
+    [ "$target" != id ] || target=$game
+    [ "$3 $4" = "--target $target" ]
     {
         echo '#!/bin/sh'
         echo "# $(cat "$src/kind")"
@@ -163,21 +195,29 @@ if [ "$1" = --build ]; then
 fi
 echo "cmake $*" |
     sed -e "s| -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache||" -e "s|$PWD/|./|g" >> "$CALLS"
+translations= given=()
 for arg in "$@"; do
     case "$arg" in
         -DGAME=*) game=${arg#-DGAME=} ;;
         -DWORK_DIR=*) translations=${arg#-DWORK_DIR=} ;;
-        -DFETCHCONTENT_SOURCE_DIR_FAAC=*) faac=${arg#-DFETCHCONTENT_SOURCE_DIR_FAAC=} ;;
-        -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=*) libarchive=${arg#-DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=} ;;
+        -DFETCHCONTENT_SOURCE_DIR_*=*) given+=("${arg#-DFETCHCONTENT_SOURCE_DIR_}") ;;
     esac
 done
 src=$2 dir=$4
-[ -d "$translations" ] && [ -z "$(ls -A "$translations")" ]
-[ -f "$faac/COPYING" ]
-[ -f "$libarchive/COPYING" ]
+[ -z "$translations" ] || { [ -d "$translations" ] && [ -z "$(ls -A "$translations")" ]; }
+for part in "${given[@]}"; do
+    [ -f "${part#*=}/COPYING" ] || [ -f "${part#*=}/LICENSE.txt" ]
+done
 mkdir -p "$dir"
+for part in $(cat "$src/launcher-parts" 2> /dev/null); do
+    if ! printf '%s\n' "${given[@]}" | grep -qi "^$part="; then
+        mkdir -p "$dir/_deps/$part-src"
+        echo "$part's licence" > "$dir/_deps/$part-src/LICENSE.txt"
+        echo "download $part" >> "$CALLS"
+    fi
+done
 printf 'src=%s\ngame=%s\n' "$src" "$game" > "$dir/standin"
-echo "-- $game: $(cat "$src/configure") $translations/$game/gen"
+echo "-- $(sed "s/GAME/$game/" "$src/configure") $translations/$game/gen"
 EOF
 cat > "$work/bin/strip" << 'EOF'
 #!/bin/sh
@@ -187,14 +227,15 @@ chmod +x "$work/bin/git" "$work/bin/curl" "$work/bin/cmake" "$work/bin/strip"
 export PATH="$work/bin:$PATH" CALLS="$work/run/calls" STANDIN_SOURCE="$work/source" STANDIN_FAAC="$work/faac.tar.gz" \
     STANDIN_LIBARCHIVE="$work/libarchive.tar.xz"
 cd "$work/run"
+engine=neogecomp
 download() {
     : > "$CALLS"
-    STANDIN_COMMIT=$1 bash "$script" neogecomp download > /dev/null 2> "$work/run/err"
+    STANDIN_COMMIT=$1 bash "$script" "$engine" download > /dev/null 2> "$work/run/err"
 }
 build() {
     : > "$CALLS"
     rm -rf out
-    bash "$script" neogecomp build out/lib/osdos/neogecomp out/share/osdos/neogecomp > "$work/run/build.log" 2>&1
+    bash "$script" "$engine" build "out/lib/osdos/$engine" "out/share/osdos/$engine" > "$work/run/build.log" 2>&1
 }
 
 # The download.
@@ -205,10 +246,10 @@ grep -q "is commit 0123456789abcdef0123456789abcdef01234567, not $NEOGECOMP_COMM
     { echo "FAIL: the refusal names both commits"; cat "$work/run/err"; failures=$((failures + 1)); }
 
 download "$NEOGECOMP_COMMIT"
-check "the tag fetched, FAAC from the address CMakeLists.txt names and libarchive from archive.cmake's" \
+check "the tag fetched, libarchive from the address archive.cmake names and FAAC from CMakeLists.txt's" \
     "git clone -q --depth 1 --branch v$NEOGECOMP_VERSION https://github.com/tmcleroy/neogecomp.git
-curl -fsSL --retry 3 -o neogecomp-faac.tar.gz $faac_url
-curl -fsSL --retry 3 -o neogecomp-libarchive.tar.xz $libarchive_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+curl -fsSL --retry 3 -o neogecomp-libarchive.tar.xz $libarchive_url
+curl -fsSL --retry 3 -o neogecomp-faac.tar.gz $faac_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
 check "the source archived under one folder" "neogecomp/VERSION" \
     "$(tar -tzf neogecomp-src.tar.gz | grep VERSION)"
 check "libarchive's archive kept as a gzip'd one too" "libarchive-3.8.9/COPYING" \
@@ -236,9 +277,9 @@ build || { echo "FAIL: the build"; cat "$work/run/build.log"; exit 1; }
 src=./neogecomp-src/neogecomp build_dir=./neogecomp-build faac=./neogecomp-faac/faac-faac-2.2
 libarchive=./neogecomp-libarchive/libarchive-3.8.9
 check "each game configured with no translated code and FAAC's and libarchive's source, then stripped" \
-    "cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
+    "cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
 strip ./out/lib/osdos/neogecomp/aaa
-cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
+cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
 strip ./out/lib/osdos/neogecomp/bbb" "$(cat "$CALLS")"
 check "every game's program, from the patched source" "aaa free_play patched
 bbb free_play patched" "$(out/lib/osdos/neogecomp/aaa --list-features | grep free_play
@@ -274,8 +315,8 @@ dr_flac text" "$(cat out/share/osdos/neogecomp/licenses/video-encoders.txt
     sed -n '1,7p' out/share/osdos/neogecomp/licenses/sound-decoders.txt)"
 if grep -q "at tag v$NEOGECOMP_VERSION, commit $NEOGECOMP_COMMIT," out/share/osdos/neogecomp/SOURCE.txt &&
     grep -q "^Modified by OSD/OS: neogecomp-bsd.patch" out/share/osdos/neogecomp/SOURCE.txt &&
-    grep -qx "unchanged from $faac_url," out/share/osdos/neogecomp/SOURCE.txt &&
-    grep -qx "$libarchive_url." out/share/osdos/neogecomp/SOURCE.txt; then
+    grep -qx "$libarchive_url," out/share/osdos/neogecomp/SOURCE.txt &&
+    grep -qx "$faac_url." out/share/osdos/neogecomp/SOURCE.txt; then
     echo "PASS: SOURCE.txt names the tag, the commit, the patch and FAAC's and libarchive's archives"
 else
     echo "FAIL: SOURCE.txt"
@@ -308,6 +349,74 @@ if build; then status=0; else status=$?; fi
 check "a patch that does not apply refused, nothing built" "1 " "$status $(cat "$CALLS")"
 grep -q "scripts/neogecomp-bsd.patch does not apply to Neogecomp v$NEOGECOMP_VERSION" "$work/run/build.log" ||
     { echo "FAIL: the refusal says which patch"; cat "$work/run/build.log"; failures=$((failures + 1)); }
+
+# Spelunkomp's: no FAAC downloaded or given, the licences without FAAC's,
+# the encoders' and the decoders'.
+engine=spelunkomp
+standin_source "$work/spelunkomp" spelunkomp
+STANDIN_SOURCE="$work/spelunkomp" download "$SPELUNKOMP_COMMIT"
+check "Spelunkomp's tag fetched and libarchive, no FAAC" \
+    "git clone -q --depth 1 --branch v$SPELUNKOMP_VERSION https://github.com/tmcleroy/spelunkomp.git
+curl -fsSL --retry 3 -o spelunkomp-libarchive.tar.xz $libarchive_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+build || { echo "FAIL: Spelunkomp's build"; cat "$work/run/build.log"; exit 1; }
+src=./spelunkomp-src/spelunkomp build_dir=./spelunkomp-build libarchive=./spelunkomp-libarchive/libarchive-3.8.9
+check "Spelunkomp's games configured with libarchive's source alone" \
+    "cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
+strip ./out/lib/osdos/spelunkomp/aaa
+cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
+strip ./out/lib/osdos/spelunkomp/bbb" "$(cat "$CALLS")"
+check "Spelunkomp's licences: its own, libarchive's, the patch and SOURCE.txt" "LICENSE.txt
+SOURCE.txt
+THIRD_PARTY_NOTICES.md
+licenses/libarchive-BSD-2-Clause.txt
+spelunkomp-bsd.patch" "$(cd out/share/osdos/spelunkomp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+check "Spelunkomp's SOURCE.txt ends with libarchive's archive" "with the licences its release carries in licenses/. libarchive's .rar readers
+(BSD-2-Clause) are built in unchanged from
+$libarchive_url." "$(tail -n 3 out/share/osdos/spelunkomp/SOURCE.txt)"
+rm -rf "$work/spelunkomp"
+
+# SF3comp's: its kit's archive.cmake and third_party, each game's own
+# target, no folder of translations given, no words looked for in the
+# programs, and its launcher's parts downloaded by the first game's
+# configure alone, which the second's takes from it.
+engine=sf3comp
+standin_source "$work/sf3comp" sf3comp
+STANDIN_SOURCE="$work/sf3comp" download "$SF3COMP_COMMIT"
+check "SF3comp's tag fetched, libarchive from its kit's archive.cmake and FAAC" \
+    "git clone -q --depth 1 --branch v$SF3COMP_VERSION https://github.com/tmcleroy/sf3comp.git
+curl -fsSL --retry 3 -o sf3comp-libarchive.tar.xz $libarchive_url
+curl -fsSL --retry 3 -o sf3comp-faac.tar.gz $faac_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+STANDIN_TARGET=id build || { echo "FAIL: SF3comp's build"; cat "$work/run/build.log"; exit 1; }
+src=./sf3comp-src/sf3comp build_dir=./sf3comp-build libarchive=./sf3comp-libarchive/libarchive-3.8.9
+faac=./sf3comp-faac/faac-faac-2.2
+check "SF3comp's games configured without a folder of translations, the launcher's parts downloaded once" \
+    "cmake -S $src -B $build_dir/game-aaa -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=aaa -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac
+download imgui
+download inter
+strip ./out/lib/osdos/sf3comp/aaa
+cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac -DFETCHCONTENT_SOURCE_DIR_IMGUI=$build_dir/game-aaa/_deps/imgui-src -DFETCHCONTENT_SOURCE_DIR_INTER=$build_dir/game-aaa/_deps/inter-src
+strip ./out/lib/osdos/sf3comp/bbb" "$(cat "$CALLS")"
+check "SF3comp's programs, from the patched source" "aaa free_play patched
+bbb free_play patched" "$(out/lib/osdos/sf3comp/aaa --list-features | grep free_play
+    out/lib/osdos/sf3comp/bbb --list-features | grep free_play)"
+check "SF3comp's encoders' statements from its kit's third_party" "minih264e (cps3recomp/third_party/minih264e.h):
+    minih264e statement" "$(sed -n '1,2p' out/share/osdos/sf3comp/licenses/video-encoders.txt)"
+check "SF3comp's licences" "LICENSE.txt
+SOURCE.txt
+THIRD_PARTY_NOTICES.md
+licenses/FAAC-LGPL-2.1.txt
+licenses/libarchive-BSD-2-Clause.txt
+licenses/sound-decoders.txt
+licenses/video-encoders.txt
+sf3comp-bsd.patch" "$(cd out/share/osdos/sf3comp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+check "SF3comp's work folders removed" "" "$(ls -d sf3comp-* 2> /dev/null || true)"
+mkdir -p "$work/sf3comp/work/aaa/gen"
+STANDIN_SOURCE="$work/sf3comp" download "$SF3COMP_COMMIT"
+if STANDIN_TARGET=id build; then status=0; else status=$?; fi
+check "a source with a work folder refused, nothing built" "1 the source has a work folder " \
+    "$status $(grep -o 'the source has a work folder' "$work/run/build.log") $(cat "$CALLS")"
+rm -rf "$work/sf3comp" sf3comp-*
+engine=neogecomp
 
 if bash "$script" > /dev/null 2>&1; then status=0; else status=$?; fi
 check "the usage without an engine" "2" "$status"

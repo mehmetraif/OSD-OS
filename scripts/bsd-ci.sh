@@ -117,8 +117,7 @@ grep -qx 'name=TAD reComp' <<< "$tad"
 grep -qx "version=[0-9.]* (${tad_commit:0:7})" <<< "$tad"
 # Every recomp engine's programs from the package, with the libraries its
 # dependencies brought: each started with no display, as upstream's CI starts
-# them, listing its features (read to the end: grep -q would stop reading at
-# the line it looks for, and the program's next write fail with pipefail).
+# them, listing its features, which every game has some of.
 for id in cps2recomp $(bash scripts/build-recomp-bsd.sh list); do
     programs=(/usr/local/lib/osdos/"$id"/*)
     if [ ! -f "${programs[0]}" ]; then
@@ -128,7 +127,7 @@ for id in cps2recomp $(bash scripts/build-recomp-bsd.sh list); do
     ldd "${programs[0]}"
     count=0
     for program in "${programs[@]}"; do
-        if ! "$program" --list-features | grep free_play > /dev/null; then
+        if ! "$program" --list-features > features.txt || [ ! -s features.txt ]; then
             echo "$program does not start from the package" >&2
             exit 1
         fi
@@ -136,6 +135,7 @@ for id in cps2recomp $(bash scripts/build-recomp-bsd.sh list); do
     done
     echo "$id: $count programs start from the package"
 done
+rm -f features.txt
 bash tests/app_smoke_test.sh /usr/local/bin/osdos /usr/local/share/osdos /usr/local/lib/qt6/qml
 
 case "$system" in

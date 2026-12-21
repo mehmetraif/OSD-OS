@@ -91,9 +91,8 @@ Spelunkomp (https://github.com/tmcleroy/spelunkomp) and Neogecomp
 (https://github.com/tmcleroy/neogecomp), all GPL-3.0-only, OSD/OS's own
 `LICENSE`: Settings → Arcade → SF3comp, → Spelunkomp and → Neogecomp download
 their projects' releases when the user asks, with their licences and notices
-beside the programs. SF3comp and Spelunkomp are shipped with OSD/OS on no
-system; Neogecomp's programs come with the FreeBSD and OpenBSD packages, as
-CPS-2 Recomp's do (below).
+beside the programs. Their programs come with OSD/OS only in the FreeBSD and
+OpenBSD packages, as CPS-2 Recomp's do (below).
 
 The FreeBSD and OpenBSD packages also carry CPS-2 Recomp's game programs
 (GPL v3, OSD/OS's own `LICENSE`), built by `scripts/build-cps2recomp.sh` from
@@ -124,3 +123,14 @@ MIT licence, for its tables of the sets' files; minih264's and minimp4's
 CC0; stb_vorbis' and dr_libs' public domain or MIT; MAME's Neo Geo driver
 and ymfm under the BSD-3-Clause licence, in the notices), the patch, and
 `SOURCE.txt`.
+
+They carry Spelunkomp's and SF3comp's game programs the same way (GPL v3),
+from https://github.com/tmcleroy/spelunkomp and
+https://github.com/tmcleroy/sf3comp, modified by
+`scripts/spelunkomp-bsd.patch` and `scripts/sf3comp-bsd.patch`, with their
+licences in `share/osdos/spelunkomp/` and `share/osdos/sf3comp/`: each one's
+`LICENSE.txt`, `THIRD_PARTY_NOTICES.md`, the patch, `SOURCE.txt` and
+`licenses/`, libarchive's BSD-2-Clause licence in both, and in SF3comp's
+FAAC's LGPL v2.1 and the video encoders' and sound decoders' statements
+(Spelunkomp's programs record no video). MAME's drivers, ymfm and
+HyperSquid3 (Spelunkomp's) are under BSD licences, in the notices.

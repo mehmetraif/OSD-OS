@@ -7,7 +7,7 @@
 # scripts/build-fbneo-lan.sh, TAD reComp's core, scripts/build-tadrecomp.sh,
 # and the recomp engines' game programs, with no game code, a folder each in
 # lib/osdos/: CPS-2 Recomp's, scripts/build-cps2recomp.sh, and Neogecomp's,
-# scripts/build-recomp-bsd.sh).
+# Spelunkomp's and SF3comp's, scripts/build-recomp-bsd.sh).
 #
 #   scripts/bsd-package.sh <root> <version> <folder>
 #
@@ -57,6 +57,8 @@ license() {
 # their own GPL v3. CPS-2 Recomp's: FAAC's LGPL 2.1 and the BSD licence of
 # MAME's cipher and of ymfm. Neogecomp's: FAAC's, libarchive's BSD licence,
 # MAME's and ymfm's, and the MIT licence of its tables of the sets' files.
+# Spelunkomp's: libarchive's, MAME's and ymfm's, and HyperSquid3's BSD
+# licence. SF3comp's: FAAC's, libarchive's and MAME's.
 recomps=()
 names=()
 for dir in "$root$prefix"/lib/osdos/*/; do
@@ -65,6 +67,8 @@ for dir in "$root$prefix"/lib/osdos/*/; do
     case ${dir##*/} in
         cps2recomp) names+=("CPS-2 Recomp's"); license LGPL21 BSD3CLAUSE ;;
         neogecomp) names+=("Neogecomp's"); license LGPL21 BSD2CLAUSE BSD3CLAUSE MIT ;;
+        spelunkomp) names+=("Spelunkomp's"); license BSD2CLAUSE BSD3CLAUSE ;;
+        sf3comp) names+=("SF3comp's"); license LGPL21 BSD2CLAUSE BSD3CLAUSE ;;
         *) echo "lib/osdos/${dir##*/}: no recomp engine bsd-package.sh knows" >&2; exit 1 ;;
     esac
     recomps+=("$dir")
@@ -77,9 +81,8 @@ if [ ${#recomps[@]} -gt 0 ]; then
         if [ "$i" -eq $((${#names[@]} - 1)) ]; then listed+=" and ${names[i]}"; else listed+=", ${names[i]}"; fi
     done
     recomp_desc="
-It also brings $listed game programs,
-built from their source with no game's code in them: they play a player's
-own sets in their interpreters."
+$(echo "It also brings $listed game programs, built from their source with no game's code in them: they play a player's own sets in their interpreters." |
+        fold -s -w 72 | sed 's/ *$//')"
 fi
 # TAD reComp's libretro core, where the package brings it: its sentence in
 # the description, and the licence of ymfm, which is built into it besides
