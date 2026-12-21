@@ -877,7 +877,9 @@ next_start() {
 # answer. A system without raspi-config (a PC) has no such command line to
 # write: the code goes where cfg80211 reads it as it loads, at every start
 # after (WIFI_COUNTRY_CONF, which the app reads it back from), and is set now
-# the same way, with Wi-Fi unblocked.
+# the same way, with Wi-Fi unblocked and switched on for NetworkManager, as
+# raspi-config does it on a Pi (where NetworkManager isn't running, or has no
+# Wi-Fi, that fails, and the country is set all the same).
 ISO3166=/usr/share/zoneinfo/iso3166.tab
 WIFI_COUNTRY_CONF=/etc/modprobe.d/osdos-wifi-country.conf
 wifi_country() {
@@ -898,6 +900,7 @@ wifi_country() {
         sync -f "$WIFI_COUNTRY_CONF"
         iw reg set "$code" < /dev/null >&2 || true
         rfkill unblock wifi < /dev/null >&2 || true
+        timeout 10 nmcli radio wifi on < /dev/null >&2 || true
     fi
     echo ok
 }

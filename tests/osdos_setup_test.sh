@@ -555,10 +555,11 @@ check "both at once: applied, nothing left" "den-tv no no" \
 
 # Without raspi-config, as on the PC image: the keyboard through osdos-stop,
 # which writes /etc/default/keyboard itself, and the Wi-Fi country where
-# cfg80211 reads it as it loads. iw, rfkill, udevadm and setupcon as noted.
+# cfg80211 reads it as it loads, Wi-Fi switched on for NetworkManager. iw,
+# rfkill, nmcli, udevadm and setupcon as noted.
 mkdir -p "$T/pcbin"
 for c in systemctl timedatectl chpasswd hostnamectl osdos-stop; do ln -sf "$T/bin/$c" "$T/pcbin/$c"; done
-for c in iw rfkill udevadm setupcon; do
+for c in iw rfkill nmcli udevadm setupcon; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/asked"\n' "$c" "$T" > "$T/pcbin/$c"
     chmod +x "$T/pcbin/$c"
 done
@@ -581,6 +582,7 @@ check "PC: the keyboard logged" "1" "$(logged "Keyboard: tr")"
 check "PC: the country where cfg80211 reads it" "options cfg80211 ieee80211_regdom=TR" \
     "$(grep -v '^#' "$T/etc/modprobe.d/osdos-wifi-country.conf")"
 check "PC: the country set now" "1" "$(asked "iw reg set TR")"
+check "PC: Wi-Fi switched on for NetworkManager" "1" "$(asked "nmcli radio wifi on")"
 check "PC: the country logged" "1" "$(logged "Wi-Fi country: TR")"
 
 echo

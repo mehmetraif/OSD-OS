@@ -299,12 +299,14 @@ check "after them all, no reboot" "" "$(asked)"
 
 # Without raspi-config, as on a PC: the code where cfg80211 reads it as it
 # loads (a line of options in modprobe.d), and set now with iw, Wi-Fi
-# unblocked. What iw and rfkill say goes to the journal. A refused code
-# writes nothing.
+# unblocked and switched on for NetworkManager. What iw, rfkill and nmcli say
+# goes to the journal. nmcli failing (NetworkManager not running) leaves the
+# country set. A refused code writes nothing.
 mkdir -p "$T/pcbin"
 for c in systemctl hostnamectl timedatectl; do ln -s "$T/bin/$c" "$T/pcbin/$c"; done
-for c in iw rfkill udevadm; do
-    printf '#!/bin/sh\necho "%s $*" >> "%s/pc"\necho "%s on its own"\n' "$c" "$T" "$c" > "$T/pcbin/$c"
+for c in iw rfkill udevadm nmcli; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/pc"\necho "%s on its own"\n[ ! -e "%s/%s-fails" ]\n' \
+        "$c" "$T" "$c" "$T" "$c" > "$T/pcbin/$c"
     chmod +x "$T/pcbin/$c"
 done
 # The console's keyboard is the host's: never set from here.
@@ -315,9 +317,13 @@ pc_asked() { cat "$T/pc"; }
 COUNTRY_CONF="$T/etc/modprobe.d/osdos-wifi-country.conf"
 check "PC: wifi country TR answers ok" ok "$(printf 'TR\n' | pc_request wifi-country)"
 check "PC: TR where cfg80211 reads it" "options cfg80211 ieee80211_regdom=TR" "$(grep -v '^#' "$COUNTRY_CONF")"
-check "PC: TR set now, Wi-Fi unblocked" "iw reg set TR"$'\n'"rfkill unblock wifi" "$(pc_asked)"
-check "PC: their words in the journal" "iw on its own"$'\n'"rfkill on its own" "$(cat "$T/stderr")"
-check "PC: US answers ok" ok "$(printf 'US\n' | pc_request wifi-country)"
+check "PC: TR set now, Wi-Fi unblocked and on" "iw reg set TR"$'\n'"rfkill unblock wifi"$'\n'"nmcli radio wifi on" \
+    "$(pc_asked)"
+check "PC: their words in the journal" "iw on its own"$'\n'"rfkill on its own"$'\n'"nmcli on its own" "$(cat "$T/stderr")"
+touch "$T/nmcli-fails"
+check "PC: US answers ok, NetworkManager not running" ok "$(printf 'US\n' | pc_request wifi-country)"
+rm -f "$T/nmcli-fails"
+check "PC: US set now all the same" "iw reg set US"$'\n'"rfkill unblock wifi"$'\n'"nmcli radio wifi on" "$(pc_asked)"
 check "PC: US in place of TR" "options cfg80211 ieee80211_regdom=US" "$(grep -v '^#' "$COUNTRY_CONF")"
 check "PC: a code not in the list isn't one" "no such country" "$(printf 'XX\n' | pc_request wifi-country)"
 check "PC: a code refused writes nothing" "options cfg80211 ieee80211_regdom=US" "$(grep -v '^#' "$COUNTRY_CONF")"
