@@ -766,9 +766,16 @@ void InputManager::rebuildPad(SDL_JoystickID id) {
     Pad pad = padFor(m_padKeys.value(id, controllers::padKey(padGuid(joystick))),
                      name && *name ? QString::fromUtf8(name) : QStringLiteral("Gamepad"), type);
     m_seenAs.insert(pad.key, { pad.name, pad.arcade ? QStringLiteral("arcade") : QStringLiteral("gamepad"), type });
+    const controllers::PadShape shape = padShape(gc);
+    m_seenShapes.insert(pad.key, shape);
     // Its Arcade Buttons' Coin, by what it has (Auto's is Back in both rows).
     if (arcadeLayoutOf(pad.key) != QLatin1String("default"))
-        pad.coin = controllers::arcadeActing(arcadeRowOf(pad.key), padShape(gc)).value(controllers::kArcadeCoin);
+        pad.coin = controllers::arcadeActing(arcadeRowOf(pad.key), shape).value(controllers::kArcadeCoin);
+    pad.guid = padGuid(joystick);
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    if (const char *path = SDL_JoystickPath(joystick))
+        pad.path = QString::fromUtf8(path);
+#endif
     m_pads.insert(id, pad);
 }
 
@@ -1378,11 +1385,13 @@ void InputManager::unlockHeldOut() {
     emit unlockRequested();
 }
 
-// config.json's app.players: { "1": { key, name }, "2": … }, the controller
-// each player has, "" for Auto, and its name, for while it is away.
+// config.json's app.players: { "1": { key, name, guid }, "2": … }, the
+// controller each player has, "" for Auto, and its name and SDL's GUID as it
+// was last seen, for while it is away.
 void InputManager::loadPlayers() {
     m_playerKeys = QStringList(controllers::kPlayers, QString());
     m_playerNames = m_playerKeys;
+    m_playerGuids = m_playerKeys;
     if (!m_appCore)
         return;
     const QVariantMap all = m_appCore->get_setting(QString(), QStringLiteral("players")).toMap();
@@ -1391,6 +1400,7 @@ void InputManager::loadPlayers() {
         // A pad's as an earlier version keyed it, read as it is keyed now.
         m_playerKeys[p] = controllers::currentKey(one.value(QStringLiteral("key")).toString());
         m_playerNames[p] = one.value(QStringLiteral("name")).toString();
+        m_playerGuids[p] = one.value(QStringLiteral("guid")).toString();
     }
 }
 
@@ -1401,7 +1411,8 @@ bool InputManager::savePlayers() {
     QVariantMap all;
     for (int p = 0; p < controllers::kPlayers; ++p)
         all.insert(QString::number(p + 1), QVariantMap{ { QStringLiteral("key"), m_playerKeys.value(p) },
-                                                        { QStringLiteral("name"), m_playerNames.value(p) } });
+                                                        { QStringLiteral("name"), m_playerNames.value(p) },
+                                                        { QStringLiteral("guid"), m_playerGuids.value(p) } });
     if (m_appCore) {
         if (m_appCore->save_setting(QString(), QStringLiteral("players"), all))
             return true;
@@ -1410,6 +1421,26 @@ bool InputManager::savePlayers() {
     }
     updatePlayers();
     return true;
+}
+
+// Only each player's GUID, the rest of its entry as it is written: a pad's
+// coming isn't a choice, and leaves the players as they were saved (a key as
+// an earlier version wrote it stays so).
+void InputManager::savePlayerGuids() {
+    if (!m_appCore)
+        return;
+    const QVariantMap all = m_appCore->get_setting(QString(), QStringLiteral("players")).toMap();
+    QVariantMap values;
+    for (int p = 0; p < controllers::kPlayers; ++p) {
+        const QString n = QString::number(p + 1);
+        QVariantMap one = all.value(n).toMap();
+        if (m_playerKeys.value(p).isEmpty() || one.value(QStringLiteral("key")).toString().isEmpty()
+            || one.value(QStringLiteral("guid")).toString() == m_playerGuids.value(p))
+            continue;
+        one.insert(QStringLiteral("guid"), m_playerGuids.value(p));
+        values.insert(QStringLiteral("players.") + n, one);
+    }
+    m_appCore->save_settings(QString(), values);
 }
 
 bool InputManager::setPlayer(int player, const QString &key) {
@@ -1423,19 +1454,23 @@ bool InputManager::choosePlayer(int player, const QString &key) {
     if (player < 1 || player > controllers::kPlayers)
         return false;
     QString name;
+    QString guid;
     int connected = 0;
     for (auto it = m_pads.cbegin(); it != m_pads.cend(); ++it) {
         if (it->key != key || m_suppressedDevices.contains(it.key()))
             continue;
         ++connected;
-        if (name.isEmpty())
+        if (name.isEmpty()) {
             name = it->name;
+            guid = it->guid;
+        }
     }
     if (!key.isEmpty() && connected == 0)
         return false;   // only a pad that is there can be chosen
     const int p = player - 1;
     m_playerKeys[p] = key;
     m_playerNames[p] = name;
+    m_playerGuids[p] = guid;
     // One pad, one player: a model is as many players as there are of it
     // connected. The others it was go back to Auto, the higher-numbered first.
     int players = 1;
@@ -1444,6 +1479,7 @@ bool InputManager::choosePlayer(int player, const QString &key) {
             continue;
         m_playerKeys[other].clear();
         m_playerNames[other].clear();
+        m_playerGuids[other].clear();
     }
     return true;
 }
@@ -1462,6 +1498,7 @@ QVariantMap InputManager::setPadPlayer(const QString &key, int player) {
                 continue;
             m_playerKeys[p].clear();
             m_playerNames[p].clear();
+            m_playerGuids[p].clear();
             chosen = true;
         }
         if (!chosen)
@@ -1480,12 +1517,14 @@ QVariantMap InputManager::setPadPlayer(const QString &key, int player) {
     const QString hadName = m_pads.value(had).name;
     const QString chosenKey = m_playerKeys[p];
     const QString chosenName = m_playerNames[p];
+    const QString chosenGuid = m_playerGuids[p];
     const int mine = int(m_playerKeys.indexOf(key));
     choosePlayer(player, key);
     // One chosen for it takes this pad's number in its place: the two swap.
     if (!chosenKey.isEmpty() && chosenKey != key && mine >= 0 && m_playerKeys[mine].isEmpty()) {
         m_playerKeys[mine] = chosenKey;
         m_playerNames[mine] = chosenName;
+        m_playerGuids[mine] = chosenGuid;
     }
     // Saved together: both pads have their numbers, or neither has moved.
     if (!savePlayers())
@@ -1499,6 +1538,7 @@ bool InputManager::resetPlayers() {
     for (int p = 0; p < controllers::kPlayers; ++p) {
         m_playerKeys[p].clear();
         m_playerNames[p].clear();
+        m_playerGuids[p].clear();
     }
     return savePlayers();
 }
@@ -1528,6 +1568,30 @@ void InputManager::updatePlayers() {
         const int ra = rank(a), rb = rank(b);
         return ra != rb ? ra < rb : a < b;
     });
+    // Pads of one key (two of one model) by their nodes' numbers, in the
+    // places they have between them, rather than by when each came: the same
+    // order at every start, whichever was plugged in again since. A game's
+    // SDL, which can't tell them apart by their GUIDs, is handed the players'
+    // nodes in the players' order (controllers::playerJoystickDevices()), so
+    // that each plays as the player its light says.
+    QHash<QString, QList<int>> placesOf;
+    for (int i = 0; i < order.size(); ++i)
+        placesOf[m_pads.value(order.at(i)).key] << i;
+    for (const QList<int> &places : std::as_const(placesOf)) {
+        if (places.size() < 2)
+            continue;
+        QList<SDL_JoystickID> ids;
+        for (const int i : places)
+            ids << order.at(i);
+        // Only where SDL says each one's node: without, they stay as they came.
+        if (std::any_of(ids.cbegin(), ids.cend(), [this](SDL_JoystickID id) { return m_pads.value(id).path.isEmpty(); }))
+            continue;
+        std::stable_sort(ids.begin(), ids.end(), [this](SDL_JoystickID a, SDL_JoystickID b) {
+            return controllers::nodeBefore(m_pads.value(a).path, m_pads.value(b).path);
+        });
+        for (int j = 0; j < places.size(); ++j)
+            order[places.at(j)] = ids.at(j);
+    }
 
     QList<SDL_JoystickID> playing(controllers::kPlayers, -1);
     QSet<SDL_JoystickID> taken;
@@ -1542,6 +1606,36 @@ void InputManager::updatePlayers() {
             }
         }
     }
+    // A chosen pad not there by its key may be there by another: the same
+    // model over another connection, which some pads give another product
+    // number (controllers::sameModel()). Not a pad another player chose.
+    for (int p = 0; p < controllers::kPlayers; ++p) {
+        if (m_playerKeys.value(p).isEmpty() || playing.at(p) >= 0)
+            continue;
+        for (const SDL_JoystickID id : std::as_const(order)) {
+            const Pad pad = m_pads.value(id);
+            if (taken.contains(id) || m_playerKeys.contains(pad.key)
+                || !controllers::sameModel(m_playerKeys.value(p), m_playerNames.value(p), pad.key, pad.name))
+                continue;
+            playing[p] = id;
+            taken.insert(id);
+            qInfo("[input] player %d's pad is here under another key, as the same model: %s (%s)", p + 1,
+                  qPrintable(pad.name), qPrintable(pad.key));
+            break;
+        }
+    }
+    // The GUID each chosen pad was last seen with, kept with the players for
+    // while it is away (publishArcade()).
+    bool guidsMoved = false;
+    for (int p = 0; p < controllers::kPlayers; ++p) {
+        const QString guid = m_pads.value(playing.at(p)).guid;
+        if (playing.at(p) < 0 || m_playerKeys.value(p).isEmpty() || guid.isEmpty() || guid == m_playerGuids.value(p))
+            continue;
+        m_playerGuids[p] = guid;
+        guidsMoved = true;
+    }
+    if (guidsMoved && m_appCore)
+        QTimer::singleShot(0, this, [this] { savePlayerGuids(); });
     for (int p = 0; p < controllers::kPlayers; ++p) {
         if (!m_playerKeys.value(p).isEmpty())
             continue;
@@ -2336,15 +2430,22 @@ void InputManager::publishArcade() {
         controllers::ArcadeBinds binds;
         const SDL_JoystickID id = m_playerPads.value(p, -1);
         SDL_GameController *gc = m_controllers.value(id, nullptr);
-        const QString key = m_pads.value(id).key;
+        // A player whose chosen pad is away: its layout from its settings, by
+        // the shape it was last seen with (else a standard pad's), and the
+        // GUID and name it was last seen with, for the engines that take a
+        // pad that comes in the middle of a game.
+        const bool away = !gc && !m_playerKeys.value(p).isEmpty() && !m_joysticksReleasedForHandoff;
+        const QString key = away ? m_playerKeys.value(p) : m_pads.value(id).key;
         const QString layout = arcadeLayoutOf(key);
-        if (gc) {
+        if (gc || away) {
             binds.key = key;
-            binds.name = m_pads.value(id).name;
+            binds.name = away ? m_playerNames.value(p) : m_pads.value(id).name;
             binds.layout = layout;
+            binds.away = away;
+            binds.guid = away ? m_playerGuids.value(p) : m_pads.value(id).guid;
         }
-        if (gc && layout != QLatin1String("default")) {
-            const controllers::PadShape shape = padShape(gc);
+        if ((gc || away) && layout != QLatin1String("default")) {
+            const controllers::PadShape shape = gc ? padShape(gc) : m_seenShapes.value(key, controllers::fullPadShape());
             const auto bind = [&shape](const QStringList &row, QStringList &mame, QStringList &retroarch,
                                        QStringList &sdl) {
                 for (const QString &token : controllers::arcadeActing(row, shape)) {

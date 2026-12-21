@@ -489,7 +489,7 @@ Beside `bindings` come `labels` (`auto`, `a_below`, `a_right`, `shapes` or `numb
 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
-| A pad's Player | Auto, 1 to 6 | Auto | The player that pad is in games | `app.players.1` to `app.players.6`: `{ "key", "name" }`, the pad's key, `""` for Auto |
+| A pad's Player | Auto, 1 to 6 | Auto | The player that pad is in games | `app.players.1` to `app.players.6`: `{ "key", "name", "guid" }`, the pad's key, `""` for Auto, and its name and SDL GUID as last seen |
 | A pad's Button Names | Auto, A below, A right, Shapes, Numbers | Auto | What its buttons are called | `app.controllers.<key>.labels` |
 | A pad's Game Buttons | Auto, Engine's, Fighting 6, Neo Geo 4, NES, Mega Drive, SNES, Saturn, N64, Custom | Auto for a pad SDL knows by its kind, else Engine's | Which of its buttons is each of a cabinet's | `app.controllers.<key>.arcade` |
 | A pad's Menu Buttons | Its buttons, for each of the seven actions | As every pad has them | Which of its buttons do the action | `app.controllers.<key>.bindings` |

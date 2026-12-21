@@ -410,6 +410,7 @@ private:
     static QVariantMap captureOutcome(const QString &outcome, Action does);
     bool saveProfiles();
     void loadPlayers();
+    void savePlayerGuids();
     bool savePlayers();
     bool choosePlayer(int player, const QString &key);
     void updatePlayers();
@@ -622,6 +623,11 @@ private:
         // Buttons' Coin as it acts on the pad (controllers::arcadeActing()):
         // Back unless they say.
         QString coin = QStringLiteral("back");
+        // Its device node ("/dev/input/event5"; SDL_JoystickPath()), "" where
+        // SDL says none: two pads of one key are put in the order of their
+        // nodes, as a game's SDL finds them (updatePlayers()).
+        QString path;
+        QString guid;   // SDL's GUID for it
     };
     QHash<SDL_JoystickID, Pad> m_pads;
     QHash<qint64, int> m_axisState;                  // (pad, axis) → engaged direction: -1 / 0 / +1
@@ -663,6 +669,10 @@ private:
     qint64 m_captureEnds = 0;                        // m_clock's time it ends at
     QStringList m_playerKeys;                        // config.json app.players: chosen, "" for Auto
     QStringList m_playerNames;                       // and the names they had
+    QStringList m_playerGuids;                       // and SDL's GUID they were last seen with
+    // Each pad's shape as it was last seen, by its key, for the layout of a
+    // player whose pad is away (publishArcade()).
+    QHash<QString, controllers::PadShape> m_seenShapes;
     QList<SDL_JoystickID> m_playerPads;              // who plays, -1 for nobody
     QHash<int, QString> m_labelOverrides;            // SDL button → user display label (input.cfg)
     QHash<int, Action> m_keyRemap;                   // Qt::Key or extended evdev id → Action

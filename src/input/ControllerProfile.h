@@ -35,6 +35,14 @@ QVariantList labelStyles();
 // "lefttrigger+"), as that style prints it. Auto isn't one: InputManager
 // makes it one of the four first.
 QString inputLabel(LabelStyle style, const QString &token);
+// The part of SDL's GUID that every SDL, 2 or 3, gives one pad alike: its
+// vendor, product and version ("5e040000e00200000309"), without the bus, the
+// name's checksum or the driver, which change with the connection and SDL's
+// version; "" for a GUID without a vendor and a product.
+QString guidDevicePart(const QString &sdlGuid);
+// The vendor and product numbers in SDL's GUID; false for one without.
+bool guidVendorProduct(const QString &sdlGuid, quint16 *vendor, quint16 *product);
+
 
 // A pad's key: "pad-" and SDL's GUID for it (lower case) as far as that GUID
 // names the model and stays the same from one connection to the next
@@ -67,6 +75,12 @@ QString padModelName(const QString &name);
 // kept, by key.
 struct Profile;
 QString sharedPadKey(const QString &key, const QString &name, const QHash<QString, Profile> &profiles);
+// Whether two pads of two keys are one model over two connections: both known
+// by their vendor and product, of the same vendor and with the same name
+// (padModelName()). Some pads give another product number over Bluetooth
+// than over USB, which makes another key of the same pad: a player chosen
+// for it on the cable finds it again without the cable (InputManager).
+bool sameModel(const QString &keyA, const QString &nameA, const QString &keyB, const QString &nameB);
 // Whether a controller's key is a pad's (padKey()), not a keyboard's or a
 // remote's.
 bool isPadKey(const QString &key);
@@ -152,6 +166,13 @@ struct PadShape {
     // Whether it has a token's input ("lefttrigger+": its left trigger).
     bool has(const QString &token) const;
 };
+// A standard pad's inputs as SDL's game controller has them (the four face
+// buttons, Back, Guide, Start, the shoulders, the sticks and their clicks,
+// the D-pad, and the triggers as axes): the shape a player's pad that is
+// away is taken to have when it hasn't been seen since the app started, for
+// the layout its games are given (InputManager). An input written for it
+// that the pad turns out not to have does nothing.
+PadShape fullPadShape();
 // MAME's name for a pad's input, for its controller file (JOYCODE_<n>_<name>):
 // the buttons it numbers, BUTTON1 on, in its order (A, B, X, Y, the
 // shoulders, the triggers that are buttons, the sticks' clicks, the paddles,
@@ -246,6 +267,19 @@ void applyPlayersTo(QProcessEnvironment &env);
 // Each player's controller's SDL GUID, players 1 to kPlayers in order, "" for
 // one without: what the Arcade module tells MAME (its mapdevice lines).
 QStringList playerGuids();
+// SDL_JOYSTICK_DEVICE for a game's SDL (MAME's, RetroArch's, the recomp
+// engines' programs'): the players' pads' event nodes, players 1 on, those
+// without a pad left out, joined by ':'; "" for none. SDL (2 and 3) opens
+// the nodes it names first and in that order, before it looks for the
+// others, so the game numbers the players' pads as the players are numbered
+// whatever order the kernel made their nodes in. Two pads of one model,
+// which the games can't tell apart by their GUIDs, stay with their players
+// that way. Only /dev/input's event nodes (Linux's), as SDL reads them.
+QString joystickDeviceOrder(const QStringList &devices);
+QString playerJoystickDevices();
+// Whether a device node comes before another: by the number at their ends
+// ("event9" before "event10"), then as text.
+bool nodeBefore(const QString &a, const QString &b);
 // And its name, as SDL has it: with the GUID, the controller RetroArch keeps
 // for the player.
 QStringList playerNames();
@@ -278,6 +312,11 @@ QString mappingWithoutCrc(const QString &mapping);
 // the pad's own inputs (input.cfg's tokens, as they act on it:
 // arcadeActing()), "" for one it hasn't, for the recomp engines' programs,
 // which bind a gamepad's inputs by SDL's names for them.
+// away: the player's pad is chosen for it but isn't connected (asleep, or
+// not switched on yet), its layout made from its settings; guid and name
+// are SDL's GUID and the name it was last seen with, so that an engine that
+// takes a pad that comes in the middle of a game (RetroArch, the recomp
+// engines' programs) gives it the player's place and layout when it does.
 struct ArcadeBinds {
     QStringList mame;
     QStringList retroarch;
@@ -289,6 +328,8 @@ struct ArcadeBinds {
     QString layout;
     QStringList sdl;
     QStringList sdlMany;
+    bool away = false;
+    QString guid;
     bool isEmpty() const { return mame.isEmpty(); }
     QStringList mameFor(bool manyButtons) const { return automatic && manyButtons ? mameMany : mame; }
     QStringList retroarchFor(bool manyButtons) const { return automatic && manyButtons ? retroarchMany : retroarch; }

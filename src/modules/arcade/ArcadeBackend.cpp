@@ -346,6 +346,13 @@ QList<QPair<QString, QString>> padEnvironment(const QString &dataRoot) {
         lines.prepend(own);
     if (!lines.isEmpty())
         environment << qMakePair(QStringLiteral("SDL_GAMECONTROLLERCONFIG"), lines.join(QLatin1Char('\n')));
+    // The players' pads first, in the players' order, so that the game
+    // numbers them as the players are numbered, two pads of one model
+    // included (controllers::playerJoystickDevices()); not over one the
+    // system's environment names already.
+    const QString devices = controllers::playerJoystickDevices();
+    if (!devices.isEmpty() && qEnvironmentVariableIsEmpty("SDL_JOYSTICK_DEVICE"))
+        environment << qMakePair(QStringLiteral("SDL_JOYSTICK_DEVICE"), devices);
     return environment;
 }
 

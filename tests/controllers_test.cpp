@@ -3273,6 +3273,80 @@ private slots:
         }
     }
 
+    // A player's pad over another connection, under a product number of its
+    // own there and no settings yet to tie the two: the player's still, as
+    // the same model (sameModel()). A player's pad away: its Game Buttons from
+    // its settings, and the GUID it was last seen with, kept in config.json.
+    // And what orders two of one model and hands a game their nodes.
+    void playersPadAway() {
+        QCOMPARE(controllers::sameModel("pad-000000001c7a0000120b000000000000", "Wireless Pad Pro",
+                                        "pad-000000001c7a0000130b000000000000", "Wireless Pad Pro"), true);
+        QCOMPARE(controllers::sameModel("pad-000000001c7a0000120b000000000000", "Wireless Pad Pro",
+                                        "pad-000000001c7a0000130b000000000000", "Wireless Pad Lite"), false);
+        QCOMPARE(controllers::sameModel("pad-000000001c7a0000120b000000000000", "Wireless Pad Pro",
+                                        "pad-000000003e5c0000130b000000000000", "Wireless Pad Pro"), false);
+        // Not by a name alone, nor a keyboard's.
+        QCOMPARE(controllers::sameModel("pad-0300000058496e70757420436f007801", "XInput Controller #1",
+                                        "pad-0300000058496e70757420436f007801", "XInput Controller #2"), false);
+        QCOMPARE(controllers::sameModel("kbd-0005-7a1c-b342", "Keys", "kbd-0005-7a1c-b343", "Keys"), false);
+        QVERIFY(controllers::nodeBefore("/dev/input/event9", "/dev/input/event10"));
+        QVERIFY(!controllers::nodeBefore("/dev/input/event10", "/dev/input/event9"));
+        QVERIFY(!controllers::nodeBefore("/dev/input/event3", "/dev/input/event3"));
+        QCOMPARE(controllers::joystickDeviceOrder({ "/dev/input/event12", "", "/dev/input/event4", "/dev/input/event12",
+                                                    "/dev/input/js0", "/dev/input/event5:x" }),
+                 QString("/dev/input/event12:/dev/input/event4"));
+        QVERIFY(controllers::fullPadShape().inputs.contains("righttrigger"));
+
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        VirtualPad usb, other;
+        QVERIFY(usb.attach("OSD/OS Travel Pad", 0x1209, 0x0040));
+        QVERIFY(other.attach("OSD/OS Other Pad", 0x1209, 0x0041));
+        QTRY_VERIFY(entry(im, "OSD/OS Travel Pad").value("present").toBool());
+        QTRY_VERIFY(entry(im, "OSD/OS Other Pad").value("present").toBool());
+        const QString usbKey = entry(im, "OSD/OS Travel Pad").value("key").toString();
+        QVERIFY(im.setPlayer(1, usbKey));
+        const QString usbGuid = savedApp("players").value("1").toObject().value("guid").toString();
+        QCOMPARE(controllers::padKey(usbGuid), usbKey);
+        usb.detach();
+        QTRY_VERIFY(!player(im, 1).value("connected").toBool());
+        QCOMPARE(player(im, 2).value("name").toString(), QString("OSD/OS Other Pad"));
+
+        // Back over another connection: another product number, its name.
+        VirtualPad bt;
+        QVERIFY(bt.attach("OSD/OS Travel Pad", 0x1209, 0x0042));
+        QTRY_VERIFY(player(im, 1).value("connected").toBool());
+        const QString btKey = player(im, 1).value("playing").toString();
+        QVERIFY(btKey != usbKey);
+        QCOMPARE(controllers::padKey(btKey.mid(4)), btKey);
+        QCOMPARE(player(im, 1).value("key").toString(), usbKey);
+        QCOMPARE(SDL_JoystickGetPlayerIndex(bt.joystick), 0);
+        QCOMPARE(player(im, 2).value("name").toString(), QString("OSD/OS Other Pad"));
+        // The GUID it was last seen with written, the player's pad as chosen.
+        QTRY_VERIFY(savedApp("players").value("1").toObject().value("guid").toString() != usbGuid);
+        const QString btGuid = savedApp("players").value("1").toObject().value("guid").toString();
+        QCOMPARE(controllers::padKey(btGuid), btKey);
+        QCOMPARE(savedApp("players").value("1").toObject().value("key").toString(), usbKey);
+        bt.detach();
+
+        // Away with a layout chosen: its player's binds by its settings, the
+        // shape it was seen with, and the GUID it was last seen with.
+        QTRY_VERIFY(!player(im, 1).value("connected").toBool());
+        QVERIFY(im.setArcadeLayout(usbKey, "fighting6"));
+        QTRY_VERIFY(controllers::playerArcade().value(0).away);
+        const controllers::ArcadeBinds away = controllers::playerArcade().value(0);
+        QCOMPARE(away.key, usbKey);
+        QCOMPARE(away.name, QString("OSD/OS Travel Pad"));
+        QCOMPARE(away.layout, QString("fighting6"));
+        QCOMPARE(away.guid, btGuid);
+        QCOMPARE(away.mame.value(0), QString("BUTTON3"));
+        QVERIFY(!away.retroarch.isEmpty());
+        QVERIFY(!controllers::playerArcade().value(1).away);
+        QCOMPARE(controllers::playerArcade().value(1).guid.isEmpty(), false);
+        // None for a player that is Auto.
+        QVERIFY(!controllers::playerArcade().value(2).away);
+    }
+
     // TEST BUTTONS on a JAMMA stick's page takes both sticks at once, their
     // presses reported and acting on nothing, and the board's pins as
     // osdos-jamma --test prints them, pressed and let go, both players' and
