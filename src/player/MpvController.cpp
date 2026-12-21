@@ -5,6 +5,7 @@
 #include "../audio/AudioOutput.h"
 #include "../util/YtDlpLocator.h"
 #include "../util/MpvLocator.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/DisplayHandoff.h"
 #include "../util/FontconfigOverride.h"
 #include "../util/AtomicFile.h"
@@ -282,6 +283,7 @@ MpvTraits mpvTraits(const QString &bin, const QString &dataRoot) {
     const MpvStamp stamp = stampOf(bin);
     QProcess ask;
     ask.setProcessChannelMode(QProcess::MergedChannels);
+    ask.setProcessEnvironment(childenv::forProgram(bin));
     ask.start(bin, { QStringLiteral("--no-config"), QStringLiteral("--list-options") });
     const bool answered = ask.waitForStarted(2000) && ask.waitForFinished(5000)
                           && ask.exitStatus() == QProcess::NormalExit;
@@ -504,10 +506,13 @@ QString withoutStatusLines(const QString &text) {
 
 // mpv's line on what went wrong, among its output: the first that says an
 // error or a failure, past the decoders' complaints about a damaged frame,
-// which a video plays on through, and mpv's "Exiting... (Errors when loading
-// file)", which says nothing of why. Cut short for a notice, so it is given
-// the output with its secrets out already (redactSecrets()): one cut in two
-// would no longer be known for one.
+// which a video plays on through, mpv's "Exiting... (Errors when loading
+// file)", which says nothing of why, and the dynamic loader's word on a
+// library LD_PRELOAD names that it couldn't load ("ERROR: ld.so: object …
+// cannot be preloaded …: ignored."): the process starts without it, and
+// under Steam that line came first at every video, in place of mpv's own.
+// Cut short for a notice, so it is given the output with its secrets out
+// already (redactSecrets()): one cut in two would no longer be known for one.
 QString firstErrorLine(const QString &text) {
     static const QRegularExpression kError(QStringLiteral("\\b(error|failed|cannot|unable)\\b"),
                                            QRegularExpression::CaseInsensitiveOption);
@@ -515,7 +520,8 @@ QString firstErrorLine(const QString &text) {
         const QString line = raw.trimmed();
         if (line.startsWith(QLatin1String("Exiting...")) || line.startsWith(QLatin1String("[ffmpeg/video]"))
                 || line.startsWith(QLatin1String("[ffmpeg/audio]")) || line.startsWith(QLatin1String("[vd]"))
-                || line.startsWith(QLatin1String("[ad]")) || !kError.match(line).hasMatch())
+                || line.startsWith(QLatin1String("[ad]")) || line.startsWith(QLatin1String("ERROR: ld.so:"))
+                || !kError.match(line).hasMatch())
             continue;
         return line.size() > 160 ? line.left(159) + QChar(0x2026) : line;
     }
@@ -1599,7 +1605,10 @@ void MpvController::startProcess(QStringList args, const QStringList &media) {
         }
     }
 
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    // The app's environment without what is the app's alone: Steam's overlay
+    // of the wrong word size, whose loader error would otherwise read as
+    // mpv's own (childenv::forProgram()).
+    QProcessEnvironment env = childenv::forProgram(bin);
     env.insert("APP_ROOT", m_appRoot);
     // On a desktop (X11 or a Wayland compositor), prefer X11/Xwayland for
     // mpv — the Wayland VO stalls waiting for wl_surface frame-done

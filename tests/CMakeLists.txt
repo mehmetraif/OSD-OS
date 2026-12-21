@@ -56,6 +56,8 @@ osdos_cpp_test(reliability
 # What a view says under "… is not installed", for the system OSD/OS runs
 # on (util/InstallHint.h).
 osdos_cpp_test(install_hint)
+# The environment a program OSD/OS starts is given (util/ChildEnvironment.h).
+osdos_cpp_test(child_environment)
 # The small files the app reads whole, and its JSON told apart from a file
 # that isn't there and one that is broken (util/FileText.h).
 osdos_cpp_test(file_text)

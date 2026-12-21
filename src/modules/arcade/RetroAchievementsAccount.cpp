@@ -1,5 +1,6 @@
 #include "RetroAchievementsAccount.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
 #include "../../util/ProcessOver.h"
@@ -207,7 +208,7 @@ void RetroAchievementsAccount::checkSignIn() {
     // Its log, on its output and its errors alike; and its own folder kept
     // with the rest (XDG_CONFIG_HOME), not the user's RetroArch's.
     m_signIn->setProcessChannelMode(QProcess::MergedChannels);
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment environment = childenv::forProgram(program);
     environment.insert(QStringLiteral("XDG_CONFIG_HOME"), dir + QStringLiteral("/config"));
     m_signIn->setProcessEnvironment(environment);
     connect(m_signIn, &QProcess::readyReadStandardOutput, this, &RetroAchievementsAccount::readSignIn);

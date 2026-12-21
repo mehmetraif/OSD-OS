@@ -81,6 +81,12 @@ fi
 echo "$$ $media" >> "$log.pids"
 printf '%s\n' "$@" > "$log.args"
 printf '%s\n' "$FONTCONFIG_FILE" > "$log.fonts"
+printf '%s\n' "$LD_PRELOAD" > "$log.preload"
+# Under Steam: the loader's word on its overlay's 32-bit copy, ahead of
+# anything mpv says.
+if [ "$FAKE_MPV_MODE" = steam ] || [ "$FAKE_MPV_MODE" = steamstop ]; then
+  echo "ERROR: ld.so: object '/home/deck/.local/share/Steam/ubuntu12_32/gameoverlayrenderer.so' from LD_PRELOAD cannot be preloaded (wrong ELF class: ELFCLASS32): ignored."
+fi
 echo "start $media" >> "$log"
 if [ "$FAKE_MPV_MODE" = fail ]; then
   echo "[ffmpeg/video] h264: error while decoding MB 1 2"
@@ -105,7 +111,7 @@ fi
 if [ "$FAKE_MPV_MODE" = plays ]; then
   echo "VO: [null] 640x480 yuv420p"
 fi
-if [ "$FAKE_MPV_MODE" = refused ]; then
+if [ "$FAKE_MPV_MODE" = refused ] || [ "$FAKE_MPV_MODE" = steam ]; then
   echo 'Error parsing option no-such-option (option not found)'
   echo "Setting commandline option --no-such-option=1 failed."
   echo 'Exiting... (Fatal error)'
@@ -118,6 +124,9 @@ if [ "$FAKE_MPV_MODE" = dies ]; then
 fi
 if [ "$FAKE_MPV_MODE" = ignore ]; then
   trap 'echo "term $media" >> "$log"' TERM
+elif [ "$FAKE_MPV_MODE" = steamstop ]; then
+  # mpv's own exit on a SIGTERM: 4, "quit by a signal".
+  trap 'echo "term $media" >> "$log"; exit 4' TERM
 else
   trap 'echo "term $media" >> "$log"; sleep "$FAKE_MPV_TERM_DELAY"; echo "exit $media" >> "$log"; exit 0' TERM
 fi
@@ -1901,6 +1910,63 @@ private slots:
         QCOMPARE(m_mpv->lastError(), QStringLiteral("mpv could not play it"));
         QVERIFY2(m_mpv->lastErrorDetail().contains(QStringLiteral("Error parsing option")),
                  qPrintable(m_mpv->lastErrorDetail()));
+    }
+
+    // Under Steam, which preloads its overlay's 32-bit and 64-bit copies
+    // into every program: mpv is started without the copy of the other word
+    // size, and the loader's word on one it can't load is never taken for
+    // mpv's own (it came first, in place of mpv's line on what failed).
+    void steamsOverlayIsNotMpvsError() {
+#ifdef Q_OS_LINUX
+        const auto library = [this](const char *name, char elfClass) {
+            const QString path = m_dir.path() + QLatin1Char('/') + QLatin1String(name);
+            QByteArray header("\x7f" "ELF", 4);
+            header.append(elfClass).append('\x01').append('\x01').append(QByteArray(57, '\0'));
+            return write(path, header) ? path : QString();
+        };
+        const char own = sizeof(void *) == 8 ? 2 : 1;
+        const QString other = library("overlay-other.so", own == 2 ? 1 : 2);
+        // Of this word size, but no library the loader can load: it says so,
+        // and the stand-in runs on, as mpv does.
+        const QString kept = library("overlay-own.so", own);
+        QVERIFY(!other.isEmpty() && !kept.isEmpty());
+        const QByteArray before = qgetenv("LD_PRELOAD");
+        const bool wasSet = qEnvironmentVariableIsSet("LD_PRELOAD");
+        const auto restore = qScopeGuard([before, wasSet] {
+            if (wasSet)
+                qputenv("LD_PRELOAD", before);
+            else
+                qunsetenv("LD_PRELOAD");
+        });
+        qputenv("LD_PRELOAD", (other + QLatin1Char(':') + kept).toUtf8());
+        qputenv("FAKE_MPV_MODE", "steam");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QCOMPARE(QString::fromUtf8(contents(m_log + QStringLiteral(".preload"))).trimmed(), kept);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("failed"));
+        QVERIFY2(m_mpv->lastErrorDetail().contains(QStringLiteral("Error parsing option")),
+                 qPrintable(m_mpv->lastErrorDetail()));
+        QVERIFY2(!m_mpv->lastErrorDetail().contains(QStringLiteral("ld.so")), qPrintable(m_mpv->lastErrorDetail()));
+#else
+        QSKIP("LD_PRELOAD is the dynamic loader's on Linux");
+#endif
+    }
+
+    // A video stopped before its first picture, under Steam: mpv ends on
+    // the SIGTERM with 4, having printed nothing of its own but the loader's
+    // line on Steam's overlay. Stopped, not failed: no notice, and Plex
+    // doesn't take it for a video to transcode.
+    void aStopUnderSteamIsNotAFailure() {
+        qputenv("FAKE_MPV_MODE", "steamstop");
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        play("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        m_mpv->stop();
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 8000);
+        QVERIFY(happened("term A"));
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("stopped"));
+        QVERIFY(m_mpv->lastError().isEmpty());
     }
 
     // How long a session's mpv has to open what it plays and show its first

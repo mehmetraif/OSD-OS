@@ -1,6 +1,7 @@
 #include "BackgroundMpv.h"
 #include "AudioOutput.h"
 #include "MenuMusic.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/EndProcess.h"
 #include "../util/MpvLocator.h"
 #include "../util/MpvSocket.h"
@@ -54,7 +55,7 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     // The menu music stops first: this has the sound card now.
     MenuMusic::hold(m_tag);
     m_process = new QProcess(this);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     m_process->setProcessEnvironment(env);
     // mpv ending on its own, or never starting: the menu music has the card

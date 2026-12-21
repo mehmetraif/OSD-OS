@@ -1,5 +1,6 @@
 #include "MenuMusic.h"
 #include "AudioOutput.h"
+#include "../util/ChildEnvironment.h"
 #include "../util/MpvLocator.h"
 #include "../util/ProcessOver.h"
 #include "../util/RuntimeFiles.h"
@@ -256,6 +257,7 @@ void MenuMusic::render(const QString &file) {
     QDir().mkpath(dir);
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setProcessEnvironment(childenv::forProgram(program));
     whenOver(process, this, [this, process, file, part, out, dir](const ProcessEnd &end) {
         // Its exit code, -1 if it crashed or couldn't be started at all.
         const int code = end.code;
@@ -324,7 +326,7 @@ void MenuMusic::play(const QString &file) {
          << file;
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::ForwardedErrorChannel);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     process->setProcessEnvironment(env);
     QElapsedTimer clock;

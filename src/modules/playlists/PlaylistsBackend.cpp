@@ -2,6 +2,7 @@
 
 #include "../../AppCore.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/FileNames.h"
 #include "../../util/DurableFile.h"
 #include "../../util/YtDlpLocator.h"
@@ -918,6 +919,7 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
 
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setProcessEnvironment(childenv::forProgram(program));
 #ifdef Q_OS_UNIX
     // Its own process group, so that cancel() reaches the ffmpeg it runs too.
     process->setChildProcessModifier([]() { ::setsid(); });

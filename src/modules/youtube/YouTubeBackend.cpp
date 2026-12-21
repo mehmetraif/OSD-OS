@@ -3,6 +3,7 @@
 #include "../../AppCore.h"
 #include "../web_player/WebPlayerBackend.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/ChildEnvironment.h"
 #include "../../util/InstallHint.h"
 #include "../../util/YtDlpFormat.h"
 #include "../../util/YtDlpLocator.h"
@@ -499,7 +500,9 @@ void YouTubeBackend::runYtDlp(const QStringList &args, std::function<void(QProce
     // time (data-dir drop-in → sibling → PATH), so app and mpv agree. Its
     // output in UTF-8, as it is read: piped on Windows, yt-dlp writes the
     // system's code page, and drops what that can't spell.
-    proc->start(ytdlp::locate(m_dataRoot), QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
+    const QString program = ytdlp::locate(m_dataRoot);
+    proc->setProcessEnvironment(childenv::forProgram(program));
+    proc->start(program, QStringList{ QStringLiteral("--encoding"), QStringLiteral("utf-8") } + args);
 }
 
 void YouTubeBackend::spawnNextPlaylistFetch() {
