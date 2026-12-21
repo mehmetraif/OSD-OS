@@ -15,6 +15,7 @@
 #include <QNetworkAccessManager>
 #include <QPromise>
 #include <QSysInfo>
+#include <QThread>
 #include <QVersionNumber>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -43,6 +44,29 @@ QString syncTree(const QString &path) {
     Q_UNUSED(path)
 #endif
     return QString();
+}
+
+// A folder renamed (moved into place, or set aside). On Windows a refusal is
+// tried again for a while: an antivirus reads the files just unpacked (the
+// programs and their DLLs) and holds them open meanwhile, and a folder with
+// a file open in it can't be renamed. Off the GUI thread (unpack()).
+#ifdef Q_OS_WIN
+constexpr int kRenameTries = 40;
+constexpr int kRenameRetryMs = 250;
+#endif
+bool renameFolder(const QString &from, const QString &to) {
+#ifdef Q_OS_WIN
+    for (int tries = 1;; ++tries) {
+        if (QDir().rename(from, to))
+            return true;
+        // Gone, or something in the way: no wait makes it work.
+        if (tries >= kRenameTries || !QFileInfo::exists(from) || QFileInfo::exists(to))
+            return false;
+        QThread::msleep(kRenameRetryMs);
+    }
+#else
+    return QDir().rename(from, to);
+#endif
 }
 
 // Both are folders of their own, not links.
@@ -439,14 +463,14 @@ void ProgramInstaller::unpack() {
         }
         if (replacing) {
             QDir(before).removeRecursively();
-            if (!QDir().rename(target, before)) {
+            if (!renameFolder(target, before)) {
                 done(QStringLiteral("%1 could not be set aside for the new one").arg(target));
                 return;
             }
         }
-        if (!QDir().rename(from, target)) {
+        if (!renameFolder(from, target)) {
             if (replacing)
-                QDir().rename(before, target);
+                renameFolder(before, target);
             done(QStringLiteral("%1 could not be put in place").arg(target));
             return;
         }
