@@ -2206,13 +2206,27 @@ void MpvController::appendVideoArgs(QStringList &args) const {
                 args << "--vo=gpu" << "--gpu-context=drm" << "--hwdec=v4l2m2m";
             else
                 args << "--vo=drm" << "--hwdec=v4l2m2m-copy";
-        } else {
-            // Pi 5 (Full KMS) and a safe fallback for unknown headless Linux for now.
-            // Note: Sometimes on Pi5+composite CRTs the Pi5 reports its composite raster 
+        } else if (m_videoProfile == VideoProfile::PiFullKms) {
+            // Pi 5 (Full KMS).
+            // Note: Sometimes on Pi5+composite CRTs the Pi5 reports its composite raster
             // inconsistently (sometimes a narrow 704×432 instead of the standard 720×480i)
             // this can be accomodated for in mpv.conf via a monitorpixelaspect property or
             // in cmdline.txt/config.txt at the OS level vs hardcoding something here.
             args << "--vo=drm" << "--hwdec=auto-safe";
+        } else {
+#if defined(Q_PROCESSOR_X86)
+            // A PC on its console: the GPU draws and scales on KMS, and
+            // decodes through VA-API (Intel, AMD) or NVDEC. --vo=drm would
+            // copy every frame back and scale it on the CPU, and auto-safe
+            // leaves the copy-back decoders out, so a 4K or HEVC video
+            // stutters on a small PC. A GPU mpv can't render on (no GBM) falls
+            // back to --vo=drm, where VA-API's copy-back still decodes.
+            args << "--vo=gpu,drm" << "--gpu-context=drm"
+                 << "--hwdec=vaapi,vaapi-copy,nvdec-copy,no";
+#else
+            // Another board on its console: a safe fallback.
+            args << "--vo=drm" << "--hwdec=auto-safe";
+#endif
         }
         // The output the display preset names, which the launcher found for
         // the app's own screen (OSDOS_DRM_*): mpv plays on it too, in its mode,
@@ -2251,7 +2265,23 @@ void MpvController::appendVideoArgs(QStringList &args) const {
         // -copy variants catch hosts whose VO interop is unavailable, and the
         // trailing "no" degrades to software instead of hanging.
         // Fully overridable via the mpv_video_args setting handled above.
-        args << "--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no";
+        // A Raspberry Pi with a desktop (Raspberry Pi OS's labwc or X11) has
+        // neither: its own decoders, as copies, as libmpv's are in its window
+        // (the hardware frames would need the window system's display).
+        switch (m_videoProfile) {
+        case VideoProfile::Pi4:
+            args << "--hwdec=drm-copy,v4l2m2m-copy";
+            break;
+        case VideoProfile::Pi3:
+            args << "--hwdec=v4l2m2m-copy";
+            break;
+        case VideoProfile::PiFullKms:
+            args << "--hwdec=auto-copy-safe";
+            break;
+        case VideoProfile::Generic:
+            args << "--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no";
+            break;
+        }
 #endif
         // Any other desktop: leave mpv's defaults untouched.
     }
@@ -2344,7 +2374,7 @@ bool MpvController::cropUnavailable() const {
 
 bool MpvController::hasSmoothPlaybackTradeoff() const {
     // Only the Pi 3 overlay path sacrifices crop/zoom for smoothness. Every other
-    // profile (Pi 4 copy path, Pi 5/generic --vo=drm, desktop) can already crop, so
+    // profile (Pi 4 copy path, Pi 5 --vo=drm, a PC's console, desktop) can already crop, so
     // the toggle would be a no-op there, and Settings marks it unavailable.
     return m_videoProfile == VideoProfile::Pi3;
 }

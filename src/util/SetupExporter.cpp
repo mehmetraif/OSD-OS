@@ -79,7 +79,7 @@ void SetupExporter::finish(const QVariantMap &joined, int maxVersion, int run) {
         static const QHash<board::Family, QString> kModels{ { board::Family::Pi3, QStringLiteral("pi3") },
                                                             { board::Family::Pi4, QStringLiteral("pi4") },
                                                             { board::Family::Pi5, QStringLiteral("pi5") } };
-        system.model = kModels.value(board::family());
+        system.model = board::isComputeModule() ? QString() : kModels.value(board::family());
         system.preset = m_displayOutput->current();
         system.wifiCountry = m_wifi ? m_wifi->country() : QString();
         if (!joined.value(QStringLiteral("ssid")).toString().isEmpty()) {

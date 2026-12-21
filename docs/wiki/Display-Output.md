@@ -28,7 +28,8 @@ OSD/OS reads the model from `/proc/device-tree/model`, for example `Raspberry Pi
 | `Raspberry Pi 3` | Pi 3 | 3 B, 3 B+, 3 A+ |
 | `Raspberry Pi 4` | Pi 4 | The Pi 400 too, as a keyboard model |
 | `Raspberry Pi 5` | Pi 5 | The Pi 500 too, as a keyboard model |
-| anything else | none | Compute Modules, Zero 2 W and others: the row is dimmed |
+| `Raspberry Pi Compute Module 3`, `4`, `5` | Pi 3, Pi 4, Pi 5 | For video decoding and the games' priority. Their outputs are the carrier board's, so the row is dimmed |
+| anything else | none | Zero 2 W and others: the row is dimmed |
 
 A keyboard model (`Raspberry Pi 400`, `Raspberry Pi 500`) has no AV jack and no TV pads.
 

@@ -490,6 +490,29 @@ private slots:
     // from GPIO on a Pi 5 alone, the AV jack's and the TV pads' composite on
     // none of the keyboard models, SCART RGB's 240p and 288p and JAMMA's
     // interlaced modes not on a Pi 5.
+    // Each board's family by its model's name: a keyboard model its Pi's, a
+    // Compute Module the Pi of its chip (and known as one), anything else none.
+    void familiesByModel() {
+        const QList<QPair<const char *, board::Family>> models{
+            { "Raspberry Pi 5 Model B Rev 1.0", board::Family::Pi5 },
+            { "Raspberry Pi 500 Rev 1.0", board::Family::Pi5 },
+            { "Raspberry Pi Compute Module 5 Rev 1.0", board::Family::Pi5 },
+            { "Raspberry Pi 4 Model B Rev 1.5", board::Family::Pi4 },
+            { "Raspberry Pi 400 Rev 1.0", board::Family::Pi4 },
+            { "Raspberry Pi Compute Module 4 Rev 1.0", board::Family::Pi4 },
+            { "Raspberry Pi Compute Module 4S Rev 1.0", board::Family::Pi4 },
+            { "Raspberry Pi 3 Model B Plus Rev 1.3", board::Family::Pi3 },
+            { "Raspberry Pi Compute Module 3 Plus Rev 1.0", board::Family::Pi3 },
+            { "Raspberry Pi Zero 2 W Rev 1.0", board::Family::Other },
+            { "", board::Family::Other },
+        };
+        for (const auto &[model, family] : models) {
+            QCOMPARE(board::familyOf(QLatin1String(model)), family);
+            QCOMPARE(board::isComputeModuleModel(QLatin1String(model)),
+                     QByteArray(model).startsWith("Raspberry Pi Compute Module"));
+        }
+    }
+
     void presetsOnTheirBoards() {
         qputenv("OSDOS_LAUNCHER_API", "9");
         inForce(QStringLiteral("hdmi"));

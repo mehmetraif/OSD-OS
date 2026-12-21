@@ -389,15 +389,16 @@ The current MPV implementation is a good reference implementation of the "browse
 
 ### Per-device video decode profiles
 
-The `--vo`/`--hwdec` flags mpv launches with are auto-selected per device to try to target hardware-decodes efficiently per device without the need for user setup. `MpvController::detectVideoProfile()` takes the board's family from `src/util/Board` (`/proc/device-tree/model`, read once; `OSDOS_BOARD_MODEL` stands in for it in tests); `appendVideoArgs()` then picks the flag set. The Pi and headless rows apply when the app runs without a display server (on the console, as the OSD/OS image runs it); there, when the launcher found the display preset's output (`OSDOS_DRM_DEVICE`, `OSDOS_DRM_CONNECTOR`, `OSDOS_DRM_MODE`), mpv is also given `--drm-device`, `--drm-connector` and `--drm-mode` for it. The embedded player (Transparent Background) has decoder lists of its own (`appendEmbeddedVideoArgs()`).
+The `--vo`/`--hwdec` flags mpv launches with are auto-selected per device to try to target hardware-decodes efficiently per device without the need for user setup. `MpvController::detectVideoProfile()` takes the board's family from `src/util/Board` (`/proc/device-tree/model`, read once; `OSDOS_BOARD_MODEL` stands in for it in tests; a Compute Module counts as the Pi it is built on, a CM4 as a Pi 4); `appendVideoArgs()` then picks the flag set. The Pi and headless rows apply when the app runs without a display server (on the console, as the OSD/OS image runs it); there, when the launcher found the display preset's output (`OSDOS_DRM_DEVICE`, `OSDOS_DRM_CONNECTOR`, `OSDOS_DRM_MODE`), mpv is also given `--drm-device`, `--drm-connector` and `--drm-mode` for it. The embedded player (Transparent Background) has decoder lists of its own (`appendEmbeddedVideoArgs()`).
 
 | Target | Boot driver | Video flags |
 |---|---|---|
 | Pi 4B | Fake KMS (`vc4-fkms-v3d`) | `--vo=drm --hwdec=drm-copy,v4l2m2m-copy` |
 | Pi 3B / 3B+ | Fake KMS (`vc4-fkms-v3d`) | `--vo=gpu --gpu-context=drm --hwdec=v4l2m2m`; with Settings → TV / Movie → **1080p Playback** → Off, `--vo=drm --hwdec=v4l2m2m-copy` |
 | Pi 5 | Full KMS (`vc4-kms-v3d`) | `--vo=drm --hwdec=auto-safe` |
-| Unknown headless Linux | — | `--vo=drm --hwdec=auto-safe` (a safe fallback for now - will research this more later) |
-| Linux under a desktop (X11, Wayland) | — | `--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no` |
+| PC (x86_64) on its console | — | `--vo=gpu,drm --gpu-context=drm --hwdec=vaapi,vaapi-copy,nvdec-copy,no`: the GPU scales, VA-API or NVDEC decodes; a GPU mpv can't render on falls back to `--vo=drm` |
+| Another headless board | — | `--vo=drm --hwdec=auto-safe` (a safe fallback) |
+| Linux under a desktop (X11, Wayland) | — | On a Pi, its own decoders as on the console (`drm-copy,v4l2m2m-copy` on a Pi 4, `v4l2m2m-copy` on a Pi 3, `auto-copy-safe` on a Pi 5); elsewhere `--hwdec=vaapi,nvdec,vaapi-copy,nvdec-copy,no` |
 | macOS (Apple Silicon) | — | `--hwdec=videotoolbox` |
 
 The key levers are which decoder and which DRM plane the frames land on:

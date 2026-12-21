@@ -90,7 +90,8 @@ bool boardHas(const Preset &p) {
                                : family == board::Family::Pi4 ? QLatin1String("pi4")
                                : family == board::Family::Pi5 ? QLatin1String("pi5")
                                                               : QLatin1String();
-    return !name.isEmpty() && p.boards.contains(name) && (p.keyboard || !board::isKeyboard());
+    return !name.isEmpty() && !board::isComputeModule() && p.boards.contains(name)
+           && (p.keyboard || !board::isKeyboard());
 }
 
 } // namespace

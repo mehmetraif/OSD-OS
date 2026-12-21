@@ -422,7 +422,7 @@ else
     # size, progressive: otherwise the display's own choice, as before.
     KMS_CARD=""; KMS_OUTPUT=""; KMS_MODE=""; want=""; mode=""
     PRESET=/boot/firmware/osdos-display.txt
-    if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -q '^Raspberry Pi 5'; then
+    if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -Eq '^Raspberry Pi (Compute Module )?5'; then
         want=$(sed -n 's/^# osdos-output: *\([A-Za-z-]*\).*/\1/p' "$PRESET" | head -n1)
         mode=$(sed -n 's/^# osdos-mode: *\([0-9]*x[0-9]*\(@[0-9]*\)\{0,1\}\).*/\1/p' "$PRESET" | head -n1)
         # Composite and DPI come from the RP1's drivers, which may register
