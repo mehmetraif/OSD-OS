@@ -37,7 +37,9 @@ import Components
 // Quit is the way. TAD reComp Programs' have no menu: the two held for two
 // seconds, or Esc, end them on every system.
 // While it runs every key reaches this view too (both read the controllers)
-// and is taken here, so none acts on the menus underneath.
+// and is taken here, so none acts on the menus underneath; a remote's Back,
+// which no game reads, held for two seconds ends the game where the app
+// reads the keys beside it (the Pi's console).
 FocusScope {
     id: playRoot
 
@@ -233,6 +235,11 @@ FocusScope {
                 return
             }
         }
+        // A remote's Back, which no game reads, held while the game runs.
+        if (event.key === Qt.Key_Back && playRoot.phase === "running") {
+            remoteHold.restart()
+            return
+        }
         if (!root.isBack(event))
             return
         if (playRoot.phase === "opening") {
@@ -242,7 +249,21 @@ FocusScope {
             playRoot.goBack()
         }
     }
-    Keys.onReleased: function(event) { event.accepted = true }
+    Keys.onReleased: function(event) {
+        event.accepted = true
+        if (event.key === Qt.Key_Back && !event.isAutoRepeat)
+            remoteHold.stop()
+    }
+    // A remote's Back held for two seconds ends the game the way its own way
+    // back does (ArcadeBackend::leaveGame()): a way back with a remote alone.
+    Timer {
+        id: remoteHold
+        interval: 2000
+        onTriggered: {
+            if (playRoot.phase === "running" && arcadeBackend)
+                arcadeBackend.leaveGame()
+        }
+    }
 
     // ---
     // UI

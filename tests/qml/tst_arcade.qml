@@ -486,6 +486,9 @@ StandInRoot {
         // menu), by recompWay.
         property string recompWay: "hold"
         function wayBack(engine) { return recompIds.indexOf(engine) >= 0 ? recompWay : "together" }
+        // The times a remote's Back held ended the game (leaveGame()).
+        property int leaves: 0
+        function leaveGame() { leaves++ }
         function engineChoices(set) {
             if (fbneoSets.indexOf(set) < 0)
                 return [{ id: "auto", label: "Auto (MAME)", current: true }, { id: "mame", label: "MAME", current: false }]
@@ -640,6 +643,7 @@ StandInRoot {
             arcadeBackend.error = ""
             arcadeBackend.preparing = ""
             arcadeBackend.started = []
+            arcadeBackend.leaves = 0
             arcadeBackend.entries = {
                 "top": [{ name: "Recently Played", path: "recent", isFolder: true },
                         { name: "Favorites", path: "favorites", isFolder: true },
@@ -1004,6 +1008,24 @@ StandInRoot {
             arcadeBackend.running = false
             arcadeBackend.finished(0, "ok", "")
             compare(root.backs, 1)
+        }
+
+        // A remote's Back held for two seconds while the game runs ends it;
+        // a press, or the keys a game takes, don't.
+        function test_remoteBack() {
+            var play = open("Play.qml", { game: "galaga", title: "Galaga" })
+            tryCompare(play, "phase", "running", 3000)
+            keyClick(Qt.Key_Back)
+            wait(2200)
+            compare(arcadeBackend.leaves, 0)
+            keyPress(Qt.Key_Escape)
+            wait(2200)
+            keyRelease(Qt.Key_Escape)
+            compare(arcadeBackend.leaves, 0)
+            keyPress(Qt.Key_Back)
+            tryCompare(arcadeBackend, "leaves", 1, 3000)
+            keyRelease(Qt.Key_Back)
+            compare(root.backs, 0)
         }
 
         // Without a controller, Esc.

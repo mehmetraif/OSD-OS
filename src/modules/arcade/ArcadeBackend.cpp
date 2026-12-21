@@ -380,6 +380,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         // at the next opening.
         markChanged();
         QString reason = launcherReason;
+        // Ended by leaveGame(): as by the game's own way back.
+        if (std::exchange(m_leaving, false) && reason == QLatin1String("stopped"))
+            reason = QStringLiteral("ok");
         QString notice;
         bool refused = false;
         m_netplayWatch->stop();
@@ -3861,6 +3864,14 @@ QString ArcadeBackend::onlineLayout(const QString &set, bool hosting) const {
                : QStringLiteral("classic");
 }
 
+void ArcadeBackend::leaveGame() {
+    if (m_playing.isEmpty() || !m_launcher->isRunning())
+        return;
+    qInfo("[Arcade] A remote's Back held: ending %s", qPrintable(m_playing));
+    m_leaving = true;
+    m_launcher->requestStop();
+}
+
 QString ArcadeBackend::wayBack(const QString &engine) const {
     const RecompEngine *recompEngine = recompOf(engine);
     if (!recompEngine)
@@ -4138,6 +4149,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     m_romCheck->pause();
     QString error;
     m_recompLeaving = false;
+    m_leaving = false;
     if (!m_launcher->start(entry, &error)) {
         m_lastError = error;
         resumeMame();

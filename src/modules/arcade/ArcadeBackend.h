@@ -337,6 +337,10 @@ public:
     // own, with no menu (a recomp engine's whose row says "menu": false,
     // TAD reComp Programs').
     Q_INVOKABLE QString wayBack(const QString &engine) const;
+    // The game playing ended as its own way back ends it (SIGTERM, which its
+    // SDL turns into a quit, so it saves what it keeps on the way): a
+    // remote's Back held on the Play screen, which no game reads.
+    Q_INVOKABLE void leaveGame();
     // The hold's watch, for a test's stand-in pad.
     PadHold *padHold() const { return m_padHold; }
     // The engine a game plays in: a recomp project's id ("cps2recomp", CPS-2
@@ -1753,6 +1757,8 @@ private:
     // asked to end for it: its end is the player's, not a stop.
     PadHold *m_padHold = nullptr;
     bool m_recompLeaving = false;
+    // Ended by leaveGame(): played out, not stopped.
+    bool m_leaving = false;
     // The folder's sets each engine knows checked, off the app's thread:
     // those whose archives are as they were at the last check keep what it
     // said (the file read once, as the first check starts); every other
