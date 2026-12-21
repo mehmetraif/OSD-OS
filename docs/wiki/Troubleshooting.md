@@ -228,9 +228,9 @@ The catalogue comes from TMDB. A title plays in the service's own web player, in
 | **Could not reach TMDB: check the network** | No network, or TMDB unreachable | Check the network |
 | **Chromium is not installed** | No Chromium or Chrome on the `PATH` | `sudo apt install chromium libwidevinecdm0 cage wtype` on Raspberry Pi OS (the image has it). Not on Windows; on a Mac it plays in Chrome |
 | **cage is not installed** | No desktop, and no kiosk compositor for the browser | `sudo apt install cage wtype` |
-| **Google Chrome is not installed** (a Mac, YouTube's sign-in) | YouTube's sign-in needs Chrome on a Mac | Install Google Chrome |
+| **Google Chrome is not installed** (a Mac, YouTube's sign-in) | YouTube's sign-in needs Chrome or Chromium on a Mac, in `/Applications` or `~/Applications` | Install Google Chrome |
 | The service's page says it can't play protected video | No Widevine | `sudo apt install libwidevinecdm0` |
-| The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave |
+| The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave. On a Linux desktop, close the browser with `Ctrl+W` |
 | Back does nothing in the browser | Back must be held for two seconds there, and Backspace doesn't count | Hold back for two seconds, or close the browser with Ctrl+W |
 
 More in [Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video).

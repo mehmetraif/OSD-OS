@@ -14,13 +14,15 @@
 # Holding BACK runs --close, which closes the browser the way Ctrl+W does, so
 # that it saves what it holds first: Chromium writes new cookies, a sign-in
 # among them, only every half minute, and stopping it outright loses them. It
-# types Ctrl+W into cage (0.1.5 or later, for its virtual keyboard) with wtype,
-# and exits non-zero where it can't, for the app to stop the run instead.
+# types Ctrl+W into cage (0.1.5 or later, for its virtual keyboard) with wtype;
+# on a Mac it asks the run's Chrome alone to quit (SIGTERM, which Chrome takes
+# as it takes Cmd+Q). It exits non-zero where it can't, for the app to stop the
+# run instead.
 #
 # Needs a Chromium-based browser with Widevine, which these players require.
 # On Raspberry Pi OS: `sudo apt install chromium libwidevinecdm0`, and `cage`
 # to give the browser a screen when there is no desktop, with `wtype` for
-# --close.
+# --close. On a Mac, Google Chrome or Chromium, else Safari.
 #
 # The third argument is the module's Scaling setting: how a 16:9 picture fills
 # a 4:3 screen (letterbox by default). Chromium only; Safari and Google Chrome
@@ -34,6 +36,19 @@ set -u
 DATA=${DATA_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/OSD-OS}
 
 if [ "${1:-}" = "--close" ] && [ $# -eq 2 ]; then
+    if [ "$(uname -s)" = Darwin ]; then
+        # On a Mac the run is the browser itself (see below), its pid kept:
+        # asked to quit, as long as that pid is still the browser on this
+        # service's profile. A Safari run keeps none.
+        { [ -r "$DATA/$2/pid" ] && read -r PID < "$DATA/$2/pid"; } || exit 1
+        case "$PID" in
+            ''|*[!0-9]*) exit 1 ;;
+        esac
+        case "$(ps -ww -p "$PID" -o args= 2>/dev/null)" in
+            *" --user-data-dir=$DATA/$2/browser "*) kill -TERM "$PID" && exit 0 ;;
+        esac
+        exit 1
+    fi
     # Where the run's cage is (see the end), and wtype to type into it. A
     # moment first, for the browser to take the new keyboard's keymap: keys
     # typed straight away are sometimes lost.
@@ -51,21 +66,35 @@ fi
 SERVICE=$1
 URL=$2
 SCALING=${3:-letterbox}
+SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
 # runs. WebPlayerBackend::signOut() deletes it.
 PROFILE=$DATA/$SERVICE/browser
 mkdir -p "$PROFILE"
 
-if [ "$(uname -s)" = Darwin ]; then
-    # A new instance on its own profile, so -W waits for exactly this one.
-    if [ -d "/Applications/Google Chrome.app" ]; then
-        exec open -W -n -a "Google Chrome" --args --kiosk --no-first-run \
-            --user-data-dir="$PROFILE" "$URL"
-    fi
+if [ "$SYSTEM" = Darwin ]; then
+    # Google Chrome's app, else Chromium's, in /Applications or ~/Applications
+    # (as WebPlayerBackend looks for them), its program run as this run
+    # itself, on its own profile: one open(1) started would be LaunchServices'
+    # child, which the app's stop doesn't reach, left open in kiosk mode. The
+    # run's pid, the browser's, kept for --close.
+    for NAME in "Google Chrome" Chromium; do
+        for FOLDER in /Applications "$HOME/Applications"; do
+            APP=$FOLDER/$NAME.app/Contents/MacOS/$NAME
+            if [ -f "$APP" ] && [ -x "$APP" ]; then
+                printf '%s\n' "$$" > "$DATA/$SERVICE/pid"
+                exec "$APP" --kiosk --no-first-run --user-data-dir="$PROFILE" "$URL"
+            fi
+        done
+    done
+    # Only open(1) hands Safari an address: a new instance, so -W waits for
+    # exactly this one, which stays open until it is quit (Cmd+Q).
+    rm -f "$DATA/$SERVICE/pid"
     exec open -W -n -a Safari "$URL"
 fi
 
-# The same browsers, in the same order, as WebPlayerBackend checks for.
+# The same browsers, in the same order, as WebPlayerBackend::browserProgram()
+# looks for.
 BROWSER=
 for candidate in chromium chromium-browser google-chrome-stable google-chrome; do
     if command -v "$candidate" >/dev/null 2>&1; then

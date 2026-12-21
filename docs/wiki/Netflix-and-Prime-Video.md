@@ -41,7 +41,7 @@ sudo apt install chromium libwidevinecdm0 cage wtype
 
 - The **OSD/OS image** has all of it (about 400 MB), unless it was built with `OSDOS_STREAMING=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - A **desktop** (Raspberry Pi OS with a desktop, SteamOS, another Linux) needs only the browser with Widevine.
-- A **Mac** uses Google Chrome if it is in `/Applications`, and Safari otherwise.
+- A **Mac** uses Google Chrome, else Chromium, in `/Applications` or `~/Applications`, and Safari where there is neither.
 
 Both modules are off by default: Settings → TV / Movie → **Netflix** (or **Prime Video**) → **Enabled**: On.
 
@@ -123,7 +123,7 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 | Hold back for two seconds | Esc | B (or Back) | OSD/OS closes the browser and returns to the tree where you were. |
 | Close the browser | `Ctrl+W` (or `Alt+F4`) | | The same. |
 
-Backspace and Right Shift don't count as back while the browser is open. On a Mac, quit the browser (`⌘Q`).
+Backspace and Right Shift don't count as back while the browser is open. On a Mac, quit the browser (`⌘Q`), or hold back on a gamepad, which closes Chrome or Chromium as `⌘Q` does; Safari stays open until it is quit.
 
 ## Signing in and out
 
@@ -135,7 +135,7 @@ Backspace and Right Shift don't count as back while the browser is open. On a Ma
 - Each service keeps its sign-in in its own Chromium profile in the data folder: `netflix/browser` and `prime_video/browser`.
 - **Sign Out** deletes that profile. It does nothing while the browser is open.
 - On a Raspberry Pi the profiles are on the SD card, and whoever has the card has the sign-ins in them: sign out of both services before the card leaves the house.
-- Without `wtype` (or on a desktop), close the browser with `Ctrl+W` after signing in, or wait half a minute before holding back. Otherwise the sign-in may not be saved.
+- Without `wtype` (or on a Linux desktop), close the browser with `Ctrl+W` after signing in, or wait half a minute before holding back. Otherwise the sign-in may not be saved.
 
 ## Chromium, Widevine and cage
 
@@ -147,6 +147,7 @@ web-player.sh --close <service>
 ```
 
 - With a desktop (`WAYLAND_DISPLAY` or `DISPLAY` set), the browser opens over OSD/OS. Without one, it runs inside `cage`, which needs the user in the `video` and `input` groups.
+- On a Mac, Chrome's (or Chromium's) own program runs, rather than through `open`, so that holding back can close it: its process id is kept in `<service>/pid`.
 - On an Arm board the browser tells the sites it is ChromeOS, which these players require, with its own version: asked of it once and kept in the data folder's `web-player-browser` until the browser changes. `OSDOS_WEB_PLAYER_UA` sets another user agent.
 - **Scaling** enlarges the player's picture: 8/7 for 14:9, 4/3 for Pan & Scan, 4/3 taller for Anamorphic. Letterbox adds nothing. It doesn't apply on a Mac.
 
@@ -176,6 +177,7 @@ In the data folder:
 | `netflix/browser/`, `prime_video/browser/` | Each service's Chromium profile, with its sign-in |
 | `netflix/scaling/`, `prime_video/scaling/` | The Scaling extension, rewritten for each run |
 | `netflix/wayland`, `prime_video/wayland` | Where cage's socket is, while the browser is open |
+| `netflix/pid`, `prime_video/pid` | On a Mac, the browser's process id, for holding back to close it |
 
 A `config.json` fragment. Edit the file only while OSD/OS is closed.
 

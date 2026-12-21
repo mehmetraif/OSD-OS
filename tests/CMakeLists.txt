@@ -508,8 +508,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                      ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/save-logs.sh)
 
     # The web player (scripts/web-player.sh) with stand-ins for uname and
-    # Chromium: the browser's version in the user agent on Arm, asked once
-    # and kept in the data folder until the browser changes.
+    # the browsers: the browser's version in the user agent on Arm, asked once
+    # and kept in the data folder until the browser changes; a Mac's Chrome
+    # run as the run itself, which --close asks to quit.
     add_test(NAME web_player COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/web_player_test.sh
                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/web-player.sh)
 

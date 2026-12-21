@@ -331,6 +331,7 @@ If you don't have a Raspberry Pi and would like to try OSD/OS, I also provide a 
 
 - The Local Files and Playlists modules will be enabled by default and you can open settings to enable any other modules you would like to display. 
 - Please see the [Modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules) pages in the wiki for details on any additional set up that may be needed for the modules you'd like to use.
+- **Netflix, Prime Video and YouTube's sign-in** open in Google Chrome (`brew install --cask google-chrome`), or Chromium, in `/Applications` or `~/Applications`; Netflix and Prime Video open in Safari where there is neither. Holding back on a gamepad closes Chrome or Chromium as `⌘Q` does, saving a fresh sign-in; Safari is quit with `⌘Q`.
 
 **Settings from OSD/OS Setup**
 

@@ -99,8 +99,10 @@ QString YouTubeBackend::cookiesFromBrowser() const {
         && !QFileInfo::exists(profile + QStringLiteral("/Default/Cookies")))
         return {};
 #ifdef Q_OS_MACOS
-    // Google Chrome, whose key to them is in the login keychain.
-    return QStringLiteral("chrome:") + profile;
+    // Google Chrome, or Chromium where there is no Chrome, whose key to them
+    // is in the login keychain under the browser's own name.
+    const bool chromium = QFileInfo(WebPlayerBackend::browserProgram()).fileName() == QLatin1String("Chromium");
+    return (chromium ? QStringLiteral("chromium:") : QStringLiteral("chrome:")) + profile;
 #else
     // web-player.sh runs the browser with --password-store=basic: Chromium's
     // fixed key, not a keyring's.

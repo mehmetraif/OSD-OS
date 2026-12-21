@@ -45,7 +45,7 @@ public:
         TmdbCatalog::Service catalog;
         // Its sign-in is read back from the browser's profile (YouTube's, by
         // yt-dlp), so Safari, which keeps none, won't do: on a Mac it needs
-        // Google Chrome.
+        // Google Chrome or Chromium.
         bool needsChromium = false;
     };
 
@@ -64,6 +64,14 @@ public:
     // its sign-in.
     QString browserProfile() const;
 
+    // The browser web-player.sh opens a service in, looked for as the script
+    // looks (keep the two in step): the first of chromium, chromium-browser,
+    // google-chrome-stable and google-chrome on the PATH; on a Mac Google
+    // Chrome's app, then Chromium's, in /Applications or ~/Applications.
+    // What is run: the command or the app's own program; "" where there is
+    // none, and a Mac plays in Safari.
+    static QString browserProgram();
+
     // Opens the service at url, or at its home page. Returns false, with
     // lastError() saying why, when nothing was started: no browser, or no
     // kiosk compositor on a headless Pi. Those are checked before the screen is
@@ -77,8 +85,9 @@ public:
 
     // Closes the browser and everything it started: the way back without a
     // keyboard to close it with. As Ctrl+W closes it where web-player.sh
-    // --close can, so it saves a fresh sign-in first; stopped outright where
-    // it can't, or if it is still open a few seconds on.
+    // --close can (under cage, or a Mac's Chrome, asked to quit), so it saves
+    // a fresh sign-in first; stopped outright where it can't, or if it is
+    // still open a few seconds on.
     Q_INVOKABLE void close();
 
     // manifest: sign_out (action). Deletes the browser profile, which is where
