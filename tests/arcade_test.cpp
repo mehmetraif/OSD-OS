@@ -1271,12 +1271,8 @@ private slots:
         QVERIFY(vsync(board::Family::Pi4, QVariant()));
         QVERIFY(vsync(board::Family::Pi5, QStringLiteral("Auto")));
         QVERIFY(!vsync(board::Family::Pi5, QStringLiteral("Off")));
-#if defined(Q_PROCESSOR_X86)
         QVERIFY(vsync(board::Family::Other, QStringLiteral("Auto")));
         QVERIFY(!vsync(board::Family::Other, QStringLiteral("Off")));
-#else
-        QVERIFY(!vsync(board::Family::Other, QStringLiteral("Auto")));
-#endif
         QVERIFY(vsync(board::Family::Pi3, QStringLiteral("On")));
         QVERIFY(!vsync(board::Family::Pi3, QStringLiteral("Auto")));
         QVERIFY(vsync(board::Family::Other, QStringLiteral("On")));
@@ -1707,9 +1703,9 @@ private slots:
         QVERIFY(asked.isEmpty());
 
         // Where it can do nothing: a Pi 4, a display output that names no
-        // monitor (any computer without the OSD/OS image among them), and no osdos_keepmode.so. The row's
-        // capability isn't there, the arguments are those without the
-        // setting, and the screen is never asked.
+        // monitor (any computer without the OSD/OS image among them), and no
+        // osdos_keepmode.so. The row's capability isn't there, the arguments
+        // are those without the setting, and the screen is never asked.
         struct Where { board::Family family; QString monitor; QString library; const char *why; };
         const Where nowhere[] = {
             { board::Family::Other, QString(), QStringLiteral(KEEPMODE_LIBRARY),

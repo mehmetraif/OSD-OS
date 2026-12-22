@@ -3207,16 +3207,11 @@ bool ArcadeBackend::mameVsync() const {
         return true;
     if (m_mameVsync == QLatin1String("Off"))
         return false;
-    // Auto: where MAME draws through KMS on a Raspberry Pi 4 or 5, or on a PC,
-    // whose GPUs (i915, amdgpu) take SDL's flips without waiting for the
-    // screen when MAME doesn't wait itself, and tear.
-    if (!onConsole())
-        return false;
-#if defined(Q_PROCESSOR_X86)
-    if (m_board == board::Family::Other)
-        return true;
-#endif
-    return m_board == board::Family::Pi4 || m_board == board::Family::Pi5;
+    // Auto: where MAME draws through KMS on a Raspberry Pi 4 or 5, or on a PC
+    // (x86_64 or arm64, as the image for PCs), whose GPUs (i915, amdgpu) take
+    // SDL's flips without waiting for the screen when MAME doesn't wait
+    // itself, and tear.
+    return onConsole() && m_board != board::Family::Pi3;
 }
 
 QString ArcadeBackend::keepModeLibrary() const {

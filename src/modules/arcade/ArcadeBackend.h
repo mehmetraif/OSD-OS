@@ -1194,7 +1194,7 @@ private:
     bool integerScale() const;
     // Whether this machine's games draw through KMS, on a Linux console
     // rather than a desktop; and whether MAME is given -waitvsync (MAME
-    // Vsync: Auto on a Raspberry Pi 4 or 5 on the console).
+    // Vsync: Auto on a Raspberry Pi 4 or 5 or a PC on the console).
     static bool onConsole();
     // The mode a game asks for on a Raspberry Pi's console (libretro::
     // gameMode(), by the connector the launcher found for the display preset,
