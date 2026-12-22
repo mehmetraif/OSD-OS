@@ -61,9 +61,13 @@ class DisplayOutputPcTest : public QObject {
         m_answer = "ok";
     }
     // The app's event loop until it exits, and with which code: -1 for one
-    // still running after three seconds.
+    // still running after three seconds. The timer goes with it: left behind,
+    // it would end a later test's wait.
     int exitCode() const {
-        QTimer::singleShot(3000, qApp, [] { QCoreApplication::exit(-1); });
+        QTimer limit;
+        limit.setSingleShot(true);
+        connect(&limit, &QTimer::timeout, qApp, [] { QCoreApplication::exit(-1); });
+        limit.start(3000);
         return QCoreApplication::exec();
     }
 
