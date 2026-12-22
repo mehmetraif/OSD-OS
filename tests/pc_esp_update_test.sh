@@ -30,13 +30,13 @@ ESP="$T/esp"
 BOOT="$T/boot"
 MODULES="$T/modules"
 SHIM="$T/shim"
-GRUB_EFI="$T/grub-efi"
+GRUB="$T/grub"
 CFG="$ESP/grub/grub.cfg"
 sed -e "s#^ESP=/boot/efi\$#ESP=$ESP#" \
     -e "s#^BOOT=/boot\$#BOOT=$BOOT#" \
     -e "s#^MODULES=/usr/lib/modules\$#MODULES=$MODULES#" \
     -e "s#^SHIM=/usr/lib/shim\$#SHIM=$SHIM#" \
-    -e "s#^GRUB_EFI=/usr/lib/grub/x86_64-efi-signed\$#GRUB_EFI=$GRUB_EFI#" \
+    -e "s#^GRUB=/usr/lib/grub\$#GRUB=$GRUB#" \
     "$PC/files/esp-update" > "$T/esp-update"
 chmod +x "$T/esp-update"
 check "its paths are the image's (/boot/efi, /boot, /usr/lib/modules, Debian's shim and GRUB)" 5 \
@@ -246,40 +246,56 @@ status=$("$T/esp-update" 2> /dev/null; echo $?)
 check "neither part asked for: usage" 2 "$status"
 
 # ── shim, GRUB and MokManager ─────────────────────────────────────────────────
+# loaders <x64|aa64>: an x86_64 PC, whose names those are, or an arm64 one.
+loaders() {
+local efi=$1 loader=BOOTX64.EFI GRUB_EFI="$GRUB/x86_64-efi-signed" name status
+[ "$efi" = x64 ] || { loader=BOOTAA64.EFI; GRUB_EFI="$GRUB/arm64-efi-signed"; }
 image
+[ "$efi" = x64 ] || for name in BOOTX64.EFI grubx64.efi mmx64.efi; do
+    mv "$ESP/EFI/BOOT/$name" "$ESP/EFI/BOOT/$(sed -e 's/X64/AA64/' -e 's/x64/aa64/' <<< "$name")"
+done
+rm -rf "$T/esp-as-built" "$SHIM" "$GRUB"
+cp -a "$ESP" "$T/esp-as-built"
 mkdir -p "$SHIM" "$GRUB_EFI"
-echo shim-1 > "$SHIM/shimx64.efi.signed"
-echo grub-1 > "$GRUB_EFI/grubx64.efi.signed"
-echo mm-1 > "$SHIM/mmx64.efi.signed"
-echo fallback > "$SHIM/fbx64.efi.signed"
-check "loaders as built: it succeeds" 0 "$("$T/esp-update" loaders 2> /dev/null; echo $?)"
-check "loaders as built: the partition as it was" "" "$(diff -r "$T/esp-as-built" "$ESP")"
-echo shim-2 > "$SHIM/shimx64.efi.signed"
-echo grub-2 > "$GRUB_EFI/grubx64.efi.signed"
-echo mm-2 > "$SHIM/mmx64.efi.signed"
+echo shim-1 > "$SHIM/shim$efi.efi.signed"
+echo grub-1 > "$GRUB_EFI/grub$efi.efi.signed"
+echo mm-1 > "$SHIM/mm$efi.efi.signed"
+echo fallback > "$SHIM/fb$efi.efi.signed"
+check "$efi: loaders as built: it succeeds" 0 "$("$T/esp-update" loaders 2> /dev/null; echo $?)"
+check "$efi: loaders as built: the partition as it was" "" "$(diff -r "$T/esp-as-built" "$ESP")"
+echo shim-2 > "$SHIM/shim$efi.efi.signed"
+echo grub-2 > "$GRUB_EFI/grub$efi.efi.signed"
+echo mm-2 > "$SHIM/mm$efi.efi.signed"
 # As mkosi copies it, before mkosi.finalize.
-mv "$ESP/EFI/BOOT/mmx64.efi" "$ESP/EFI/BOOT/mmx64.efi.signed"
+mv "$ESP/EFI/BOOT/mm$efi.efi" "$ESP/EFI/BOOT/mm$efi.efi.signed"
 # GRUB's copy fails: shim stays as it was, as a newer shim may refuse an
 # older GRUB.
-printf '#!/bin/sh\ncase "$1" in *grubx64*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v cp)" > "$T/failing/cp"
+printf '#!/bin/sh\ncase "$1" in *grub%s*) exit 1 ;; esac\nexec %s "$@"\n' "$efi" "$(command -v cp)" > "$T/failing/cp"
 status=$(PATH="$T/failing:$PATH" "$T/esp-update" loaders 2> /dev/null; echo $?)
-check "GRUB's copy fails: it fails" 1 "$status"
-check "GRUB's copy fails: GRUB and shim as they were" "grub-1 shim-1" \
-    "$(cat "$ESP/EFI/BOOT/grubx64.efi") $(cat "$ESP/EFI/BOOT/BOOTX64.EFI")"
-check "GRUB's copy fails: nothing left half-written" 0 "$(leftovers)"
-check "loaders: it succeeds" 0 "$("$T/esp-update" loaders 2> /dev/null; echo $?)"
-check "loaders: GRUB, MokManager and shim updated" "grub-2 mm-2 shim-2" \
-    "$(cat "$ESP/EFI/BOOT/grubx64.efi") $(cat "$ESP/EFI/BOOT/mmx64.efi") $(cat "$ESP/EFI/BOOT/BOOTX64.EFI")"
-check "loaders: EFI/BOOT holds what shim looks for, and no fallback" "BOOTX64.EFI grubx64.efi mmx64.efi" \
+check "$efi: GRUB's copy fails: it fails" 1 "$status"
+check "$efi: GRUB's copy fails: GRUB and shim as they were" "grub-1 shim-1" \
+    "$(cat "$ESP/EFI/BOOT/grub$efi.efi") $(cat "$ESP/EFI/BOOT/$loader")"
+check "$efi: GRUB's copy fails: nothing left half-written" 0 "$(leftovers)"
+check "$efi: loaders: it succeeds" 0 "$("$T/esp-update" loaders 2> /dev/null; echo $?)"
+check "$efi: loaders: GRUB, MokManager and shim updated" "grub-2 mm-2 shim-2" \
+    "$(cat "$ESP/EFI/BOOT/grub$efi.efi") $(cat "$ESP/EFI/BOOT/mm$efi.efi") $(cat "$ESP/EFI/BOOT/$loader")"
+check "$efi: loaders: EFI/BOOT holds what shim looks for, and no fallback" "$loader grub$efi.efi mm$efi.efi" \
     "$(ls "$ESP/EFI/BOOT" | LC_ALL=C sort | paste -sd' ')"
-check "loaders: the kernels and GRUB's configuration untouched" "" \
+check "$efi: loaders: the kernels and GRUB's configuration untouched" "" \
     "$(diff -r "$T/esp-as-built/osdos-pc" "$ESP/osdos-pc"; diff -r "$T/esp-as-built/grub" "$ESP/grub")"
+}
+loaders x64
+loaders aa64
 
 # ── What the image installs ───────────────────────────────────────────────────
 mkdir -p "$T/root/efi/EFI/BOOT"
 echo mm > "$T/root/efi/EFI/BOOT/mmx64.efi.signed"
 BUILDROOT="$T/root" bash "$PC/mkosi.finalize"
 check "mkosi.finalize: MokManager named as shim looks for it" "mmx64.efi" "$(ls "$T/root/efi/EFI/BOOT")"
+rm "$T/root/efi/EFI/BOOT/mmx64.efi"
+echo mm > "$T/root/efi/EFI/BOOT/mmaa64.efi.signed"
+BUILDROOT="$T/root" bash "$PC/mkosi.finalize"
+check "mkosi.finalize: and on arm64" "mmaa64.efi" "$(ls "$T/root/efi/EFI/BOOT")"
 check "the hook runs the kernels part" 1 \
     "$(grep -cx 'exec /usr/lib/osdos/esp-update kernels' "$PC/files/zz-osdos-esp")"
 check "mkosi.postinst installs the hook in Debian's kernel and initramfs hook folders" "1 1" \

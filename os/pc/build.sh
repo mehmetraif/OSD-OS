@@ -37,7 +37,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TARBALL=${1:-${OSDOS_TARBALL:-}}
 if [ -z "${TARBALL}" ] || [ ! -f "${TARBALL}" ]; then
-    echo "usage: [FIRST_USER_PASS=...] $0 <OSD-OS-<version>-linux-x86_64.tar.gz>" >&2
+    echo "usage: [FIRST_USER_PASS=...] $0 <OSD-OS-<version>-linux-(x86_64|arm64).tar.gz>" >&2
     exit 2
 fi
 TARBALL=$(realpath "${TARBALL}")
@@ -46,8 +46,9 @@ TARBALL=$(realpath "${TARBALL}")
 NAME=$(basename "${TARBALL}" .tar.gz)
 case "${NAME}" in
     OSD-OS-*-linux-x86_64) ARCH=x86_64 MKOSI_ARCH=x86-64 ;;
+    OSD-OS-*-linux-arm64) ARCH=arm64 MKOSI_ARCH=arm64 ;;
     *)
-        echo "error: ${NAME}.tar.gz isn't an x86_64 tarball (OSD-OS-<version>-linux-x86_64.tar.gz)" >&2
+        echo "error: ${NAME}.tar.gz isn't an app's tarball (OSD-OS-<version>-linux-x86_64.tar.gz or -linux-arm64.tar.gz)" >&2
         exit 2
         ;;
 esac
@@ -74,6 +75,11 @@ mkdir -p "${TREE}" "${DEPLOY}"
 cp -a "${HERE}/mkosi.conf" "${HERE}/mkosi.conf.d" "${HERE}/mkosi.sandbox" \
     "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/mkosi.finalize" "${HERE}/files" "${TREE}/"
 chmod +x "${TREE}/mkosi.postinst" "${TREE}/mkosi.finalize"
+# What an architecture's packages are taken from besides (arm64: Debian's
+# backports).
+if [ -d "${HERE}/mkosi.sandbox-${ARCH}" ]; then
+    cp -a "${HERE}/mkosi.sandbox-${ARCH}/." "${TREE}/mkosi.sandbox/"
+fi
 
 # The ESP's and bootfs's partition UUIDs, new for each build, which the
 # image's fstab mounts them by (mkosi.postinst).

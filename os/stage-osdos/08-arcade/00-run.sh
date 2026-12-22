@@ -155,9 +155,11 @@ case " ${sdl} " in
 		exit 1
 		;;
 esac
-# On a PC, Mesa's drivers for Intel's GPUs (anv) and AMD's (radv).
-case "${OSDOS_TARGET:-pi}" in
-	pi) icds="broadcom" ;;
+# On a PC, Mesa's drivers for Intel's GPUs (anv) and AMD's (radv); on an arm64
+# one, for Mali's (panvk), Adreno's (turnip) and AMD's.
+case "${OSDOS_TARGET:-pi} ${machine}" in
+	pi\ *) icds="broadcom" ;;
+	*\ aarch64) icds="panfrost freedreno radeon" ;;
 	*) icds="intel radeon" ;;
 esac
 for icd in ${icds}; do

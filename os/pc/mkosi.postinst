@@ -81,6 +81,10 @@ done
 # Where the image's apt takes its packages from, as mkosi took them.
 install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/sources.list.d/mkosi.sources" \
 	"${ETC}/apt/sources.list.d/debian.sources"
+for file in sources.list.d/backports.sources preferences.d/osdos-backports; do
+	[ ! -f "${SRCDIR}/mkosi.sandbox/etc/apt/${file}" ] \
+		|| install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/${file}" "${ETC}/apt/${file}"
+done
 
 # bootfs at /boot/firmware, where the Pi has its boot partition: OSD/OS
 # Setup's file is read from there (osdos-setup), and its log written there.

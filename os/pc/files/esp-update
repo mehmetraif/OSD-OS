@@ -26,9 +26,10 @@
 # when it changes. With no kernel to boot, nothing changes.
 #
 # loaders: Debian's signed GRUB, MokManager and shim, as grub-efi-amd64-signed
-# and shim-signed update them, copied over the partition's where they differ
-# (Debian does that with grub-install, which the image doesn't use): GRUB
-# first and shim last, as a newer shim may refuse an older GRUB.
+# (grub-efi-arm64-signed on arm64) and shim-signed update them, copied over the
+# partition's where they differ (Debian does that with grub-install, which the
+# image doesn't use): GRUB first and shim last, as a newer shim may refuse an
+# older GRUB.
 #
 # Each file is written beside the one it replaces and renamed over it. A
 # partition that isn't mounted, or isn't laid out as the image's, is left
@@ -40,7 +41,14 @@ ESP=/boot/efi
 BOOT=/boot
 MODULES=/usr/lib/modules
 SHIM=/usr/lib/shim
-GRUB_EFI=/usr/lib/grub/x86_64-efi-signed
+GRUB=/usr/lib/grub
+# The architecture's names: grubx64.efi or grubaa64.efi, and the default loader
+# as UEFI names it.
+if [ -d "${GRUB}/arm64-efi-signed" ]; then
+	GRUB_EFI="${GRUB}/arm64-efi-signed" EFI_ARCH=aa64 LOADER=BOOTAA64.EFI
+else
+	GRUB_EFI="${GRUB}/x86_64-efi-signed" EFI_ARCH=x64 LOADER=BOOTX64.EFI
+fi
 # The image's ImageId (mkosi.conf): its kernels' folder and its entries' names.
 TOKEN=osdos-pc
 CFG="${ESP}/grub/grub.cfg"
@@ -49,7 +57,7 @@ say() { echo "osdos esp-update: $*" >&2; }
 
 # The partition, as the image laid it out.
 laid_out() {
-	[ -f "${CFG}" ] && [ -f "${ESP}/EFI/BOOT/BOOTX64.EFI" ]
+	[ -f "${CFG}" ] && [ -f "${ESP}/EFI/BOOT/${LOADER}" ]
 }
 
 # <from> <to>: a copy, written beside it and renamed over it, unless the two
@@ -69,17 +77,17 @@ put() {
 loaders() {
 	laid_out || { say "the EFI system partition isn't at ${ESP}: shim and GRUB not updated"; return 0; }
 	local dir="${ESP}/EFI/BOOT" status=0
-	[ ! -f "${GRUB_EFI}/grubx64.efi.signed" ] || put "${GRUB_EFI}/grubx64.efi.signed" "${dir}/grubx64.efi" || status=1
-	if [ -f "${SHIM}/mmx64.efi.signed" ]; then
-		put "${SHIM}/mmx64.efi.signed" "${dir}/mmx64.efi" || status=1
+	[ ! -f "${GRUB_EFI}/grub${EFI_ARCH}.efi.signed" ] || put "${GRUB_EFI}/grub${EFI_ARCH}.efi.signed" "${dir}/grub${EFI_ARCH}.efi" || status=1
+	if [ -f "${SHIM}/mm${EFI_ARCH}.efi.signed" ]; then
+		put "${SHIM}/mm${EFI_ARCH}.efi.signed" "${dir}/mm${EFI_ARCH}.efi" || status=1
 	fi
 	# shim, only once GRUB is in place.
-	if [ "${status}" = 0 ] && [ -f "${SHIM}/shimx64.efi.signed" ]; then
-		put "${SHIM}/shimx64.efi.signed" "${dir}/BOOTX64.EFI" || status=1
+	if [ "${status}" = 0 ] && [ -f "${SHIM}/shim${EFI_ARCH}.efi.signed" ]; then
+		put "${SHIM}/shim${EFI_ARCH}.efi.signed" "${dir}/${LOADER}" || status=1
 	fi
 	# What shim doesn't look for: MokManager under its package's name, as an
 	# image of mkosi's copies it.
-	[ "${status}" != 0 ] || [ ! -f "${dir}/mmx64.efi" ] || rm -f "${dir}/mmx64.efi.signed"
+	[ "${status}" != 0 ] || [ ! -f "${dir}/mm${EFI_ARCH}.efi" ] || rm -f "${dir}/mm${EFI_ARCH}.efi.signed"
 	return "${status}"
 }
 
