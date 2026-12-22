@@ -442,7 +442,8 @@ def approve_nvidia(check, args, out, stick):
         waited(pc, lambda: line(pc, "approve") or line(pc, "end"))
         print("\n".join(pc.said()), flush=True)
         check("without an NVIDIA card, Mesa alone and no driver of its loaded",
-              "50_mesa.json" in line(pc, "env") and line(pc, "app") == line(pc, "env")
+              # systemd hands them on in no order of the file's.
+              "50_mesa.json" in line(pc, "env") and sorted(line(pc, "app").split()) == sorted(line(pc, "env").split())
               and '"driver": ""' in line(pc, "status") and "modules" in pc.said())
         check("the kernel refuses NVIDIA's driver unsigned", "Key was rejected" in line(pc, "unknown"),
               line(pc, "unknown"))
