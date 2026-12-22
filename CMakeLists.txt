@@ -130,6 +130,7 @@ add_executable(osdos
     src/modules/highscores/HighScoresBackend.cpp
     src/modules/highscores/ScoreTable.cpp
     src/modules/web_player/WebPlayerBackend.cpp
+    src/modules/web_player/WidevineCdm.cpp
     src/modules/web_player/TmdbCatalog.cpp
     src/player/MpvController.cpp
     src/player/EmbeddedMpv.cpp

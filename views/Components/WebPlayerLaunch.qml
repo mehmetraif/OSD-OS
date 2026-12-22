@@ -37,7 +37,8 @@ FocusScope {
 
     focus: true
 
-    // "ready" (the sign-in page, waiting for SELECT), "opening", "running",
+    // "ready" (the sign-in page, waiting for SELECT), "opening", "preparing"
+    // (what the service plays with is being downloaded, once), "running",
     // "closed" (by holding BACK, which is still down), "error" (never
     // started) or "failed" (closed badly).
     property string phase: navParams.signIn === true ? "ready" : "opening"
@@ -45,6 +46,8 @@ FocusScope {
     // of one once it has.
     property bool backHeld: false
     property string message: ""
+    // The error is the download's: no package to install for it.
+    property bool downloadFailed: false
     property string output: ""
     readonly property bool running: backend ? backend.running : false
 
@@ -55,6 +58,10 @@ FocusScope {
     }
 
     function launch() {
+        if (launchRoot.phase !== "preparing" && !launchRoot.backend.prepare()) {
+            launchRoot.phase = "preparing"
+            return
+        }
         if (launchRoot.backend.launch(launchRoot.url)) {
             launchRoot.phase = "running"
         } else {
@@ -128,6 +135,16 @@ FocusScope {
 
     Connections {
         target: launchRoot.backend
+        function onPrepared(why) {
+            if (launchRoot.phase !== "preparing") return
+            if (why === "") {
+                launchRoot.launch()
+                return
+            }
+            launchRoot.phase = "error"
+            launchRoot.downloadFailed = true
+            launchRoot.message = "Widevine could not be downloaded: " + why
+        }
         function onFinished(exitCode, reason) {
             holdTimer.stop()
             // Closed, either way round: back to where it was opened from, as
@@ -174,6 +191,10 @@ FocusScope {
         } else if (launchRoot.phase === "opening") {
             launchTimer.stop()
             launchRoot.urlKnown = false
+            launchRoot.phase = "canceled"
+            launchRoot.goBack()
+        } else if (launchRoot.phase === "preparing") {
+            launchRoot.backend.cancelPrepare()
             launchRoot.phase = "canceled"
             launchRoot.goBack()
         } else if (launchRoot.phase === "error" || launchRoot.phase === "failed") {
@@ -229,6 +250,7 @@ FocusScope {
             text: launchRoot.signIn && (launchRoot.phase === "ready" || launchRoot.phase === "opening")
                     ? "Sign in to " + launchRoot.serviceName
                 : launchRoot.phase === "opening" ? "Opening " + launchRoot.opening
+                : launchRoot.phase === "preparing" ? "Getting Widevine " + launchRoot.backend.prepareProgress + "%"
                 : launchRoot.phase === "running" ? launchRoot.serviceName + " has the screen"
                 : launchRoot.phase === "closed" ? launchRoot.serviceName + " is closed"
                 : "Could not open " + launchRoot.serviceName
@@ -236,6 +258,17 @@ FocusScope {
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
             font.pixelSize: root.sh * 0.05 //24
+            wrapMode: Text.WordWrap
+        }
+
+        Text {
+            visible: launchRoot.phase === "preparing"
+            width: parent.width
+            text: launchRoot.serviceName + " plays with Google's Widevine. It is downloaded from Google once."
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            font.pixelSize: root.sh * 0.0375 //18
             wrapMode: Text.WordWrap
         }
 
@@ -301,7 +334,7 @@ FocusScope {
         // How to put the browser on, or its screen without a desktop (cage),
         // for this system (AppCore::installHint()).
         Text {
-            readonly property string hint: launchRoot.phase === "error"
+            readonly property string hint: launchRoot.phase === "error" && !launchRoot.downloadFailed
                 ? appCore.installHint(launchRoot.message === "cage is not installed" ? "cage" : "browser") : ""
             visible: hint !== ""
             width: parent.width
@@ -338,6 +371,7 @@ FocusScope {
     HintBar {
         text: launchRoot.phase === "ready" ? root.hintLine(["back:BACK", "select:SIGN IN"])
             : launchRoot.phase === "error" || launchRoot.phase === "failed" || launchRoot.phase === "closed"
+              || launchRoot.phase === "preparing"
             ? root.hints.back + ":BACK"
             : root.hints.back + " HOLD:RETURN"
     }

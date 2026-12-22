@@ -185,8 +185,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(osdos_test_youtube STATIC
         ../src/modules/youtube/YouTubeBackend.cpp
         ../src/modules/web_player/WebPlayerBackend.cpp
-        ../src/modules/web_player/TmdbCatalog.cpp)
-    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Concurrent Qt6::Network)
+        ../src/modules/web_player/WidevineCdm.cpp
+        ../src/modules/web_player/TmdbCatalog.cpp
+        ../src/util/SevenZip.cpp
+        ../src/util/ZipFiles.cpp)
+    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Concurrent Qt6::Network osdos_lzma)
+    if(OPENHI2TXT_FOUND)
+        target_compile_definitions(osdos_test_youtube PUBLIC OSDOS_MINIZIP=1)
+        target_include_directories(osdos_test_youtube PUBLIC ${MINIZIP_INCLUDE_DIR})
+        target_link_libraries(osdos_test_youtube PUBLIC ${MINIZIP_LIBRARY} ZLIB::ZLIB)
+    endif()
 
     # One video handed over to the next (MpvController), against a stand-in
     # for mpv. Linux only: the stand-in is a shell script that looks in /proc.
@@ -401,6 +409,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # time, the channel opened first. Linux only, as the playlists test, for
     # the sign-in browser the backend holds.
     osdos_cpp_test(youtube LIBRARIES osdos_test_youtube Qt6::Network Qt6::Qml)
+
+    # Widevine downloaded for Netflix and Prime Video on a PC (WidevineCdm),
+    # from a stand-in for Google's server.
+    osdos_cpp_test(widevine LIBRARIES osdos_test_youtube Qt6::Network Qt6::Qml)
 
     # A Raspberry Pi to JAMMA board's pins as gamepad events (osdos-jamma).
     # Linux only, as uinput's codes are.

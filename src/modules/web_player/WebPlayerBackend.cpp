@@ -1,4 +1,5 @@
 #include "WebPlayerBackend.h"
+#include "WidevineCdm.h"
 #include "../scripts/ScriptLauncher.h"
 #include "../../AppCore.h"
 #include "../../util/DisplayHandoff.h"
@@ -99,6 +100,17 @@ WebPlayerBackend::WebPlayerBackend(const Service &service,
             applySetting(key, m_appCore->get_setting(moduleId(), key));
     }
 
+    if (service.needsWidevine) {
+        m_widevine = new WidevineCdm(m_dataRoot, WidevineCdm::source(), this);
+        connect(m_widevine, &WidevineCdm::progress, this, [this](int percent) {
+            if (percent == m_prepareProgress)
+                return;
+            m_prepareProgress = percent;
+            emit prepareProgressChanged();
+        });
+        connect(m_widevine, &WidevineCdm::finished, this, &WebPlayerBackend::prepared);
+    }
+
     m_launcher = new ScriptLauncher(m_appRoot, m_dataRoot, handoff, this);
     m_launcher->setHandoffOwner(m_service);
     connect(m_launcher, &ScriptLauncher::runningChanged,
@@ -187,6 +199,22 @@ void WebPlayerBackend::applySetting(const QString &key, const QVariant &value) {
             m_catalog->setLanguage(language == QLatin1String("Turkish") ? QStringLiteral("tr-TR")
                                                                         : QStringLiteral("en-US"));
     }
+}
+
+bool WebPlayerBackend::prepare() {
+    if (!m_widevine || !WidevineCdm::wantedBy(browserProgram()) || WidevineCdm::isIn(browserProfile()))
+        return true;
+    if (!m_widevine->running()) {
+        m_prepareProgress = 0;
+        emit prepareProgressChanged();
+        m_widevine->install(browserProfile());
+    }
+    return false;
+}
+
+void WebPlayerBackend::cancelPrepare() {
+    if (m_widevine)
+        m_widevine->cancel();
 }
 
 bool WebPlayerBackend::launch(const QString &url) {

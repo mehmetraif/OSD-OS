@@ -1125,6 +1125,8 @@ StandInRoot {
         id: launchPage
         Item {
             property alias page: page
+            property alias browser: browser
+            property int backs: 0
             anchors.fill: parent
             QtObject {
                 id: moduleRoot
@@ -1146,6 +1148,13 @@ StandInRoot {
                 property bool opened: true
                 property var catalog: null
                 signal finished(int exitCode, string reason)
+                // What the service plays with: there, or being downloaded.
+                property bool ready: true
+                property int prepareProgress: 0
+                property int canceled: 0
+                signal prepared(string why)
+                function prepare() { return ready }
+                function cancelPrepare() { canceled++ }
                 function launch(url) { return false }
                 function lastError() { return "<b>/opt/osdos/web-player.sh</b> could not be started" }
             }
@@ -1155,6 +1164,7 @@ StandInRoot {
                 backend: browser
                 serviceName: "Netflix"
                 navParams: ({ name: "<b>The Film</b>" })
+                onGoBack: parent.backs++
             }
         }
     }
@@ -1226,6 +1236,49 @@ StandInRoot {
             asWritten(held.page, 1)
             tryCompare(held.page, "phase", "error", 1000)
             asWritten(held.page, 1)
+        }
+    }
+
+    // Widevine, downloaded as Netflix first opens on a PC: the page says how
+    // far it is, opens the service once it is there, says why it couldn't be
+    // downloaded, and gives up on it with back.
+    TestCase {
+        name: "WebPlayerPreparing"
+        when: windowShown
+
+        function preparing() {
+            var held = createTemporaryObject(launchPage, root)
+            verify(held !== null)
+            held.browser.ready = false
+            held.page.forceActiveFocus()
+            tryCompare(held.page, "phase", "preparing", 2000)
+            compare(held.page.message, "")
+            return held
+        }
+        function test_thenOpens() {
+            var held = preparing()
+            held.browser.prepared("")
+            // The stand-in's browser can't be started: launch() was asked.
+            compare(held.page.phase, "error")
+            verify(!held.page.downloadFailed)
+            verify(held.page.message.indexOf("web-player.sh") >= 0)
+        }
+        function test_notDownloaded() {
+            var held = preparing()
+            held.browser.prepared("www.google.com answered 404")
+            compare(held.page.phase, "error")
+            verify(held.page.downloadFailed)
+            compare(held.page.message, "Widevine could not be downloaded: www.google.com answered 404")
+            keyClick(Qt.Key_Escape)
+            compare(held.backs, 1)
+        }
+        function test_givenUpOn() {
+            var held = preparing()
+            keyClick(Qt.Key_Escape)
+            compare(held.browser.canceled, 1)
+            compare(held.backs, 1)
+            held.browser.prepared("")
+            compare(held.page.message, "")
         }
     }
 

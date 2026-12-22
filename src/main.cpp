@@ -389,7 +389,8 @@ int main(int argc, char *argv[]) {
         QStringLiteral("https://www.netflix.com/login"),
         { QStringLiteral("Netflix"), 8, QStringLiteral("Netflix Home"),
           QStringLiteral("https://www.netflix.com/watch/%1"),
-          QStringLiteral("https://www.netflix.com/search?q=%1"), QStringLiteral("P1874") } },
+          QStringLiteral("https://www.netflix.com/search?q=%1"), QStringLiteral("P1874") },
+        false, true },
         appRoot, dataRoot, &appCore, &displayHandoff);
     WebPlayerBackend    primeVideoBackend({
         QStringLiteral("prime_video"), QStringLiteral("https://www.primevideo.com"),
@@ -397,7 +398,8 @@ int main(int argc, char *argv[]) {
         { QStringLiteral("Amazon Prime Video"), 119, QStringLiteral("Prime Video Home"),
           QStringLiteral("https://www.primevideo.com/detail/%1"),
           QStringLiteral("https://www.primevideo.com/search/ref=atv_nb_sr?phrase=%1"),
-          QStringLiteral("P14440") } },
+          QStringLiteral("P14440") },
+        false, true },
         appRoot, dataRoot, &appCore, &displayHandoff);
     // Lists of videos from the modules above, downloaded through them for
     // the offline ones.
