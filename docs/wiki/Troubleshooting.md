@@ -155,6 +155,8 @@ With every module off, the main menu says **No modules enabled**.
 | An app install on Raspberry Pi OS, a CRT showing nothing | Composite needs `enable_tvout=1`, `sdtv_mode` and `sdtv_aspect`, and fake KMS on a Pi 3 or 4 (`dtoverlay=vc4-fkms-v3d,cma-256`). Use the composite `config.txt` in [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md) ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)) |
 | The menus run off the edges of a CRT | The TV hides more than the safe area allows for ([Overscan and the safe area](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#overscan-and-the-safe-area)) |
 | Black after a video, the sound still going or the menus never coming back | The `[DisplayHandoff]` lines say which step failed. Take an `mpv_video_args` of your own out of `config.json` ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv)) |
+| A PC with an NVIDIA card, black after its driver was turned on | Restart it: a start that never drew goes back to Linux's own driver by itself. Settings → System → **NVIDIA Driver** then says so and offers another try |
+| A PC that won't start the USB stick, or shows a Secure Boot message | [INSTALL.md → On a PC, from a USB stick](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick) |
 | Black at start | OSD/OS failed to start: see [The app won't start](#the-app-wont-start) |
 
 More in [Display Output → Troubleshooting a black screen](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#troubleshooting-a-black-screen).

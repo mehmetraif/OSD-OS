@@ -8,6 +8,8 @@ On a Raspberry Pi, OSD/OS can be the whole system: one image, flashed to an SD c
 <tr><td>Each service gets <code>[ OK ]</code> once it is up.</td><td>The title bar shows the version and the Pi's network address.</td></tr>
 </table>
 
+> This page is about the Raspberry Pi's image. The one for PCs has the same app-first boot on Debian 13: [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation#a-pc-from-a-usb-stick) and [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).
+
 ## An operating system, not an app
 
 Installed as an app ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)), OSD/OS runs on a system that is already set up. The image is the system itself: it boots into OSD/OS, with no splash, boot text, login prompt or desktop. The boot screen is in the theme's colours, or white on blue with Settings → Look → Boot Colors → Default.

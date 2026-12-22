@@ -780,7 +780,7 @@ These build jobs run in parallel:
 | Job | Runner | Output |
 |---|---|---|
 | `build-macos-arm64` | `macos-15` (Apple Silicon) | `OSD-OS-<tag>-macOS-arm64.dmg` |
-| `build-linux-arm64` | `ubuntu-24.04-arm` and `ubuntu-24.04` (each arch's native runner), calling [os-image.yml](.github/workflows/os-image.yml): a tarball for each arch, then the image from arm64's | `OSD-OS-<tag>-linux-arm64.tar.gz`, `OSD-OS-<tag>-linux-x86_64.tar.gz` and `OSD-OS-<tag>-raspberry-pi.img.xz` |
+| `build-linux-arm64` | `ubuntu-24.04-arm` and `ubuntu-24.04` (each arch's native runner), calling [os-image.yml](.github/workflows/os-image.yml): a tarball for each arch, then the Raspberry Pi's image from arm64's and a PC's image from each | `OSD-OS-<tag>-linux-arm64.tar.gz`, `OSD-OS-<tag>-linux-x86_64.tar.gz`, `OSD-OS-<tag>-raspberry-pi.img.xz`, `OSD-OS-<tag>-pc-x86_64.img.xz` and `OSD-OS-<tag>-pc-arm64.img.xz` |
 | `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage` (version-less — self-updates in place) |
 | `build-windows-x64` | `windows-2022`, calling [windows.yml](.github/workflows/windows.yml) | The `osdos\` folder, which the `release` job zips as `OSD-OS-<tag>-windows-x64.zip` |
 | `build-freebsd-amd64` | A FreeBSD 15.1 virtual machine on `ubuntu-24.04`, calling [freebsd.yml](.github/workflows/freebsd.yml) | `OSD-OS-<tag>-freebsd-amd64.pkg` |
@@ -796,7 +796,7 @@ Linux x86_64 job: installs Qt via the Qt CDN, builds the app, builds **mpv 0.41 
 
 OSD/OS image (that workflow's second job): once the arm64 tarball is built, builds the OSD/OS image from it with pi-gen ([os/README.md](os/README.md#building)) and names it after the tag, the first user's password from the secret `OS_FIRST_USER_PASS` if there is one (else the account is locked).
 
-The same workflow's PC image job, which builds the PC image from the x86_64 tarball with mkosi and starts it in QEMU ([os/README.md → The PC image](os/README.md#the-pc-image)), runs for a branch, not for a release's tag: releases don't carry the PC image yet.
+PC images (that workflow's third job, once per arch): built from each tarball with mkosi on the arch's own runner and started in QEMU ([os/README.md → The PC image](os/README.md#the-pc-image)). For a branch the boot test also covers Secure Boot off, Install to Disk and, on x86_64, NVIDIA's driver's approval; for a release's tag it is the first start alone, with Secure Boot on.
 
 FreeBSD and OpenBSD jobs: in a virtual machine of the system's, as their workflows run for a pull request ([FreeBSD and OpenBSD](#freebsd-and-openbsd-amd64)): the app built against the system's Qt 6, SDL2 and minizip packages, the regression tests, FinalBurn Neo's core built from libretro's source and the LAN core (both kept between runs for the same commits and scripts), TAD reComp's core built from its source (kept the same way), CPS-2 Recomp's game programs built from its source with no game code (kept between runs for the same version, commit, script and patch), Neogecomp's, Spelunkomp's and SF3comp's from a job each of their own (kept the same way), the package made with the tag's version, installed in the same machine, the cores loaded and the recomp engines' programs and the app started from it, and removed again. Each names the release it is built on, and for, which the Downloads table gives.
 
@@ -810,4 +810,4 @@ Go to **Actions** → select the workflow run → each build job has an **Artifa
 
 **After the workflow completes:**
 
-Go to the repository on GitHub → **Releases** → select the release for the tag you set. All build artifacts (the OSD/OS image, the `.dmg`, both Linux packages, the Windows zip, the FreeBSD and OpenBSD packages and `install.sh`) are listed under Assets by their file names, in the order of the notes' Downloads table, each with its SHA-256 digest.
+Go to the repository on GitHub → **Releases** → select the release for the tag you set. All build artifacts (the OSD/OS images for the Raspberry Pi and for PCs, the `.dmg`, both Linux packages, the Windows zip, the FreeBSD and OpenBSD packages and `install.sh`) are listed under Assets by their file names, in the order of the notes' Downloads table, each with its SHA-256 digest.

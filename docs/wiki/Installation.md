@@ -1,6 +1,6 @@
 # Installation
 
-How to get OSD/OS running, update it and remove it. It runs as the OSD/OS image on a Raspberry Pi, or as an app on Raspberry Pi OS, macOS, x86_64 Linux, Windows 11, FreeBSD or OpenBSD.
+How to get OSD/OS running, update it and remove it. It runs as the OSD/OS image on a Raspberry Pi or a [PC](https://github.com/mehmetraif/OSD-OS/wiki/Installation#a-pc-from-a-usb-stick), or as an app on Raspberry Pi OS, macOS, x86_64 Linux, Windows 11, FreeBSD or OpenBSD.
 
 <img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/osdos-on-a-crt.jpg" width="100%" alt="OSD/OS's Settings on a Sony CRT" />
 
@@ -15,6 +15,8 @@ How to get OSD/OS running, update it and remove it. It runs as the OSD/OS image 
 | Transparent Background | Yes | Yes | Yes | No | No | Yes |
 | Settings → Screen → Display Output | Yes | No | No | No | No | No |
 | What YouTube, Netflix, Prime Video and Arcade run | Included | By hand ([below](https://github.com/mehmetraif/OSD-OS/wiki/Installation#optional-extras)) | By hand | By hand | MAME and RetroArch from Settings → Arcade; no Netflix or Prime Video | The system's packages; no Netflix or Prime Video |
+
+A PC can be an OSD/OS machine whole, too: [below](https://github.com/mehmetraif/OSD-OS/wiki/Installation#a-pc-from-a-usb-stick).
 
 The image is the simplest way. All the files are on the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), each with its SHA-256 digest. To check a download, compare its digest (`shasum -a 256` on a Mac):
 
@@ -242,6 +244,17 @@ The image's own user is `pi`. You only need to log in for **Exit to Terminal** (
 ### Ethernet
 
 Plug the cable in: there is nothing to set up.
+
+## A PC, from a USB stick
+
+`OSD-OS-<version>-pc-x86_64.img.xz` is the whole system for a PC with an Intel or AMD processor, and `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 computer or board that starts by UEFI (not a Raspberry Pi). Write it to a USB stick of 16 GB or more, choose the stick in the PC's boot menu, and the PC starts straight into OSD/OS. Its own disk isn't touched.
+
+- The steps, and what to do when Secure Boot refuses the stick: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick).
+- Settings → System → **Install to Disk** puts it on one of the PC's disks. It erases that whole disk, Windows included.
+- Settings → System → **NVIDIA Driver**, on a PC with such a card, turns NVIDIA's driver on and off, and has it approved once where Secure Boot is on.
+- What the image is made of: [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).
+
+A PC gives no 15 kHz picture yet, for a CRT TV or an arcade monitor. Use a Raspberry Pi for those.
 
 ## As an app on Raspberry Pi OS
 

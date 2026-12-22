@@ -8,6 +8,12 @@ built with Raspberry Pi's image builder, pi-gen
 pi-gen's stages 0 to 2, which make Raspberry Pi OS Lite, and OSD/OS's own
 stage (os/stage-osdos in OSD/OS's source) on top.
 
+The OSD/OS images for PCs are the same stage on Debian 13 "trixie" itself,
+built with mkosi (https://github.com/systemd/mkosi) at the release
+os/README.md names. What this file says of Raspberry Pi OS, the Raspberry
+Pi archive and firmware and Chromium's Widevine isn't on them; section 7 is
+about what they alone have.
+
 On the image this file is /usr/share/doc/osdos/NOTICE.
 
 
@@ -369,11 +375,33 @@ with this licence, which asks to be reproduced with it:
   DAMAGE.
 
 
-7. Trademarks
+7. The images for PCs
+---------------------
+
+The packages come unmodified from the Debian archive
+(https://deb.debian.org/debian), its non-free and non-free-firmware parts
+among them, and on the arm64 image the kernel, Mesa and the firmware from
+its backports. Each keeps its own licence in /usr/share/doc/<package>/copyright.
+
+The x86_64 image has NVIDIA's driver for Linux, Copyright (c) NVIDIA
+Corporation, as Debian packages it, under NVIDIA's licence for it
+(/usr/share/doc/nvidia-kernel-dkms/copyright on the image), which lets it be
+copied and redistributed for use on Linux. Its kernel modules are built from
+that package as the image is made. Using the driver means accepting that
+licence.
+
+Widevine, which Netflix's and Prime Video's players need, is not on the
+images: it is Google's, and the app downloads it from Google to the PC the
+first time one of the two opens. It comes with its own licence, LICENSE in
+its folder (~/.local/share/OSD-OS/widevine/).
+
+
+8. Trademarks
 -------------
 
 Raspberry Pi is a trademark of Raspberry Pi Ltd. Debian is a registered
-trademark owned by Software in the Public Interest, Inc. Netflix, Prime
+trademark owned by Software in the Public Interest, Inc. NVIDIA is a
+trademark of NVIDIA Corporation, Widevine of Google LLC. Netflix, Prime
 Video, YouTube, Plex, Jellyfin, Emby and the other services' names are
 their owners' trademarks, used to name the services the modules reach.
 OSD/OS is not affiliated with or endorsed by any of them.
