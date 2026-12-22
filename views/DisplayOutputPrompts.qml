@@ -15,6 +15,8 @@ Item {
 
     readonly property bool available: typeof displayOutput !== "undefined" && !!displayOutput && displayOutput.available
     readonly property string boardModel: available ? displayOutput.boardModel : ""
+    readonly property string boardWord: available ? displayOutput.boardWord : "Pi"
+    readonly property int outputKeepSeconds: available ? displayOutput.keepSeconds : 30
     readonly property var outputOptions: available ? displayOutput.options : []
     readonly property string outputCurrent: available ? displayOutput.current : ""
     readonly property string outputCurrentLabel: available ? displayOutput.currentLabel : ""
@@ -99,7 +101,7 @@ Item {
         framed: frame ? root.studioLayout : true
     }
 
-    // Now, with a restart; written now for the next start, the Pi left on;
+    // Now, with a restart; written now for the next start, the device left on;
     // or written, then off: on the new output the next time it is switched
     // on, as when it goes into a cabinet whose screen this one isn't.
     ChoiceOverlay {
@@ -109,8 +111,9 @@ Item {
         // A scan rate only some monitors take says so first.
         subtitleText: (prompts.outputChoice.warning ? prompts.outputChoice.warning + "\n" : "")
                       + (prompts.outputAtNextStart || prompts.outputPowerOff
-                         ? "Now, or from the next time the Pi starts. " : "OSD/OS restarts on it. ")
-                      + "Keep it there, or in 30 seconds it comes back to " + prompts.outputCurrentLabel
+                         ? "Now, or from the next time the " + prompts.boardWord + " starts. " : "OSD/OS restarts on it. ")
+                      + "Keep it there, or in " + prompts.outputKeepSeconds + " seconds it comes back to "
+                      + prompts.outputCurrentLabel
         choices: [{ label: "Switch and Restart", action: "switch" }]
                  .concat(prompts.outputAtNextStart && prompts.outputChoice.id !== prompts.outputNext
                          ? [{ label: "At Next Start", action: "next" }] : [])

@@ -80,7 +80,8 @@ void SetupExporter::finish(const QVariantMap &joined, int maxVersion, int run) {
                                                             { board::Family::Pi4, QStringLiteral("pi4") },
                                                             { board::Family::Pi5, QStringLiteral("pi5") } };
         system.model = board::isComputeModule() ? QString() : kModels.value(board::family());
-        system.preset = m_displayOutput->current();
+        // (a PC's outputs are its own: the page knows none of them)
+        system.preset = m_displayOutput->isPc() ? QString() : m_displayOutput->current();
         system.wifiCountry = m_wifi ? m_wifi->country() : QString();
         if (!joined.value(QStringLiteral("ssid")).toString().isEmpty()) {
             if (joined.value(QStringLiteral("read")).toBool()) {

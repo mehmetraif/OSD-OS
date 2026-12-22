@@ -252,9 +252,8 @@ Plug the cable in: there is nothing to set up.
 - The steps, and what to do when Secure Boot refuses the stick: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick).
 - Settings → System → **Install to Disk** puts it on one of the PC's disks. It erases that whole disk, Windows included.
 - Settings → System → **NVIDIA Driver**, on a PC with such a card, turns NVIDIA's driver on and off, and has it approved once where Secure Boot is on.
+- Settings → Screen → **Display Output** puts the picture on a 15 kHz arcade monitor or a CRT TV on the PC's VGA, DVI, HDMI or DisplayPort output ([Display Output → On a PC](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc)). It is new, and hasn't been tried on a real monitor yet.
 - What the image is made of: [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).
-
-A PC gives no 15 kHz picture yet, for a CRT TV or an arcade monitor. Use a Raspberry Pi for those.
 
 ## As an app on Raspberry Pi OS
 

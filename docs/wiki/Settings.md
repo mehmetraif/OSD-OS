@@ -199,7 +199,7 @@ The Arcade screen shows them at its bottom right. A module turned off takes its 
 
 ### Display Output
 
-Select opens the list of this Pi's outputs, with the one in use (`Now: HDMI`). Choose another, then:
+Select opens the list of the outputs this Pi has, or this PC on the image for PCs, with the one in use (`Now: HDMI`). Choose another, then:
 
 | Choice | What happens |
 |---|---|
@@ -207,8 +207,8 @@ Select opens the list of this Pi's outputs, with the one in use (`Now: HDMI`). C
 | **At Next Start** | The Pi starts on it the next time. Until then the row reads **Next: <output>**; choosing the output in force again takes it back (**Stay on <output>?**, **Stay**) |
 | **Switch and Power Off** | The Pi powers off, and starts on it when switched on: for a screen that isn't connected yet |
 
-- On the new output OSD/OS asks **Keep this display output?**. **Keep** keeps it. **Switch Back**, back, or 30 seconds without an answer returns to the output before.
-- JAMMA 25 kHz and 31 kHz warn first: too high a scan rate can damage a 15 kHz monitor.
+- On the new output OSD/OS asks **Keep this display output?**. **Keep** keeps it. **Switch Back**, back, or 30 seconds without an answer (60 on a PC) returns to the output before.
+- JAMMA 25 kHz and 31 kHz warn first: too high a scan rate can damage a 15 kHz monitor. A PC's 15 kHz pictures warn too, of the PC's own start-up screens.
 
 The outputs, the cables, the launcher each choice needs and putting a card right from a computer are in [Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output).
 

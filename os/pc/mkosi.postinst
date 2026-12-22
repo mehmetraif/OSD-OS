@@ -167,6 +167,15 @@ systemctl enable osdos-gpu.service osdos-gpu.socket osdos-gpu-ready.path
 CHROOT
 fi
 
+# Settings → Screen → Display Output: a 15 kHz arcade monitor or a CRT TV on one
+# of the PC's own outputs (files/display), put on its picture before the app
+# starts. Its request comes over the socket the Pi's presets have (install.sh),
+# to this helper.
+install -m 755 "${PC}/display" "${BUILDROOT}/usr/lib/osdos/display"
+install -m 644 "${PC}/osdos-display-ready.path" "${PC}/osdos-display-ready.service" "${UNITS}/"
+install -D -m 644 "${PC}/osdos-display.conf" "${UNITS}/osdos.service.d/display.conf"
+install -D -m 644 "${PC}/osdos-display-request.conf" "${UNITS}/osdos-display@.service.d/pc.conf"
+
 # The Wi-Fi country, from what osdos-stop wrote for it (the unit says why).
 install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 
@@ -174,7 +183,8 @@ install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 install -D -m 644 "${PC}/zram-generator.conf" "${ETC}/systemd/zram-generator.conf"
 
 on_chroot << EOF
-systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-disk.socket osdos-ssh-keys.service
+systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-disk.socket osdos-ssh-keys.service \\
+	osdos-display-ready.path
 # A Raspberry Pi to JAMMA board's controls, on the Pi's GPIO: nothing for a PC.
 systemctl disable osdos-jamma.service
 # The settings systemd-firstboot would ask for are made (mkosi.conf); nothing

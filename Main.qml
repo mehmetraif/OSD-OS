@@ -965,6 +965,7 @@ Window {
     // --- DISPLAY OUTPUT (Settings → Screen → Display Output) ---
     // displayOutput mirrored, as bootProgress is, for the same teardown-safety.
     readonly property bool   displayConfirmPending: displayOutput ? displayOutput.confirmPending : false
+    readonly property int    displayKeepSeconds:    displayOutput ? displayOutput.keepSeconds : 30
     readonly property string displayNotice:         displayOutput ? displayOutput.notice : ""
     readonly property string displayNoticeDetail:   displayOutput ? displayOutput.noticeDetail : ""
     readonly property string displayCurrentLabel:   displayOutput ? displayOutput.currentLabel : ""

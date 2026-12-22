@@ -285,6 +285,22 @@ check "a PC takes its GPU's card once its driver is up, not the firmware's scree
 wait
 rm -rf "$T/sys/class/drm/card1-HDMI-A-1"
 check "...and the firmware's screen when nothing else comes" '{ "device": "'"$T"'/dev/dri/card0" }' "$(pc_kms)"
+# A CRT its image put on one of its outputs (os/pc/files/display), beside a
+# display on another: that card, output and mode, for Qt and for mpv; Qt's
+# names of the outputs of a DVI card, which it numbers without their letter.
+mkdir -p "$T/sys/class/drm/card1-HDMI-A-1" "$T/sys/class/drm/card2-VGA-1"
+echo connected > "$T/sys/class/drm/card1-HDMI-A-1/status"
+touch "$T/dev/dri/card2"
+crt() { OSDOS_KMS_CARD=card2 OSDOS_KMS_OUTPUT="$1" OSDOS_KMS_MODE="$2" pc_kms; }
+check "a PC's CRT on the output it was put on" \
+      '{ "device": "'"$T"'/dev/dri/card2", "outputs": [ { "name": "VGA1", "primary": true, "mode": "1920x240" } ] }' \
+      "$(crt VGA-1 1920x240)"
+check "...on DVI's analogue side" "DVI1" "$(crt DVI-I-1 1920x240 | sed 's/.*"name": "\([^"]*\)".*/\1/')"
+check "...on HDMI through an adapter" "HDMI2" "$(crt HDMI-A-2 1920x240 | sed 's/.*"name": "\([^"]*\)".*/\1/')"
+check "...on DisplayPort through one" "DP1" "$(crt DP-1 1440x480 | sed 's/.*"name": "\([^"]*\)".*/\1/')"
+check "...and for mpv" "VGA-1 mode=1440x480" \
+      "$(OSDOS_KMS_CARD=card2 OSDOS_KMS_OUTPUT=VGA-1 OSDOS_KMS_MODE=1440x480 run | cut -d' ' -f2,4)"
+rm -rf "$T/sys/class/drm/card1-HDMI-A-1" "$T/sys/class/drm/card2-VGA-1" "$T/dev/dri/card2"
 rm -rf "$T/sys/class/drm/card0-Unknown-1" "$T/sys/class/drm/card0" "$T/dev/dri/card0" "$T/service-run"
 mkdir -p "$T/sys/class/drm/card1-HDMI-A-1"
 echo connected > "$T/sys/class/drm/card1-HDMI-A-1/status"

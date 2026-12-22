@@ -498,7 +498,12 @@ else
     # A preset with a mode and no output (HDMI's, "# osdos-mode: 1920x1080@60")
     # asks it of the display connected, if that is HDMI and has the mode's
     # size, progressive: otherwise the display's own choice, as before.
-    KMS_CARD=""; KMS_OUTPUT=""; KMS_MODE=""; want=""; mode=""
+    #
+    # On the OSD/OS image for PCs, the card, the output and the mode that
+    # /usr/lib/osdos/display put a CRT on for this start, by the service's
+    # environment (OSDOS_KMS_*: "card1", "VGA-1", "1920x240").
+    KMS_CARD="${OSDOS_KMS_CARD:-}"; KMS_OUTPUT="${OSDOS_KMS_OUTPUT:-}"; KMS_MODE="${OSDOS_KMS_MODE:-}"
+    want=""; mode=""
     PRESET=/boot/firmware/osdos-display.txt
     if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -Eq '^Raspberry Pi (Compute Module )?5'; then
         want=$(sed -n 's/^# osdos-output: *\([A-Za-z-]*\).*/\1/p' "$PRESET" | head -n1)
@@ -599,9 +604,10 @@ else
     fi
     if [ -n "$KMS_CARD" ] && [ -e "/dev/dri/$KMS_CARD" ]; then
         if [ -n "$KMS_OUTPUT" ]; then
-            # Qt names an output by its type and number: HDMI-A-1 is HDMI1.
+            # Qt names an output by its type and number: HDMI-A-1 is HDMI1,
+            # DVI-I-1 DVI1.
             qt_name="${KMS_OUTPUT%-*}"
-            qt_name="${qt_name%-[AB]}${KMS_OUTPUT##*-}"
+            qt_name="${qt_name%-[ABDI]}${KMS_OUTPUT##*-}"
             kms_json=$(printf '{ "device": "/dev/dri/%s", "outputs": [ { "name": "%s", "primary": true%s } ] }' \
                 "$KMS_CARD" "$qt_name" "${KMS_MODE:+, \"mode\": \"$KMS_MODE\"}")
             # mpv's DRM output gets the size alone: it would refuse to play
