@@ -13,21 +13,43 @@ the rest became the film partition, exFAT, labelled OSD-OS, after the ESP and
 bootfs, which stay as they were; the setup file was taken off bootfs and
 applied, and its log left there.
 
+With --install, the stick is then started once more in a PC with an empty NVMe
+disk, and OSD/OS put on it as Settings → System → Install to Disk does: its
+request sent to osdos-disk.socket by the app's user, from a unit handed to the
+image's systemd through the virtual PC's firmware (a systemd credential, so
+that the image is the one people get). The PC then starts from that disk alone,
+the stick out, and the disk is read: laid out as the stick, its GRUB and fstab
+naming its own partitions, its machine's id its own, no SSH host key from the
+stick or the image.
+
+With --nvidia (Secure Boot on), NVIDIA's driver is approved as Settings →
+System → NVIDIA Driver does, though the virtual PC has no such card: the
+kernel refuses the driver at first; the approval is asked for through
+osdos-gpu.socket, MokManager's screen gone through with its password, and the
+kernel then takes the driver, which finds no card.
+
+An image for arm64 (its name's, or --arch arm64) is started the same way in
+QEMU's arm64 virtual board, whose firmware is UEFI too.
+
 The first frame is a screen mostly not black: the firmware's logo and the
 kernel's quiet boot leave it black but for a corner, while the app's boot
 screen fills it with its background.
 
   pc_image_boot_test.py <image.img[.xz]> <out dir> [--secure-boot on|off]
                         [--root-gib 16] [--timeout 900] [--settle 45]
+                        [--nvidia] [--install] [--user osdos]
+                        [--arch x86_64|arm64]
 
-Needs qemu-system-x86_64, OVMF (Ubuntu's and Debian's paths), xz, sfdisk,
-blkid and mtools. Uses KVM when /dev/kvm can be opened, else QEMU's own
+Needs qemu-system-x86_64 and OVMF, or qemu-system-aarch64 and AAVMF (Ubuntu's
+and Debian's paths), xz, sfdisk, blkid, debugfs and mtools. Uses KVM when /dev/kvm can be opened, else QEMU's own
 emulation, which is many times slower.
 """
 
 import argparse
+import base64
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -36,20 +58,134 @@ import sys
 import time
 import zlib
 
-OVMF = {
-    "on": ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
-    "off": ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+# What an architecture's PC is made of: UEFI's firmware and its variables, with
+# Secure Boot on (Microsoft's keys enrolled) and off; the type of its system
+# partition; its loaders, by the names the firmware and shim look for; its
+# serial port; and its own machine and screen for QEMU.
+ARCHES = {
+    "x86_64": {
+        "firmware": {
+            "on": ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"),
+            "off": ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+        },
+        "root": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+        "loaders": ("bootx64.efi", "grubx64.efi", "mmx64.efi"),
+        "serial": "ttyS0",
+        "machine": lambda secure_boot: ["qemu-system-x86_64", "-machine", "q35,smm=on",
+                                        "-global", f"driver=cfi.pflash01,property=secure,value={secure_boot}"],
+        # No AVX2: QEMU 8.2's gathers read from wrong addresses now and then,
+        # which ends the app, whose software-drawn picture Mesa makes with them
+        # where the CPU has them.
+        "emulated": "Nehalem",
+        "devices": ["-vga", "none", "-device", "bochs-display,xres=640,yres=480"],
+    },
+    "arm64": {
+        "firmware": {
+            "on": ("/usr/share/AAVMF/AAVMF_CODE.secboot.fd", "/usr/share/AAVMF/AAVMF_VARS.ms.fd"),
+            "off": ("/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd", "/usr/share/AAVMF/AAVMF_VARS.fd"),
+        },
+        "root": "B921B045-1DF0-41C3-AF44-4C6F280D3FAE",
+        "loaders": ("bootaa64.efi", "grubaa64.efi", "mmaa64.efi"),
+        "serial": "ttyAMA0",
+        "machine": lambda secure_boot: ["qemu-system-aarch64", "-machine", "virt"],
+        "emulated": "max,pauth-impdef=on",
+        "devices": ["-device", "virtio-gpu-pci,xres=640,yres=480", "-device", "usb-kbd,bus=xhci.0"],
+    },
 }
 STICK_GIB = 32
+# The PC's own disk (--install): the system's share and a few GiB for films.
+DISK_GIB = 24
 ESP_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 # Microsoft basic data: bootfs and the film partition.
 BASIC_DATA_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
-ROOT_TYPE = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"  # x86-64's
 # OSD/OS Setup's file, as the page makes one: settings the PC sets without
 # raspi-config, each said in the log it leaves on bootfs.
 SETUP = {"osdos_setup": 1, "device": {"name": "osdos-pc-test"},
          "system": {"timezone": "Europe/Istanbul", "keyboard": "tr"}}
 SETUP_LOGGED = ("Device name: osdos-pc-test", "Time zone: Europe/Istanbul", "Keyboard: tr")
+
+# What the app does (--install), said on the serial port line by line: the
+# disks listed, the NVMe one chosen, and its status until it has ended.
+INSTALL = r'''
+import json, socket, time
+def say(*words):
+    # Opened for each line: the login prompt starting on the port hangs up
+    # whatever has it open.
+    with open("/dev/@SERIAL@", "w") as port:
+        print("\nOSDOS-TEST", *words, file=port)
+def ask(line):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("/run/osdos-disk.sock")
+    s.sendall(line.encode() + b"\n")
+    answer = s.makefile().readline().strip()
+    say("answer", answer)
+    return answer
+try:
+    disks = json.loads(ask("list").partition(" ")[2])["disks"]
+    disk = next(d for d in disks if d["bus"] == "NVMe")
+    ask("install " + disk["name"] + " " + disk["id"])
+    was = None
+    while True:
+        status = json.load(open("/run/osdos-disk/status"))
+        if status != was:
+            say("status", json.dumps(status))
+        was = status
+        if status["state"] != "running":
+            break
+        time.sleep(1)
+    say("end", status["state"])
+except Exception as error:
+    say("end", repr(error))
+'''
+
+
+# The approval of NVIDIA's driver (--nvidia), in a PC without a card of its:
+# what the kernel says to the driver, before the system's key is approved and
+# after, and in between the approval asked for as the app does.
+NVIDIA = r'''
+import json, os, socket, subprocess, time
+def say(*words):
+    # Opened for each line: the login prompt starting on the port hangs up
+    # whatever has it open.
+    with open("/dev/@SERIAL@", "w") as port:
+        print("\nOSDOS-TEST", *words, file=port)
+try:
+    say("env", " ".join(open("/run/osdos-gpu/env").read().split()))
+    app = subprocess.run(["systemctl", "show", "-P", "MainPID", "osdos.service"], capture_output=True, text=True).stdout
+    env = open("/proc/" + app.strip() + "/environ").read().split("\0")
+    say("app", " ".join(e for e in env if e.startswith("__EGL_VENDOR") or e.startswith("VK_LOADER")))
+    say("status", open("/run/osdos-gpu/status").read())
+    say("modules", " ".join(line.split()[0] for line in open("/proc/modules") if "nvidia" in line or "nouveau" in line))
+    tried = subprocess.run(["modprobe", "nvidia-drm"], capture_output=True, text=True)
+    known = "already enrolled" in subprocess.run(["mokutil", "--test-key", "/var/lib/dkms/mok.pub"],
+                                                 capture_output=True, text=True).stdout
+    say("known" if known else "unknown", "modprobe", tried.returncode, " ".join(tried.stderr.split()))
+    if not known:
+        s = socket.socket(socket.AF_UNIX)
+        s.connect("/run/osdos-gpu.sock")
+        s.sendall(b"approve\n")
+        say("approve", s.makefile().readline().strip())
+        os.sync()
+        subprocess.run(["systemctl", "reboot"])
+except Exception as error:
+    say("end", repr(error))
+'''
+
+
+def credentials(arch, user, script):
+    """A script as a unit of the guest's systemd, started once the app is, given
+    in the firmware's tables (systemd.system-credentials(7))."""
+    script = base64.b64encode(script.replace("@SERIAL@", ARCHES[arch]["serial"]).encode()).decode()
+    unit = ("[Unit]\nDescription=OSD/OS test\nAfter=osdos.service osdos-disk.socket osdos-gpu.socket\n"
+            f"[Service]\nUser={user}\nSupplementaryGroups=dialout\n"
+            f"ExecStart=/usr/bin/python3 -I -c \"import base64;exec(base64.b64decode('{script}'))\"\n")
+    given = {"systemd.extra-unit.osdos-image-test.service": unit,
+             "systemd.unit-dropin.osdos.service": "[Unit]\nWants=osdos-image-test.service\n"}
+    options = []
+    for name, text in given.items():
+        encoded = base64.b64encode(text.encode()).decode()
+        options += ["-smbios", f"type=11,value=io.systemd.credential.binary:{name}={encoded}"]
+    return options
 
 
 class Qmp:
@@ -152,17 +288,245 @@ def mtools(command, disk, part, sector, *args):
                           capture_output=True, text=True, env=env)
 
 
+def in_system(disk, part, sector, command):
+    """What debugfs says to a command on a disk's ext4 system partition."""
+    return subprocess.run(["debugfs", "-R", command, f"{disk}?offset={part['start'] * sector}"],
+                          capture_output=True, text=True).stdout
+
+
+def ssh_host_keys(disk, part, sector):
+    return re.findall(r"ssh_host_\w+", in_system(disk, part, sector, "ls -p /etc/ssh"))
+
+
+def no_crash(check, where, disk, root_type, user):
+    """The app never crashed: systemd starts it again, so the screen alone
+    doesn't tell, but it leaves a report in its data folder."""
+    parts, sector = partitions(disk)
+    root = next(p for p in parts if p["type"].upper() == root_type)
+    report = in_system(disk, root, sector, f"cat /home/{user}/.local/share/OSD-OS/crash-report.txt").strip()
+    check(f"no crash of the app {where}", not report, report.replace("\n", " | "))
+
+
 def bootfs_of(parts):
     return next((p for p in parts if p["type"].upper() == BASIC_DATA_TYPE and p.get("name") == "bootfs"), None)
 
 
-def kvm():
+def kvm(arch=None):
+    """Whether KVM can run the architecture's PC (this one's own, if none is said)."""
+    if arch and {"aarch64": "arm64"}.get(os.uname().machine, os.uname().machine) != arch:
+        return False
     try:
         fd = os.open("/dev/kvm", os.O_RDWR)
         os.close(fd)
         return True
     except OSError:
         return False
+
+
+class Pc:
+    """The virtual PC, on while the `with` lasts."""
+
+    def __init__(self, arch, out, secure_boot, serial, options):
+        pc = ARCHES[arch]
+        self.out = out
+        self.serial = os.path.join(out, serial)
+        self.qmp_path = os.path.join(out, "qmp.sock")
+        self.shot = os.path.join(out, "screen.ppm")
+        accel = ["-accel", "kvm", "-cpu", "host"] if kvm(arch) else ["-accel", "tcg", "-cpu", pc["emulated"]]
+        self.qemu = [
+            *pc["machine"](secure_boot), *accel, "-m", "4096", "-smp", "4",
+            "-drive", f"if=pflash,format=raw,unit=0,file={pc['firmware'][secure_boot][0]},readonly=on",
+            "-drive", f"if=pflash,format=raw,unit=1,file={os.path.join(out, 'vars.fd')}",
+            "-device", "qemu-xhci,id=xhci",
+            # A screen whose own mode is 640x480, the app's screenshots' size.
+            *pc["devices"],
+            "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
+            # A network card, with nothing beyond the host: the test asks nothing
+            # of the internet, and the guest never reaches it.
+            "-nic", "user,model=virtio-net-pci,restrict=on",
+            "-display", "none", "-serial", f"file:{self.serial}",
+            "-qmp", f"unix:{self.qmp_path},server=on,wait=off", *options,
+        ]
+
+    def __enter__(self):
+        if os.path.exists(self.qmp_path):
+            os.unlink(self.qmp_path)
+        print(" ".join(o if len(o) < 200 else o[:200] + "..." for o in self.qemu), flush=True)
+        self.vm = subprocess.Popen(self.qemu)
+        self.started = time.monotonic()
+        try:
+            self.qmp = Qmp(self.qmp_path, 30)
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        if self.vm.poll() is None:
+            self.vm.kill()
+            self.vm.wait()
+
+    def said(self):
+        """What the test's own unit has said on the serial port."""
+        with open(self.serial, errors="replace") as f:
+            return [line.partition("OSDOS-TEST ")[2].strip() for line in f if "OSDOS-TEST " in line]
+
+    def screen(self, picture=None):
+        self.qmp.command("screendump", filename=self.shot)
+        width, height, pixels = read_ppm(self.shot)
+        if picture:
+            write_png(os.path.join(self.out, picture), width, height, pixels)
+        return pixels
+
+    def keys(self, *names):
+        """Keys pressed one after another, slowly enough for the firmware."""
+        for name in names:
+            self.qmp.command("send-key", keys=[{"type": "qcode", "data": name}])
+            time.sleep(1.5)
+
+    def first_frame(self, check, what, timeout, settle, picture):
+        """Waits for the app's first frame, then keeps a screenshot."""
+        first = None
+        share = 0.0
+        while time.monotonic() - self.started < timeout and self.vm.poll() is None:
+            time.sleep(3)
+            try:
+                self.qmp.command("screendump", filename=self.shot)
+                _, _, pixels = read_ppm(self.shot)
+            except (RuntimeError, ValueError, OSError):
+                continue
+            share = lit_share(pixels)
+            if share > 0.3:
+                first = time.monotonic() - self.started
+                break
+        check(what, first is not None,
+              f"after {first:.0f} s" if first is not None else f"screen {share:.0%} lit at {timeout} s")
+        if first is not None:
+            time.sleep(settle)
+            self.qmp.command("screendump", filename=self.shot)
+        width, height, pixels = read_ppm(self.shot)
+        write_png(os.path.join(self.out, picture), width, height, pixels)
+        check("the screen is 640x480", (width, height) == (640, 480), f"{width}x{height}")
+
+    def power_button(self, check):
+        """systemd shuts the system down."""
+        self.qmp.command("system_powerdown")
+        try:
+            self.vm.wait(180)
+            check("it shuts down from its power button", True)
+        except subprocess.TimeoutExpired:
+            check("it shuts down from its power button", False, "still running after 180 s")
+
+
+def blue_share(pixels):
+    """The share of pixels in MokManager's blue, sampling every 7th."""
+    seen = [pixels[i:i + 3] for i in range(0, len(pixels) - 2, 21)]
+    return sum(p[2] > 96 and p[0] < 48 and p[1] < 48 for p in seen) / max(len(seen), 1)
+
+
+def approve_nvidia(check, args, out, stick):
+    """This system's key for NVIDIA's driver made, approved on MokManager's
+    screen as its owner would, and the driver taken by the kernel after."""
+    def waited(pc, done):
+        while time.monotonic() - pc.started < args.timeout * 2 and pc.vm.poll() is None:
+            time.sleep(1)
+            if done():
+                return True
+        return False
+
+    def line(pc, start):
+        return next((said[len(start):].strip() for said in pc.said() if said.startswith(start)), "")
+
+    with Pc(args.arch, out, "on", "serial-nvidia.log",
+            [*stick, *credentials(args.arch, "root", NVIDIA)]) as pc:
+        waited(pc, lambda: line(pc, "approve") or line(pc, "end"))
+        print("\n".join(pc.said()), flush=True)
+        check("without an NVIDIA card, Mesa alone and no driver of its loaded",
+              "50_mesa.json" in line(pc, "env") and line(pc, "app") == line(pc, "env")
+              and '"driver": ""' in line(pc, "status") and "modules" in pc.said())
+        check("the kernel refuses NVIDIA's driver unsigned", "Key was rejected" in line(pc, "unknown"),
+              line(pc, "unknown"))
+        password = line(pc, "approve ok")
+        check("the approval is asked for", bool(re.fullmatch(r"\d{8}", password)), line(pc, "approve"))
+        if not password:
+            return
+        # The app's own background is blue too: MokManager is what comes after
+        # the restart, which leaves the screen black.
+        dark = waited(pc, lambda: lit_share(pc.screen()) < 0.1)
+        asked = dark and waited(pc, lambda: blue_share(pc.screen()) > 0.5)
+        check("MokManager asks as the PC starts", asked)
+        if not asked:
+            return
+        pc.screen("screen-mok-start.png")
+        # Any key; Enroll MOK; Continue; Yes; the password.
+        pc.keys("ret", "down", "ret", "down", "ret", "down", "ret")
+        pc.screen("screen-mok-password.png")
+        pc.keys(*password, "ret")
+        pc.screen("screen-mok-reboot.png")
+        # Reboot.
+        pc.keys("ret")
+        waited(pc, lambda: line(pc, "known") or line(pc, "end"))
+        print("\n".join(pc.said()), flush=True)
+        check("the kernel takes the driver once its key is approved: it finds no card",
+              "No such device" in line(pc, "known"), line(pc, "known"))
+        pc.power_button(check)
+
+
+def install_to_disk(check, args, out, stick, stick_ids):
+    """OSD/OS put on the PC's disk from the stick, and started from it."""
+    root_type = ARCHES[args.arch]["root"]
+    disk = os.path.join(out, "disk.img")
+    with open(disk, "wb") as f:
+        os.truncate(f.fileno(), DISK_GIB * 1024 ** 3)
+    nvme = ["-drive", f"if=none,id=disk,format=raw,file={disk}", "-device", "nvme,drive=disk,serial=OSDOSTEST"]
+    said = []
+    with Pc(args.arch, out, args.secure_boot, "serial-install.log",
+            [*stick, *nvme, *credentials(args.arch, args.user, INSTALL)]) as pc:
+        while time.monotonic() - pc.started < args.timeout * 2 and pc.vm.poll() is None:
+            time.sleep(3)
+            said = pc.said()
+            if any(line.startswith("end ") for line in said):
+                break
+        print("\n".join(said), flush=True)
+        check("OSD/OS installed to the PC's disk", "end done" in said, said[-1] if said else "nothing said")
+        pc.power_button(check)
+    if "end done" not in said:
+        return
+    with Pc(args.arch, out, args.secure_boot, "serial-disk.log", nvme) as pc:
+        pc.first_frame(check, "the app's first frame from the disk, the stick out", args.timeout, args.settle,
+                       "screen-installed.png")
+        pc.power_button(check)
+
+    parts, sector = partitions(disk)
+    print(json.dumps(parts, indent=1))
+    check("the disk's partitions: the ESP, bootfs, the system and the films",
+          [p.get("name") for p in parts] == ["esp", "bootfs", "root", "OSD-OS"]
+          and [p["type"].upper() for p in parts] == [ESP_TYPE, BASIC_DATA_TYPE, root_type, BASIC_DATA_TYPE])
+    if len(parts) != 4:
+        return
+    ids = [p["uuid"].lower() for p in parts]
+    check("none of the stick's partitions' ids", not set(ids) & stick_ids)
+    found = [probe(disk, p, sector) for p in parts]
+    check("their file systems", [f.get("TYPE") for f in found] == ["vfat", "vfat", "ext4", "exfat"]
+          and (found[1].get("LABEL"), found[3].get("LABEL")) == ("bootfs", "OSD-OS"), str(found))
+    grub = mtools("mtype", disk, parts[0], sector, "::grub/grub.cfg").stdout.lower()
+    check("GRUB starts the disk's own system",
+          set(re.findall(r"root=partuuid=(\S+)", grub)) == {ids[2]})
+    fstab = in_system(disk, parts[2], sector, "cat /etc/fstab")
+    named = {line.split()[1]: line.split()[0] for line in fstab.splitlines() if line[:1] not in ("", "#")}
+    check("fstab mounts the disk's own partitions",
+          named == {"/boot/efi": f"PARTUUID={ids[0]}", "/boot/firmware": f"PARTUUID={ids[1]}",
+                    "/media/OSD-OS": f"PARTUUID={ids[3]}"}, str(named))
+    check("SSH, which is off, has no host key of the stick's", not ssh_host_keys(disk, parts[2], sector))
+    stick_disk = os.path.join(out, "stick.img")
+    no_crash(check, "from the stick, while it is installed", stick_disk, root_type, args.user)
+    no_crash(check, "from the disk", disk, root_type, args.user)
+    stick_parts, stick_sector = partitions(stick_disk)
+    stick_root = next(p for p in stick_parts if p["type"].upper() == root_type)
+    machines = [in_system(d, p, s, "cat /etc/machine-id").strip()
+                for d, p, s in ((stick_disk, stick_root, stick_sector), (disk, parts[2], sector))]
+    check("the machine's id its own", all(re.fullmatch(r"[0-9a-f]{32}", m) for m in machines)
+          and machines[0] != machines[1])
 
 
 def main():
@@ -173,7 +537,17 @@ def main():
     parser.add_argument("--root-gib", type=int, default=16)
     parser.add_argument("--timeout", type=int, default=900, help="seconds to the first frame")
     parser.add_argument("--settle", type=int, default=45, help="seconds from the first frame to the screenshot")
+    parser.add_argument("--install", action="store_true", help="then install it to a disk, and start that")
+    parser.add_argument("--nvidia", action="store_true",
+                        help="then approve NVIDIA's driver's key (Secure Boot on)")
+    parser.add_argument("--user", default="osdos", help="the user the app runs as")
+    parser.add_argument("--arch", choices=ARCHES, help="the image's architecture; else as its name says")
     args = parser.parse_args()
+    if not args.arch:
+        args.arch = "arm64" if "-arm64." in os.path.basename(args.image) else "x86_64"
+    if args.nvidia and args.arch != "x86_64":
+        parser.error("NVIDIA's driver is in the x86_64 image alone")
+    root_type = ARCHES[args.arch]["root"]
 
     failures = []
 
@@ -195,16 +569,16 @@ def main():
     # The stick as written: the ESP, bootfs and the system, in that order.
     parts, sector = partitions(disk)
     types = [p["type"].upper() for p in parts]
-    check("as written: the ESP, bootfs and the system", types == [ESP_TYPE, BASIC_DATA_TYPE, ROOT_TYPE],
+    check("as written: the ESP, bootfs and the system", types == [ESP_TYPE, BASIC_DATA_TYPE, root_type],
           " ".join(p.get("name", "?") for p in parts))
     written = {p["type"].upper() + p.get("name", ""): (p["start"], p["size"]) for p in parts}
     esp = next((p for p in parts if p["type"].upper() == ESP_TYPE), None)
     if esp:
         # FAT's names are matched without case, as the firmware and shim do.
         listing = mtools("mdir", disk, esp, sector, "-/", "-b", "::").stdout.lower().split()
-        loaders = ["::/efi/boot/bootx64.efi", "::/efi/boot/grubx64.efi", "::/efi/boot/mmx64.efi"]
+        loaders = [f"::/efi/boot/{name}" for name in ARCHES[args.arch]["loaders"]]
         check("the ESP has shim, GRUB and MokManager by the names shim looks for",
-              all(name in listing for name in loaders) and "::/efi/boot/mmx64.efi.signed" not in listing,
+              all(name in listing for name in loaders) and loaders[2] + ".signed" not in listing,
               " ".join(name for name in listing if name.startswith("::/efi/boot/")))
         top = sorted(name for name in listing if name.count("/") == 1 or (name.count("/") == 2 and name.endswith("/")))
         check("the ESP holds GRUB's loaders, its configuration and the kernels alone",
@@ -222,90 +596,35 @@ def main():
             json.dump(SETUP, f)
         copied = mtools("mcopy", disk, bootfs, sector, setup, "::osdos-setup.json")
         check("OSD/OS Setup's file copied to bootfs", copied.returncode == 0, copied.stderr.strip())
+    written_root = next((p for p in parts if p["type"].upper() == root_type), None)
+    if written_root:
+        keys = ssh_host_keys(disk, written_root, sector)
+        check("no SSH host key in the image", not keys, " ".join(keys))
     os.truncate(disk, STICK_GIB * 1024 ** 3)
 
-    code, vars_template = OVMF[args.secure_boot]
     vars_file = os.path.join(out, "vars.fd")
-    shutil.copyfile(vars_template, vars_file)
-    qmp_path = os.path.join(out, "qmp.sock")
-    if os.path.exists(qmp_path):
-        os.unlink(qmp_path)
-
-    accel = ["-accel", "kvm", "-cpu", "host"] if kvm() else ["-accel", "tcg", "-cpu", "max"]
-    qemu = [
-        "qemu-system-x86_64", "-machine", "q35,smm=on", *accel,
-        "-m", "4096", "-smp", "4",
-        "-global", f"driver=cfi.pflash01,property=secure,value={args.secure_boot}",
-        "-drive", f"if=pflash,format=raw,unit=0,file={code},readonly=on",
-        "-drive", f"if=pflash,format=raw,unit=1,file={vars_file}",
-        # The image on a USB stick, as people start it.
-        "-device", "qemu-xhci,id=xhci",
-        "-drive", f"if=none,id=stick,format=raw,file={disk}",
-        "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0",
-        # A screen whose own mode is 640x480, the app's screenshots' size.
-        "-vga", "none", "-device", "bochs-display,xres=640,yres=480",
-        "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
-        # A network card, with nothing beyond the host: the test asks nothing
-        # of the internet, and the guest never reaches it.
-        "-nic", "user,model=virtio-net-pci,restrict=on",
-        "-display", "none", "-serial", f"file:{os.path.join(out, 'serial.log')}",
-        "-qmp", f"unix:{qmp_path},server=on,wait=off",
-    ]
-    print(" ".join(qemu), flush=True)
-    vm = subprocess.Popen(qemu)
-    started = time.monotonic()
-    shot = os.path.join(out, "screen.ppm")
-    try:
-        qmp = Qmp(qmp_path, 30)
-        first = None
-        share = 0.0
-        while time.monotonic() - started < args.timeout:
-            if vm.poll() is not None:
-                break
-            time.sleep(3)
-            try:
-                qmp.command("screendump", filename=shot)
-                _, _, pixels = read_ppm(shot)
-            except (RuntimeError, ValueError, OSError):
-                continue
-            share = lit_share(pixels)
-            if share > 0.3:
-                first = time.monotonic() - started
-                break
-        check(f"the app's first frame, Secure Boot {args.secure_boot}", first is not None,
-              f"after {first:.0f} s" if first is not None else f"screen {share:.0%} lit at {args.timeout} s")
-        if first is not None:
-            time.sleep(args.settle)
-            qmp.command("screendump", filename=shot)
-        width, height, pixels = read_ppm(shot)
-        write_png(os.path.join(out, f"screen-secure-boot-{args.secure_boot}.png"), width, height, pixels)
-        check("the screen is 640x480", (width, height) == (640, 480), f"{width}x{height}")
-
-        # The power button: systemd shuts the system down.
-        qmp.command("system_powerdown")
-        try:
-            vm.wait(180)
-            check("it shuts down from its power button", True)
-        except subprocess.TimeoutExpired:
-            check("it shuts down from its power button", False, "still running after 180 s")
-    finally:
-        if vm.poll() is None:
-            vm.kill()
-            vm.wait()
+    shutil.copyfile(ARCHES[args.arch]["firmware"][args.secure_boot][1], vars_file)
+    stick = ["-drive", f"if=none,id=stick,format=raw,file={disk}",
+             "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0"]
+    with Pc(args.arch, out, args.secure_boot, "serial.log", stick) as pc:
+        pc.first_frame(check, f"the app's first frame, Secure Boot {args.secure_boot}", args.timeout, args.settle,
+                       f"screen-secure-boot-{args.secure_boot}.png")
+        pc.power_button(check)
 
     # The disk as the first boot left it.
     parts, sector = partitions(disk)
     print(json.dumps(parts, indent=1))
     check("four partitions: the ESP, bootfs, the system and the films", len(parts) == 4, f"{len(parts)}")
     kept = all(written.get(p["type"].upper() + p.get("name", "")) == (p["start"], p["size"])
-               for p in parts if p["type"].upper() != ROOT_TYPE and p.get("name") != "OSD-OS")
+               for p in parts if p["type"].upper() != root_type and p.get("name") != "OSD-OS")
     check("the ESP and bootfs as they were written", kept)
-    root = next((p for p in parts if p["type"].upper() == ROOT_TYPE), None)
+    root = next((p for p in parts if p["type"].upper() == root_type), None)
     if root:
         root_gib = root["size"] * sector / 1024 ** 3
         check(f"the system's partition grew to {args.root_gib} GiB",
               abs(root_gib - args.root_gib) < 0.01 and root["size"] * sector > image_bytes,
               f"{root_gib:.2f} GiB")
+        no_crash(check, "from the stick", disk, root_type, args.user)
     media = next((p for p in parts if p.get("name") == "OSD-OS"), None)
     check("a film partition, labelled OSD-OS, last", media is not None and parts[-1] is media)
     if media:
@@ -329,6 +648,12 @@ def main():
         check("its log on bootfs, each setting set",
               all(line in log.splitlines() for line in SETUP_LOGGED) and "not set" not in log,
               log.strip().replace("\n", " | ") or "no log")
+
+    if args.nvidia:
+        approve_nvidia(check, args, out, stick)
+        no_crash(check, "with NVIDIA's driver there", disk, root_type, args.user)
+    if args.install:
+        install_to_disk(check, args, out, stick, {p["uuid"].lower() for p in parts})
 
     print(f"Totals: {len(failures)} failed")
     return 1 if failures else 0

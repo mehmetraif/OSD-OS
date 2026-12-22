@@ -8,8 +8,9 @@ name: OS image
 # is then the version: the tarballs, uploaded as tarball-linux-arm64 and
 # tarball-linux-x86_64, are the release's Linux packages, which install.sh
 # and the updater install, and the image, named after the tag and uploaded as
-# os-image, its OSD/OS image. A branch's run also builds the PC image from
-# x86_64's tarball with mkosi (os/pc) and starts it in QEMU.
+# os-image, its OSD/OS image. The PC images come from the same tarballs, one
+# for each arch, made with mkosi (os/pc) and started in QEMU: pc-image-x86_64
+# and pc-image-arm64.
 
 on:
   workflow_call:
@@ -327,20 +328,35 @@ jobs:
             os/work/pi-gen-logs/
           if-no-files-found: ignore
 
-  # The PC image (os/pc): Debian 13 plus the same stage, made with mkosi from
-  # x86_64's tarball, then started in QEMU as a PC with UEFI, with Secure Boot
-  # on and off (tests/pc_image_boot_test.py): the app's first frame on the
-  # screen, the disk laid out on the first boot, and an OSD/OS Setup file on
-  # its bootfs applied. Not for a release's tag yet: releases don't carry the
-  # PC image.
+  # The PC images (os/pc): Debian 13 plus the same stage, made with mkosi from
+  # the arch's tarball on its own runner, then started in QEMU as a PC with
+  # UEFI (tests/pc_image_boot_test.py): the app's first frame on the screen,
+  # the disk laid out on the first boot, and an OSD/OS Setup file on its
+  # bootfs applied. A branch's are started with Secure Boot on and off, and
+  # installed to the virtual PC's disk; a release's, whose commit has been
+  # through that on its branch, once, with Secure Boot on.
   pc-image:
-    name: PC image (x86_64)
+    name: PC image (${{ matrix.arch }})
     needs: app
-    if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Its NVIDIA driver approved on MokManager's screen, too.
+          - arch: x86_64
+            runner: ubuntu-24.04
+            qemu: qemu-system-x86 ovmf
+            tests: --nvidia --install
+          # GitHub's arm64 runners have no KVM: QEMU emulates the PC, slowly.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            qemu: qemu-system-arm qemu-efi-aarch64 ipxe-qemu
+            tests: --install
     env:
-      # The runner's second disk, which has the room for mkosi's work.
+      # The runner's second disk, where it has one, with the room for mkosi's
+      # work; else a folder of the first.
       WORK: /mnt/osdos-pc
 
     steps:
@@ -350,7 +366,7 @@ jobs:
       - name: Download tarball
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tarball-linux-x86_64
+          name: tarball-linux-${{ matrix.arch }}
 
       - name: Free disk space
         run: |
@@ -372,8 +388,7 @@ jobs:
             mtools
             zstd
             xz-utils
-            qemu-system-x86
-            ovmf
+            ${{ matrix.qemu }}
 
       # mkosi itself, at the release the image is made and tested with.
       - name: Install mkosi
@@ -383,7 +398,7 @@ jobs:
             "git+https://github.com/systemd/mkosi.git@54c625c380ef5500f17460981a3c67b109b6a847" # v25.3
           echo "${RUNNER_TEMP}/mkosi/bin" >> "$GITHUB_PATH"
 
-      # KVM, which the runner has, for the user the test runs as.
+      # KVM, where the runner has it, for the user the test runs as.
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -401,37 +416,51 @@ jobs:
         run: |
           sudo mkdir -p "${WORK}"
           sudo --preserve-env=FIRST_USER_PASS,WORK env "PATH=${PATH}" \
-            os/pc/build.sh "OSD-OS-${VERSION}-linux-x86_64.tar.gz"
+            os/pc/build.sh "OSD-OS-${VERSION}-linux-${{ matrix.arch }}.tar.gz"
+          # The tests, which aren't root, make their folders in WORK.
+          sudo chown "$(id -u):$(id -g)" "${WORK}"
           sudo chown -R "$(id -u):$(id -g)" "${WORK}/deploy"
           ls -l "${WORK}/deploy"
+          # GitHub takes a release's file under 2 GiB alone.
+          for image in "${WORK}"/deploy/*.img.xz; do
+            [ "$(stat -c %s "${image}")" -lt 2147483648 ] || { echo "::error::${image} is too large for a release"; exit 1; }
+          done
 
+      # A branch's is then installed to the virtual PC's disk and started from
+      # it, and x86_64's has NVIDIA's driver approved.
       - name: Boot test, Secure Boot on
+        env:
+          TESTS: ${{ github.ref_type != 'tag' && matrix.tests || '' }}
         run: |
-          python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-x86_64.img.xz" \
-            "${WORK}/test-on" --secure-boot on
+          # shellcheck disable=SC2086  # options, one a word
+          python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-${{ matrix.arch }}.img.xz" \
+            "${WORK}/test-on" --secure-boot on --timeout 1800 ${TESTS}
 
       - name: Boot test, Secure Boot off
+        if: github.ref_type != 'tag'
         run: |
-          python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-x86_64.img.xz" \
-            "${WORK}/test-off" --secure-boot off
+          rm -f "${WORK}"/test-on/*.img
+          python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-${{ matrix.arch }}.img.xz" \
+            "${WORK}/test-off" --secure-boot off --timeout 1800
 
       # What the screen showed and the machine's console, passed or failed.
       - name: Upload test screens
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pc-image-boot-test
+          name: pc-image-boot-test-${{ matrix.arch }}
           path: |
             ${{ env.WORK }}/test-*/*.png
-            ${{ env.WORK }}/test-*/serial.log
+            ${{ env.WORK }}/test-*/serial*.log
           if-no-files-found: ignore
 
-      # The branch's image, kept for a week.
+      # The release workflow publishes the images from these; a branch's are
+      # kept for a week.
       - name: Upload image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: osdos-pc-image
-          path: ${{ env.WORK }}/deploy/OSD-OS-*-pc-x86_64.img.xz
+          name: pc-image-${{ matrix.arch }}
+          path: ${{ env.WORK }}/deploy/OSD-OS-*-pc-${{ matrix.arch }}.img.xz
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: ${{ github.ref_type != 'tag' && 7 || 90 }}
