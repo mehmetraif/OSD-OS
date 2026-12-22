@@ -134,6 +134,35 @@ sed -i "s/@OSDOS_GROUP@/${FIRST_USER_NAME}/" "${UNITS}/osdos-disk.socket"
 rm -f "${ETC}"/ssh/ssh_host_*
 install -m 644 "${PC}/osdos-ssh-keys.service" "${UNITS}/"
 
+# An NVIDIA card's driver (files/gpu): NVIDIA's own or nouveau, picked and
+# loaded before the app starts, what the app then draws with, and Settings →
+# System → NVIDIA Driver's requests. DKMS built NVIDIA's for the image's
+# kernel as its package went in, and signed it with a key it made then, which
+# would be every stick's: both the key and the signatures go. The key it is
+# signed with is made on the PC, where its owner approves it.
+if [ -d "${BUILDROOT}/var/lib/dkms/nvidia-current" ]; then
+	install -m 755 "${PC}/gpu" "${BUILDROOT}/usr/lib/osdos/gpu"
+	install -m 644 "${PC}"/osdos-gpu*.{service,socket,path} "${UNITS}/"
+	sed -i "s/@OSDOS_GROUP@/${FIRST_USER_NAME}/" "${UNITS}/osdos-gpu.socket"
+	install -D -m 644 "${PC}/osdos-gpu.conf" "${ETC}/modprobe.d/osdos-gpu.conf"
+	install -D -m 644 "${PC}/osdos-gpu-env.conf" "${UNITS}/osdos.service.d/gpu.conf"
+	on_chroot << 'CHROOT'
+for modules in /usr/lib/modules/*/; do
+	kernel=$(basename "${modules}")
+	built=$(ls -d /var/lib/dkms/nvidia-current/[0-9]*/"${kernel}"/*/module)
+	for module in "${modules}"updates/dkms/nvidia-current*.ko*; do
+		/usr/lib/osdos/gpu unsign "${module}"
+		# DKMS's own copy the same file: once in the image, not twice.
+		ln -f "${module}" "${built}/"
+	done
+	echo "NVIDIA's driver $(modinfo -k "${kernel}" -F version nvidia-current-drm) for ${kernel}"
+	[ -z "$(modinfo -k "${kernel}" -F signer nvidia-current-drm)" ]
+done
+rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
+systemctl enable osdos-gpu.service osdos-gpu.socket osdos-gpu-ready.path
+CHROOT
+fi
+
 # The Wi-Fi country, from what osdos-stop wrote for it (the unit says why).
 install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 

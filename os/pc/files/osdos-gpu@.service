@@ -1,0 +1,12 @@
+[Unit]
+Description=OSD/OS graphics driver of an NVIDIA card, one request
+# One unit a request: gone once it has run, however it ended.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/osdos/gpu request
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateNetwork=yes

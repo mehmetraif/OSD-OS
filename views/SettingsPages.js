@@ -714,6 +714,23 @@ function systemRows(items) {
                          + " the stick: everything on that disk is erased",
             moduleId: ""
         })
+    // NVIDIA DRIVER — on the PC image, where the screen is on an NVIDIA card
+    // (views/NvidiaDriver.qml): which driver runs it, and the approval
+    // NVIDIA's needs with Secure Boot on.
+    var nvidia = typeof nvidiaDriver !== "undefined" && nvidiaDriver ? nvidiaDriver : null
+    if (nvidia && nvidia.available)
+        items.push({
+            type: "submenu",
+            key: "nvidia_driver",
+            page: "views/NvidiaDriver.qml",
+            label: "NVIDIA Driver",
+            value: nvidia.next !== "" ? "Next Start"
+                 : nvidia.state === "nvidia" ? "On"
+                 : nvidia.state === "approval" ? "Needs Approval"
+                 : nvidia.state === "unsupported" ? "Not For This Card" : "Off",
+            description: "The driver your NVIDIA card runs on: NVIDIA's own, or the open one, nouveau, which is slower",
+            moduleId: ""
+        })
     // SYSTEM INFORMATION — this device: its name on the network (the row's
     // value), what it is and its connections (views/SystemInfo.qml).
     var info = typeof systemInfo !== "undefined" && systemInfo ? systemInfo : null

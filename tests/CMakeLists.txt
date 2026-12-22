@@ -293,6 +293,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # where it has got to read from the helper's status file.
     osdos_cpp_test(disk_install SOURCES ../src/system/DiskInstall.cpp LIBRARIES osdos_test_system Qt6::Network)
 
+    # Settings → System → NVIDIA Driver (NvidiaDriver): the driver's state from
+    # the helper's status file, and what is asked for through a stand-in for
+    # osdos-gpu.socket.
+    osdos_cpp_test(nvidia_driver SOURCES ../src/system/NvidiaDriver.cpp LIBRARIES osdos_test_system Qt6::Network)
+
     # Settings → Network → Wi-Fi (WifiManager) against a stand-in for NetworkManager
     # (fake_networkmanager) on a D-Bus of the test's own, and for the country
     # against a stand-in boot partition and osdos-wifi.socket. Built where Qt
@@ -655,6 +660,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME pc_disk_install COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_install_test.py
                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
 
+    # The driver of a PC's NVIDIA card (os/pc/files/gpu), on a system of its
+    # own with stand-ins for modprobe, mokutil, openssl and sign-file: which
+    # driver each PC gets, the way back from one that shows nothing, and the
+    # key made and the modules signed for Secure Boot. Needs Python 3.
+    add_test(NAME pc_gpu COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_gpu_test.py
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.
     add_test(NAME installer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.sh
@@ -777,6 +789,9 @@ osdos_qml_test(system_info_view tst_system_info.qml)
 # two questions before one is erased, how far it is and its end, against a
 # stand-in for DiskInstall.
 osdos_qml_test(disk_install_view tst_disk_install.qml)
+# Settings → System → NVIDIA Driver (views/NvidiaDriver.qml): what select does
+# in each state, and the approval's steps, against a stand-in for NvidiaDriver.
+osdos_qml_test(nvidia_driver_view tst_nvidia_driver.qml)
 # The High Scores module's view (modules/highscores/views/Scores.qml) against
 # a stand-in for HighScoresBackend.
 osdos_qml_test(highscores_views tst_highscores.qml)

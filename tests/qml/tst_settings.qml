@@ -237,6 +237,14 @@ StandInRoot {
         function make(version) {}
         function clear() {}
     }
+    // NvidiaDriver as System's row reads it: none but on the PC image with an
+    // NVIDIA card.
+    QtObject {
+        id: nvidiaDriver
+        property bool available: false
+        property string state: ""
+        property string next: ""
+    }
     // DiskInstall as System's row reads it: none but on the PC image's stick.
     QtObject {
         id: diskInstall
@@ -2231,6 +2239,32 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(root.navigations[root.navigations.length - 1].path, "views/SystemInfo.qml")
             systemInfo.deviceName = "den-tv"
+        }
+
+        // NVIDIA Driver: a row only on a PC with such a card, its value what
+        // runs it now or what the next start brings; select opens its page.
+        function test_nvidiaDriverRow() {
+            var page = open({ group: "system" })
+            compare(row(page, "NVIDIA Driver"), undefined)
+            var shown = { nvidia: "On", approval: "Needs Approval", off: "Off", failed: "Off",
+                          unsupported: "Not For This Card" }
+            nvidiaDriver.available = true
+            for (var state in shown) {
+                loader.source = ""
+                nvidiaDriver.state = state
+                page = open({ group: "system" })
+                compare(row(page, "NVIDIA Driver").value, shown[state], state)
+            }
+            loader.source = ""
+            nvidiaDriver.next = "approve"
+            page = open({ group: "system" })
+            compare(row(page, "NVIDIA Driver").value, "Next Start")
+            moveTo(page, "NVIDIA Driver")
+            keyClick(Qt.Key_Return)
+            compare(root.navigations[root.navigations.length - 1].path, "views/NvidiaDriver.qml")
+            nvidiaDriver.available = false
+            nvidiaDriver.state = ""
+            nvidiaDriver.next = ""
         }
 
         // Install to Disk: a row only where the system runs from the PC

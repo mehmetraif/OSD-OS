@@ -169,6 +169,7 @@ add_executable(osdos
     src/system/SystemInfo.cpp
     src/system/SystemSettings.cpp
     src/system/DiskInstall.cpp
+    src/system/NvidiaDriver.cpp
     src/util/RootRequest.cpp
     src/util/RecompSdl.cpp
     src/modetest/ModeLine.cpp

@@ -1,0 +1,15 @@
+[Unit]
+Description=OSD/OS graphics driver of an NVIDIA card (Settings → System → NVIDIA Driver)
+
+[Socket]
+ListenStream=/run/osdos-gpu.sock
+SocketUser=root
+SocketGroup=@OSDOS_GROUP@
+SocketMode=0660
+Accept=yes
+# More than one: a request's unit is a moment longer there than its answer, and
+# the next one would be refused. The helper takes them one at a time.
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

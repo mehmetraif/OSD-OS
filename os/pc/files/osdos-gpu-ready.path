@@ -1,0 +1,9 @@
+[Unit]
+Description=OSD/OS has drawn with the graphics driver it was given
+
+[Path]
+# Written with the app's first frame (OSDOS_READY_FILE).
+PathExists=/run/osdos/ready
+
+[Install]
+WantedBy=multi-user.target
