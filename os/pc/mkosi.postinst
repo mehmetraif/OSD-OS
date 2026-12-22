@@ -88,11 +88,16 @@ install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/sources.list.d/mkosi.sources"
 # a README for whoever opens the drive. The EFI system partition at /boot/efi,
 # as Debian has it. Each by the UUID os/pc/build.sh gave it, so that another
 # disk's partitions are never taken for them.
+# A minute for a slow PC or stick to come up with them: they are on the disk
+# the system runs from, so one that takes long still comes, and nothing but
+# what is on them waits (nofail). The film partition, which 05-media gives
+# three seconds, as a Pi's card may have none, has that long here too.
+sed -i '\#[[:space:]]/media/OSD-OS[[:space:]]#s/device-timeout=3s/device-timeout=60s/' "${ETC}/fstab"
 install -d "${BUILDROOT}/boot/firmware" "${BUILDROOT}/boot/efi"
 install -m 644 "${PC}/bootfs-README.txt" "${BUILDROOT}/boot/firmware/README.txt"
 {
-	echo "PARTUUID=${OSDOS_BOOTFS_UUID}  /boot/firmware  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=10s  0  2"
-	echo "PARTUUID=${OSDOS_ESP_UUID}  /boot/efi  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=10s  0  2"
+	echo "PARTUUID=${OSDOS_BOOTFS_UUID}  /boot/firmware  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=60s  0  2"
+	echo "PARTUUID=${OSDOS_ESP_UUID}  /boot/efi  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=60s  0  2"
 } >> "${ETC}/fstab"
 
 # On the first boot, the system partition grows to OSDOS_ROOT_SIZE GiB and the
@@ -114,6 +119,12 @@ for hooks in kernel/postinst.d kernel/postrm.d initramfs/post-update.d; do
 done
 install -D -m 644 "${PC}/90osdos-esp-update" "${ETC}/apt/apt.conf.d/90osdos-esp-update"
 
+# SSH's host keys, which Debian's package made as it was installed: the same on
+# every stick written from this image, and known to whoever downloads it. Each
+# system makes its own the first time SSH starts (the unit says how).
+rm -f "${ETC}"/ssh/ssh_host_*
+install -m 644 "${PC}/osdos-ssh-keys.service" "${UNITS}/"
+
 # The Wi-Fi country, from what osdos-stop wrote for it (the unit says why).
 install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 
@@ -121,7 +132,7 @@ install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 install -D -m 644 "${PC}/zram-generator.conf" "${ETC}/systemd/zram-generator.conf"
 
 on_chroot << EOF
-systemctl enable osdos-disk-layout.service osdos-wifi-country.service
+systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-ssh-keys.service
 # A Raspberry Pi to JAMMA board's controls, on the Pi's GPIO: nothing for a PC.
 systemctl disable osdos-jamma.service
 # The settings systemd-firstboot would ask for are made (mkosi.conf); nothing

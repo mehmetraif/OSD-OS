@@ -1,0 +1,17 @@
+[Unit]
+Description=OSD/OS SSH host keys of this system's own
+# The image has none (os/pc/mkosi.postinst): a key in it would be every
+# stick's, and known to whoever has the image. Made as SSH first starts, on the
+# stick and again on a disk it was installed to (disk-install deletes the
+# stick's there). Debian's sshd-keygen.service makes them on systemd's first
+# boot alone, which may have SSH off.
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+Before=ssh.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+RequiredBy=ssh.service
