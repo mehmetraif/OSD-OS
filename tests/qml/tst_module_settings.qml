@@ -371,13 +371,13 @@ StandInRoot {
         // it (tests/arcade_test.cpp holds the manifest's to these words):
         // OFF, and dimmed with its own reason until the backend reports its
         // capability, which a Raspberry Pi alone isn't (a Pi 4, or a Pi 5 on
-        // HDMI): only a Pi 5 on a 15 kHz JAMMA display output is
+        // HDMI): only a Pi 5 or a PC on an output for a 15 kHz monitor is
         // (ArcadeBackend::machineCapabilities()). Dimmed, ◄ ► leave it OFF
         // and save nothing; usable, they turn it on, the help line saying
         // what the value on the row does.
         function test_gamesOwnMode() {
             var pi = { name: "raspberry_pi", slot: "machineCapabilities", reason: "Only on a Raspberry Pi" }
-            var reason = "Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output"
+            var reason = "Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor"
             appCore.schema = [
                 { key: "emulator_video", label: "Emulator Video", type: "submenu", settings: [
                     { key: "vertical_monitor", label: "Vertical Games", type: "list_single",

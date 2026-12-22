@@ -178,9 +178,10 @@ public:
     // /sys/class/drm), or a test's folder.
     void setDrmFolder(const QString &dir) { m_drmFolder = dir; }
     // The ranges of the monitor the display output in force is for, as its
-    // preset names them (DisplayOutput::monitorOf(): Switchres's line for a
-    // 15 kHz arcade monitor on the JAMMA presets; "" for an output that
-    // names none, HDMI and composite among them, and off the OSD/OS image).
+    // preset names them (DisplayOutput::monitor(): Switchres's line for a
+    // 15 kHz arcade monitor on the JAMMA presets and a PC's 15 kHz outputs;
+    // "" for an output that names none, HDMI and composite among them, and
+    // off the OSD/OS image).
     // Emulator Video → Game's Own Mode makes each game's mode within them,
     // and is offered only where there are some (ownModeUnavailable()).
     void setMonitor(const QString &range) { m_monitor = range; }
@@ -188,8 +189,8 @@ public:
     // preloaded with so that it keeps it: beside the app; a test's.
     void setKeepModeLibrary(const QString &path) { m_keepModeLibrary = path; }
     // Why Game's Own Mode can do nothing on this machine, "" where it can:
-    // a Raspberry Pi 5 drawing on the console, on a display output that
-    // names its monitor's ranges, with osdos_keepmode.so there.
+    // a Raspberry Pi 5 or a PC drawing on the console, on a display output
+    // that names its monitor's ranges, with osdos_keepmode.so there.
     QString ownModeUnavailable() const;
 
     // Where the games are: the module's Games Folder, else Games/Arcade in

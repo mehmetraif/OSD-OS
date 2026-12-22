@@ -436,7 +436,7 @@
           "label": "Game's Own Mode",
           "type": "toggle",
           "default": "OFF",
-          "requires_capability": { "name": "own_video_mode", "slot": "machineCapabilities", "reason": "Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output" },
+          "requires_capability": { "name": "own_video_mode", "slot": "machineCapabilities", "reason": "Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor" },
           "description": "The screen put on each game's own lines and refresh rate while it plays, in MAME, FinalBurn Neo and the recomp engines alike, on a 15 kHz arcade monitor: it goes black for a moment as a game starts and as it ends, and the menus come back on the display output's mode\n[ON] A horizontal game of 192 to 288 lines plays on a video mode made for it, each of its lines one of the screen's, at its own speed; a vertical game, and any game the monitor has no mode for, on the display output's mode  [OFF] Every game on the display output's mode"
         },
         {

@@ -3226,12 +3226,17 @@ QString ArcadeBackend::keepModeLibrary() const {
     return QFileInfo(path).isFile() ? path : QString();
 }
 
+// The slowest pixel clock a PC's graphics card is asked for: Intel's driver
+// (i915) refuses one below this on VGA, and Intel's and NVIDIA's (nouveau) on
+// HDMI and DVI. A mode of mame::kOwnModeWidth columns is well above it.
+constexpr double kPcLeastClockMHz = 25.0;
+
 QString ArcadeBackend::ownModeUnavailable() const {
-    // Where it has been seen to hold: a Pi 5's DPI output, whose driver
-    // takes any timing at run time. A Pi 4's DPI is its firmware's, set
+    // Where the output's driver takes any timing at run time: a Pi 5's DPI
+    // output, and a PC's graphics card. A Pi 4's DPI is its firmware's, set
     // once as it starts.
-    if (m_board != board::Family::Pi5)
-        return QStringLiteral("only on a Raspberry Pi 5");
+    if (m_board != board::Family::Pi5 && m_board != board::Family::Other)
+        return QStringLiteral("not on this Raspberry Pi");
     if (!onConsole())
         return QStringLiteral("only where OSD/OS draws on the console");
     if (m_monitor.isEmpty())
@@ -3264,6 +3269,10 @@ std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, con
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
         own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
+    if (own.mode && m_board == board::Family::Other && own.mode->clockMHz < kPcLeastClockMHz) {
+        own.mode.reset();
+        own.why = QStringLiteral("a PC's graphics card makes no picture with so few columns");
+    }
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),

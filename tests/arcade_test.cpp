@@ -1706,14 +1706,15 @@ private slots:
                  qPrintable(unset));
         QVERIFY(asked.isEmpty());
 
-        // Where it can do nothing: any machine but a Pi 5, a display output
-        // that names no monitor, and no osdos_keepmode.so. The row's
+        // Where it can do nothing: a Pi 4, a display output that names no
+        // monitor (any computer without the OSD/OS image among them), and no osdos_keepmode.so. The row's
         // capability isn't there, the arguments are those without the
         // setting, and the screen is never asked.
         struct Where { board::Family family; QString monitor; QString library; const char *why; };
         const Where nowhere[] = {
-            { board::Family::Other, arcade15, QStringLiteral(KEEPMODE_LIBRARY), "only on a Raspberry Pi 5" },
-            { board::Family::Pi4, arcade15, QStringLiteral(KEEPMODE_LIBRARY), "only on a Raspberry Pi 5" },
+            { board::Family::Other, QString(), QStringLiteral(KEEPMODE_LIBRARY),
+              "only on a display output for a 15 kHz arcade monitor" },
+            { board::Family::Pi4, arcade15, QStringLiteral(KEEPMODE_LIBRARY), "not on this Raspberry Pi" },
             { board::Family::Pi5, QString(), QStringLiteral(KEEPMODE_LIBRARY),
               "only on a display output for a 15 kHz arcade monitor" },
             { board::Family::Pi5, arcade15, m_data.path() + QStringLiteral("/no-such.so"),
@@ -1783,6 +1784,14 @@ private slots:
         QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for galaga in MAME: none, no screen size and refresh "
                                         "rate is known for it");
         QCOMPARE(run("galaga"), galagaOff);
+        // On a PC with an output for a 15 kHz monitor as on the Pi 5.
+        arcade.setBoard(board::Family::Other);
+        QCOMPARE(arcade.ownModeUnavailable(), QString());
+        QCOMPARE(run("mslug"), on);
+        QCOMPARE(asked, QStringList({ QStringLiteral("1920x224  15.684 kHz  59.19 Hz  39.132 MHz") }));
+        asked.clear();
+        arcade.setBoard(board::Family::Pi5);
+
         // Settings → Screen has no monitor turned here; one turned for the
         // game alone (its options' Monitor) keeps a vertical game off it
         // either way, and Vertical Games leaves a horizontal one its mode.
@@ -11790,9 +11799,9 @@ private slots:
 
         // Emulator Video → Game's Own Mode: a row of Emulator Video's, off
         // unless turned on, which waits for a capability of its own from the
-        // same slot. That comes only on a Raspberry Pi 5 on a display output
-        // that names its monitor's ranges, with osdos_keepmode.so there:
-        // never on a Pi 4 or a PC, whatever the display output.
+        // same slot. That comes only on a Raspberry Pi 5 or a PC on a display
+        // output that names its monitor's ranges, with osdos_keepmode.so
+        // there: never on a Pi 4, whatever the display output.
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
         QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("toggle"));
@@ -11801,7 +11810,7 @@ private slots:
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QCOMPARE(need.value(QLatin1String("reason")).toString(),
-                 QStringLiteral("Only on a Raspberry Pi 5 with a 15 kHz JAMMA display output"));
+                 QStringLiteral("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor"));
         const QString help = ownMode.value(QLatin1String("description")).toString();
         QVERIFY2(help.contains(QStringLiteral("\n[ON] ")) && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
@@ -11817,7 +11826,8 @@ private slots:
         QVERIFY(!offered(board::Family::Pi5, QString()));
         QVERIFY(!offered(board::Family::Pi4, arcade15));
         QVERIFY(!offered(board::Family::Pi3, arcade15));
-        QVERIFY(!offered(board::Family::Other, arcade15));
+        QVERIFY(offered(board::Family::Other, arcade15));
+        QVERIFY(!offered(board::Family::Other, QString()));
         arcade.setBoard(board::Family::Other);
     }
 
