@@ -119,9 +119,18 @@ for hooks in kernel/postinst.d kernel/postrm.d initramfs/post-update.d; do
 done
 install -D -m 644 "${PC}/90osdos-esp-update" "${ETC}/apt/apt.conf.d/90osdos-esp-update"
 
+# Settings → System → Install to Disk: the system put on one of the PC's disks
+# (files/disk-install), asked for through a socket only the app's user may
+# write to, as Settings' other root helpers are (02-system). It is there while
+# the system runs from the stick alone.
+install -m 755 "${PC}/disk-install" "${BUILDROOT}/usr/lib/osdos/disk-install"
+install -m 644 "${PC}/osdos-disk.socket" "${PC}/osdos-disk@.service" "${PC}/osdos-disk-install.service" "${UNITS}/"
+sed -i "s/@OSDOS_GROUP@/${FIRST_USER_NAME}/" "${UNITS}/osdos-disk.socket"
+
 # SSH's host keys, which Debian's package made as it was installed: the same on
 # every stick written from this image, and known to whoever downloads it. Each
-# system makes its own the first time SSH starts (the unit says how).
+# system makes its own the first time SSH starts (the unit says how), an
+# installed one included, whose copy of the stick's disk-install deletes.
 rm -f "${ETC}"/ssh/ssh_host_*
 install -m 644 "${PC}/osdos-ssh-keys.service" "${UNITS}/"
 
@@ -132,7 +141,7 @@ install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
 install -D -m 644 "${PC}/zram-generator.conf" "${ETC}/systemd/zram-generator.conf"
 
 on_chroot << EOF
-systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-ssh-keys.service
+systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-disk.socket osdos-ssh-keys.service
 # A Raspberry Pi to JAMMA board's controls, on the Pi's GPIO: nothing for a PC.
 systemctl disable osdos-jamma.service
 # The settings systemd-firstboot would ask for are made (mkosi.conf); nothing

@@ -699,6 +699,21 @@ function systemRows(items) {
         description: "A newer OSD/OS, downloaded and installed",
         moduleId: ""
     })
+    // INSTALL TO DISK — the PC image run from its USB stick, put on one of the
+    // PC's disks (views/DiskInstall.qml): only there (diskInstall.available),
+    // no row anywhere else.
+    var disk = typeof diskInstall !== "undefined" && diskInstall ? diskInstall : null
+    if (disk && disk.available)
+        items.push({
+            type: "submenu",
+            key: "disk_install",
+            page: "views/DiskInstall.qml",
+            label: "Install to Disk",
+            value: disk.state === "running" ? disk.percent + "%" : "",
+            description: "OSD/OS and its settings copied from the USB stick to one of this PC's disks, to start without"
+                         + " the stick: everything on that disk is erased",
+            moduleId: ""
+        })
     // SYSTEM INFORMATION — this device: its name on the network (the row's
     // value), what it is and its connections (views/SystemInfo.qml).
     var info = typeof systemInfo !== "undefined" && systemInfo ? systemInfo : null

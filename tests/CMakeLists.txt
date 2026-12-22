@@ -288,6 +288,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     osdos_cpp_test(system_settings SOURCES ../src/system/SystemSettings.cpp
         DEFINITIONS SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/.." LIBRARIES osdos_test_system Qt6::Network)
 
+    # Settings → System → Install to Disk (DiskInstall): the disks and the
+    # installation asked for through a stand-in for osdos-disk.socket, and
+    # where it has got to read from the helper's status file.
+    osdos_cpp_test(disk_install SOURCES ../src/system/DiskInstall.cpp LIBRARIES osdos_test_system Qt6::Network)
+
     # Settings → Network → Wi-Fi (WifiManager) against a stand-in for NetworkManager
     # (fake_networkmanager) on a D-Bus of the test's own, and for the country
     # against a stand-in boot partition and osdos-wifi.socket. Built where Qt
@@ -643,6 +648,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME pc_esp_update COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pc_esp_update_test.sh
                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
 
+    # The PC image put on one of the PC's disks (os/pc/files/disk-install), on
+    # a system of its own with stand-ins for the commands that touch disks:
+    # what it lists and refuses, how it lays a disk out, and what tells the
+    # disk's system from the stick's. Needs Python 3.
+    add_test(NAME pc_disk_install COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_install_test.py
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.
     add_test(NAME installer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.sh
@@ -761,6 +773,10 @@ osdos_qml_test(test_patterns_view tst_test_patterns.qml)
 # line as they are read again, and the device renamed on the keyboard, against
 # a stand-in for SystemInfo.
 osdos_qml_test(system_info_view tst_system_info.qml)
+# Settings → System → Install to Disk (views/DiskInstall.qml): the disks, the
+# two questions before one is erased, how far it is and its end, against a
+# stand-in for DiskInstall.
+osdos_qml_test(disk_install_view tst_disk_install.qml)
 # The High Scores module's view (modules/highscores/views/Scores.qml) against
 # a stand-in for HighScoresBackend.
 osdos_qml_test(highscores_views tst_highscores.qml)

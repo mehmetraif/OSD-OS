@@ -237,6 +237,13 @@ StandInRoot {
         function make(version) {}
         function clear() {}
     }
+    // DiskInstall as System's row reads it: none but on the PC image's stick.
+    QtObject {
+        id: diskInstall
+        property bool available: false
+        property string state: "idle"
+        property int percent: 0
+    }
     // SystemSettings as the page uses it: what the system has, the lists to
     // pick from, and what was asked of it.
     QtObject {
@@ -2224,6 +2231,25 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             compare(root.navigations[root.navigations.length - 1].path, "views/SystemInfo.qml")
             systemInfo.deviceName = "den-tv"
+        }
+
+        // Install to Disk: a row only where the system runs from the PC
+        // image's stick, how far one that runs is its value; select opens
+        // its page.
+        function test_installToDiskRow() {
+            var page = open({ group: "system" })
+            compare(row(page, "Install to Disk"), undefined)
+            loader.source = ""
+            diskInstall.available = true
+            diskInstall.state = "running"
+            diskInstall.percent = 42
+            page = open({ group: "system" })
+            compare(row(page, "Install to Disk").value, "42%")
+            moveTo(page, "Install to Disk")
+            keyClick(Qt.Key_Return)
+            compare(root.navigations[root.navigations.length - 1].path, "views/DiskInstall.qml")
+            diskInstall.available = false
+            diskInstall.state = "idle"
         }
 
         // Screen Saver: Off, 1, 2, 5 or 10 min, saved in seconds; 5 min where

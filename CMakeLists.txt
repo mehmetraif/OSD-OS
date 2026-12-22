@@ -168,6 +168,7 @@ add_executable(osdos
     src/wifi/WifiManager.cpp
     src/system/SystemInfo.cpp
     src/system/SystemSettings.cpp
+    src/system/DiskInstall.cpp
     src/util/RootRequest.cpp
     src/util/RecompSdl.cpp
     src/modetest/ModeLine.cpp

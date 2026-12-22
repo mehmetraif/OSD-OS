@@ -51,6 +51,7 @@
 #include "bluetooth/BluetoothManager.h"
 #include "wifi/WifiManager.h"
 #include "system/SystemInfo.h"
+#include "system/DiskInstall.h"
 #include "system/SystemSettings.h"
 #include "util/AppImage.h"
 #include "util/ExecPath.h"
@@ -421,6 +422,7 @@ int main(int argc, char *argv[]) {
     // folder's.
     SystemInfo          systemInfo(dataRoot, [&localFiles] { return localFiles.mediaRoot(); });
     SystemSettings      systemSettings;
+    DiskInstall         diskInstall;       // Settings → System → Install to Disk (the PC image, from its stick)
 
     // Playback follows the UI's display: mpv gets a --fs-screen* arg derived
     // from this on macOS / desktop Linux (no-op at index 0 and on headless).
@@ -525,6 +527,7 @@ int main(int argc, char *argv[]) {
     ctx->setContextProperty("wifiManager", &wifiManager);
     ctx->setContextProperty("systemInfo", &systemInfo);
     ctx->setContextProperty("systemSettings", &systemSettings);
+    ctx->setContextProperty("diskInstall", &diskInstall);
     ctx->setContextProperty("setupExport", &setupExport);
     // Whether a child has the screen (Main.qml: root.screenHandedOff).
     ctx->setContextProperty("displayHandoff", &displayHandoff);

@@ -1,0 +1,12 @@
+[Unit]
+Description=OSD/OS installed to a disk
+# Started by osdos-disk@.service with the disk chosen in /run/osdos-disk, and
+# goes on whatever the app does meanwhile.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osdos/disk-install run
+ExecStopPost=/usr/lib/osdos/disk-install ended
+TimeoutStartSec=infinity
+# No mount namespace of its own: a drive of the disk's that is mounted for
+# Local Files has to be let go of everywhere.
