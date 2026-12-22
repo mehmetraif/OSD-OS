@@ -1,0 +1,14 @@
+[Unit]
+Description=OSD/OS install to disk, one request
+# One unit a request: gone once it has run, however it ended.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/lib/osdos/disk-install request
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+# systemctl talks to systemd over D-Bus, whose socket is a file's: the unit
+# itself has no network of its own.
+PrivateNetwork=yes

@@ -1,0 +1,205 @@
+#include "modules/web_player/WidevineCdm.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtEndian>
+
+// Widevine's download for Netflix and Prime Video (WidevineCdm), against a
+// stand-in for Google's server and a component of the test's own: unpacked
+// once for every profile and named in each as Chromium's own updates name it,
+// nothing kept of one that isn't the one published, and given up on.
+class WidevineTest : public QObject {
+    Q_OBJECT
+    QTcpServer m_server;
+    QByteArray m_body;
+    int        m_status = 200;
+    int        m_asked = 0;
+    // Answers with half of what it has, and no more.
+    bool       m_stalls = false;
+
+    static quint32 crc32(const QByteArray &data) {
+        quint32 crc = 0xffffffffu;
+        for (const char byte : data) {
+            crc ^= quint8(byte);
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0);
+        }
+        return ~crc;
+    }
+    // A Chrome component (CRX3): its header, then a zip of files, each stored.
+    static QByteArray component(const QList<std::pair<QByteArray, QByteArray>> &files) {
+        const auto u16 = [](quint16 v) { v = qToLittleEndian(v); return QByteArray(reinterpret_cast<char *>(&v), 2); };
+        const auto u32 = [](quint32 v) { v = qToLittleEndian(v); return QByteArray(reinterpret_cast<char *>(&v), 4); };
+        QByteArray zip, table;
+        for (const auto &[name, data] : files) {
+            const QByteArray fields = u16(20) + u16(0) + u16(0) + u32(0) + u32(crc32(data)) + u32(quint32(data.size()))
+                                      + u32(quint32(data.size())) + u16(quint16(name.size())) + u16(0);
+            table += "PK\x01\x02" + u16(20) + fields + u16(0) + u16(0) + u16(0) + u32(0) + u32(quint32(zip.size())) + name;
+            zip += "PK\x03\x04" + fields + name + data;
+        }
+        zip += QByteArray("PK\x05\x06") + u32(0) + u16(quint16(files.size())) + u16(quint16(files.size()))
+               + u32(quint32(table.size())) + u32(quint32(zip.size() + 0)) + u16(0);
+        // The end record after the table.
+        const qsizetype end = zip.size() - 22;
+        zip.insert(end, table);
+        return "Cr24" + u32(3) + u32(8) + QByteArray(8, 'h') + zip;
+    }
+    static QByteArray widevine() {
+        return component({ { "manifest.json", R"({"version": "1.2.3"})" },
+                           { "_platform_specific/linux_x64/libwidevinecdm.so", QByteArray(100000, 'w') } });
+    }
+    WidevineCdm::Source source() const {
+        return { QStringLiteral("1.2.3"),
+                 QUrl(QStringLiteral("http://127.0.0.1:%1/widevine.crx3").arg(m_server.serverPort())),
+                 QCryptographicHash::hash(m_body, QCryptographicHash::Sha512).toHex() };
+    }
+    static QString hinted(const QString &profile) {
+        QFile hint(profile + QStringLiteral("/WidevineCdm/latest-component-updated-widevine-cdm"));
+        return hint.open(QIODevice::ReadOnly)
+                   ? QJsonDocument::fromJson(hint.readAll()).object().value(QStringLiteral("Path")).toString()
+                   : QString();
+    }
+    static QStringList left(const QTemporaryDir &data) {
+        return QDir(data.filePath(QStringLiteral("widevine"))).entryList(QDir::AllEntries | QDir::NoDotAndDotDot);
+    }
+
+private slots:
+    void initTestCase() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("built without minizip");
+#endif
+        QVERIFY(m_server.listen(QHostAddress::LocalHost));
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket *socket = m_server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                if (!socket->peek(8192).contains("\r\n\r\n"))
+                    return;
+                socket->readAll();
+                ++m_asked;
+                socket->write("HTTP/1.1 " + QByteArray::number(m_status) + " X\r\nContent-Length: "
+                              + QByteArray::number(m_body.size()) + "\r\nConnection: close\r\n\r\n"
+                              + (m_stalls ? m_body.left(m_body.size() / 2) : m_body));
+                if (!m_stalls)
+                    socket->disconnectFromHost();
+            });
+        });
+    }
+    void init() {
+        m_body = widevine();
+        m_status = 200;
+        m_asked = 0;
+        m_stalls = false;
+    }
+
+    // Downloaded once, for both services' profiles.
+    void downloadedOnce() {
+        QTemporaryDir data;
+        WidevineCdm cdm(data.path(), source());
+        for (const QString &service : { QStringLiteral("netflix"), QStringLiteral("prime_video") }) {
+            const QString profile = data.filePath(service + QStringLiteral("/browser"));
+            QVERIFY(!WidevineCdm::isIn(profile));
+            QSignalSpy finished(&cdm, &WidevineCdm::finished);
+            cdm.install(profile);
+            QVERIFY(cdm.running());
+            QVERIFY(finished.isEmpty());
+            QTRY_COMPARE(finished.count(), 1);
+            QCOMPARE(finished.first().first().toString(), QString());
+            QVERIFY(!cdm.running());
+            QVERIFY(WidevineCdm::isIn(profile));
+            QCOMPARE(hinted(profile), data.filePath(QStringLiteral("widevine/1.2.3")));
+        }
+        QCOMPARE(m_asked, 1);
+        QCOMPARE(left(data), QStringList{ QStringLiteral("1.2.3") });
+        QCOMPARE(QFileInfo(data.filePath(QStringLiteral("widevine/1.2.3/_platform_specific/linux_x64/libwidevinecdm.so"))).size(),
+                 100000);
+        // Taken away: the profile's word for it isn't enough.
+        QVERIFY(QDir(data.filePath(QStringLiteral("widevine"))).removeRecursively());
+        QVERIFY(!WidevineCdm::isIn(data.filePath(QStringLiteral("netflix/browser"))));
+    }
+
+    void refused_data() {
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<int>("status");
+        QTest::addColumn<bool>("asPublished");
+        QTest::addColumn<QString>("why");
+        QTest::newRow("another file") << component({ { "manifest.json", "{}" } }) << 200 << false
+                                      << QStringLiteral("The download isn't the one Google published");
+        QTest::newRow("no library") << component({ { "manifest.json", "{}" } }) << 200 << true
+                                    << QStringLiteral("The download has no Widevine in it");
+        QTest::newRow("gone") << QByteArray("no") << 404 << true << QStringLiteral("127.0.0.1 answered 404");
+    }
+    void refused() {
+        QFETCH(QByteArray, body);
+        QFETCH(int, status);
+        QFETCH(bool, asPublished);
+        QFETCH(QString, why);
+        WidevineCdm::Source from = source();
+        m_body = body;
+        m_status = status;
+        if (asPublished)
+            from = source();
+        QTemporaryDir data;
+        WidevineCdm cdm(data.path(), from);
+        QSignalSpy finished(&cdm, &WidevineCdm::finished);
+        cdm.install(data.filePath(QStringLiteral("browser")));
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().first().toString(), why);
+        QVERIFY(!WidevineCdm::isIn(data.filePath(QStringLiteral("browser"))));
+        QCOMPARE(left(data), QStringList());
+        // And asked again, taken.
+        m_body = widevine();
+        m_status = 200;
+        WidevineCdm again(data.path(), source());
+        QSignalSpy done(&again, &WidevineCdm::finished);
+        again.install(data.filePath(QStringLiteral("browser")));
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(WidevineCdm::isIn(data.filePath(QStringLiteral("browser"))));
+    }
+
+    void givenUpOn() {
+        QTemporaryDir data;
+        WidevineCdm cdm(data.path(), source());
+        QSignalSpy finished(&cdm, &WidevineCdm::finished);
+        const QString profile = data.filePath(QStringLiteral("browser"));
+        m_stalls = true;
+        cdm.install(profile);
+        QTRY_VERIFY(QFileInfo(data.filePath(QStringLiteral("widevine/1.2.3.part"))).size() > 0);
+        cdm.cancel();
+        QVERIFY(!cdm.running());
+        QCOMPARE(left(data), QStringList());
+        m_stalls = false;
+        cdm.install(profile);
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().first().toString(), QString());
+        QVERIFY(WidevineCdm::isIn(profile));
+    }
+
+    // Google Chrome has its own, and Flathub's and snaps see no folder of ours.
+    void whoseBrowser() {
+        for (const char *browser : { "/usr/bin/google-chrome-stable", "/usr/bin/chrome", "/snap/bin/chromium",
+                                     "/var/lib/flatpak/exports/bin/org.chromium.Chromium", "" })
+            QVERIFY2(!WidevineCdm::wantedBy(QLatin1String(browser)), browser);
+        const bool beside = QFileInfo::exists(QStringLiteral("/usr/lib/chromium/WidevineCdm"))
+                            || QFileInfo::exists(QStringLiteral("/usr/lib/chromium-browser/WidevineCdm"))
+                            || QFileInfo::exists(QStringLiteral("/opt/WidevineCdm"));
+        QCOMPARE(WidevineCdm::wantedBy(QStringLiteral("/usr/bin/chromium")),
+                 QSysInfo::currentCpuArchitecture() == QLatin1String("x86_64") && !beside);
+        // What it downloads, as Google serves it: over HTTPS, checked.
+        const WidevineCdm::Source google = WidevineCdm::source();
+        QCOMPARE(google.url.scheme(), QStringLiteral("https"));
+        QVERIFY(google.url.path().contains(google.version));
+        QCOMPARE(google.sha512.size(), 128);
+    }
+};
+
+QTEST_GUILESS_MAIN(WidevineTest)
+#include "widevine_test.moc"

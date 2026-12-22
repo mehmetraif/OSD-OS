@@ -12,12 +12,15 @@ ETC="${ROOTFS_DIR}/etc"
 
 # In place of raspberrypi-sys-mods' own resize_early: a script of the same name
 # in /etc/initramfs-tools/scripts overrides the one in /usr/share. The
-# initramfs is built at the end, by pi-gen's export-image stage.
-install -d "${ETC}/initramfs-tools/scripts/local-premount" "${ETC}/initramfs-tools/hooks"
-sed "s/@ROOT_MIB@/${ROOT_MIB}/" files/resize_early \
-	> "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
-chmod 755 "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
-install -m 755 files/osdos-media "${ETC}/initramfs-tools/hooks/osdos-media"
+# initramfs is built at the end, by pi-gen's export-image stage. The PC image
+# makes the partition its own way, once its system is up (os/pc).
+if [ "${OSDOS_TARGET:-pi}" = "pi" ]; then
+	install -d "${ETC}/initramfs-tools/scripts/local-premount" "${ETC}/initramfs-tools/hooks"
+	sed "s/@ROOT_MIB@/${ROOT_MIB}/" files/resize_early \
+		> "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
+	chmod 755 "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
+	install -m 755 files/osdos-media "${ETC}/initramfs-tools/hooks/osdos-media"
+fi
 
 install -d "${ROOTFS_DIR}/media/OSD-OS"
 

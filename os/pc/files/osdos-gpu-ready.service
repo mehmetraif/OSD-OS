@@ -1,0 +1,10 @@
+[Unit]
+Description=OSD/OS has drawn with the graphics driver it was given
+# Started by osdos-gpu-ready.path. A start on which it never runs with
+# NVIDIA's driver has the next one use nouveau (gpu's "trying").
+
+[Service]
+Type=oneshot
+# Once a start: the path stays where it is.
+RemainAfterExit=yes
+ExecStart=/usr/lib/osdos/gpu ready

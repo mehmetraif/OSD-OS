@@ -1,0 +1,16 @@
+[Unit]
+Description=OSD/OS: the Wi-Fi country set in Settings → Network → Wi-Fi
+# On a PC, osdos-stop writes the country as cfg80211's option as it loads
+# (/etc/modprobe.d/osdos-wifi-country.conf). The PC image's initrd loads
+# cfg80211 before that option can be read, so the country is set here, once
+# the system is up, before NetworkManager brings Wi-Fi up.
+ConditionPathExists=/etc/modprobe.d/osdos-wifi-country.conf
+After=systemd-modules-load.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'code=$$(sed -n "s/^options cfg80211 .*ieee80211_regdom=\\([A-Z][A-Z]\\).*/\\1/p" /etc/modprobe.d/osdos-wifi-country.conf); [ -z "$$code" ] || exec iw reg set "$$code"'
+
+[Install]
+WantedBy=multi-user.target

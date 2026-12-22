@@ -1,0 +1,207 @@
+#!/bin/bash
+# ──────────────────────────────────────────────────────────────────────────────
+# The OSD/OS stage (os/stage-osdos), run in the PC image as pi-gen runs it in
+# the Raspberry Pi image, and what the PC needs besides. mkosi runs this once
+# the packages are in ($BUILDROOT is the image's root, $SRCDIR this folder as
+# os/pc/build.sh laid it out, with the stage in stage-osdos/), before it makes
+# the disk. The settings come from os/pc/build.sh (mkosi's Environment=).
+#
+# The stage's scripts are pi-gen's: an NN-run.sh runs here, in its sub-stage's
+# folder, with the image's root in ROOTFS_DIR; an NN-run-chroot.sh runs in
+# the image, and so does what a script hands to on_chroot. A sub-stage for the
+# Pi alone (its boot partition, 03-boot) or left out (a SKIP file, as
+# os/stage.sh writes them) doesn't run.
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+export ROOTFS_DIR="${BUILDROOT}"
+export OSDOS_TARGET=pc
+on_chroot() {
+	mkosi-chroot bash -e "$@"
+}
+export -f on_chroot
+
+STAGE="${SRCDIR}/stage-osdos"
+PC="${SRCDIR}/files"
+ETC="${BUILDROOT}/etc"
+UNITS="${ETC}/systemd/system"
+
+# ── The user the app runs as ──────────────────────────────────────────────────
+# pi-gen's stage1 makes it on the Pi, in these groups among others: the
+# screen, the sound, input devices, the GPU's render nodes, removable disks
+# and the network's settings. A group no package has made is made here.
+on_chroot << EOF
+for group in audio video render input plugdev netdev users dialout cdrom sudo adm games; do
+	getent group "\${group}" > /dev/null || groupadd -r "\${group}"
+done
+useradd -m -s /bin/bash -G audio,video,render,input,plugdev,netdev,users,dialout,cdrom,sudo,adm,games \
+	"${FIRST_USER_NAME}"
+EOF
+# Its password, from the file os/pc/build.sh wrote for it (never on a command
+# line or in mkosi's settings, which it prints); locked by 02-system without
+# one (OSDOS_LOCK_FIRST_USER).
+if [ "${OSDOS_LOCK_FIRST_USER}" != "1" ]; then
+	install -m 600 "${SRCDIR}/first-user-pass" "${BUILDROOT}/root/.osdos-pass"
+	on_chroot << EOF
+printf '%s:%s\n' "${FIRST_USER_NAME}" "\$(cat /root/.osdos-pass)" | chpasswd
+rm -f /root/.osdos-pass
+EOF
+fi
+# root has no password, and no way to log in with one.
+on_chroot << 'EOF'
+pwconv
+passwd -l root
+EOF
+
+# ── The stage ─────────────────────────────────────────────────────────────────
+# An fstab for the stage to add its lines to (05-media), as Raspberry Pi OS
+# has; mkosi's image has none, its system partition being found by the
+# kernel's command line.
+touch "${ETC}/fstab"
+for dir in "${STAGE}"/[0-9][0-9]-*/; do
+	name=$(basename "${dir}")
+	case "${name}" in
+		03-boot) continue ;;
+	esac
+	if [ -e "${dir}/SKIP" ]; then
+		echo "OSD/OS stage: ${name} skipped"
+		continue
+	fi
+	echo "OSD/OS stage: ${name}"
+	for script in "${dir}"[0-9][0-9]-run.sh "${dir}"[0-9][0-9]-run-chroot.sh; do
+		[ -e "${script}" ] || continue
+		case "${script}" in
+			*-run-chroot.sh) (cd "${dir}" && on_chroot < "${script}") ;;
+			*) (cd "${dir}" && bash -e "${script}") ;;
+		esac
+	done
+done
+
+# ── What the PC has in place of the Pi's ──────────────────────────────────────
+# Where the image's apt takes its packages from, as mkosi took them.
+install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/sources.list.d/mkosi.sources" \
+	"${ETC}/apt/sources.list.d/debian.sources"
+for file in sources.list.d/backports.sources preferences.d/osdos-backports; do
+	[ ! -f "${SRCDIR}/mkosi.sandbox/etc/apt/${file}" ] \
+		|| install -D -m 644 "${SRCDIR}/mkosi.sandbox/etc/apt/${file}" "${ETC}/apt/${file}"
+done
+
+# bootfs at /boot/firmware, where the Pi has its boot partition: OSD/OS
+# Setup's file is read from there (osdos-setup), and its log written there.
+# What the image has in /boot/firmware goes on it (mkosi.repart/05-bootfs.conf):
+# a README for whoever opens the drive. The EFI system partition at /boot/efi,
+# as Debian has it. Each by the UUID os/pc/build.sh gave it, so that another
+# disk's partitions are never taken for them.
+# A minute for a slow PC or stick to come up with them: they are on the disk
+# the system runs from, so one that takes long still comes, and nothing but
+# what is on them waits (nofail). The film partition, which 05-media gives
+# three seconds, as a Pi's card may have none, has that long here too.
+sed -i '\#[[:space:]]/media/OSD-OS[[:space:]]#s/device-timeout=3s/device-timeout=60s/' "${ETC}/fstab"
+install -d "${BUILDROOT}/boot/firmware" "${BUILDROOT}/boot/efi"
+install -m 644 "${PC}/bootfs-README.txt" "${BUILDROOT}/boot/firmware/README.txt"
+{
+	echo "PARTUUID=${OSDOS_BOOTFS_UUID}  /boot/firmware  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=60s  0  2"
+	echo "PARTUUID=${OSDOS_ESP_UUID}  /boot/efi  vfat  rw,noatime,umask=0077,nofail,x-systemd.device-timeout=60s  0  2"
+} >> "${ETC}/fstab"
+
+# On the first boot, the system partition grows to OSDOS_ROOT_SIZE GiB and the
+# rest of the disk becomes the film partition (files/disk-layout), which
+# 05-media mounts. With OSDOS_ROOT_SIZE=0 the system takes the whole disk.
+install -D -m 755 "${PC}/disk-layout" "${BUILDROOT}/usr/lib/osdos/disk-layout"
+install -m 644 "${PC}/osdos-disk-layout.service" "${UNITS}/"
+sed -i "s/@ROOT_SIZE@/${OSDOS_ROOT_SIZE}/" "${UNITS}/osdos-disk-layout.service"
+
+# Kernels, and shim and GRUB, as apt updates them, put on the EFI system
+# partition, which the PC boots from (files/esp-update): Debian's packages
+# install them in /boot and /usr/lib, and update neither GRUB's configuration
+# there nor its EFI/BOOT. Debian's kernel hooks run its kernels part, after
+# their own (initramfs-tools' makes the initrd it copies); apt runs its
+# loaders part after each run of dpkg.
+install -m 755 "${PC}/esp-update" "${BUILDROOT}/usr/lib/osdos/esp-update"
+for hooks in kernel/postinst.d kernel/postrm.d initramfs/post-update.d; do
+	install -D -m 755 "${PC}/zz-osdos-esp" "${ETC}/${hooks}/zz-osdos-esp"
+done
+install -D -m 644 "${PC}/90osdos-esp-update" "${ETC}/apt/apt.conf.d/90osdos-esp-update"
+
+# Settings → System → Install to Disk: the system put on one of the PC's disks
+# (files/disk-install), asked for through a socket only the app's user may
+# write to, as Settings' other root helpers are (02-system). It is there while
+# the system runs from the stick alone.
+install -m 755 "${PC}/disk-install" "${BUILDROOT}/usr/lib/osdos/disk-install"
+install -m 644 "${PC}/osdos-disk.socket" "${PC}/osdos-disk@.service" "${PC}/osdos-disk-install.service" "${UNITS}/"
+sed -i "s/@OSDOS_GROUP@/${FIRST_USER_NAME}/" "${UNITS}/osdos-disk.socket"
+
+# SSH's host keys, which Debian's package made as it was installed: the same on
+# every stick written from this image, and known to whoever downloads it. Each
+# system makes its own the first time SSH starts (the unit says how), an
+# installed one included, whose copy of the stick's disk-install deletes.
+rm -f "${ETC}"/ssh/ssh_host_*
+install -m 644 "${PC}/osdos-ssh-keys.service" "${UNITS}/"
+
+# An NVIDIA card's driver (files/gpu): NVIDIA's own or nouveau, picked and
+# loaded before the app starts, what the app then draws with, and Settings →
+# System → NVIDIA Driver's requests. DKMS built NVIDIA's for the image's
+# kernel as its package went in, and signed it with a key it made then, which
+# would be every stick's: both the key and the signatures go. The key it is
+# signed with is made on the PC, where its owner approves it.
+if [ -d "${BUILDROOT}/var/lib/dkms/nvidia-current" ]; then
+	install -m 755 "${PC}/gpu" "${BUILDROOT}/usr/lib/osdos/gpu"
+	install -m 644 "${PC}"/osdos-gpu*.{service,socket,path} "${UNITS}/"
+	sed -i "s/@OSDOS_GROUP@/${FIRST_USER_NAME}/" "${UNITS}/osdos-gpu.socket"
+	install -D -m 644 "${PC}/osdos-gpu.conf" "${ETC}/modprobe.d/osdos-gpu.conf"
+	install -D -m 644 "${PC}/osdos-gpu-env.conf" "${UNITS}/osdos.service.d/gpu.conf"
+	on_chroot << 'CHROOT'
+for modules in /usr/lib/modules/*/; do
+	kernel=$(basename "${modules}")
+	built=$(ls -d /var/lib/dkms/nvidia-current/[0-9]*/"${kernel}"/*/module)
+	for module in "${modules}"updates/dkms/nvidia-current*.ko*; do
+		/usr/lib/osdos/gpu unsign "${module}"
+		# DKMS's own copy the same file: once in the image, not twice.
+		ln -f "${module}" "${built}/"
+	done
+	echo "NVIDIA's driver $(modinfo -k "${kernel}" -F version nvidia-current-drm) for ${kernel}"
+	[ -z "$(modinfo -k "${kernel}" -F signer nvidia-current-drm)" ]
+done
+rm -f /var/lib/dkms/mok.key /var/lib/dkms/mok.pub
+systemctl enable osdos-gpu.service osdos-gpu.socket osdos-gpu-ready.path
+CHROOT
+fi
+
+# The Wi-Fi country, from what osdos-stop wrote for it (the unit says why).
+install -m 644 "${PC}/osdos-wifi-country.service" "${UNITS}/"
+
+# Swap in compressed memory only, as on the Pi (systemd's zram generator).
+install -D -m 644 "${PC}/zram-generator.conf" "${ETC}/systemd/zram-generator.conf"
+
+on_chroot << EOF
+systemctl enable osdos-disk-layout.service osdos-wifi-country.service osdos-disk.socket osdos-ssh-keys.service
+# A Raspberry Pi to JAMMA board's controls, on the Pi's GPIO: nothing for a PC.
+systemctl disable osdos-jamma.service
+# The settings systemd-firstboot would ask for are made (mkosi.conf); nothing
+# asks anything on the screen the app is about to take.
+systemctl mask systemd-firstboot.service
+# SSH as the image is built for it (ENABLE_SSH), as pi-gen does: Debian's
+# package starts it as it installs. OSD/OS Setup's file can turn it on.
+if [ "${ENABLE_SSH}" = "1" ]; then
+	systemctl enable ssh.service
+else
+	systemctl disable ssh.service
+fi
+EOF
+
+# ── Which units start ─────────────────────────────────────────────────────────
+# mkosi applies systemd's presets once its scripts have run (systemctl
+# preset-all), and Debian has none of its own beyond systemd's: every unit
+# would be enabled, those Debian's packages leave off (systemd-networkd beside
+# NetworkManager) and those the stage turned off (the apt timers, SSH, JAMMA)
+# among them. The image's own presets say what is enabled now, and that every
+# other unit stays off.
+on_chroot << 'CHROOT'
+install -d /etc/systemd/system-preset
+{
+	echo "# The OSD/OS PC image's units as it was built (os/pc/mkosi.postinst): those"
+	echo "# enabled then, and no other."
+	systemctl list-unit-files --state=enabled --no-legend --no-pager | awk '{ print "enable " $1 }'
+	echo "disable *"
+} > /etc/systemd/system-preset/00-osdos.preset
+CHROOT

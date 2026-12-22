@@ -47,10 +47,14 @@ awk -v marker=STOP_HELPER '
                       -e "s#^SSHD=/usr/sbin/sshd\$#SSHD=$T/bin/sshd#" -e "s#^SSH_DIR=/etc/ssh\$#SSH_DIR=$T/etc/ssh#" \
                       -e "s#^FIREWALL_UNIT=/etc/systemd/system/osdos-firewall.service\$#FIREWALL_UNIT=$T/etc/systemd/system/osdos-firewall.service#" \
                       -e "s#^NFT=/usr/sbin/nft\$#NFT=$T/usr/sbin/nft#" \
+                      -e "s#^LAYOUTS=/usr/share/X11/xkb/symbols\$#LAYOUTS=$T/usr/share/X11/xkb/symbols#" \
+                      -e "s#^KEYBOARD_FILE=/etc/default/keyboard\$#KEYBOARD_FILE=$T/etc/default/keyboard#" \
                       -e "s#/etc/hosts#$T/etc/hosts#g" -e "s#/etc/hostname#$T/etc/hostname#g" > "$T/bin/osdos-stop"
 grep -q "$T/run/osdos-display-boot.txt" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop not found in $INSTALL_SH"; exit 1; }
 grep -q "^FIREWALL_UNIT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's firewall unit not found in $INSTALL_SH"; exit 1; }
 grep -q "^NFT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's nft not found in $INSTALL_SH"; exit 1; }
+grep -q "^KEYBOARD_FILE=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's keyboard file not found in $INSTALL_SH"; exit 1; }
+grep -q "^LAYOUTS=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's keyboard layouts not found in $INSTALL_SH"; exit 1; }
 # The firewall's unit and nft, as the image has them.
 mkdir -p "$T/etc/systemd/system" "$T/usr/sbin"
 printf '[Unit]\nDescription=OSD/OS firewall\n' > "$T/etc/systemd/system/osdos-firewall.service"
@@ -548,6 +552,38 @@ PATH="$T/bin:$PATH" python3 -I "$SETUP" --user pi --root "$T" > "$T/out" 2> "$T/
 check "both at once: content" "0" "$?"
 check "both at once: applied, nothing left" "den-tv no no" \
     "$(cat "$T/etc/hostname") $(there "$BOOT/osdos-setup.json") $(there "$PENDING")"
+
+# Without raspi-config, as on the PC image: the keyboard through osdos-stop,
+# which writes /etc/default/keyboard itself, and the Wi-Fi country where
+# cfg80211 reads it as it loads, Wi-Fi switched on for NetworkManager. iw,
+# rfkill, nmcli, udevadm and setupcon as noted.
+mkdir -p "$T/pcbin"
+for c in systemctl timedatectl chpasswd hostnamectl osdos-stop; do ln -sf "$T/bin/$c" "$T/pcbin/$c"; done
+for c in iw rfkill nmcli udevadm setupcon; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/asked"\n' "$c" "$T" > "$T/pcbin/$c"
+    chmod +x "$T/pcbin/$c"
+done
+pc_stage() {
+    PATH="$T/pcbin:/usr/bin:/bin" timeout 60 python3 -I "$SETUP" --stage "$1" --user pi --root "$T" \
+        < /dev/null >> "$T/out" 2>> "$T/err"
+    echo $?
+}
+mkdir -p "$T/etc/default"
+printf 'XKBMODEL="pc105"\nXKBLAYOUT="us"\n' > "$T/etc/default/keyboard"
+rm -f "$T/etc/modprobe.d/osdos-wifi-country.conf"
+printf '{ "osdos_setup": 1, "wifi": { "country": "TR" }, "system": { "keyboard": "tr" } }\n' > "$BOOT/osdos-setup.json"
+: > "$T/asked"; : > "$T/out"; : > "$T/err"
+check "PC: both stages content" "0 0" "$(pc_stage app) $(pc_stage system)"
+check "PC: raspi-config not asked" "0" "$(grep -c '^raspi-config' "$T/asked")"
+check "PC: the keyboard in /etc/default/keyboard" 'XKBMODEL="pc105" XKBLAYOUT="tr"' \
+    "$(tr '\n' ' ' < "$T/etc/default/keyboard" | sed 's/ $//')"
+check "PC: the keyboards told" "1" "$(asked "udevadm trigger --subsystem-match=input --action=change")"
+check "PC: the keyboard logged" "1" "$(logged "Keyboard: tr")"
+check "PC: the country where cfg80211 reads it" "options cfg80211 ieee80211_regdom=TR" \
+    "$(grep -v '^#' "$T/etc/modprobe.d/osdos-wifi-country.conf")"
+check "PC: the country set now" "1" "$(asked "iw reg set TR")"
+check "PC: Wi-Fi switched on for NetworkManager" "1" "$(asked "nmcli radio wifi on")"
+check "PC: the country logged" "1" "$(logged "Wi-Fi country: TR")"
 
 echo
 if [ "$failures" -gt 0 ]; then

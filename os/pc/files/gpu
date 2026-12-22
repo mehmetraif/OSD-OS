@@ -1,0 +1,344 @@
+#!/usr/bin/python3 -I
+"""The driver of a PC's NVIDIA card: NVIDIA's own where it can be used, else
+the kernel's nouveau. A PC without one is left as it is.
+
+    gpu boot       before the app starts (osdos-gpu.service): picks the driver,
+                   loads it, and says what the app and what it starts draw
+                   with (ENV_FILE, osdos.service's EnvironmentFile=)
+    gpu ready      once the app has drawn (osdos-gpu-ready.service)
+    gpu request    a line on stdin, its answer on stdout (osdos-gpu@.service),
+                   from Settings -> System -> NVIDIA Driver
+    gpu unsign F.. the signatures taken off module files, as the image is
+                   built (os/pc/mkosi.postinst)
+
+NVIDIA's driver is Debian's (nvidia-kernel-dkms), built for the image's
+kernel as the image is. Neither it nor nouveau loads by itself (osdos-gpu.conf):
+on a PC whose screen is on an NVIDIA card this loads one of them.
+
+With Secure Boot on, the kernel takes a module only when it is signed with a
+key the PC knows. The image has none, as a key in it would be everybody's:
+each system makes its own, in DKMS's place for it (MOK_KEY), so that DKMS
+signs with it too when a new kernel has the driver built again. The person at
+the PC has to approve that key once, on MokManager's blue screen as the PC
+starts, with a password this makes up and Settings shows ("approve"). Until
+then nouveau runs the card.
+
+A driver that loads and still shows nothing would leave a black screen for
+good: "trying" is noted before it loads and taken away once the app has drawn
+(ready). A start that finds it there still uses nouveau, until NVIDIA's driver
+is turned on again in Settings.
+
+What it came to is in STATUS, which the app reads:
+
+  {"card": "10de:2504", "driver": "nvidia" | "nouveau" | "", "state":
+   "nvidia" | "approval" | "off" | "failed" | "unsupported", "wanted": bool}
+
+--root puts every path under a folder, for the tests (tests/pc_gpu_test.py).
+"""
+import argparse
+import fcntl
+import glob
+import json
+import lzma
+import os
+import secrets
+import struct
+import subprocess
+import sys
+
+ROOT = ""
+STATE = "/var/lib/osdos/nvidia.json"
+STATUS = "/run/osdos-gpu/status"
+ENV_FILE = "/run/osdos-gpu/env"
+APP_READY = "/run/osdos/ready"
+MOK_KEY = "/var/lib/dkms/mok.key"
+MOK_CERT = "/var/lib/dkms/mok.pub"
+SECURE_BOOT = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+NVIDIA = "0x10de"
+# What the firmware's own screen is drawn by (simpledrm among them): NVIDIA's
+# driver leaves it beside its own card, and the app would draw on it.
+FIRMWARE_SCREENS = ("simple-framebuffer", "efi-framebuffer", "vesa-framebuffer")
+
+# Mesa alone: NVIDIA's libraries, on the image for its driver, aren't tried.
+MESA = {
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "VK_LOADER_DRIVERS_DISABLE": "nvidia_icd*",
+}
+WITH_NVIDIA = {
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/10_nvidia.json",
+    "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+    "GBM_BACKEND": "nvidia-drm",
+    "QT_QPA_EGLFS_INTEGRATION": "eglfs_kms",
+    # cage's, for the streaming services: its cursor in the picture.
+    "WLR_NO_HARDWARE_CURSORS": "1",
+}
+
+# A signature at a module's end (include/linux/module_signature.h).
+SIGNED = b"~Module signature appended~\n"
+
+
+def path(name):
+    return ROOT + name
+
+
+def say(message):
+    print(f"osdos gpu: {message}", file=sys.stderr, flush=True)
+
+
+def read(name, otherwise=""):
+    try:
+        with open(path(name)) as f:
+            return f.read().strip()
+    except OSError:
+        return otherwise
+
+
+def write(name, text, mode=0o644):
+    file = path(name)
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    with open(file + ".new", "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(file + ".new", mode)
+    os.replace(file + ".new", file)
+
+
+def run(*command):
+    done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        say(f"{' '.join(command)}: {done.returncode}: {(done.stderr or done.stdout).strip()}")
+    return done.returncode == 0
+
+
+def state():
+    try:
+        found = json.loads(read(STATE, "{}"))
+    except ValueError:
+        found = {}
+    return {"wanted": found.get("wanted", True) is True, "trying": found.get("trying", False) is True,
+            "failed": found.get("failed", False) is True}
+
+
+def save(**fields):
+    write(STATE, json.dumps(dict(state(), **fields)))
+
+
+# ── The card ──────────────────────────────────────────────────────────────────
+def cards():
+    """The PC's display adapters: (vendor, device, the firmware's screen is on it)."""
+    found = []
+    for device in sorted(glob.glob(path("/sys/bus/pci/devices/*"))):
+        device = device[len(ROOT):]
+        if read(device + "/class").startswith("0x03"):
+            found.append((read(device + "/vendor"), read(device + "/device"), read(device + "/boot_vga") == "1"))
+    return found
+
+
+def modules(kernel):
+    return sorted(glob.glob(path(f"/lib/modules/{kernel}/updates/dkms/nvidia-*.ko*")))
+
+
+def secure_boot():
+    """Whether it is on: the variable's four bytes of attributes, then 1."""
+    try:
+        with open(path(SECURE_BOOT), "rb") as f:
+            return f.read()[4:5] == b"\1"
+    except OSError:
+        return False
+
+
+def approved():
+    """Whether the PC knows this system's key."""
+    if not os.path.exists(path(MOK_CERT)):
+        return False
+    said = subprocess.run(["mokutil", "--test-key", path(MOK_CERT)], capture_output=True, text=True)
+    return "already enrolled" in said.stdout + said.stderr
+
+
+def drawn_by_nvidia():
+    """Whether NVIDIA's driver has a card to draw on."""
+    return any(os.path.basename(os.path.realpath(card + "/device/driver")) == "nvidia"
+               for card in glob.glob(path("/sys/class/drm/card[0-9]*")))
+
+
+def leave_firmware_screens():
+    for driver in FIRMWARE_SCREENS:
+        folder = path(f"/sys/bus/platform/drivers/{driver}")
+        for device in glob.glob(f"{folder}/{driver}.*"):
+            try:
+                with open(folder + "/unbind", "w") as f:
+                    f.write(os.path.basename(device))
+            except OSError as error:
+                say(f"{device}: {error}")
+
+
+# ── At start ──────────────────────────────────────────────────────────────────
+def boot():
+    found = cards()
+    nvidia = [c for c in found if c[0] == NVIDIA]
+    main = next((c for c in nvidia if c[2]), nvidia[0] if len(nvidia) == len(found) and nvidia else None)
+    status = {"card": "", "driver": "", "state": "", "wanted": True}
+    if main:
+        status = choose(main)
+    elif nvidia:
+        # A laptop's second card, its screen on the other one.
+        run("modprobe", "nouveau")
+    environment = WITH_NVIDIA if status["driver"] == "nvidia" else MESA
+    write(ENV_FILE, "".join(f"{name}={value}\n" for name, value in environment.items()))
+    write(STATUS, json.dumps(status))
+    return 0
+
+
+def choose(card):
+    was = state()
+    status = {"card": f"{card[0][2:]}:{card[1][2:]}", "driver": "nouveau", "state": "", "wanted": was["wanted"]}
+    if was["trying"]:
+        say("the app never drew with NVIDIA's driver at the last start: nouveau from now on")
+        save(trying=False, failed=True)
+        was["failed"] = True
+    if not was["wanted"]:
+        status["state"] = "off"
+    elif was["failed"]:
+        status["state"] = "failed"
+    elif not modules(os.uname().release):
+        say(f"NVIDIA's driver isn't built for this kernel, {os.uname().release}")
+        status["state"] = "unsupported"
+    elif secure_boot() and not approved():
+        status["state"] = "approval"
+    else:
+        save(trying=True)
+        if run("modprobe", "nvidia-drm") and drawn_by_nvidia():
+            leave_firmware_screens()
+            status.update(driver="nvidia", state="nvidia")
+            return status
+        # Said at once, so nothing was tried: an older card than the driver
+        # knows, or a newer one.
+        save(trying=False)
+        run("modprobe", "-r", "nvidia-drm")
+        status["state"] = "unsupported"
+    if not run("modprobe", "nouveau"):
+        status["driver"] = ""
+    return status
+
+
+def ready():
+    """The app has drawn: the driver works. Not drawn yet, or never: as it is."""
+    if state()["trying"] and os.path.exists(path(APP_READY)):
+        save(trying=False)
+    return 0
+
+
+# ── The key ───────────────────────────────────────────────────────────────────
+def unsigned(module):
+    while module.endswith(SIGNED):
+        body = module[:-len(SIGNED)]
+        length = struct.unpack(">I", body[-4:])[0]
+        module = body[:-12 - length]
+    return module
+
+
+def unpacked(file):
+    with open(file, "rb") as f:
+        content = f.read()
+    return lzma.decompress(content) if file.endswith(".xz") else content
+
+
+def put_back(file, content, preset):
+    if file.endswith(".xz"):
+        # As DKMS packs them, for the kernel to unpack: CRC32, and no more
+        # than a MiB to look back in.
+        content = lzma.compress(content, check=lzma.CHECK_CRC32,
+                                filters=[{"id": lzma.FILTER_LZMA2, "preset": preset, "dict_size": 1 << 20}])
+    with open(file + ".new", "wb") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(file + ".new", 0o644)
+    os.replace(file + ".new", file)
+
+
+def unsign(files):
+    for file in files:
+        # Packed once for every image, so as small as it goes.
+        put_back(file, unsigned(unpacked(file)), 6)
+    return 0
+
+
+def sign(kernel):
+    """The kernel's modules signed with this system's key."""
+    tool = path(f"/lib/modules/{kernel}/build/scripts/sign-file")
+    for file in modules(kernel):
+        plain = file.removesuffix(".xz") + ".signing"
+        try:
+            with open(plain, "wb") as f:
+                f.write(unsigned(unpacked(file)))
+            if not run(tool, "sha256", path(MOK_KEY), path(MOK_CERT), plain):
+                return False
+            # Quickly: somebody waits for it.
+            put_back(file, unpacked(plain), 1)
+        finally:
+            if os.path.exists(plain):
+                os.unlink(plain)
+    return True
+
+
+def approve():
+    kernels = [k for k in sorted(os.listdir(path("/lib/modules"))) if modules(k)]
+    if not kernels:
+        return "NVIDIA's driver isn't built for this kernel"
+    if not (os.path.exists(path(MOK_KEY)) and os.path.exists(path(MOK_CERT))):
+        os.makedirs(path("/var/lib/dkms"), exist_ok=True)
+        before = os.umask(0o077)
+        made = run("openssl", "req", "-new", "-x509", "-nodes", "-days", "36500", "-subj", "/CN=OSD-OS NVIDIA driver",
+                   "-newkey", "rsa:2048", "-keyout", path(MOK_KEY), "-addext", "extendedKeyUsage=codeSigning",
+                   "-outform", "DER", "-out", path(MOK_CERT))
+        os.umask(before)
+        if not made:
+            return "The key couldn't be made"
+    if not all([sign(k) for k in kernels]):
+        return "The driver couldn't be signed"
+    # Digits, which every keyboard has where MokManager, on a US one, looks
+    # for them.
+    password = "".join(secrets.choice("0123456789") for _ in range(8))
+    given = subprocess.run(["mokutil", "--import", path(MOK_CERT)], input=f"{password}\n{password}\n",
+                           capture_output=True, text=True)
+    if given.returncode != 0:
+        say(f"mokutil --import: {given.returncode}: {(given.stderr or given.stdout).strip()}")
+        return "The PC didn't take the key"
+    save(wanted=True, trying=False, failed=False)
+    return "ok " + password
+
+
+def request():
+    words = sys.stdin.readline(64).split()
+    # One at a time, held until this has answered.
+    os.makedirs(path("/run/osdos-gpu"), exist_ok=True)
+    lock = open(path("/run/osdos-gpu/lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if words == ["approve"]:
+        answer = approve()
+    elif words == ["on"] or words == ["off"]:
+        save(wanted=words == ["on"], trying=False, failed=False)
+        answer = "ok"
+    else:
+        answer = "nothing this does"
+    print(answer, flush=True)
+    return 0
+
+
+def main():
+    global ROOT
+    parser = argparse.ArgumentParser(description="The driver of a PC's NVIDIA card")
+    parser.add_argument("--root", default="")
+    parser.add_argument("what", choices=("boot", "ready", "request", "unsign"))
+    parser.add_argument("files", nargs="*")
+    args = parser.parse_args()
+    ROOT = args.root.rstrip("/")
+    if args.what == "unsign":
+        return unsign(args.files)
+    return {"boot": boot, "ready": ready, "request": request}[args.what]()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

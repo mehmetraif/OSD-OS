@@ -237,6 +237,21 @@ StandInRoot {
         function make(version) {}
         function clear() {}
     }
+    // NvidiaDriver as System's row reads it: none but on the PC image with an
+    // NVIDIA card.
+    QtObject {
+        id: nvidiaDriver
+        property bool available: false
+        property string state: ""
+        property string next: ""
+    }
+    // DiskInstall as System's row reads it: none but on the PC image's stick.
+    QtObject {
+        id: diskInstall
+        property bool available: false
+        property string state: "idle"
+        property int percent: 0
+    }
     // SystemSettings as the page uses it: what the system has, the lists to
     // pick from, and what was asked of it.
     QtObject {
@@ -245,6 +260,8 @@ StandInRoot {
         property string timeZone: "Europe/Istanbul"
         property string keyboard: "tr"
         property string keyboardName: "Turkish (Q)"
+        // Why the keyboard can't be set here (a PC's helper older than it).
+        property string keyboardOff: ""
         readonly property var timeZones: [{ name: "America/New_York", region: "America" },
                                           { name: "Asia/Tokyo", region: "Asia" },
                                           { name: "Europe/Berlin", region: "Europe" },
@@ -342,6 +359,7 @@ StandInRoot {
             systemSettings.timeZone = "Europe/Istanbul"
             systemSettings.keyboard = "tr"
             systemSettings.keyboardName = "Turkish (Q)"
+            systemSettings.keyboardOff = ""
             systemSettings.busy = false
             systemSettings.message = ""
             systemSettings.asked = []
@@ -2223,6 +2241,51 @@ StandInRoot {
             systemInfo.deviceName = "den-tv"
         }
 
+        // NVIDIA Driver: a row only on a PC with such a card, its value what
+        // runs it now or what the next start brings; select opens its page.
+        function test_nvidiaDriverRow() {
+            var page = open({ group: "system" })
+            compare(row(page, "NVIDIA Driver"), undefined)
+            var shown = { nvidia: "On", approval: "Needs Approval", off: "Off", failed: "Off",
+                          unsupported: "Not For This Card" }
+            nvidiaDriver.available = true
+            for (var state in shown) {
+                loader.source = ""
+                nvidiaDriver.state = state
+                page = open({ group: "system" })
+                compare(row(page, "NVIDIA Driver").value, shown[state], state)
+            }
+            loader.source = ""
+            nvidiaDriver.next = "approve"
+            page = open({ group: "system" })
+            compare(row(page, "NVIDIA Driver").value, "Next Start")
+            moveTo(page, "NVIDIA Driver")
+            keyClick(Qt.Key_Return)
+            compare(root.navigations[root.navigations.length - 1].path, "views/NvidiaDriver.qml")
+            nvidiaDriver.available = false
+            nvidiaDriver.state = ""
+            nvidiaDriver.next = ""
+        }
+
+        // Install to Disk: a row only where the system runs from the PC
+        // image's stick, how far one that runs is its value; select opens
+        // its page.
+        function test_installToDiskRow() {
+            var page = open({ group: "system" })
+            compare(row(page, "Install to Disk"), undefined)
+            loader.source = ""
+            diskInstall.available = true
+            diskInstall.state = "running"
+            diskInstall.percent = 42
+            page = open({ group: "system" })
+            compare(row(page, "Install to Disk").value, "42%")
+            moveTo(page, "Install to Disk")
+            keyClick(Qt.Key_Return)
+            compare(root.navigations[root.navigations.length - 1].path, "views/DiskInstall.qml")
+            diskInstall.available = false
+            diskInstall.state = "idle"
+        }
+
         // Screen Saver: Off, 1, 2, 5 or 10 min, saved in seconds; 5 min where
         // it was never saved; 30, 60 or 120 saved before read as they are,
         // shown as the nearest, and not written until another is chosen.
@@ -2339,6 +2402,33 @@ StandInRoot {
             compare(systemSettings.asked, [])
             loader.source = ""
             systemSettings.sshOff = ""
+            systemSettings.available = false
+        }
+
+        // The keyboard on a PC whose helper is older than it (no
+        // raspi-config, a launcher under API 13): dimmed with why, showing
+        // the system's layout, while the time zone is offered; select opens
+        // nothing.
+        function test_keyboardRowOverAnOlderHelper() {
+            var why = "The system is older than the app: the keyboard layout can be set here once install.sh is run again"
+            systemSettings.available = true
+            systemSettings.keyboardOff = why
+            var page = open({ group: "system" })
+            var all = lines(page)
+            compare(page.offReason(all.indexOf("Keyboard Layout")), why)
+            compare(page.offReason(all.indexOf("Time Zone")), "")
+            compare(row(page, "Keyboard Layout").value, "Turkish (Q)")
+            moveTo(page, "Keyboard Layout")
+            verify(helpOf(page).shownText.indexOf(why) === 0, helpOf(page).shownText)
+            keyClick(Qt.Key_Return)
+            verify(!named(page, "systemPicker").visible)
+            compare(systemSettings.asked, [])
+            moveTo(page, "Time Zone")
+            keyClick(Qt.Key_Return)
+            verify(named(page, "systemPicker").visible)
+            keyClick(Qt.Key_Escape)
+            loader.source = ""
+            systemSettings.keyboardOff = ""
             systemSettings.available = false
         }
 

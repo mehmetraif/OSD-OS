@@ -308,6 +308,48 @@ At this point you can type `osdos` at any time to start up the app.  And if you 
     sudo rm -f /usr/local/bin/osdos /etc/udev/rules.d/99-osdos-tty.rules
     ```
 
+## On a PC, from a USB stick
+
+The **OSD/OS image for PCs** is a whole system on a USB stick: the PC starts straight into OSD/OS, as a Raspberry Pi does, and what is on its own disk stays as it is until you choose [Install to Disk](#put-it-on-the-pcs-disk).
+
+### Requirements
+
+- A PC with a 64-bit Intel or AMD processor that starts by **UEFI** (nearly every PC since 2012), and 2 GB of memory or more. Graphics by Intel, AMD, or NVIDIA from the GTX 750 on.
+- Or a computer or board with an **arm64** processor whose firmware starts it by UEFI. For a Raspberry Pi, use [its own image](#on-a-raspberry-pi).
+- A USB stick of 16 GB or more, whose contents are erased. A USB 3 stick or SSD starts faster.
+- A keyboard, a remote or a gamepad.
+
+### Steps
+
+1. Download `OSD-OS-<version>-pc-x86_64.img.xz` from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 one. Don't unpack it.
+2. Write it to the stick with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (**No filtering**, **Use custom**, and no OS customisation, which is for Raspberry Pi OS alone) or [balenaEtcher](https://etcher.balena.io/).
+3. Optionally, put an `osdos-setup.json` from [OSD/OS Setup](https://osdos.tv/setup/) on the stick's **bootfs** drive: Wi-Fi, accounts and settings before the first start.
+4. With the stick in, switch the PC on and open its boot menu (often F12, F11, F10, F8 or Esc right after switching on), and choose the stick, with **UEFI** in its name if it is listed twice.
+
+The first start lays out the stick and takes a little longer. The rest of the stick becomes the **OSD-OS** drive for films and games, which Windows and macOS open too.
+
+**If the PC refuses the stick** with a Secure Boot message, its firmware doesn't trust the certificate Linux's loaders are signed with: some newer PCs come that way. In the firmware's setup, under Secure Boot, turn on **Allow Microsoft 3rd Party UEFI CA**, or turn Secure Boot off.
+
+### An NVIDIA card
+
+With Secure Boot off, NVIDIA's driver starts by itself. With it on, the PC has to be told once to trust it: Settings → System → **NVIDIA Driver** shows a password and restarts the PC, and on the blue screen that follows press any key within ten seconds, choose **Enroll MOK → Continue → Yes**, type the password and choose **Reboot**. That takes a keyboard. Until then the picture comes from Linux's own driver, more slowly.
+
+### Netflix and Prime Video
+
+The first time one of them opens, OSD/OS downloads Widevine, the content protection both need, from Google (about 20 MB). On an arm64 PC there is none, and the two don't play.
+
+### Put it on the PC's disk
+
+Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
+
+### Update
+
+Settings → System → **Update**, as on a Raspberry Pi.
+
+### Uninstall
+
+Nothing was installed until you chose Install to Disk: take the stick out. Raspberry Pi Imager's **Erase** makes it an ordinary stick again.
+
 ## On macOS (ARM)
 
 If you don't have a Raspberry Pi and would like to try OSD/OS, I also provide a build for macOS on Apple Silicon.  You can download a DMG archive from the latest release and run it on your mac following these steps...
@@ -357,7 +399,7 @@ Or manually:
 
 For **SteamOS** and other x86_64 Linux distros, OSD/OS ships as an **AppImage**. mpv is bundled, so there is nothing else to install; it runs on stock SteamOS without any additional package installs.
 
-On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. A minimal Debian may have no `curl`: install it first (`apt install curl`, as root). The script runs as root on a system without `sudo`, and it adds what Raspberry Pi OS Lite has and a minimal Debian may not (ALSA's mixer tools, NetworkManager, BlueZ, `iw`, `rfkill`). Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC, and Settings → System's Keyboard and Settings → Network → Wi-Fi's country, which Raspberry Pi OS's `raspi-config` sets, can't be set there yet. Settings → Sound → Audio Output lists each of the PC's sound outputs apart, its HDMI and DisplayPort ports and its analog jack (**HDMI 0 (HDA Intel PCH)**, **Analog (HDA Intel PCH)**), and on **Auto** plays through the HDMI or DisplayPort output with a screen on it, else ALSA's default. An `/etc/asound.conf` as in the Raspberry Pi's [Post Install](#post-install) keeps Auto on ALSA's default; an `audio-device=` line in `mpv.conf` doesn't apply while Auto plays through HDMI ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output#a-pcs-outputs)).
+To turn a whole PC into an OSD/OS machine, the [image for PCs](#on-a-pc-from-a-usb-stick) is simpler. On a PC running **Debian 13 (trixie) without a desktop**, `install.sh` installs OSD/OS as on a Raspberry Pi ([step 5](#steps) above): the release's `OSD-OS-<version>-linux-x86_64.tar.gz` into `/opt/osdos`, with Debian's packages and, if you choose it, the service that starts the app on the console at boot. A minimal Debian may have no `curl`: install it first (`apt install curl`, as root). The script runs as root on a system without `sudo`, and it adds what Raspberry Pi OS Lite has and a minimal Debian may not (ALSA's mixer tools, NetworkManager, BlueZ, `iw`, `rfkill`). Settings → System → Update updates it from the same tarball. The settings that only a Raspberry Pi has (Display Output, the JAMMA board) aren't offered on a PC. Settings → System's Keyboard and Settings → Network → Wi-Fi's country are set without Raspberry Pi OS's `raspi-config` there: the keyboard in `/etc/default/keyboard`, and the country as the Wi-Fi driver's option in `/etc/modprobe.d/osdos-wifi-country.conf`, which the next start reads (the change applies at once too, and switches Wi-Fi on). That takes the launcher of an `install.sh` from this release or later (launcher API 13): where an older one installed OSD/OS, the two rows are dimmed and say so until `install.sh` is run again. Settings → Sound → Audio Output lists each of the PC's sound outputs apart, its HDMI and DisplayPort ports and its analog jack (**HDMI 0 (HDA Intel PCH)**, **Analog (HDA Intel PCH)**), and on **Auto** plays through the HDMI or DisplayPort output with a screen on it, else ALSA's default. An `/etc/asound.conf` as in the Raspberry Pi's [Post Install](#post-install) keeps Auto on ALSA's default; an `audio-device=` line in `mpv.conf` doesn't apply while Auto plays through HDMI ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output#a-pcs-outputs)).
 
 ### Requirements
 

@@ -18,7 +18,9 @@
 //   place over an older image has one that doesn't know it; there the row
 //   shows what systemd has and says why it can't be changed (sshOff).
 //   The firewall, "firewall on" or "firewall off", from launcher API 12
-//   alone, likewise (firewallOff).
+//   alone, likewise (firewallOff). The keyboard where the system has no
+//   raspi-config (a PC) from launcher API 13 alone, whose helper sets it
+//   without; there one before leaves the row dimmed (keyboardOff).
 //   Elsewhere the rows only show what the system has, and SSH and the
 //   firewall are off.
 // - timeZones is every zone the system's time zone database lists by country
@@ -36,6 +38,11 @@ class SystemSettings : public QObject {
     Q_PROPERTY(QString keyboard READ keyboard NOTIFY changed)
     // The layout by its name in the list, else its code.
     Q_PROPERTY(QString keyboardName READ keyboardName NOTIFY changed)
+    // Why the keyboard can't be set from here although the time zone can,
+    // in a line, or empty: the system has no raspi-config (a PC) and its
+    // helper is older than launcher API 13, which sets it without. Empty off
+    // the image, as sshOff.
+    Q_PROPERTY(QString keyboardOff READ keyboardOff CONSTANT)
     Q_PROPERTY(QVariantList timeZones READ timeZones CONSTANT)
     Q_PROPERTY(QVariantList keyboards READ keyboards CONSTANT)
     // The SSH service enabled (on the image only).
@@ -75,6 +82,7 @@ public:
     QString timeZone() const { return m_timeZone; }
     QString keyboard() const { return m_keyboard; }
     QString keyboardName() const;
+    QString keyboardOff() const { return m_keyboardOff; }
     QVariantList timeZones() const;
     QVariantList keyboards() const;
     bool ssh() const { return m_ssh; }
@@ -89,8 +97,8 @@ public:
     // What the system has now, read again.
     Q_INVOKABLE void refresh();
     // A zone or a layout of the lists, sent to the helper. False when it
-    // isn't sent: not available, another on its way, not of the list, or the
-    // one the system has already.
+    // isn't sent: not available (or, for a layout, keyboardOff), another on
+    // its way, not of the list, or the one the system has already.
     Q_INVOKABLE bool setTimeZone(const QString &zone);
     Q_INVOKABLE bool setKeyboard(const QString &code);
     // SSH on (enabled and started) or off (disabled and stopped), sent to
@@ -119,6 +127,7 @@ private:
     QString m_keyboardsFile;
     QString m_timeZone;
     QString m_keyboard;
+    QString m_keyboardOff;
     bool m_ssh = false;
     QString m_sshOff;
     QString m_sshNote;

@@ -6,6 +6,7 @@
 
 class AppCore;
 class DisplayHandoff;
+class WidevineCdm;
 class QTimer;
 class ScriptLauncher;
 
@@ -35,6 +36,9 @@ class WebPlayerBackend : public QObject {
     // The player has been opened since the app started: the way back has been
     // shown once, and later titles open without stopping to show it again.
     Q_PROPERTY(bool opened READ opened NOTIFY openedChanged)
+    // How much of what the service plays with has been downloaded (prepare()),
+    // 0 to 100.
+    Q_PROPERTY(int prepareProgress READ prepareProgress NOTIFY prepareProgressChanged)
 
 public:
     struct Service {
@@ -47,6 +51,9 @@ public:
         // yt-dlp), so Safari, which keeps none, won't do: on a Mac it needs
         // Google Chrome or Chromium.
         bool needsChromium = false;
+        // It plays with Google's Widevine, which a PC's Chromium comes
+        // without (WidevineCdm.h).
+        bool needsWidevine = false;
     };
 
     // The module's settings, and the app's Scaling, are read through appCore;
@@ -59,6 +66,7 @@ public:
     QObject *catalog() const { return m_catalog; }
     QString signInUrl() const { return m_signInUrl; }
     bool opened() const { return m_opened; }
+    int prepareProgress() const { return m_prepareProgress; }
 
     // Where web-player.sh keeps the browser's profile for this service, and so
     // its sign-in: <data>/<service>/browser, but on OpenBSD
@@ -77,6 +85,13 @@ public:
     // app's own program; "" where there is none (always on Windows, which
     // can't run the script), and a Mac plays in Safari.
     static QString browserProgram();
+
+    // Before launch(): true where the browser has all the service plays with.
+    // False while Widevine is downloaded for it, the first time one of these
+    // services opens on a PC whose Chromium comes without; prepared() follows,
+    // unless cancelPrepare() gives up on it.
+    Q_INVOKABLE bool prepare();
+    Q_INVOKABLE void cancelPrepare();
 
     // Opens the service at url, or at its home page. Returns false, with
     // lastError() saying why, when nothing was started: no browser, or no
@@ -124,6 +139,9 @@ public slots:
 signals:
     void runningChanged();
     void openedChanged();
+    void prepareProgressChanged();
+    // Widevine is there, or why not.
+    void prepared(const QString &why);
     // get_auth_state() may have changed: a run of the browser has ended, or
     // signOut() deleted the profile.
     void authStateChanged();
@@ -146,6 +164,8 @@ private:
     QString         m_url;
     QString         m_signInUrl;
     bool            m_needsChromium = false;
+    WidevineCdm    *m_widevine = nullptr;   // null for a service that needs none
+    int             m_prepareProgress = 0;
     TmdbCatalog    *m_catalog = nullptr;
     QString         m_appRoot;
     QString         m_dataRoot;

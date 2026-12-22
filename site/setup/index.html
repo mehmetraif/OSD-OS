@@ -100,6 +100,10 @@
     <p class="note">The file can go on a card that has already started too: OSD/OS applies it at the next
       start. It holds the Wi-Fi and RetroAchievements passwords as you typed them, and pi's password only as
       a hash: keep it to yourself. The card overwrites it with zeros and deletes it as it starts.</p>
+    <p class="note">On a PC, the OSD/OS image's USB stick has a <strong>bootfs</strong> drive too: copy
+      <code>osdos-setup.json</code> there the same way, and start the PC from the stick. Its user is
+      <code>osdos</code> rather than pi, and the display output is the PC's own: it takes no
+      <code>osdos-display.txt</code>.</p>
   </section>
 
   <section id="from-a-device">

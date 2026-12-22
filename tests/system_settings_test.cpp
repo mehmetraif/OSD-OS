@@ -68,6 +68,9 @@ private slots:
         // XKB's layouts: three of the page's, and one it doesn't list.
         for (const char *code : { "us", "tr", "de", "ara" })
             write(QStringLiteral("/usr/share/X11/xkb/symbols/") + QLatin1String(code), "xkb_symbols");
+        // A Pi's system, with raspi-config, which a helper of any level sets
+        // the keyboard with.
+        write(QStringLiteral("/usr/bin/raspi-config"), "#!/bin/sh\n");
     }
     void cleanupTestCase() { qunsetenv("OSDOS_SYSTEM_ROOT"); }
 
@@ -232,6 +235,67 @@ private slots:
 
         qunsetenv("OSDOS_LAUNCHER_API");
         qunsetenv("OSDOS_RUN_DIR");
+    }
+
+    // A PC's system, without raspi-config: the keyboard set only by a helper
+    // of launcher API 13, which sets it itself; under it the row says why
+    // (keyboardOff) and nothing is asked, while the time zone still is. Off
+    // the image nothing is said.
+    void keyboardWithoutRaspiConfig() {
+        const QString raspiConfig = m_root.path() + QStringLiteral("/usr/bin/raspi-config");
+        QVERIFY(QFile::rename(raspiConfig, raspiConfig + QStringLiteral(".away")));
+        zone(QStringLiteral("Europe/Istanbul"));
+        layout("us");
+        QCOMPARE(SystemSettings().keyboardOff(), QString());
+
+        QTemporaryDir run;
+        QVERIFY(run.isValid());
+        qputenv("OSDOS_RUN_DIR", run.path().toUtf8());
+        QLocalServer server;
+        QVERIFY(server.listen(run.path() + QStringLiteral("/osdos-system.sock")));
+        QByteArrayList asked;
+        connect(&server, &QLocalServer::newConnection, &server, [&server, &asked] {
+            QLocalSocket *socket = server.nextPendingConnection();
+            connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QLocalSocket::readyRead, socket, [socket, &asked] {
+                if (!socket->canReadLine())
+                    return;
+                asked << socket->readLine();
+                socket->write("ok\n");
+                socket->flush();
+                socket->disconnectFromServer();
+            });
+        });
+        for (const char *api : { "10", "11", "12" }) {
+            qputenv("OSDOS_LAUNCHER_API", api);
+            SystemSettings settings;
+            useSourceKeyboards(settings);
+            QVERIFY(settings.available());
+            QCOMPARE(settings.keyboardOff(), QStringLiteral("The system is older than the app: the keyboard layout can"
+                                                            " be set here once install.sh is run again"));
+            QVERIFY(!settings.setKeyboard(QStringLiteral("tr")));
+            QVERIFY(!settings.busy());
+            QCOMPARE(settings.message(), QString());
+            QVERIFY(settings.setTimeZone(QStringLiteral("Asia/Tokyo")));
+            QTRY_VERIFY(!settings.busy());
+        }
+        QCOMPARE(asked, QByteArrayList({ "time-zone Asia/Tokyo\n", "time-zone Asia/Tokyo\n",
+                                         "time-zone Asia/Tokyo\n" }));
+
+        qputenv("OSDOS_LAUNCHER_API", "13");
+        {
+            SystemSettings settings;
+            useSourceKeyboards(settings);
+            QCOMPARE(settings.keyboardOff(), QString());
+            QVERIFY(settings.setKeyboard(QStringLiteral("tr")));
+            QTRY_VERIFY(!settings.busy());
+            QCOMPARE(asked.last(), QByteArray("keyboard tr\n"));
+            QCOMPARE(settings.message(), QStringLiteral("Keyboard set"));
+        }
+
+        qunsetenv("OSDOS_LAUNCHER_API");
+        qunsetenv("OSDOS_RUN_DIR");
+        QVERIFY(QFile::rename(raspiConfig + QStringLiteral(".away"), raspiConfig));
     }
 
     // SSH: on when systemd starts ssh.service (its link in

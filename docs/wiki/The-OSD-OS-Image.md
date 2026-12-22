@@ -8,6 +8,8 @@ On a Raspberry Pi, OSD/OS can be the whole system: one image, flashed to an SD c
 <tr><td>Each service gets <code>[ OK ]</code> once it is up.</td><td>The title bar shows the version and the Pi's network address.</td></tr>
 </table>
 
+> This page is about the Raspberry Pi's image. The one for PCs has the same app-first boot on Debian 13: [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation#a-pc-from-a-usb-stick) and [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).
+
 ## An operating system, not an app
 
 Installed as an app ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)), OSD/OS runs on a system that is already set up. The image is the system itself: it boots into OSD/OS, with no splash, boot text, login prompt or desktop. The boot screen is in the theme's colours, or white on blue with Settings → Look → Boot Colors → Default.
@@ -103,7 +105,7 @@ OSD/OS starts as soon as systemd reaches `basic.target`. Wi-Fi, Bluetooth, the l
 
 1. **Firmware**: no splash (`disable_splash=1`), no pause (`boot_delay=0`).
 2. **Kernel**: quiet, logging to `tty3`: `console=tty3 quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0` in `cmdline.txt`, and `usbhid.jspoll=1`, which polls USB joysticks and pads the HID driver reads (an arcade stick's encoder) every millisecond rather than at the 8 or 10 ms many ask for. `cat /sys/module/usbhid/parameters/jspoll` says `1`.
-3. **`basic.target`**: `osdos.service` starts. `wait-for-display` holds it, five seconds at most, until the display driver has a connector.
+3. **`basic.target`**: `osdos.service` starts. `wait-for-display` holds it, ten seconds at most, until the display driver has a connector: the GPU's own, not the firmware's screen (simpledrm), which a PC's kernel can show first and takes away as the GPU's driver loads.
 4. **The launcher** (`/usr/local/bin/osdos`) applies a staged update, picks the display, and starts the app.
 5. **The first frame**: the app writes `/run/osdos/ready`, after five seconds at the latest.
 6. **The held-back services** start in turn: NetworkManager, Bluetooth, avahi-daemon, and SSH if built with it.
@@ -535,8 +537,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 10 | `osdos-system.socket`: Settings → System sets the time zone and the keyboard |
 | 11 | `osdos-game.socket`: an arcade game has the CPU at full speed |
 | 12 | `firewall on` and `firewall off` through `osdos-system.socket`: Settings → System offers Firewall |
+| 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
 
-The image's launcher is level 12, as `install.sh`'s is.
+The image's launcher is level 13, as `install.sh`'s is.
 
 ### At Next Start's socket
 

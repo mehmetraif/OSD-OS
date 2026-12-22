@@ -28,7 +28,7 @@ What Netflix and Prime Video carry in your country, browsed in OSD/OS's own menu
 |---|---|---|
 | A TMDB API key | The catalogue. | Free from themoviedb.org: [below](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#the-tmdb-api-key). |
 | Chromium | Plays the service's website. OSD/OS looks for `chromium`, `chromium-browser`, `google-chrome-stable`, `google-chrome` and `chrome`, in that order, then for Flathub's Google Chrome and Chromium. | The image has it. On SteamOS, Flathub's, from Discover. |
-| Widevine (`libwidevinecdm0`) | The DRM module both services require. | The image has it. |
+| Widevine (`libwidevinecdm0`) | The DRM module both services require. | The Raspberry Pi's image has it. On an x86_64 PC, OSD/OS downloads it from Google the first time one of the two opens. |
 | `cage` | Gives the browser the screen when there is no desktop. | The image has it. |
 | `wtype` | Lets holding back close the browser cleanly, so a fresh sign-in is kept. | The image has it. |
 | A keyboard (or a mouse) | Works the service's own player, and signs in. | |
@@ -41,6 +41,8 @@ sudo apt install chromium libwidevinecdm0 cage wtype
 
 - The **OSD/OS image** has all of it (about 400 MB), unless it was built with `OSDOS_STREAMING=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - A **desktop** (Raspberry Pi OS with a desktop, SteamOS, another Linux) needs only the browser with Widevine.
+- On an **x86_64 PC** with a Linux distribution's Chromium (the OSD/OS image for PCs, Debian), OSD/OS downloads Widevine itself, once, about 20 MB, and checks it: **Getting Widevine** on the opening screen. It goes into the data folder's `widevine`, for OSD/OS's own browser profiles alone. The packages there are `sudo apt install chromium cage wtype`.
+- On an **arm64 PC** there is no Widevine for Linux: the two services open and don't play.
 - On **SteamOS**, whose system takes no packages, install **Google Chrome** (`com.google.Chrome`), which has Widevine, from Discover in Desktop Mode, or **Chromium** (`org.chromium.Chromium`). OSD/OS finds Flathub's browsers when there is none on the `PATH`, Google Chrome first.
 - A **Mac** uses Google Chrome, else Chromium, in `/Applications` or `~/Applications`, and Safari where there is neither.
 
@@ -223,7 +225,8 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **web-player.sh is missing from the app** | Reinstall OSD/OS. |
 | **The browser closed with error N**, or **The browser did not start** | The browser's last lines under it say why. Without a desktop, the user running OSD/OS must be in the `video` and `input` groups. |
 | The screen stays black after selecting a title. | The browser can take several seconds to start on a Pi. If it stays black, hold back, then check `dpkg -l chromium libwidevinecdm0`. `sudo journalctl -u osdos -f` shows the app's log. |
-| The service says it can't play protected content. | Install Widevine (`sudo apt install libwidevinecdm0`). If you set `OSDOS_WEB_PLAYER_UA`, unset it. |
+| **Widevine could not be downloaded: …**, on a PC | The download failed, for the reason given. Check the network and open it again. |
+| The service says it can't play protected content. | On a Raspberry Pi, install Widevine (`sudo apt install libwidevinecdm0`). If you set `OSDOS_WEB_PLAYER_UA`, unset it. |
 | Signed out again after closing the browser. | See [Signing in and out](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out). |
 | Holding back does nothing. | Hold Esc (or B on a gamepad), not Backspace, for the full two seconds. |
 | No sound. | The browser plays through the card set in Settings → Sound → Audio Output ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). |

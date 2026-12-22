@@ -45,6 +45,7 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -467,10 +468,18 @@ class Setup:
                 or not os.path.isfile(self.path("/usr/share/X11/xkb/symbols/" + layout))):
             self.fail("Keyboard: not set: not a keyboard layout")
             return
-        if self.run(["raspi-config", "nonint", "do_configure_keyboard", layout])[0] != 0:
-            self.fail("Keyboard: not set: raspi-config couldn't set it")
+        # raspi-config on Raspberry Pi OS; without it (the PC image), osdos-stop
+        # writes the layout itself, as for Settings → System → Keyboard.
+        if shutil.which("raspi-config", path=os.environ.get("PATH", PATH)):
+            if self.run(["raspi-config", "nonint", "do_configure_keyboard", layout])[0] != 0:
+                self.fail("Keyboard: not set: raspi-config couldn't set it")
+                return
         else:
-            self.say(f"Keyboard: {layout}")
+            why = self.ask("system-setting", f"keyboard {layout}")
+            if why:
+                self.fail(f"Keyboard: not set: {why}")
+                return
+        self.say(f"Keyboard: {layout}")
 
     def display(self, display):
         preset = display.get("preset")

@@ -1,0 +1,6 @@
+# The OSD/OS image for arm64 PCs takes the kernel, Mesa and the firmware from
+# Debian's backports, in the image and as apt updates it: the screens and GPUs
+# of many arm64 boards aren't in Debian 13's own kernel. The rest is Debian 13's.
+Package: linux-* src:mesa:any src:firmware-nonfree:any src:firmware-free:any
+Pin: release n=trixie-backports
+Pin-Priority: 700

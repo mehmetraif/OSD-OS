@@ -1,0 +1,15 @@
+[Unit]
+Description=OSD/OS graphics driver of an NVIDIA card
+# Before the app, which waits for the card it loads (wait-for-display).
+After=systemd-remount-fs.service systemd-modules-load.service local-fs.target
+Before=osdos.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/osdos/gpu boot
+# A driver stuck on its card keeps nobody from the app.
+TimeoutStartSec=60
+
+[Install]
+WantedBy=osdos.service

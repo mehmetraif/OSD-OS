@@ -1,0 +1,596 @@
+#!/usr/bin/python3 -I
+"""OSD/OS on a PC, from the USB stick it runs from onto one of the PC's disks.
+
+Settings → System → Install to Disk (views/DiskInstall.qml, src/system/
+DiskInstall.cpp) asks this, as root, through osdos-disk.socket, which only
+the app's user may write to. One line comes in, one goes back:
+
+  list                 "ok {"disks": [...]}": every disk OSD/OS could be
+                       installed to: its name (sda), an id made of what it is
+                       (disk_id()), its model, size and bus, what is on it
+                       now, and why it can't be used where it can't ("why").
+  install <name> <id>  "ok" once it is on its way, else why not. The disk must
+                       still be the one the id was listed for: a name goes to
+                       another disk when one is pulled out or put in.
+
+    disk-install request   the line above, on stdin and stdout
+                           (osdos-disk@.service)
+    disk-install run       the installation asked for (osdos-disk-install.
+                           service), which goes on whatever the app does
+    disk-install ended     once that service has stopped, however it did: one
+                           cut short is said to have failed
+
+The disk is erased whole and laid out as the stick is after its first boot:
+the EFI system partition, bootfs, the system, and the rest in exFAT for films
+and games (OSD-OS), as disk-layout does it. The running system is copied onto
+it, its settings, Wi-Fi networks and games with it, then the films where they
+fit. What belongs to one copy alone is made new on the disk: the partitions'
+ids, which its fstab and GRUB's configuration name so that neither copy ever
+mounts the other's, the machine's id and SSH's host keys. The files the PC
+boots with go on last: a disk left half done doesn't start, and the stick
+still does. A boot entry of its own, OSD/OS, goes into the PC's firmware.
+
+Where it has got to is in /run/osdos-disk/status (STATUS), which the app
+reads:
+
+  {"state": "running" | "done" | "failed", "disk": <name>, "step": <what>,
+   "percent": 0-100, "films": "copied" | "left" | "none", "why": <reason>}
+
+--root puts every path under a folder, for the tests
+(tests/pc_disk_install_test.py), which put stand-ins for the commands first
+on PATH.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+
+# Partition types (GPT).
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+BASIC_DATA_TYPE = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+MS_RESERVED_TYPE = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
+ROOT_TYPES = {"x86_64": "4f68bce3-e8cd-4db1-96e7-fbcaf984b709",
+              "aarch64": "b921b045-1df0-41c3-af44-4c6f280d3fae"}
+
+ESP_BYTES = 1024 * MIB
+BOOTFS_BYTES = 64 * MIB
+# Less than this left over for films: no film partition, as disk-layout.
+FILMS_MIN_BYTES = 2 * GIB
+# Free space the system has to have on the disk at the least, for its own
+# updates and an arcade game's files.
+SPARE_BYTES = 2 * GIB
+# From this size on, the system gets twice the stick's share.
+LARGE_DISK_BYTES = 100 * GIB
+
+# The one who boots: shim, by the name the firmware looks for on a disk.
+LOADERS = {"x86_64": "\\EFI\\BOOT\\BOOTX64.EFI", "aarch64": "\\EFI\\BOOT\\BOOTAA64.EFI"}
+BOOT_LABEL = "OSD/OS"
+
+ROOT = ""
+
+
+def path(name):
+    return ROOT + name
+
+
+def say(message):
+    print(f"osdos disk-install: {message}", file=sys.stderr, flush=True)
+
+
+class Failure(Exception):
+    """Why it can't be done, in a line for the screen."""
+
+
+def run(*command, check=True):
+    """A command, its output; what it said goes to the journal when it fails."""
+    done = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        say(f"{' '.join(command)}: {done.returncode}: {(done.stderr or done.stdout).strip()}")
+        if check:
+            raise Failure(f"{os.path.basename(command[0])} failed")
+    return done.stdout
+
+
+# ── The disks ─────────────────────────────────────────────────────────────────
+def lsblk(*devices):
+    out = run("lsblk", "--json", "--bytes", "--output",
+              "NAME,KNAME,TYPE,SIZE,RO,TRAN,MODEL,SERIAL,WWN,PTUUID,FSTYPE,LABEL,PARTTYPE,PARTLABEL,PARTUUID,MOUNTPOINTS",
+              *devices)
+    return json.loads(out).get("blockdevices") or []
+
+
+def whole(device):
+    """The device and everything on it: its partitions, and what is on those."""
+    found = [device]
+    for child in device.get("children") or []:
+        found += whole(child)
+    return found
+
+
+def mounts(device):
+    return [m for part in whole(device) for m in part.get("mountpoints") or [] if m]
+
+
+def running_disk(devices):
+    """The disk the system runs from, by its / (None where it isn't on one)."""
+    return next((d for d in devices if "/" in mounts(d)), None)
+
+
+def disk_id(device):
+    """What the disk is, whatever its name: its maker's identity and size, and
+    the partition table on it as it was listed."""
+    parts = [str(device.get(key) or "") for key in ("wwn", "serial", "model", "size", "ptuuid")]
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+def holds(device):
+    """What is on the disk now, in a few words for the question before it is
+    erased."""
+    parts = [p for p in whole(device)[1:] if p.get("type") == "part"]
+    if not parts and not device.get("fstype"):
+        return "Empty"
+    labels = [p.get("label") or "" for p in parts]
+    what = []
+    if any((p.get("parttype") or "").lower() == MS_RESERVED_TYPE for p in parts) \
+            or any(p.get("fstype") == "BitLocker" for p in parts) \
+            or ("System Reserved" in labels and any(p.get("fstype") == "ntfs" for p in parts)):
+        what.append("Windows")
+    if "bootfs" in labels and "OSD-OS" in labels:
+        what.append("OSD/OS")
+    elif any(p.get("fstype") in ("ext4", "btrfs", "xfs", "crypto_LUKS", "LVM2_member") for p in parts):
+        what.append("Linux")
+    if any(p.get("fstype") in ("apfs", "hfsplus") for p in parts):
+        what.append("macOS")
+    if what:
+        return " and ".join(what)
+    names = [label for label in labels if label]
+    return ", ".join(names[:3]) if names else "Files"
+
+
+def used_bytes(where):
+    info = os.statvfs(path(where))
+    return (info.f_blocks - info.f_bfree) * info.f_frsize
+
+
+def free_bytes(where):
+    info = os.statvfs(where)
+    return info.f_bavail * info.f_frsize
+
+
+def needed_bytes():
+    """The least a disk has to have: the boot partitions, the system as full
+    as it is now, and room for it to work in."""
+    return ESP_BYTES + BOOTFS_BYTES + used_bytes("/") + SPARE_BYTES + 8 * MIB
+
+
+def why_not(device):
+    """Why OSD/OS can't go on the disk, or an empty string."""
+    if device.get("ro"):
+        return "Write-protected"
+    needed = needed_bytes()
+    if int(device.get("size") or 0) < needed:
+        # As disks are sold: in thousands, not 1024s.
+        return f"Too small: OSD/OS needs {-(-needed // 10 ** 9)} GB"
+    # In use for something else: not a drive's folder, which is let go of.
+    if any(part.get("type") not in ("disk", "part") for part in whole(device)):
+        return "In use"
+    if any(not m.startswith("/media/") for m in mounts(device)):
+        return "In use"
+    return ""
+
+
+def disks():
+    """Every disk of the PC, the one it runs from left out."""
+    devices = lsblk()
+    own = running_disk(devices)
+    if own is None:
+        # Which disk not to erase isn't known, so none is offered.
+        raise Failure("The system's own disk wasn't found")
+    found = []
+    for device in devices:
+        # No optical drive, compressed memory, loop device or an empty card
+        # reader's slot (0 bytes).
+        if device.get("type") != "disk" or not int(device.get("size") or 0) \
+                or re.match(r"(zram|ram|loop|nbd|fd|mtd)", device["kname"]) \
+                or re.match(r"mmcblk\d+(boot|rpmb|gp)", device["kname"]):
+            continue
+        if device["kname"] == own["kname"]:
+            continue
+        found.append({
+            "name": device["kname"],
+            "id": disk_id(device),
+            "model": " ".join((device.get("model") or "").split()) or "Disk",
+            "size": int(device["size"]),
+            "bus": {"usb": "USB", "nvme": "NVMe", "sata": "SATA", "mmc": "Card", "ata": "ATA"}.get(
+                device.get("tran") or "", ""),
+            "holds": holds(device),
+            "why": why_not(device),
+        })
+    return found
+
+
+# ── Where it has got to ───────────────────────────────────────────────────────
+class Status:
+    def __init__(self, disk):
+        self.fields = {"state": "running", "disk": disk, "step": "", "percent": 0, "films": "none", "why": ""}
+
+    def write(self, **fields):
+        self.fields.update(fields)
+        file = path("/run/osdos-disk/status")
+        os.makedirs(os.path.dirname(file), exist_ok=True)
+        with open(file + ".new", "w") as f:
+            json.dump(self.fields, f)
+        os.chmod(file + ".new", 0o644)
+        os.replace(file + ".new", file)
+
+
+def read_json(file):
+    try:
+        with open(file) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+# ── A request ─────────────────────────────────────────────────────────────────
+def request():
+    line = sys.stdin.readline(256).strip()
+    try:
+        answer = answer_to(line.split())
+    except Failure as failure:
+        answer = str(failure)
+    print(answer, flush=True)
+    return 0
+
+
+def answer_to(words):
+    if words == ["list"]:
+        return "ok " + json.dumps({"disks": disks()})
+    if len(words) == 3 and words[0] == "install":
+        name, wanted = words[1:]
+        os.makedirs(path("/run/osdos-disk"), exist_ok=True)
+        # One at a time, held until this has answered.
+        lock = open(path("/run/osdos-disk/request.lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if busy():
+            raise Failure("OSD/OS is being installed already")
+        chosen(name, wanted)
+        with open(path("/run/osdos-disk/request"), "w") as f:
+            json.dump({"disk": name, "id": wanted}, f)
+        # Said at once, so that the app never reads the end of one before.
+        Status(name).write(step="Getting the disk ready")
+        run("systemctl", "reset-failed", "osdos-disk-install.service", check=False)
+        try:
+            run("systemctl", "start", "--no-block", "osdos-disk-install.service")
+        except Failure:
+            Status(name).write(state="failed", why="The installation couldn't be started")
+            raise
+        return "ok"
+    raise Failure("nothing this does")
+
+
+def busy():
+    return run("systemctl", "show", "--value", "--property=ActiveState", "osdos-disk-install.service",
+               check=False).strip() in ("active", "activating")
+
+
+def chosen(name, wanted):
+    """The disk listed by that name and id, or why it can't be used."""
+    if not re.fullmatch(r"[a-z0-9]+", name):
+        raise Failure("No such disk")
+    disk = next((d for d in disks() if d["name"] == name), None)
+    if disk is None or disk["id"] != wanted:
+        raise Failure("The disk has changed since: choose it again")
+    if disk["why"]:
+        raise Failure(disk["why"])
+    return disk
+
+
+# ── The installation ──────────────────────────────────────────────────────────
+class Copy:
+    """The files copied, and how far along the whole of them is."""
+
+    def __init__(self, status, total):
+        self.status = status
+        self.total = max(total, 1)
+        self.done = 0
+        self.shown = -1
+
+    def rsync(self, step, share, *arguments):
+        """rsync's copy, `share` bytes of the total: its own percentage moves
+        the bar on."""
+        self.status.write(step=step)
+        with tempfile.TemporaryFile() as complaints:
+            process = subprocess.Popen(["rsync", "--info=progress2", "--no-inc-recursive", *arguments],
+                                       stdout=subprocess.PIPE, stderr=complaints, stdin=subprocess.DEVNULL,
+                                       env=dict(os.environ, LC_ALL="C"))
+            said = b""
+            while piece := process.stdout.read1(4096):
+                said = (said + piece)[-512:]
+                percents = re.findall(rb"\s(\d{1,3})%", said)
+                if percents:
+                    self.show(self.done + share * min(int(percents[-1]), 100) / 100)
+            code = process.wait()
+            complaints.seek(0)
+            errors = complaints.read().decode(errors="replace")
+        # 24: files gone between being listed and copied, on a system that runs.
+        if code not in (0, 24):
+            say(f"rsync: {code}: {errors.strip()[-2000:]}")
+            if "No space left" in errors:
+                raise Failure("The disk is full")
+            raise Failure(f"{step} failed")
+        self.done += share
+        self.show(self.done)
+
+    def show(self, done):
+        # The last hundredths are for what is written once the copies are done.
+        percent = min(int(done * 97 / self.total), 97)
+        if percent > self.shown:
+            self.shown = percent
+            self.status.write(percent=percent)
+
+
+def lay_out(disk, films_wanted):
+    """The disk's partitions, made new: their device names and ids."""
+    machine = os.uname().machine
+    device = "/dev/" + disk["name"]
+    root_gib = root_share()
+    if root_gib and disk["size"] >= LARGE_DISK_BYTES:
+        root_gib *= 2
+    room = disk["size"] - ESP_BYTES - BOOTFS_BYTES - 8 * MIB
+    # Never less than the system needs, whatever share the image gives it.
+    root_bytes = max(root_gib * GIB, used_bytes("/") + SPARE_BYTES)
+    films = films_wanted and root_gib > 0 and room - root_bytes >= FILMS_MIN_BYTES
+    ids = {part: str(uuid.uuid4()) for part in ("esp", "bootfs", "root", "films")}
+    script = ["label: gpt",
+              f"size={ESP_BYTES // MIB}MiB, type={ESP_TYPE}, uuid={ids['esp']}, name=esp",
+              f"size={BOOTFS_BYTES // MIB}MiB, type={BASIC_DATA_TYPE}, uuid={ids['bootfs']}, name=bootfs"]
+    root = f"type={ROOT_TYPES[machine]}, uuid={ids['root']}, name=root"
+    script.append(f"size={root_bytes // MIB}MiB, {root}" if films else root)
+    if films:
+        script.append(f"type={BASIC_DATA_TYPE}, uuid={ids['films']}, name=OSD-OS")
+    # What the disk had, its partitions' first, so that nothing finds an old
+    # file system where a new partition starts.
+    for part in whole((lsblk(device) or [{}])[0])[1:]:
+        run("wipefs", "--all", "/dev/" + part["kname"], check=False)
+    run("wipefs", "--all", device)
+    done = subprocess.run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", device],
+                          input="\n".join(script) + "\n", capture_output=True, text=True)
+    if done.returncode != 0:
+        say(f"sfdisk {device}: {done.returncode}: {done.stderr.strip()}")
+        raise Failure("The disk couldn't be laid out")
+    run("udevadm", "settle", "--timeout=30", check=False)
+    # Each by the id it was just given: a disk's partitions are named sda1 or
+    # nvme0n1p1.
+    parts = {}
+    for _ in range(20):
+        listed = {(p.get("partuuid") or "").lower(): p["kname"] for p in whole((lsblk(device) or [{}])[0])[1:]}
+        parts = {part: "/dev/" + listed[ids[part]] for part in ids if ids[part] in listed}
+        if len(parts) == (4 if films else 3):
+            break
+        time.sleep(0.5)
+    else:
+        raise Failure("The disk's new partitions didn't come up")
+    return parts, ids
+
+
+def root_share():
+    """GiB the system keeps, as the image was built (osdos-disk-layout.
+    service); 0: all of it."""
+    try:
+        with open(path("/etc/systemd/system/osdos-disk-layout.service")) as f:
+            found = re.search(r"^ExecStart=/usr/lib/osdos/disk-layout (\d+)$", f.read(), re.M)
+        return int(found.group(1)) if found else 16
+    except OSError:
+        return 16
+
+
+def edit(file, change):
+    with open(file) as f:
+        text = f.read()
+    changed = change(text)
+    if changed != text:
+        with open(file + ".new", "w") as f:
+            f.write(changed)
+        os.chmod(file + ".new", os.stat(file).st_mode & 0o7777)
+        os.replace(file + ".new", file)
+    return changed
+
+
+def own_partitions(devices):
+    """The running system's partition ids, by where each is mounted."""
+    own = running_disk(devices)
+    if own is None:
+        raise Failure("The system's own disk wasn't found")
+    return {m: (part.get("partuuid") or "").lower() for part in whole(own) for m in part.get("mountpoints") or [] if m}
+
+
+def make_its_own(target, own, ids, films):
+    """What tells the disk's system from the stick's."""
+    def fstab(text):
+        lines = []
+        for line in text.splitlines():
+            fields = line.split()
+            where = fields[1] if len(fields) > 1 and not line.startswith("#") else ""
+            part = {"/boot/efi": "esp", "/boot/firmware": "bootfs", "/media/OSD-OS": "films"}.get(where)
+            if part == "films" and not films:
+                continue
+            if part:
+                # By its id: the stick's drives have the same names.
+                line = line.replace(fields[0], f"PARTUUID={ids[part]}", 1)
+            lines.append(line)
+        return "\n".join(lines) + "\n"
+    edit(target + "/etc/fstab", fstab)
+    # Empty, not gone: a new id at the next start, which is no first boot, so
+    # that systemd leaves the units (SSH) as they are turned on or off.
+    open(target + "/etc/machine-id", "w").close()
+    for name in ("/var/lib/dbus/machine-id", "/var/lib/systemd/random-seed"):
+        if os.path.lexists(target + name) and not os.path.islink(target + name):
+            os.unlink(target + name)
+    folder = target + "/etc/ssh"
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.startswith("ssh_host_"):
+                os.unlink(f"{folder}/{name}")
+    # Installed: Settings doesn't offer it again (osdos-disk.socket), and the
+    # disk is laid out already (osdos-disk-layout.service).
+    os.makedirs(target + "/var/lib/osdos", exist_ok=True)
+    for name in ("installed-to-disk", "disk-layout"):
+        open(f"{target}/var/lib/osdos/{name}", "w").close()
+
+
+def boot_from(esp, own_root, ids):
+    """GRUB's configuration on the disk: the kernels boot the disk's system."""
+    old = f"root=PARTUUID={own_root}"
+    new = f"root=PARTUUID={ids['root']}"
+    changed = edit(esp + "/grub/grub.cfg", lambda text: re.sub(re.escape(old), new, text, flags=re.I))
+    if new not in changed or old.lower() in changed.lower():
+        raise Failure("GRUB's configuration doesn't name the system as expected")
+
+
+def boot_entry(device):
+    """The firmware's boot entry for the disk, first in its order. Without one
+    most PCs find the disk's loader by its name all the same."""
+    if not os.path.isdir(path("/sys/firmware/efi/efivars")):
+        return
+    for line in run("efibootmgr", check=False).splitlines():
+        entry = re.match(r"Boot([0-9A-Fa-f]{4})\*?\s+(.*)", line)
+        if entry and re.split(r"\t|\s{2,}", entry.group(2))[0] == BOOT_LABEL:
+            run("efibootmgr", "--quiet", "--delete-bootnum", "--bootnum", entry.group(1), check=False)
+    run("efibootmgr", "--quiet", "--create", "--disk", device, "--part", "1", "--label", BOOT_LABEL,
+        "--loader", LOADERS[os.uname().machine], check=False)
+
+
+def install():
+    asked = read_json(path("/run/osdos-disk/request"))
+    status = Status(asked.get("disk", ""))
+    mounted = []
+
+    def mount(*arguments):
+        os.makedirs(arguments[-1], exist_ok=True)
+        run("mount", *arguments)
+        mounted.append(arguments[-1])
+
+    def unmount():
+        while mounted:
+            run("umount", mounted.pop(), check=False)
+
+    try:
+        status.write(step="Getting the disk ready")
+        disk = chosen(str(asked.get("disk", "")), str(asked.get("id", "")))
+        device = "/dev/" + disk["name"]
+        devices = lsblk()
+        own = own_partitions(devices)
+        if not own.get("/") or "/boot/efi" not in own:
+            raise Failure("The stick's boot partition isn't mounted: start the PC again and try once more")
+        # Its drives in Local Files let go of (why_not() has seen that there
+        # are no others).
+        for where in mounts(next(d for d in devices if d["kname"] == disk["name"])):
+            run("umount", where)
+
+        films_from = "/media/OSD-OS" if "/media/OSD-OS" in own else ""
+        parts, ids = lay_out(disk, True)
+        films = "films" in parts
+        run("mkfs.ext4", "-q", "-F", "-m", "1", "-L", "osdos", parts["root"])
+        run("mkfs.vfat", "-F", "32", "-n", "ESP", parts["esp"])
+        run("mkfs.vfat", "-n", "BOOTFS", parts["bootfs"])
+        # In lower case, as the image's and a Pi's card's.
+        run("fatlabel", parts["bootfs"], "bootfs", check=False)
+        if films:
+            run("mkfs.exfat", "-L", "OSD-OS", parts["films"])
+
+        work = path("/run/osdos-disk")
+        source, target = work + "/source", work + "/target"
+        # The system's own file system alone, without what is mounted over it.
+        mount("--bind", path("/"), source)
+        run("mount", "-o", "remount,bind,ro", source)
+        mount(parts["root"], target)
+
+        system_bytes = used_bytes("/")
+        films_bytes = used_bytes(films_from) if films_from else 0
+        status.fields["films"] = "none" if not films_bytes else "left"
+        copies_films = False
+        if films and films_bytes:
+            mount(parts["films"], work + "/films")
+            copies_films = films_bytes < free_bytes(work + "/films")
+        copy = Copy(status, system_bytes + (films_bytes if copies_films else 0))
+        copy.rsync("Copying OSD/OS and its settings", system_bytes,
+                   "-aHAX", "--numeric-ids", "--exclude=/var/log/journal/*", "--exclude=/var/tmp/*",
+                   "--exclude=/tmp/*", "--exclude=/run/*", "--exclude=/lost+found", source + "/", target + "/")
+        make_its_own(target, own, ids, films)
+        if copies_films:
+            # exFAT keeps no owners, permissions or links.
+            copy.rsync("Copying films and games", films_bytes, "-rt", "--modify-window=2",
+                       path(films_from) + "/", work + "/films/")
+            status.fields["films"] = "copied"
+        elif films_bytes:
+            say("the films don't fit on the disk, or it has no partition for them: they stay on the stick")
+
+        status.write(step="Making the disk start", percent=97)
+        if "/boot/firmware" in own:
+            mount(parts["bootfs"], work + "/bootfs")
+            copy.rsync("Making the disk start", 0, "-rt", "--modify-window=2", "--exclude=/osdos-setup.*",
+                       "--exclude=/System Volume Information", path("/boot/firmware") + "/", work + "/bootfs/")
+        mount(parts["esp"], work + "/esp")
+        copy.rsync("Making the disk start", 0, "-rt", "--modify-window=2", path("/boot/efi") + "/", work + "/esp/")
+        boot_from(work + "/esp", own["/"], ids)
+        run("sync")
+        unmount()
+        boot_entry(device)
+        run("sync")
+        status.write(state="done", step="", percent=100)
+        say(f"OSD/OS installed on {device}")
+        return 0
+    except Failure as failure:
+        status.write(state="failed", why=str(failure))
+        say(f"not installed: {failure}")
+        return 1
+    except (OSError, ValueError, KeyError, StopIteration) as error:
+        status.write(state="failed", why="Something went wrong: the journal says what")
+        say(f"not installed: {type(error).__name__}: {error}")
+        return 1
+    finally:
+        unmount()
+
+
+def main():
+    global ROOT
+    parser = argparse.ArgumentParser(description="OSD/OS onto one of the PC's disks")
+    parser.add_argument("what", choices=("request", "run", "ended"))
+    parser.add_argument("--root", default="")
+    args = parser.parse_args()
+    ROOT = args.root.rstrip("/")
+    if args.what == "request":
+        return request()
+    if args.what == "ended":
+        # What a copy cut short had mounted; one that ended has let go of it.
+        for name in ("esp", "bootfs", "films", "target", "source"):
+            where = path("/run/osdos-disk/") + name
+            if os.path.ismount(where):
+                run("umount", where, check=False)
+        left = read_json(path("/run/osdos-disk/status"))
+        if left.get("state") == "running":
+            Status(left.get("disk", "")).write(state="failed", why="The installation was cut short")
+        return 0
+    os.makedirs(path("/run/osdos-disk"), exist_ok=True)
+    with open(path("/run/osdos-disk/lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            say("an installation runs already")
+            return 1
+        return install()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

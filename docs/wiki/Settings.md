@@ -288,7 +288,7 @@ Every gamepad's starting map can also be set in the data folder's `input.cfg`.
 | Row | What it does |
 |---|---|
 | **Wi-Fi** | Turns it on or off. **Blocked** means a switch keeps the radio off |
-| **Country** | The country the Pi is used in. Wi-Fi stays off until it is set |
+| **Country** | The country OSD/OS is used in. Wi-Fi stays off until it is set. On a PC whose `install.sh` is older than this release, it says why it can't be set until `install.sh` is run again |
 | **Search** | Looks for networks for a minute; select stops it early |
 | **Network Not Listed** | Joins a network that doesn't say its name: type its name, then choose open or type its password |
 | **Saved** | The networks NetworkManager keeps, those out of reach as **Not Here**. Select offers **Connect**, **New Password** and **Forget**; on the one joined, **Disconnect** and **Forget**. Forget asks first (**Forget …?**, the cursor on **Cancel**): its password has to be typed again to join it |
@@ -375,7 +375,7 @@ To turn the lock off from outside (forgotten buttons, a pad that is gone), eithe
 | Update | A page | | Checks for a newer release, downloads it and installs it | None |
 | System Information | A page; its value the device's name | | The device's name on the network, which it renames, then its model, OS, memory, storage, temperature and network addresses | None: the device's name is the system's hostname |
 | Time Zone | A list of the system's time zones; ◄ ► step by region | The system's | The time zone the clock goes by. On the OSD/OS image (from a launcher at level 10); elsewhere it shows the system's, dimmed | None: `timedatectl` keeps it |
-| Keyboard Layout | A list of layouts; ◄ ► step by letter | The system's | The keyboard's layout at Exit to Terminal, where a name and a password are typed. As Time Zone | None: `/etc/default/keyboard` |
+| Keyboard Layout | A list of layouts; ◄ ► step by letter | The system's | The keyboard's layout at Exit to Terminal, where a name and a password are typed. As Time Zone; on a PC, which has no `raspi-config`, from a launcher at level 13, else dimmed with why until `install.sh` is run again | None: `/etc/default/keyboard` |
 | SSH | On, Off | The image's | Lets a computer on your network sign in to the device over SSH; its password and keys are set with [OSD/OS Setup](https://osdos.tv/setup/). While on, the help line says why no one could sign in yet, if so. On the OSD/OS image; elsewhere dimmed, and dimmed with the reason on a card whose system is older than the app ([below](#ssh)) | None: the system's SSH service |
 | Firewall | On, Off | On on the image, Off on a Pi set up with `install.sh` | Which devices can connect to this one. **On**: only devices on your home network can connect (SSH, a LAN game it hosts). **Off**: anything that reaches this device can. While on with its rules not in force, the help line says so. On the OSD/OS image and `install.sh`'s Pi; elsewhere dimmed, and dimmed with the reason on a card whose system is older than the app or that lacks nftables ([below](#firewall)) | None: the system's `osdos-firewall.service` |
 | Export to OSD/OS Setup | A page | | This device's settings as QR codes for a phone ([below](#export-to-osdos-setup)) | None |

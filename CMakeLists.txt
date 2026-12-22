@@ -130,6 +130,7 @@ add_executable(osdos
     src/modules/highscores/HighScoresBackend.cpp
     src/modules/highscores/ScoreTable.cpp
     src/modules/web_player/WebPlayerBackend.cpp
+    src/modules/web_player/WidevineCdm.cpp
     src/modules/web_player/TmdbCatalog.cpp
     src/player/MpvController.cpp
     src/player/EmbeddedMpv.cpp
@@ -168,6 +169,8 @@ add_executable(osdos
     src/wifi/WifiManager.cpp
     src/system/SystemInfo.cpp
     src/system/SystemSettings.cpp
+    src/system/DiskInstall.cpp
+    src/system/NvidiaDriver.cpp
     src/util/RootRequest.cpp
     src/util/RecompSdl.cpp
     src/modetest/ModeLine.cpp

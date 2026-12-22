@@ -51,6 +51,8 @@
 #include "bluetooth/BluetoothManager.h"
 #include "wifi/WifiManager.h"
 #include "system/SystemInfo.h"
+#include "system/DiskInstall.h"
+#include "system/NvidiaDriver.h"
 #include "system/SystemSettings.h"
 #include "util/AppImage.h"
 #include "util/ExecPath.h"
@@ -387,7 +389,8 @@ int main(int argc, char *argv[]) {
         QStringLiteral("https://www.netflix.com/login"),
         { QStringLiteral("Netflix"), 8, QStringLiteral("Netflix Home"),
           QStringLiteral("https://www.netflix.com/watch/%1"),
-          QStringLiteral("https://www.netflix.com/search?q=%1"), QStringLiteral("P1874") } },
+          QStringLiteral("https://www.netflix.com/search?q=%1"), QStringLiteral("P1874") },
+        false, true },
         appRoot, dataRoot, &appCore, &displayHandoff);
     WebPlayerBackend    primeVideoBackend({
         QStringLiteral("prime_video"), QStringLiteral("https://www.primevideo.com"),
@@ -395,7 +398,8 @@ int main(int argc, char *argv[]) {
         { QStringLiteral("Amazon Prime Video"), 119, QStringLiteral("Prime Video Home"),
           QStringLiteral("https://www.primevideo.com/detail/%1"),
           QStringLiteral("https://www.primevideo.com/search/ref=atv_nb_sr?phrase=%1"),
-          QStringLiteral("P14440") } },
+          QStringLiteral("P14440") },
+        false, true },
         appRoot, dataRoot, &appCore, &displayHandoff);
     // Lists of videos from the modules above, downloaded through them for
     // the offline ones.
@@ -421,6 +425,8 @@ int main(int argc, char *argv[]) {
     // folder's.
     SystemInfo          systemInfo(dataRoot, [&localFiles] { return localFiles.mediaRoot(); });
     SystemSettings      systemSettings;
+    DiskInstall         diskInstall;       // Settings → System → Install to Disk (the PC image, from its stick)
+    NvidiaDriver        nvidiaDriver;      // Settings → System → NVIDIA Driver (the PC image, on an NVIDIA card)
 
     // Playback follows the UI's display: mpv gets a --fs-screen* arg derived
     // from this on macOS / desktop Linux (no-op at index 0 and on headless).
@@ -525,6 +531,8 @@ int main(int argc, char *argv[]) {
     ctx->setContextProperty("wifiManager", &wifiManager);
     ctx->setContextProperty("systemInfo", &systemInfo);
     ctx->setContextProperty("systemSettings", &systemSettings);
+    ctx->setContextProperty("diskInstall", &diskInstall);
+    ctx->setContextProperty("nvidiaDriver", &nvidiaDriver);
     ctx->setContextProperty("setupExport", &setupExport);
     // Whether a child has the screen (Main.qml: root.screenHandedOff).
     ctx->setContextProperty("displayHandoff", &displayHandoff);

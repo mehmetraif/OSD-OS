@@ -276,10 +276,12 @@ jobs:
   # OSD-OS-<tag>-linux-x86_64.tar.gz (artifacts tarball-linux-arm64 and
   # tarball-linux-x86_64); its second puts arm64's and os/stage-osdos on
   # Raspberry Pi OS Lite with pi-gen, OSD-OS-<tag>-raspberry-pi.img.xz
-  # (artifact os-image).
+  # (artifact os-image); its third puts each, with the same stage, on Debian
+  # 13 with mkosi, OSD-OS-<tag>-pc-x86_64.img.xz and OSD-OS-<tag>-pc-arm64.img.xz
+  # (artifacts pc-image-x86_64 and pc-image-arm64).
   # ──────────────────────────────────────────────────────────────────────────────
   build-linux-arm64:
-    name: Linux tarballs and OSD/OS image
+    name: Linux tarballs and OSD/OS images
     uses: ./.github/workflows/os-image.yml
     secrets:
       # Optional: without it the first user's password is locked.
@@ -534,6 +536,8 @@ jobs:
             echo "| **Raspberry Pi OS (arm64)** you set up yourself | \`OSD-OS-${TAG}-linux-arm64.tar.gz\` | The app alone, which \`install.sh\` and the updater install | Nothing to download by hand: \`install.sh\` fetches it, and Settings → System → Update fetches the next one |"
             echo "| **Debian 13 on a PC (x86_64)** you set up yourself | \`OSD-OS-${TAG}-linux-x86_64.tar.gz\` | The app alone, which \`install.sh\` and the updater install | Nothing to download by hand: \`install.sh\` fetches it, and Settings → System → Update fetches the next one |"
             echo "| **macOS on Apple Silicon** | \`OSD-OS-${TAG}-macOS-arm64.dmg\` | osdos.app in a disk image, with FinalBurn Neo's cores inside; mpv is not inside | Open it, move osdos.app to your Applications folder and install mpv (\`brew install mpv\`): ${REPO}/blob/${TAG}/INSTALL.md#on-macos-arm. Updates: Settings → System → Update, or the next \`.dmg\` the same way |"
+            echo "| **A PC or board with an arm64 processor and UEFI** | \`OSD-OS-${TAG}-pc-arm64.img.xz\` | The whole system for a USB stick: Debian 13 with OSD/OS on top, and a newer kernel and graphics drivers from Debian's backports. Not for a Raspberry Pi. Netflix and Prime Video don't play on it | Flash it to a USB stick and start the computer from it: ${REPO}/blob/${TAG}/INSTALL.md#on-a-pc-from-a-usb-stick. Updates: Settings → System → Update in the app |"
+            echo "| **A PC (x86_64)** | \`OSD-OS-${TAG}-pc-x86_64.img.xz\` | The whole system for a USB stick: Debian 13 with OSD/OS on top, and NVIDIA's driver. The PC starts straight into OSD/OS from the stick, and Settings → System → Install to Disk puts it on the PC's own disk. What it is made of, under which licences: ${REPO}/blob/${TAG}/os/NOTICE | Flash it to a USB stick and start the PC from it: ${REPO}/blob/${TAG}/INSTALL.md#on-a-pc-from-a-usb-stick. Updates: Settings → System → Update in the app |"
             echo "| **Raspberry Pi 4 and 5** | \`OSD-OS-${TAG}-raspberry-pi.img.xz\` | The whole system: Raspberry Pi OS Lite (64-bit, Debian 13 trixie) with OSD/OS on top. The Pi boots straight into OSD/OS. What it is made of, under which licences: ${REPO}/blob/${TAG}/os/NOTICE | Flash it with Raspberry Pi Imager (**Use custom**): ${REPO}/blob/${TAG}/os/README.md#flashing. OSD/OS Setup, https://osdos.tv/setup/, chooses what the card starts with, for a TV or an arcade cabinet. Updates: Settings → System → Update in the app |"
             echo "| **Windows 11 (x64)** | \`OSD-OS-${TAG}-windows-x64.zip\` | The app in one folder, \`osdos\`, with Qt, its libraries and FinalBurn Neo's cores beside \`osdos.exe\`; mpv is not inside | Unzip it anywhere, put mpv beside it and run \`osdos.exe\`: ${REPO}/blob/${TAG}/INSTALL.md#on-windows-x64. Updates: Settings → System → Update names the new zip, whose \`osdos\` folder takes the old one's place |"
             echo
@@ -574,7 +578,9 @@ jobs:
             artifacts/osdos-freebsd-amd64/*.pkg
             artifacts/osdos-openbsd-amd64/*.tgz
             scripts/install.sh
-            artifacts/os-image/*.img.xz
+            artifacts/os-image/*-raspberry-pi.img.xz
+            artifacts/pc-image-x86_64/*-pc-x86_64.img.xz
+            artifacts/pc-image-arm64/*-pc-arm64.img.xz
           body_path: release-notes.md
 
       - name: Make the release public

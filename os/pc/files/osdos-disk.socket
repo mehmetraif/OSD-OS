@@ -1,0 +1,18 @@
+[Unit]
+Description=OSD/OS install to disk (Settings → System → Install to Disk)
+# From the stick alone: the system it has put on a disk doesn't offer it
+# again (/usr/lib/osdos/disk-install).
+ConditionPathExists=!/var/lib/osdos/installed-to-disk
+
+[Socket]
+ListenStream=/run/osdos-disk.sock
+SocketUser=root
+SocketGroup=@OSDOS_GROUP@
+SocketMode=0660
+Accept=yes
+# More than one: a request's unit is a moment longer there than its answer, and
+# the next one would be refused. The helper takes them one at a time.
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

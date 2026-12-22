@@ -32,8 +32,9 @@
 #   dynamic API), and their Vulkan driver, Mesa's v3dv, from 00-packages-nr.
 #   The library is loaded here, in the image, to see that it loads on its
 #   C library and is the version pinned, with KMS/DRM.
-# - SF3comp's games, whose releases have no Linux arm64 archive, come with
-#   the app instead (/opt/osdos/lib/osdos/sf3comp, with its licences in
+# - SF3comp's games, whose releases have no Linux arm64 archive (x86_64's,
+#   which they have, the Arcade downloads when asked), come with the app
+#   there instead (/opt/osdos/lib/osdos/sf3comp, with its licences in
 #   /opt/osdos/share/osdos/sf3comp): built by OSD/OS from its source with no
 #   game code (scripts/build-recomp-bsd.sh), each game's program running the
 #   player's ROM set on the project's interpreters. Each is started here, in
@@ -67,7 +68,16 @@ for file in lib/osdos/libSDL3.so.0 share/osdos/sdl3/licenses.txt; do
 	fi
 done
 
-if [ -z "${SF3COMP_LINUX_ARM64_SHA256}" ]; then
+machine=$(on_chroot <<< 'uname -m' | tail -n1)
+case "${machine}" in
+	aarch64) sf3comp_release=${SF3COMP_LINUX_ARM64_SHA256} ;;
+	x86_64) sf3comp_release=${SF3COMP_LINUX_X86_64_SHA256} ;;
+	*)
+		echo "Which engines the app brings on ${machine} isn't known here" >&2
+		exit 1
+		;;
+esac
+if [ -z "${sf3comp_release}" ]; then
 	if [ ! -s "${ROOTFS_DIR}/opt/osdos/share/osdos/sf3comp/SOURCE.txt" ]; then
 		echo "The app's tarball has no share/osdos/sf3comp/SOURCE.txt: SF3comp's programs come with the app" >&2
 		exit 1
@@ -145,11 +155,20 @@ case " ${sdl} " in
 		exit 1
 		;;
 esac
-if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/broadcom_icd*.json" > /dev/null; then
-	echo "The image has no Vulkan driver for the Pi's GPU (mesa-vulkan-drivers' v3dv)," \
-		"which CPS-2 Recomp's games draw with" >&2
-	exit 1
-fi
+# On a PC, Mesa's drivers for Intel's GPUs (anv) and AMD's (radv); on an arm64
+# one, for Mali's (panvk), Adreno's (turnip) and AMD's.
+case "${OSDOS_TARGET:-pi} ${machine}" in
+	pi\ *) icds="broadcom" ;;
+	*\ aarch64) icds="panfrost freedreno radeon" ;;
+	*) icds="intel radeon" ;;
+esac
+for icd in ${icds}; do
+	if ! compgen -G "${ROOTFS_DIR}/usr/share/vulkan/icd.d/${icd}_icd*.json" > /dev/null; then
+		echo "The image has no Vulkan driver ${icd}_icd (mesa-vulkan-drivers)," \
+			"which CPS-2 Recomp's games draw with" >&2
+		exit 1
+	fi
+done
 
 echo "RetroArch ${retroarch} (the app's own with TLS, ${own#Version: }), MAME ${mame}," \
 	"FinalBurn Neo ${FBNEO_COMMIT:0:7}, TAD reComp ${TADRECOMP_COMMIT:0:7} and SDL ${RECOMP_SDL_VERSION} for CPS-2 Recomp's" \

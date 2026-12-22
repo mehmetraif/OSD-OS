@@ -386,7 +386,10 @@ INSTALL_DIR="/opt/osdos"
 #    back after, through osdos-game.socket, so the Arcade module asks for it.
 # 12: osdos-stop also turns the firewall (osdos-firewall.service) on and off
 #    through osdos-system.socket, so Settings → System offers Firewall.
-export OSDOS_LAUNCHER_API=12
+# 13: osdos-stop also sets the keyboard and the Wi-Fi country itself where
+#    there is no raspi-config (a PC), with Wi-Fi switched on, so Settings
+#    offers them there too.
+export OSDOS_LAUNCHER_API=13
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes
@@ -874,18 +877,34 @@ next_start() {
 # check raspi-config makes itself); never echoed. raspi-config writes the
 # code into the kernel's command line on the boot partition, sets it now (iw
 # reg set) and turns Wi-Fi on; what it says goes to the journal, not into the
-# answer.
+# answer. A system without raspi-config (a PC) has no such command line to
+# write: the code goes where cfg80211 reads it as it loads, at every start
+# after (WIFI_COUNTRY_CONF, which the app reads it back from), and is set now
+# the same way, with Wi-Fi unblocked and switched on for NetworkManager, as
+# raspi-config does it on a Pi (where NetworkManager isn't running, or has no
+# Wi-Fi, that fails, and the country is set all the same).
 ISO3166=/usr/share/zoneinfo/iso3166.tab
+WIFI_COUNTRY_CONF=/etc/modprobe.d/osdos-wifi-country.conf
 wifi_country() {
     local code
     IFS= read -r -t 5 -n 64 code || [ -n "$code" ] || { refuse "no country named"; return; }
     [[ "$code" =~ ^[A-Z]{2}$ ]] || { refuse "no such country"; return; }
     grep -q "^${code}[[:space:]]" "$ISO3166" || { refuse "no such country"; return; }
-    raspi-config nonint do_wifi_country "$code" < /dev/null >&2 \
-        || { refuse "raspi-config couldn't set it"; return; }
-    # On the card before the answer, as a display preset is: the boot
-    # partition only.
-    sync -f /boot/firmware
+    if command -v raspi-config > /dev/null; then
+        raspi-config nonint do_wifi_country "$code" < /dev/null >&2 \
+            || { refuse "raspi-config couldn't set it"; return; }
+        # On the card before the answer, as a display preset is: the boot
+        # partition only.
+        sync -f /boot/firmware
+    else
+        printf '# The Wi-Fi country, set in Settings → Network → Wi-Fi (osdos-stop).\noptions cfg80211 ieee80211_regdom=%s\n' \
+            "$code" > "$WIFI_COUNTRY_CONF.new" && mv -f "$WIFI_COUNTRY_CONF.new" "$WIFI_COUNTRY_CONF" \
+            || { rm -f "$WIFI_COUNTRY_CONF.new"; refuse "it couldn't be written"; return; }
+        sync -f "$WIFI_COUNTRY_CONF"
+        iw reg set "$code" < /dev/null >&2 || true
+        rfkill unblock wifi < /dev/null >&2 || true
+        timeout 10 nmcli radio wifi on < /dev/null >&2 || true
+    fi
     echo ok
 }
 
@@ -1061,6 +1080,23 @@ sshd_takes_password() {
     [ "$(sshd_setting passwordauthentication yes)" != no ] && return 0
     [ "$(sshd_setting kbdinteractiveauthentication yes)" != no ] && [ "$(sshd_setting usepam no)" = yes ]
 }
+# The keyboard where there is no raspi-config (a PC), as it sets it: the
+# layout in /etc/default/keyboard, the console's keymap made from it
+# (setupcon, on tty1, the console's), and the keyboards told.
+KEYBOARD_FILE=/etc/default/keyboard
+keyboard_layout() {
+    local text=""
+    [ ! -f "$KEYBOARD_FILE" ] || text=$(cat "$KEYBOARD_FILE") || return 1
+    if grep -q '^XKBLAYOUT=' <<< "$text"; then
+        text=$(sed "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$1\"/" <<< "$text")
+    else
+        text="${text:+$text$'\n'}XKBLAYOUT=\"$1\""
+    fi
+    printf '%s\n' "$text" > "$KEYBOARD_FILE.new" && mv -f "$KEYBOARD_FILE.new" "$KEYBOARD_FILE" \
+        || { rm -f "$KEYBOARD_FILE.new"; return 1; }
+    setsid sh -c 'exec setupcon -k --force <> /dev/tty1 >&0 2>&1' < /dev/null > /dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=input --action=change < /dev/null >&2 || true
+}
 system_setting() {
     local line what value
     IFS= read -r -t 5 -n 96 line || [ -n "$line" ] || { refuse "nothing named"; return; }
@@ -1077,8 +1113,12 @@ system_setting() {
         keyboard)
             [[ "$value" =~ ^[a-z]{2,5}$ ]] || { refuse "no such keyboard"; return; }
             [ -f "$LAYOUTS/$value" ] || { refuse "no such keyboard"; return; }
-            raspi-config nonint do_configure_keyboard "$value" < /dev/null >&2 \
-                || { refuse "raspi-config couldn't set it"; return; }
+            if command -v raspi-config > /dev/null; then
+                raspi-config nonint do_configure_keyboard "$value" < /dev/null >&2 \
+                    || { refuse "raspi-config couldn't set it"; return; }
+            else
+                keyboard_layout "$value" || { refuse "it couldn't be written"; return; }
+            fi
             ;;
         ssh)
             case "$value" in

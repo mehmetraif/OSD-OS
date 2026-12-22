@@ -31,7 +31,8 @@
 // - The country: Raspberry Pi OS keeps Wi-Fi off until the country the Pi is
 //   used in is set, for the radio to keep to that country's rules.
 //   setCountry() sends it to osdos-wifi.socket, where osdos-stop
-//   (scripts/install.sh) sets it as root (raspi-config's do_wifi_country).
+//   (scripts/install.sh) sets it as root (raspi-config's do_wifi_country;
+//   on a PC, which has no raspi-config, itself, from launcher API 13).
 //
 // NetworkManager is only called once it is on the bus: on the OSD/OS image it
 // starts after the app is on screen, and a call would start it early (D-Bus
@@ -83,8 +84,13 @@ class WifiManager : public QObject {
     Q_PROPERTY(QString country READ country NOTIFY countryChanged)
     Q_PROPERTY(QString countryName READ countryName NOTIFY countryChanged)
     // The country can be set from here: osdos-wifi.socket is there (launcher
-    // API 7).
+    // API 7), and the system has raspi-config or a launcher of API 13, whose
+    // helper sets the country without it (a PC).
     Q_PROPERTY(bool countryAvailable READ countryAvailable CONSTANT)
+    // Why the country can't be set from here although the helper is there,
+    // in a line, or empty: the system has no raspi-config (a PC) and its
+    // helper is older than launcher API 13.
+    Q_PROPERTY(QString countryOff READ countryOff CONSTANT)
     // A country being set.
     Q_PROPERTY(bool countryBusy READ countryBusy NOTIFY countryChanged)
     // [{ code, name, letter }], by name; letter, the one it sorts under
@@ -114,6 +120,7 @@ public:
     QString country() const { return m_country; }
     QString countryName() const;
     bool countryAvailable() const { return m_countryAvailable; }
+    QString countryOff() const { return m_countryOff; }
     bool countryBusy() const { return m_countryBusy; }
     QVariantList countries() const;
     QString suggestedCountry() const;
@@ -228,6 +235,7 @@ private:
     void readCountry();
 
     QString m_bootDir;
+    QString m_modprobeDir;
     bool m_available = false;
     bool m_enabled = false;
     QString m_state;
@@ -237,6 +245,7 @@ private:
     QTimer m_searchTimer;
     QString m_country;
     bool m_countryAvailable = false;
+    QString m_countryOff;
     bool m_countryBusy = false;
     QString m_message;
 };

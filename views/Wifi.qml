@@ -31,6 +31,9 @@ FocusScope {
     readonly property string country: wifiManager ? wifiManager.country : ""
     readonly property string countryName: wifiManager ? wifiManager.countryName : ""
     readonly property bool countryAvailable: wifiManager ? wifiManager.countryAvailable : false
+    // Why the country can't be set here although the helper is there: a
+    // PC's, older than it.
+    readonly property string countryOff: wifiManager && wifiManager.countryOff ? String(wifiManager.countryOff) : ""
     readonly property bool countryBusy: wifiManager ? wifiManager.countryBusy : false
     readonly property string message: wifiManager ? wifiManager.message : ""
 
@@ -123,14 +126,15 @@ FocusScope {
             items.push({ type: "power", label: "Wi-Fi", value: blocked ? "Blocked" : wifiOn ? "On" : "Off",
                          description: blocked ? "A switch keeps the radio off"
                                     : country === "" && countryAvailable && !wifiOn
-                                      ? "Turns Wi-Fi on, once you have chosen the country the Pi is used in"
+                                      ? "Turns Wi-Fi on, once you have chosen the country OSD/OS is used in"
                                       : "Turns Wi-Fi on or off" })
-            if (countryAvailable || country !== "")
+            if (countryAvailable || country !== "" || countryOff !== "")
                 items.push({ type: "country", label: "Country", busy: countryBusy,
                              value: countryBusy ? "Setting" : countryName !== "" ? countryName : "Not Set",
                              description: countryAvailable
-                                 ? "The country the Pi is used in: Wi-Fi keeps to its rules, and stays off until it is set"
-                                 : "The country the Pi is used in, which Wi-Fi keeps to the rules of" })
+                                 ? "The country OSD/OS is used in: Wi-Fi keeps to its rules, and stays off until it is set"
+                                 : countryOff !== "" ? countryOff
+                                 : "The country OSD/OS is used in, which Wi-Fi keeps to the rules of" })
             if (wifiOn) {
                 items.push({ type: "search", label: "Search", value: searching ? "Searching" : "", busy: searching,
                              description: searching
@@ -439,14 +443,14 @@ FocusScope {
         }
     }
 
-    // The country the Pi is used in, from the time zone database's list by
+    // The country OSD/OS is used in, from the time zone database's list by
     // name, starting on the one set, else the system time zone's: ▲ ▼ one at a
     // time, ◄ ► from letter to letter. Its lines are made as it first opens:
     // most visits to the page never choose a country.
     ListPicker {
         id: countries
         title: "Wi-Fi Country"
-        message: "The country the Pi is used in: Wi-Fi keeps to its rules"
+        message: "The country OSD/OS is used in: Wi-Fi keeps to its rules"
         groupName: "LETTER"
         entries: made && wifiManager ? wifiManager.countries.map(function(c) {
             return { label: c.name, value: c.code, group: c.letter }

@@ -4,6 +4,8 @@ A Raspberry Pi OS Lite (64-bit, Trixie) image that boots straight into OSD/OS: f
 
 It is a folder of its own because the image is a build of its own: pi-gen's, not the app's CMake, run by its own workflow (`.github/workflows/os-image.yml`) from the app's release tarball, which it puts on the image as `scripts/install.sh` would.
 
+For PCs, the same stage goes on Debian 13, on an image for a USB stick: see [The PC image](#the-pc-image).
+
 ## What it is built on
 
 - **Raspberry Pi OS Lite (64-bit)**, the system without a desktop that Raspberry Pi makes for its boards. It is based on **Debian 13 "trixie"**: its packages are Debian's, with Raspberry Pi's own from Raspberry Pi's archive on top (the kernel, the firmware, a patched FFmpeg, Widevine and more).
@@ -70,7 +72,7 @@ A manual install gets Wi-Fi without power saving and the game's marking as well:
 
 [OSD/OS Setup](https://osdos.tv/setup/) is a page, published from `site/setup/` on the repository's GitHub Pages at `osdos.tv` (the website's root, `site/`, is OSD/OS's landing page), where what a card starts with is chosen before it goes into the Pi: first what it goes into, a TV or an arcade cabinet, then the display output, the device's name, Wi-Fi and its country, `pi`'s password, SSH and its keys, the firewall, the time zone, the keyboard, every setting of OSD/OS itself, with the chosen theme's main menu and Arcade screen shown as the app draws them, and the Arcade's RetroAchievements account. It runs in the browser, and nothing typed on it leaves the browser. It gives `osdos-setup.json`, or a zip with it and the chosen display output's `osdos-display.txt`:
 
-1. Flash the image, then take the card out and put it back in: the computer shows the boot partition as **bootfs**.
+1. Flash the image, then take the card out and put it back in: the computer shows the boot partition as **bootfs**. The PC image's USB stick has a **bootfs** too ([The PC image](#the-pc-image)), where the file goes the same way.
 2. Copy `osdos-setup.json` there. With a display output chosen, also copy `osdos-display.txt` over the one there, so that a CRT has its picture from the first start.
 3. Start the Pi. `/usr/local/sbin/osdos-setup` applies the file in two stages:
    - `osdos-setup-app.service`, before the app starts, takes the file off the boot partition at once (root's alone from then on, in `/var/lib/osdos-setup`; on the partition it is overwritten with zeros before it is deleted, so that its passwords don't stay in the free space, as far as the SD card's controller lets them go) and sets what the app reads as it starts: its settings and the RetroAchievements account.
@@ -236,7 +238,7 @@ The image lands in `os/work/pi-gen/deploy/`. `os/build.sh` fetches pi-gen at a p
 
 1. **Firmware.** It loads the kernel with no splash and no delay.
 2. **Kernel.** It boots quietly and logs to `tty3`, so `tty1` stays black.
-3. **systemd reaches `basic.target`.** With an `osdos-setup.json` on the boot partition, `osdos-setup-app.service` sets OSD/OS's own settings from it first ([OSD/OS Setup](#osdos-setup)). Then `osdos.service` starts: `wait-for-display` holds it (at most five seconds) until the KMS driver has a display connector, then the launcher runs as in a manual install.
+3. **systemd reaches `basic.target`.** With an `osdos-setup.json` on the boot partition, `osdos-setup-app.service` sets OSD/OS's own settings from it first ([OSD/OS Setup](#osdos-setup)). Then `osdos.service` starts: `wait-for-display` holds it (at most ten seconds) until the KMS driver has a display connector, then the launcher runs as in a manual install. A connector of the firmware's screen alone doesn't end the wait: the kernel can show the screen the firmware left (simpledrm, or efidrm and vesadrm on newer kernels, whose card's driver is `simple-framebuffer`, `efi-framebuffer` or `vesa-framebuffer`) before the GPU's driver (vc4, i915, amdgpu) loads, which then takes that card away.
 4. **The first frame is on screen.** The app writes `/run/osdos/ready` (`OSDOS_READY_FILE`).
 5. **The held-back units start.** These are the ones listed in `/etc/osdos/boot-units`, the rest of OSD/OS Setup's file first (`osdos-setup.service`, when the card has one). Each has a `osdos-defer.conf` drop-in that runs `/usr/lib/osdos/wait-for-app` before it starts and orders it after the unit before it.
    - `wait-for-app` returns as soon as the ready file exists, or after 20 seconds whatever happens.
@@ -257,6 +259,66 @@ journalctl -b -u osdos | grep '\[boot\]'
 systemd-analyze critical-chain osdos.service
 systemd-analyze blame
 ```
+
+## The PC image
+
+The same stage on a PC: **Debian 13 "trixie"**, as a disk image for a USB stick the PC boots from, made with [mkosi](https://github.com/systemd/mkosi) (`os/pc`) from the app's tarball for the PC's processor: `OSD-OS-<version>-pc-x86_64.img.xz` for Intel's and AMD's, `OSD-OS-<version>-pc-arm64.img.xz` for an [arm64](#an-arm64-pc) one. Nothing needs installing: write it to a stick with Raspberry Pi Imager, balenaEtcher or `dd`, pick the stick in the PC's boot menu, and the app comes up first, as on a Pi. [INSTALL.md](../INSTALL.md#on-a-pc-from-a-usb-stick) has the steps. From the stick, [Install to Disk](#install-to-disk) puts it on the PC's own disk.
+
+- **Booting.** UEFI only, with Secure Boot on or off: Debian's shim, which Microsoft signs, then Debian's signed GRUB and kernel, with no menu. The kernel's command line is quiet, as on the Pi, with `usbhid.jspoll=1`.
+- **Kernel, GRUB and shim updates.** Debian's packages install a kernel in `/boot` and shim and GRUB in `/usr/lib`, which the PC doesn't boot from, and nothing on the image runs `grub-install` to put them on the EFI system partition. `/usr/lib/osdos/esp-update` does that instead:
+  - **Kernels.** Debian's kernel hooks run it (`zz-osdos-esp` in `/etc/kernel/postinst.d` and `postrm.d`, after `initramfs-tools`' own, and in `/etc/initramfs/post-update.d` for an initrd made again). It copies each kernel and the initrd `initramfs-tools` made for it to `osdos-pc/<version>/` on the partition, and writes `grub/grub.cfg` anew, beside the old one, then renamed over it: the newest kernel is the default and the one before it the fallback, both booted with the command line the image was built with. The partition holds two, so the files of a kernel GRUB no longer boots, one Debian removed among them, are taken off. Until Debian's first kernel update the image's own kernel boots, with the initrds mkosi made for it; after it, the image's stays as the fallback until a second.
+  - **shim and GRUB.** After each run of dpkg, apt (`/etc/apt/apt.conf.d/90osdos-esp-update`) has it copy Debian's signed GRUB, MokManager and shim to `EFI/BOOT` where they have changed, GRUB before shim, as a newer shim may refuse an older GRUB.
+  - A kernel update with the partition not mounted fails, so apt says so; Debian's kernel and initrd stay in `/boot` for the next.
+- **Graphics.** Intel and AMD, through Mesa, with their firmware and VA-API video decoding (`intel-media-va-driver`, `mesa-va-drivers`), and NVIDIA's cards with [NVIDIA's own driver](#nvidias-driver).
+- **The stick.** Three partitions, then a fourth from the first boot:
+  - a 512 MiB EFI system partition, with shim, GRUB, MokManager and the kernels GRUB boots with their initrds, mounted at `/boot/efi` as Debian has it. Windows and macOS don't show it.
+  - **bootfs**, 64 MiB of FAT of Windows' basic data type, which Windows and macOS show as a drive, as they do a Pi's boot partition. It is mounted at `/boot/firmware`, where the Pi has its boot partition: OSD/OS Setup's `osdos-setup.json` goes there, and `osdos-setup.log` comes back there, as on a Pi's card ([OSD/OS Setup](#osdos-setup)). A `README.txt` on it says so.
+  - the system, ext4, which Windows and macOS don't open.
+  - On the first boot `osdos-disk-layout.service` (`/usr/lib/osdos/disk-layout`, through `systemd-repart`) grows the system to 16 GiB and makes the rest of the stick the exFAT **OSD-OS** partition for films and games, as on a Pi's card. It leaves the partitions before the system as they are, by their type rather than their numbers, so bootfs, of the film partition's type too, is never taken for it. With less than 2 GiB left over, the system takes the whole stick.
+- **OSD/OS Setup, not Raspberry Pi Imager's OS customisation.** Imager's customisation (the name, Wi-Fi, the user, SSH) is written for Raspberry Pi OS, into its `cmdline.txt` and cloud-init's files, which the PC image has neither of: it does nothing there. Give the stick an `osdos-setup.json` from [OSD/OS Setup](#osdos-setup) on its bootfs instead; the page's settings are the same, `osdos`'s password in place of `pi`'s, and the display output, which is the PC's own, aside.
+- **The user** is `osdos` (`FIRST_USER_NAME`), with no password unless the image was built with one, as `pi` on the Pi's image.
+- **What only a Pi has is left out:** `03-boot` (the firmware's `config.txt` and `cmdline.txt`, Display Output's presets), the JAMMA board's service and `rpi-swap`. Swap is in compressed memory alone, as on the Pi: `systemd-zram-generator`, half the RAM up to 4 GiB.
+- **Netflix and Prime Video.** Debian's Chromium has no Widevine, the content protection their players need, and the image can't carry it, as Google alone may give it out. On x86_64 the app downloads it from Google the first time one of the two opens ([ARCHITECTURE.md](../ARCHITECTURE.md)). There is none for Linux on arm64, where the two don't play.
+- **SSH's host keys** are each machine's own. Debian makes them as the package is installed, which would give every stick the same ones: the image leaves them out, and `osdos-ssh-keys.service` makes them before SSH first starts.
+- **Settings without `raspi-config`.** Settings → System → Keyboard writes `/etc/default/keyboard`. Settings → Network → Wi-Fi's country is an option of the Wi-Fi driver (`/etc/modprobe.d/osdos-wifi-country.conf`), set at once with `iw`, and Wi-Fi is unblocked and switched on for NetworkManager with it, as `raspi-config` does on a Pi; `osdos-wifi-country.service` sets it again at each boot, before NetworkManager.
+- **What starts.** mkosi applies systemd's presets to the image once it is built, and Debian's would turn every unit on, `systemd-networkd` beside NetworkManager among them. `/etc/systemd/system-preset/00-osdos.preset` lists the units the build enabled and turns every other off, so the apt timers, SSH (unless it is on) and the rest stay off, as on the Pi's image.
+
+### Install to Disk
+
+Settings → System → **Install to Disk**, on a PC started from the stick, puts the system on one of the PC's own disks, with its settings, Wi-Fi networks and games as they are, and the films where they fit. It lists the PC's disks by model, size and what is on them now (never the one it runs from; one too small or in use is dimmed, with why) and asks twice, as **everything on the chosen disk is erased**, another system there included: OSD/OS isn't installed beside Windows. Then the stick is taken out, and the PC starts from the disk.
+
+The app asks `osdos-disk.socket`, whose answers come from `/usr/lib/osdos/disk-install`, as root: `list`, and `install <disk> <id>`, the id being of the disk as it was listed, so that another in its place is refused. The work goes on in `osdos-disk-install.service`, whose progress is in `/run/osdos-disk/status`, whether the app is there or not. It lays the disk out as the stick (the EFI system partition, bootfs, the system and the film partition), each partition with an id of its own, copies the system file by file, writes the disk's own ids into `fstab` and GRUB's configuration, leaves out what is the stick's own (the machine's id, SSH's host keys), and adds a boot entry to the firmware. The files the PC boots with go on last: a disk left half done doesn't start, and the stick still does. A failure says what it was, and the disk can be tried again.
+
+### NVIDIA's driver
+
+The x86_64 image has Debian's packages of NVIDIA's own driver (`nvidia-kernel-dkms`, 550), for cards from Maxwell (GTX 750) on, built for the image's kernel as the image is, and again on the PC when apt brings a new kernel (DKMS). It starts only where there is such a card: `osdos-gpu.service` (`/usr/lib/osdos/gpu boot`) looks before the app does, loads NVIDIA's driver or, where that can't be, Linux's own, nouveau, and points EGL and Vulkan at the driver there is. A PC without an NVIDIA card is asked nothing and loads neither.
+
+With **Secure Boot** on, Linux loads no driver whose signer the PC doesn't know. A key of OSD/OS's own can't ship in the image, as whoever has it could sign a driver for every PC that trusts it; so each PC makes its own, once it is asked to, and signs its own copy of the driver with it. Settings → System → **NVIDIA Driver** then shows an eight-digit password and restarts the PC, and the PC's blue **MOK management** screen asks for it, once: **Enroll MOK → Continue → Yes**, the password, **Reboot**. Until then, and where it is refused, nouveau draws the picture. The same row turns NVIDIA's driver off and on. If the app doesn't come up with it, the next start goes back to nouveau by itself and the row says so.
+
+### An arm64 PC
+
+The arm64 image is for a computer or board whose own firmware starts it by **UEFI**, as a PC's does: Debian's shim and signed GRUB for arm64, on the same stick, laid out the same. Not for a Raspberry Pi, which has [its own image](#flashing). The kernel, Mesa and the firmware come from Debian's backports (`os/pc/mkosi.sandbox-arm64`), as the screens and GPUs of many arm64 boards aren't in Debian 13's own kernel; the rest is Debian 13's. The board's firmware must describe the board to Linux (ACPI, or a device tree of its own): the image brings no device trees. The NVIDIA driver and Widevine are x86_64's alone.
+
+### Building it
+
+**On GitHub:** the **OS image** workflow's **PC image** jobs build one image per processor, each on its own runner, after the app's tarballs, and start it in QEMU as a PC with UEFI (`tests/pc_image_boot_test.py`), with Secure Boot on and off: the app's first frame on a 640×480 screen, the power button shutting it down, the stick laid out on the first boot, and an OSD/OS Setup file on its bootfs applied; then OSD/OS installed to the virtual PC's disk and started from it, and, on x86_64, NVIDIA's driver approved on the MOK screen. The images are the run's `pc-image-x86_64` and `pc-image-arm64` artifacts (a week on a branch), the screens `pc-image-boot-test-…`. A release attaches both.
+
+**Locally:** on a Debian or Ubuntu host of the image's processor, as root (or with `sudo`):
+
+```bash
+FIRST_USER_PASS='…' os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz   # or -linux-arm64.tar.gz
+```
+
+It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd, sfdisk and xz. The image lands in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
+
+| Variable | Default | |
+|---|---|---|
+| `FIRST_USER_NAME` | `osdos` | The user the app runs as. |
+| `OSDOS_ROOT_SIZE` | `16` | GiB the system keeps of the stick; the rest becomes the film partition on the first boot. `0`: the system takes the whole stick. |
+| `OSDOS_PC_CMDLINE` | — | More for the kernel's command line (`console=ttyS0,115200` to follow a boot in a virtual machine). |
+| `OSDOS_PC_COMPRESS` | `1` | `0` leaves the image as `.img`, without xz. |
+
+To start it the way the CI does: `python3 tests/pc_image_boot_test.py <image> <folder> --secure-boot on` (QEMU with OVMF, or AAVMF for arm64; KVM when `/dev/kvm` opens), with `--install` and `--nvidia` for the rest.
 
 ## Licences
 

@@ -185,8 +185,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(osdos_test_youtube STATIC
         ../src/modules/youtube/YouTubeBackend.cpp
         ../src/modules/web_player/WebPlayerBackend.cpp
-        ../src/modules/web_player/TmdbCatalog.cpp)
-    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Concurrent Qt6::Network)
+        ../src/modules/web_player/WidevineCdm.cpp
+        ../src/modules/web_player/TmdbCatalog.cpp
+        ../src/util/SevenZip.cpp
+        ../src/util/ZipFiles.cpp)
+    target_link_libraries(osdos_test_youtube PUBLIC osdos_test_launch Qt6::Concurrent Qt6::Network osdos_lzma)
+    if(OPENHI2TXT_FOUND)
+        target_compile_definitions(osdos_test_youtube PUBLIC OSDOS_MINIZIP=1)
+        target_include_directories(osdos_test_youtube PUBLIC ${MINIZIP_INCLUDE_DIR})
+        target_link_libraries(osdos_test_youtube PUBLIC ${MINIZIP_LIBRARY} ZLIB::ZLIB)
+    endif()
 
     # One video handed over to the next (MpvController), against a stand-in
     # for mpv. Linux only: the stand-in is a shell script that looks in /proc.
@@ -287,6 +295,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # through a stand-in for osdos-system.socket.
     osdos_cpp_test(system_settings SOURCES ../src/system/SystemSettings.cpp
         DEFINITIONS SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/.." LIBRARIES osdos_test_system Qt6::Network)
+
+    # Settings → System → Install to Disk (DiskInstall): the disks and the
+    # installation asked for through a stand-in for osdos-disk.socket, and
+    # where it has got to read from the helper's status file.
+    osdos_cpp_test(disk_install SOURCES ../src/system/DiskInstall.cpp LIBRARIES osdos_test_system Qt6::Network)
+
+    # Settings → System → NVIDIA Driver (NvidiaDriver): the driver's state from
+    # the helper's status file, and what is asked for through a stand-in for
+    # osdos-gpu.socket.
+    osdos_cpp_test(nvidia_driver SOURCES ../src/system/NvidiaDriver.cpp LIBRARIES osdos_test_system Qt6::Network)
 
     # Settings → Network → Wi-Fi (WifiManager) against a stand-in for NetworkManager
     # (fake_networkmanager) on a D-Bus of the test's own, and for the country
@@ -391,6 +409,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # time, the channel opened first. Linux only, as the playlists test, for
     # the sign-in browser the backend holds.
     osdos_cpp_test(youtube LIBRARIES osdos_test_youtube Qt6::Network Qt6::Qml)
+
+    # Widevine downloaded for Netflix and Prime Video on a PC (WidevineCdm),
+    # from a stand-in for Google's server.
+    osdos_cpp_test(widevine LIBRARIES osdos_test_youtube Qt6::Network Qt6::Qml)
 
     # A Raspberry Pi to JAMMA board's pins as gamepad events (osdos-jamma).
     # Linux only, as uinput's codes are.
@@ -627,6 +649,36 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME launcher COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/launcher_test.sh
                                    ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/install.sh)
 
+    # The image's wait for a display before the app starts
+    # (os/stage-osdos/02-system: wait-for-display) on a stand-in
+    # /sys/class/drm: a GPU's card at once, the firmware's screen alone
+    # (simpledrm, efidrm, vesadrm) or no card waited past, never for longer
+    # than its limit.
+    add_test(NAME wait_for_display COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/wait_for_display_test.sh
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system/files/wait-for-display)
+
+    # The PC image's kernels, shim and GRUB put on the EFI system partition
+    # as apt updates them (os/pc/files/esp-update), on a stand-in partition
+    # laid out as mkosi lays it out: Debian's newest two kernels booted, with
+    # the image's command line, the image's own until they come, GRUB
+    # before shim, and the hooks the image installs.
+    add_test(NAME pc_esp_update COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pc_esp_update_test.sh
+                                        ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
+    # The PC image put on one of the PC's disks (os/pc/files/disk-install), on
+    # a system of its own with stand-ins for the commands that touch disks:
+    # what it lists and refuses, how it lays a disk out, and what tells the
+    # disk's system from the stick's. Needs Python 3.
+    add_test(NAME pc_disk_install COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_install_test.py
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
+    # The driver of a PC's NVIDIA card (os/pc/files/gpu), on a system of its
+    # own with stand-ins for modprobe, mokutil, openssl and sign-file: which
+    # driver each PC gets, the way back from one that shows nothing, and the
+    # key made and the modules signed for Secure Boot. Needs Python 3.
+    add_test(NAME pc_gpu COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_gpu_test.py
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.
     add_test(NAME installer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/installer_test.sh
@@ -745,6 +797,13 @@ osdos_qml_test(test_patterns_view tst_test_patterns.qml)
 # line as they are read again, and the device renamed on the keyboard, against
 # a stand-in for SystemInfo.
 osdos_qml_test(system_info_view tst_system_info.qml)
+# Settings → System → Install to Disk (views/DiskInstall.qml): the disks, the
+# two questions before one is erased, how far it is and its end, against a
+# stand-in for DiskInstall.
+osdos_qml_test(disk_install_view tst_disk_install.qml)
+# Settings → System → NVIDIA Driver (views/NvidiaDriver.qml): what select does
+# in each state, and the approval's steps, against a stand-in for NvidiaDriver.
+osdos_qml_test(nvidia_driver_view tst_nvidia_driver.qml)
 # The High Scores module's view (modules/highscores/views/Scores.qml) against
 # a stand-in for HighScoresBackend.
 osdos_qml_test(highscores_views tst_highscores.qml)

@@ -1,0 +1,8 @@
+# Debian 13's backports: for an arm64 PC, whose kernel and drivers move faster
+# than a Debian release does (../preferences.d/osdos-backports says which
+# packages).
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: trixie-backports
+Components: main non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

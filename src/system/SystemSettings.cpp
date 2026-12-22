@@ -39,6 +39,11 @@ QString systemRoot() {
 SystemSettings::SystemSettings(QObject *parent)
     : QObject(parent), m_available(rootrequest::available(QStringLiteral("system"), kSystemApi)),
       m_keyboardsFile(QStringLiteral(":/setup/schema-extra.json")) {
+    // The keyboard: raspi-config's on a Pi, and on a PC, which has none, the
+    // helper's own from launcher API 13 (rootrequest::kNoRaspiConfigApi).
+    if (m_available && !rootrequest::raspiConfigSettings())
+        m_keyboardOff = QStringLiteral("The system is older than the app: the keyboard layout can be set here once"
+                                       " install.sh is run again");
     if (m_available && legacy::envInt("LAUNCHER_API") < kSshApi)
         m_sshOff = QStringLiteral("The card's system is older than the app: SSH can be set here once it has"
                                   " a new image (or install.sh is run again); OSD/OS Setup's file sets it meanwhile");
@@ -166,7 +171,7 @@ bool SystemSettings::setKeyboard(const QString &code) {
     const bool listed = std::any_of(all.cbegin(), all.cend(), [&code](const QVariant &v) {
         return v.toMap().value(QStringLiteral("code")).toString() == code;
     });
-    if (!listed || code == m_keyboard)
+    if (!listed || code == m_keyboard || !m_keyboardOff.isEmpty())
         return false;
     return send(QStringLiteral("keyboard"), code, QStringLiteral("Keyboard set"), QStringLiteral("Keyboard not set"));
 }

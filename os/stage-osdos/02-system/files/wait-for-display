@@ -1,13 +1,33 @@
 #!/bin/sh
 # ExecStartPre= of osdos.service. The app starts this early in the boot, the
-# vc4 KMS driver may not have registered a display connector yet; Qt EGLFS
-# would then fail, and after three such starts the service would give up on
-# the app for a login prompt. Waits up to five seconds for one, and never fails.
+# GPU's KMS driver (vc4 on a Pi, i915 or amdgpu on a PC) may not have
+# registered a display connector yet; Qt EGLFS would then fail, and after
+# three such starts the service would give up on the app for a login prompt.
+#
+# A card the firmware's screen is shown on (simpledrm, whose driver is
+# simple-framebuffer, or efidrm's and vesadrm's efi-framebuffer and
+# vesa-framebuffer) can have a connector before then: the GPU's driver
+# removes that card as it loads, and the app would be left drawing on nothing.
+# So this waits, up to ten seconds, until a card other than the firmware's has
+# a connector, and returns at once when one has. It never fails: with only the
+# firmware's screen after ten seconds, the app takes that.
+
+DRM=/sys/class/drm
+TRIES=200
+
+# The card a connector belongs to (card0-HDMI-A-1: card0) is the firmware's.
+firmware() {
+    case "$(basename "$(readlink -f "$DRM/${1%%-*}/device/driver" 2> /dev/null)")" in
+        simple-framebuffer | efi-framebuffer | vesa-framebuffer) return 0 ;;
+    esac
+    return 1
+}
 
 i=0
-while [ "$i" -lt 100 ]; do
-    for status in /sys/class/drm/card*-*/status; do
-        [ -e "$status" ] && exit 0
+while [ "$i" -lt "$TRIES" ]; do
+    for connector in "$DRM"/card*-*; do
+        [ -e "$connector/status" ] || continue
+        firmware "${connector##*/}" || exit 0
     done
     sleep 0.05
     i=$((i + 1))

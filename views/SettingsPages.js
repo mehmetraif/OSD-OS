@@ -699,6 +699,38 @@ function systemRows(items) {
         description: "A newer OSD/OS, downloaded and installed",
         moduleId: ""
     })
+    // INSTALL TO DISK — the PC image run from its USB stick, put on one of the
+    // PC's disks (views/DiskInstall.qml): only there (diskInstall.available),
+    // no row anywhere else.
+    var disk = typeof diskInstall !== "undefined" && diskInstall ? diskInstall : null
+    if (disk && disk.available)
+        items.push({
+            type: "submenu",
+            key: "disk_install",
+            page: "views/DiskInstall.qml",
+            label: "Install to Disk",
+            value: disk.state === "running" ? disk.percent + "%" : "",
+            description: "OSD/OS and its settings copied from the USB stick to one of this PC's disks, to start without"
+                         + " the stick: everything on that disk is erased",
+            moduleId: ""
+        })
+    // NVIDIA DRIVER — on the PC image, where the screen is on an NVIDIA card
+    // (views/NvidiaDriver.qml): which driver runs it, and the approval
+    // NVIDIA's needs with Secure Boot on.
+    var nvidia = typeof nvidiaDriver !== "undefined" && nvidiaDriver ? nvidiaDriver : null
+    if (nvidia && nvidia.available)
+        items.push({
+            type: "submenu",
+            key: "nvidia_driver",
+            page: "views/NvidiaDriver.qml",
+            label: "NVIDIA Driver",
+            value: nvidia.next !== "" ? "Next Start"
+                 : nvidia.state === "nvidia" ? "On"
+                 : nvidia.state === "approval" ? "Needs Approval"
+                 : nvidia.state === "unsupported" ? "Not For This Card" : "Off",
+            description: "The driver your NVIDIA card runs on: NVIDIA's own, or the open one, nouveau, which is slower",
+            moduleId: ""
+        })
     // SYSTEM INFORMATION — this device: its name on the network (the row's
     // value), what it is and its connections (views/SystemInfo.qml).
     var info = typeof systemInfo !== "undefined" && systemInfo ? systemInfo : null
@@ -715,9 +747,12 @@ function systemRows(items) {
     // TIME ZONE and KEYBOARD — the system's, as its files say
     // (systemSettings). On the OSD/OS image select opens the list to pick
     // another from, which its root helper sets (osdos-system.socket);
-    // elsewhere they are the system's own settings' to change.
+    // elsewhere they are the system's own settings' to change. The keyboard
+    // dimmed with why where the helper can't set it (keyboardOff: a PC's,
+    // older than it).
     var system = settingsRoot.system
     var systemOff = system && system.available ? "" : "Only on the OSD/OS image"
+    var keyboardOff = system && system.keyboardOff ? String(system.keyboardOff) : ""
     items.push({
         type: "submenu",
         key: "time_zone",
@@ -733,7 +768,7 @@ function systemRows(items) {
         label: "Keyboard Layout",
         value: !system ? "" : system.busy ? "Setting" : system.keyboardName !== "" ? system.keyboardName : "Not Set",
         description: "The keyboard's layout at Exit to Terminal, where a name and a password are typed: OSD/OS's own menus take any keyboard as it is",
-        unavailable: systemOff,
+        unavailable: systemOff || keyboardOff,
         moduleId: ""
     })
     // SSH — the image's SSH server on or off, as the system has it
