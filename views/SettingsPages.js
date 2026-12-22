@@ -310,7 +310,7 @@ function effectRows(items) {
     })
 }
 
-// Display Output's value, where the Pi has it (displayOutput.available):
+// Display Output's value, where the device has it (displayOutput.available):
 // the output in force, or the one written for the next start. STATUS
 // shows it too.
 function displayOutputValue() {
@@ -321,11 +321,11 @@ function displayOutputValue() {
 // menus do while no one is at them.
 function screenRows(items) {
     // DISPLAY OUTPUT — where the picture goes, among the outputs this
-    // board has (displayOutput, by its model): select opens them. The Pi
-    // reads it at power-on, so a change restarts it, powers it off, or
-    // waits for its next start, and the new output stays only when kept
-    // on it (views/DisplayKeep.qml). Elsewhere there is nothing to
-    // switch, and the row says so. Select opens its questions
+    // board has (displayOutput, by its model), a PC's for a CRT among them:
+    // select opens them. It is read at power-on, so a change restarts the
+    // device, powers it off, or waits for its next start, and the new output
+    // stays only when kept on it (views/DisplayKeep.qml). Elsewhere there is
+    // nothing to switch, and the row says so. Select opens its questions
     // (views/DisplayOutputPrompts.qml).
     if (displayOutput && displayOutput.available) {
         var next = displayOutput.next
@@ -339,9 +339,10 @@ function screenRows(items) {
             label: "Display Output",
             value: displayOutputValue(),
             description: (next !== "" ? "Now " + currentLabel + ", " + nextLabel + " from the next start • " : "")
-                         + "Where the picture goes, among the outputs this Pi has: "
+                         + "Where the picture goes, among the outputs this " + displayOutput.boardWord + " has: "
                          + (later ? "now, with a restart, or from the next start. " : "a change restarts OSD/OS. ")
-                         + "The new output stays only when you keep it on its screen, else the old one comes back in 30 seconds"
+                         + "The new output stays only when you keep it on its screen, else the old one comes back in "
+                         + displayOutput.keepSeconds + " seconds"
                          + (inForce && inForce.help ? "\n[" + currentLabel + "] " + inForce.help : ""),
             moduleId: ""
         })
@@ -350,8 +351,8 @@ function screenRows(items) {
             type: "display_output",
             label: "Display Output",
             value: "",
-            description: "Where the picture goes, among the outputs a Raspberry Pi has: HDMI, composite, SCART RGB or a JAMMA board",
-            unavailable: "Only on a Raspberry Pi with the OSD/OS image",
+            description: "Where the picture goes: on a Raspberry Pi HDMI, composite, SCART RGB or a JAMMA board, on a PC an arcade monitor or a CRT TV on its VGA, DVI or HDMI output",
+            unavailable: "Only with the OSD/OS image, on a Raspberry Pi or on a PC with an output for them",
             moduleId: ""
         })
     }

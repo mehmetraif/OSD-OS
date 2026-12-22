@@ -26,7 +26,10 @@ With --nvidia (Secure Boot on), NVIDIA's driver is approved as Settings →
 System → NVIDIA Driver does, though the virtual PC has no such card: the
 kernel refuses the driver at first; the approval is asked for through
 osdos-gpu.socket, MokManager's screen gone through with its password, and the
-kernel then takes the driver, which finds no card.
+kernel then takes the driver, which finds no card. The same restart is that
+of a CRT's picture asked for as Settings → Screen → Display Output does, through
+osdos-display.socket: the virtual display takes none but its own, and the PC
+comes up on that.
 
 An image for arm64 (its name's, or --arch arm64) is started the same way in
 QEMU's arm64 virtual board, whose firmware is UEFI too.
@@ -139,6 +142,27 @@ except Exception as error:
 '''
 
 
+# A CRT's picture asked for of Settings' Display Output (--nvidia, before its
+# restart): what the PC is offered, and after the restart what became of it.
+# QEMU's display has an EDID of its own and takes no other, as a graphics card
+# might refuse the picture: the PC is to come up on its display all the same.
+DISPLAY = r'''
+import json, os, socket, subprocess
+def display():
+    status = json.load(open("/run/osdos-display/status"))
+    if os.path.exists("/var/lib/osdos/display.json"):
+        log = subprocess.run(["journalctl", "-b", "-u", "osdos.service", "-o", "cat", "--grep", "osdos display"],
+                             capture_output=True, text=True).stdout
+        say("display after", json.dumps([status["now"], json.load(open("/var/lib/osdos/display.json")),
+                                         open("/run/osdos-display/env").read(), log]))
+        return
+    wanted = next((o["id"] for o in status["options"] if o["id"].endswith(" 240p")), "none")
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("/run/osdos-display.sock")
+    s.sendall(wanted.encode() + b"\n")
+    say("display asked", json.dumps([status["now"], wanted, s.makefile().readline().strip()]))
+'''
+
 # The approval of NVIDIA's driver (--nvidia), in a PC without a card of its:
 # what the kernel says to the driver, before the system's key is approved and
 # after, and in between the approval asked for as the app does.
@@ -159,6 +183,7 @@ try:
     tried = subprocess.run(["modprobe", "nvidia-drm"], capture_output=True, text=True)
     known = "already enrolled" in subprocess.run(["mokutil", "--test-key", "/var/lib/dkms/mok.pub"],
                                                  capture_output=True, text=True).stdout
+    display()
     say("known" if known else "unknown", "modprobe", tried.returncode, " ".join(tried.stderr.split()))
     if not known:
         s = socket.socket(socket.AF_UNIX)
@@ -438,7 +463,7 @@ def approve_nvidia(check, args, out, stick):
         return next((said[len(start):].strip() for said in pc.said() if said.startswith(start)), "")
 
     with Pc(args.arch, out, "on", "serial-nvidia.log",
-            [*stick, *credentials(args.arch, "root", NVIDIA)]) as pc:
+            [*stick, *credentials(args.arch, "root", DISPLAY + NVIDIA)]) as pc:
         waited(pc, lambda: line(pc, "approve") or line(pc, "end"))
         print("\n".join(pc.said()), flush=True)
         check("without an NVIDIA card, Mesa alone and no driver of its loaded",
@@ -447,6 +472,10 @@ def approve_nvidia(check, args, out, stick):
               and '"driver": ""' in line(pc, "status") and "modules" in pc.said())
         check("the kernel refuses NVIDIA's driver unsigned", "Key was rejected" in line(pc, "unknown"),
               line(pc, "unknown"))
+        asked = json.loads(line(pc, "display asked") or "[]")
+        check("a CRT's picture asked for on the PC's display",
+              len(asked) == 3 and asked[0] == "auto" and asked[1].startswith("Virtual-1@") and asked[2] == "ok",
+              str(asked))
         password = line(pc, "approve ok")
         check("the approval is asked for", bool(re.fullmatch(r"\d{8}", password)), line(pc, "approve"))
         if not password:
@@ -470,6 +499,10 @@ def approve_nvidia(check, args, out, stick):
         print("\n".join(pc.said()), flush=True)
         check("the kernel takes the driver once its key is approved: it finds no card",
               "No such device" in line(pc, "known"), line(pc, "known"))
+        after = json.loads(line(pc, "display after") or "[]")
+        check("the display takes no such picture: OSD/OS on its own",
+              len(after) == 4 and after[0] == after[1]["now"] == "auto" and not after[1]["trying"]
+              and after[2] == "" and "has no 1920x240" in after[3], str(after))
         pc.power_button(check)
 
 

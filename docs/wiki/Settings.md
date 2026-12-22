@@ -199,7 +199,7 @@ The Arcade screen shows them at its bottom right. A module turned off takes its 
 
 ### Display Output
 
-Select opens the list of this Pi's outputs, with the one in use (`Now: HDMI`). Choose another, then:
+Select opens the list of the outputs this Pi has, or this PC on the image for PCs, with the one in use (`Now: HDMI`). Choose another, then:
 
 | Choice | What happens |
 |---|---|
@@ -207,8 +207,8 @@ Select opens the list of this Pi's outputs, with the one in use (`Now: HDMI`). C
 | **At Next Start** | The Pi starts on it the next time. Until then the row reads **Next: <output>**; choosing the output in force again takes it back (**Stay on <output>?**, **Stay**) |
 | **Switch and Power Off** | The Pi powers off, and starts on it when switched on: for a screen that isn't connected yet |
 
-- On the new output OSD/OS asks **Keep this display output?**. **Keep** keeps it. **Switch Back**, back, or 30 seconds without an answer returns to the output before.
-- JAMMA 25 kHz and 31 kHz warn first: too high a scan rate can damage a 15 kHz monitor.
+- On the new output OSD/OS asks **Keep this display output?**. **Keep** keeps it. **Switch Back**, back, or 30 seconds without an answer (60 on a PC) returns to the output before.
+- JAMMA 25 kHz and 31 kHz warn first: too high a scan rate can damage a 15 kHz monitor. A PC's 15 kHz pictures warn too, of the PC's own start-up screens.
 
 The outputs, the cables, the launcher each choice needs and putting a card right from a computer are in [Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output).
 
@@ -508,7 +508,7 @@ Marks in the table: \* only with Screen on Arcade; † only once signed in.
 | Module | Module id | Its rows, in order |
 |---|---|---|
 | [Ambient:Mode](https://github.com/mehmetraif/OSD-OS/wiki/Ambient-Mode) | `com.osdos.ambient_mode` | Enabled, Media Folder, Auto-Launch Playback, Scaling |
-| [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) | `com.osdos.arcade` | Enabled; GAMES: Games Folder, Hide Bootlegs, Hide Incomplete Games, Regions, Read the Games Again, Check ROMs, Favorites; ARCADE SCREEN: Screen, Start Filter\*, Menu Filters\*, List Style\*, Border\*, Info Background\*, Screen Adjustment\*, Hint Bar\*, Help Line\*, Attract Mode\*, Attract After\* (with Attract Mode on); PLAYING: Start Info Screen, Play Mode, Play at Startup; SCORES AND PICTURES: Save High Scores, Online High Scores, RetroAchievements Account, Game Pictures (Source on its page); ONLINE AND LAN: Online Play, Relay Server (with Online Play on), LAN Play, LAN Sync (Smooth or Responsive, default Smooth; with LAN Play on), Recomp Input Delay (Auto or 0 to 4 frames, default Auto; with Online Play or LAN Play on), Online Name (with Online Play or LAN Play on), Show Ping (with Online Play or LAN Play on); EMULATORS: Sound Buffer, CPU at Full Speed (on a Raspberry Pi), Show Stats, MAME, FinalBurn Neo, CPS-2 Recomp, SF3comp, Spelunkomp, Neogecomp, TAD reComp Programs (each where it has a release for the system), Emulator Video (Game Picture, Screen Shape, Integer Scale, Vertical Games, Game's Own Mode on a Raspberry Pi 5 with a 15 kHz JAMMA display output, MAME Video, MAME Vsync, Frame Buffers on a Raspberry Pi) |
+| [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade) | `com.osdos.arcade` | Enabled; GAMES: Games Folder, Hide Bootlegs, Hide Incomplete Games, Regions, Read the Games Again, Check ROMs, Favorites; ARCADE SCREEN: Screen, Start Filter\*, Menu Filters\*, List Style\*, Border\*, Info Background\*, Screen Adjustment\*, Hint Bar\*, Help Line\*, Attract Mode\*, Attract After\* (with Attract Mode on); PLAYING: Start Info Screen, Play Mode, Play at Startup; SCORES AND PICTURES: Save High Scores, Online High Scores, RetroAchievements Account, Game Pictures (Source on its page); ONLINE AND LAN: Online Play, Relay Server (with Online Play on), LAN Play, LAN Sync (Smooth or Responsive, default Smooth; with LAN Play on), Recomp Input Delay (Auto or 0 to 4 frames, default Auto; with Online Play or LAN Play on), Online Name (with Online Play or LAN Play on), Show Ping (with Online Play or LAN Play on); EMULATORS: Sound Buffer, CPU at Full Speed (on a Raspberry Pi), Show Stats, MAME, FinalBurn Neo, CPS-2 Recomp, SF3comp, Spelunkomp, Neogecomp, TAD reComp Programs (each where it has a release for the system), Emulator Video (Game Picture, Screen Shape, Integer Scale, Vertical Games, Game's Own Mode on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor, MAME Video, MAME Vsync, Frame Buffers on a Raspberry Pi) |
 | [Emby](https://github.com/mehmetraif/OSD-OS/wiki/Emby) | `com.osdos.emby` | Enabled, Sign In, Server Address, Libraries†, Video Quality†, Resume Playback†, Autoplay Next Episode†, Intro Skip†, Credit Skip†, Scaling, Sign Out† |
 | [High Scores](https://github.com/mehmetraif/OSD-OS/wiki/High-Scores) | `com.osdos.highscores` | Enabled, the row named **High Scores** on the Arcade page under the **HIGH SCORES** heading |
 | [Jellyfin](https://github.com/mehmetraif/OSD-OS/wiki/Jellyfin) | `com.osdos.jellyfin` | Enabled, Sign In, Server Address, Libraries†, Video Quality†, Resume Playback†, Autoplay Next Episode†, Intro Skip† and Credit Skip† (where the server has the Intro Skipper plugin), Scaling, Sign Out† |

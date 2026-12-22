@@ -1,0 +1,422 @@
+#!/usr/bin/python3 -I
+"""Settings -> Screen -> Display Output on a PC: the picture on a 15 kHz arcade
+monitor or a CRT TV, or a 25 or 31 kHz monitor, on the output it is wired to.
+
+    display start     before the app starts (osdos.service's ExecStartPre=):
+                      the output in force put on its picture, the launcher
+                      told of it (ENV_FILE) and the app of what there is to
+                      choose (STATUS)
+    display ready     once the app has drawn (osdos-display-ready.service)
+    display request   a line on stdin, its answer on stdout
+                      (osdos-display@.service): the output to be in force
+                      from the next start, by its id, or "previous", the one
+                      before this
+
+By itself a PC shows each display the picture it asks for. An arcade monitor
+or a CRT TV asks for none, as it has no EDID, and a graphics driver then sends
+it 1024x768 at 48 kHz, three times the line rate it takes. This gives the
+kernel an EDID for the output, of a monitor with one picture and no other
+(edid()): the drivers read it in place of the monitor's own
+(drm.edid_firmware), and the output is turned on whether or not the driver
+finds something plugged into it.
+
+The kernel is Debian's own, signed, so that Secure Boot stays on; Linux systems
+for arcade cabinets patch theirs for pixel clocks under 25 MHz, which Intel's
+and NVIDIA's drivers refuse and Radeon's makes badly. The pictures here need no
+patch: they are up to 1984 pixels across ("super resolutions"), whose clock is
+that of an ordinary picture; the lines, their rate and the refresh rate are the
+monitor's. OSD/OS draws them 4:3, and a game's columns fill them hardly uneven.
+
+An output is known by its place, its graphics card and which of the card's
+outputs of its kind it is ("VGA-1@0000:01:00.0"): the kernel numbers a second
+card's in the order the drivers load.
+
+What it keeps is in STATE: the output in force ("now"), the one before it
+("previous"), the one asked for ("next"), and
+  trying   the output's first start, until the app has drawn (ready): a start
+           that finds it still there goes back to the one before;
+  seen     whether the driver found a monitor on it by itself. One seen once
+           and gone, with another display connected, is one that was unplugged:
+           the picture then goes to that display for as long as it is.
+
+STATUS, which the app reads:
+
+  {"options": [{"id", "label", "help", "warning"}], "now": id, "next": id or
+   "", "previous": id, "monitor": the monitor's ranges, as Switchres writes
+   them, or ""}
+
+--root puts every path under a folder, for the tests (tests/pc_display_test.py).
+"""
+import argparse
+import fcntl
+import glob
+import json
+import math
+import os
+import re
+import sys
+
+ROOT = ""
+STATE = "/var/lib/osdos/display.json"
+STATUS = "/run/osdos-display/status"
+ENV_FILE = "/run/osdos-display/env"
+DRM = "/sys/class/drm"
+EDID_PARAMETER = "/sys/module/drm/parameters/edid_firmware"
+# Where the kernel looks for it (request_firmware()), and its name there.
+EDID_FOLDER = "/usr/lib/firmware"
+EDID_NAME = "edid/osdos-display.bin"
+# A connector no card has: with it, the parameter names an EDID for none. (An
+# empty one can't be written to sysfs, and a line end alone is a file's name.)
+NO_EDID = "none:none"
+AUTO = "auto"
+# What the firmware's own screen is drawn by (see wait-for-display).
+FIRMWARE_SCREENS = ("simple-framebuffer", "efi-framebuffer", "vesa-framebuffer")
+
+# The kinds of output a monitor can be wired to, by the kernel's names: what
+# the menu calls them, and whether they carry an analogue picture themselves.
+# The rest (a laptop's panel, a writeback) aren't offered. A virtual machine's
+# is, so that the image can be tried in one.
+KINDS = {
+    "VGA": ("VGA", True), "DVI-I": ("DVI", True), "DVI-A": ("DVI", True),
+    "DVI-D": ("DVI", False), "HDMI-A": ("HDMI", False), "HDMI-B": ("HDMI", False), "DP": ("DP", False),
+    "Virtual": ("Virtual", False),
+}
+
+# Switchres's ranges for a standard resolution arcade monitor, as
+# os/stage-osdos/03-boot/files/display-presets.json has them for the Pi's
+# JAMMA presets: Game's Own Mode makes a game's picture within them.
+ARCADE_15 = ("15625-16200, 49.50-65.00, 2.000, 4.700, 8.000, 0.064, 0.192, 1.024, 0, 0, "
+             "192, 288, 448, 576")
+FIRST_SCREENS = ("The PC's own start-up screens have a higher scan rate, which can damage it: "
+                 "turn it on once OSD/OS is up.")
+
+# Each picture: its pixel clock (in 10 kHz, as an EDID has it); its width, and
+# the front porch, sync and back porch beside it; the same of its lines;
+# interlaced or not, the lines then a field's, half the picture's. The 15 kHz
+# ones have the timings of the Pi's JAMMA presets: 240 and 288 lines those of
+# 1920 pixels (Switchres's arcade_15), the interlaced ones those of 720, a
+# TV's own, at twice the pixels. The kernel takes an interlaced timing's lines
+# for a field's, as EDIDs mean them, only at a TV's sizes, 1440 pixels among
+# them, and for the whole picture's at any other (drm_edid.c,
+# drm_mode_do_interlace_quirk()).
+PICTURES = {
+    "240p": {
+        "timing": (3909, (1920, 80, 184, 312), (240, 2, 3, 16), False), "monitor": ARCADE_15,
+        "help": "A 15 kHz arcade monitor or CRT TV{on}: 240 lines at 60 Hz, as most arcade games have",
+        "warning": FIRST_SCREENS},
+    "288p": {
+        "timing": (3906, (1920, 80, 184, 312), (288, 4, 3, 18), False), "monitor": ARCADE_15,
+        "help": "A 15 kHz arcade monitor or CRT TV{on}: PAL's 288 lines at 50 Hz",
+        "warning": FIRST_SCREENS},
+    "480i": {
+        "timing": (2700, (1440, 38, 124, 114), (240, 4, 3, 15), True), "monitor": ARCADE_15,
+        "help": "A 15 kHz arcade monitor or CRT TV{on}: 480 lines interlaced at 60 Hz, which flicker",
+        "warning": FIRST_SCREENS},
+    "576i": {
+        "timing": (2700, (1440, 24, 126, 138), (288, 2, 3, 19), True), "monitor": ARCADE_15,
+        "help": "A 15 kHz arcade monitor or CRT TV{on}: PAL's 576 lines interlaced at 50 Hz, which flicker",
+        "warning": FIRST_SCREENS},
+    "25 kHz": {
+        "timing": (6180, (1984, 48, 248, 196), (384, 2, 5, 25), False), "monitor": "",
+        "help": "A 25 kHz (medium resolution) or tri-sync arcade monitor{on}: 384 lines at 60 Hz",
+        "warning": "For a medium resolution (25 kHz) or tri-sync monitor only: "
+                   "too high a scan rate can damage a 15 kHz one."},
+    "31 kHz": {
+        "timing": (2518, (640, 16, 96, 48), (480, 10, 2, 33), False), "monitor": "",
+        "help": "A 31 kHz (VGA) or tri-sync arcade monitor{on}: 640x480 at 60 Hz",
+        "warning": "For a 31 kHz (VGA) or tri-sync monitor only: too high a scan rate can damage a 15 kHz one."},
+}
+
+
+def path(name):
+    return ROOT + name
+
+
+def say(message):
+    print(f"osdos display: {message}", file=sys.stderr, flush=True)
+
+
+def read(name, otherwise=""):
+    try:
+        with open(path(name)) as f:
+            return f.read().strip()
+    except OSError:
+        return otherwise
+
+
+def write(name, content):
+    """A file of this program's, whole or not at all; one that says the same
+    already is left alone."""
+    file = path(name)
+    content = content if isinstance(content, bytes) else content.encode()
+    try:
+        with open(file, "rb") as f:
+            if f.read() == content:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    with open(file + ".new", "wb") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(file + ".new", 0o644)
+    os.replace(file + ".new", file)
+
+
+def tell(name, text):
+    """A file of the kernel's (sysfs)."""
+    try:
+        with open(path(name), "w") as f:
+            f.write(text)
+        return True
+    except OSError as error:
+        say(f"{name}: {text!r} not taken: {error.strerror}")
+        return False
+
+
+def state():
+    try:
+        found = json.loads(read(STATE, "{}"))
+    except ValueError:
+        found = {}
+    if not isinstance(found, dict):
+        found = {}
+    kept = {key: found[key] if isinstance(found.get(key), str) else otherwise
+            for key, otherwise in (("now", AUTO), ("previous", AUTO), ("next", ""))}
+    kept.update({key: found.get(key) is True for key in ("trying", "seen")})
+    return kept
+
+
+# ── The picture ───────────────────────────────────────────────────────────────
+def edid(picture, analogue):
+    """The EDID (version 1.3) of a monitor that takes this picture and no
+    other: a 4:3 tube, on an analogue output or a digital one."""
+    clock, (width, *across), (lines, *down), interlaced = PICTURES[picture]["timing"]
+    (front, sync, back), (v_front, v_sync, v_back) = across, down
+    blank, v_blank = front + sync + back, v_front + v_sync + v_back
+    timing = bytes([
+        clock & 0xFF, clock >> 8,
+        width & 0xFF, blank & 0xFF, (width >> 8) << 4 | blank >> 8,
+        lines & 0xFF, v_blank & 0xFF, (lines >> 8) << 4 | v_blank >> 8,
+        front & 0xFF, sync & 0xFF, (v_front & 0xF) << 4 | v_sync & 0xF,
+        (front >> 8) << 6 | (sync >> 8) << 4 | (v_front >> 4) << 2 | v_sync >> 4,
+        # 400 x 300 mm, no border; separate syncs, both negative.
+        400 & 0xFF, 300 & 0xFF, (400 >> 8) << 4 | 300 >> 8, 0, 0, 0x80 | 0x18 if interlaced else 0x18])
+    maker = 0
+    for letter in "OSD":
+        maker = maker << 5 | ord(letter) - 64
+    name = f"OSD-OS {picture}".encode()[:13]
+    name = name + b"\n" * (len(name) < 13)
+    # The rates it takes, in Hz, kHz and 10 MHz: the monitor's where they are
+    # known (NVIDIA's driver refuses a game's own mode outside them), else
+    # this picture's.
+    lines_a_second = clock * 10000 / (width + blank)
+    pictures = lines_a_second / (lines + v_blank + interlaced / 2)
+    if PICTURES[picture]["monitor"]:
+        (slowest, fastest), (least, most) = (map(float, range_.split("-")) for range_ in
+                                             PICTURES[picture]["monitor"].split(",")[:2])
+    else:
+        slowest = fastest = lines_a_second
+        least, most = pictures - 1, pictures + 1
+    limits = bytes([math.floor(least), math.ceil(most), math.floor(slowest / 1000), math.ceil(fastest / 1000),
+                    math.ceil(clock / 1000), 0]) + b"\n" + b" " * 6
+    data = b"".join((
+        b"\x00\xff\xff\xff\xff\xff\xff\x00", maker.to_bytes(2, "big"), b"\x01\x00", b"\x01\x00\x00\x00",
+        bytes([1, 2026 - 1990, 1, 3]),
+        # Analogue with separate syncs, or digital; 40 x 30 cm; gamma 2.2;
+        # colour, sRGB's, the first timing the monitor's own, none from a
+        # formula.
+        bytes([0x08 if analogue else 0x80, 40, 30, 120, 0x0E]),
+        b"\xee\x91\xa3\x54\x4c\x99\x26\x0f\x50\x54",
+        b"\x00\x00\x00", b"\x01\x01" * 8,             # none of the standard timings
+        timing, b"\x00\x00\x00\xfd\x00" + limits, b"\x00\x00\x00\xfc\x00" + name.ljust(13),
+        b"\x00\x00\x00\x10" + bytes(14), b"\x00"))
+    return data + bytes([-sum(data) & 0xFF])
+
+
+def mode_of(picture):
+    """Its size, and the name the kernel gives its mode."""
+    _, (width, *_), (lines, *_), interlaced = PICTURES[picture]["timing"]
+    size = f"{width}x{lines * 2 if interlaced else lines}"
+    return size, size + ("i" if interlaced else "")
+
+
+# ── The outputs ───────────────────────────────────────────────────────────────
+class Output:
+    def __init__(self, card, kind, number, device):
+        self.card, self.kind, self.device = card, kind, device
+        self.name = f"{kind}-{number}"     # the kernel's: VGA-1
+        self.number = number
+        self.folder = f"{DRM}/{card}-{self.name}"
+        self.word, self.analogue = KINDS.get(kind, ("", False))
+        self.place = ""                    # VGA-1@0000:01:00.0
+        self.label = ""                    # VGA, or VGA-2 beside another
+        self.connected = read(self.folder + "/status") == "connected"
+
+
+def outputs():
+    """The PC's outputs, its cards' in the order of their places."""
+    found = []
+    for folder in glob.glob(path(DRM) + "/card*-*"):
+        named = re.fullmatch(r"(card\d+)-(.+)-(\d+)", os.path.basename(folder))
+        if not named:
+            continue
+        card, kind, number = named.groups()
+        driver = os.path.basename(os.path.realpath(path(f"{DRM}/{card}/device/driver")))
+        if driver not in FIRMWARE_SCREENS:
+            device = os.path.basename(os.path.realpath(path(f"{DRM}/{card}/device")))
+            found.append(Output(card, kind, int(number), device))
+    found.sort(key=lambda o: (o.device, o.kind, o.number))
+    counted, words = {}, {}
+    for output in found:
+        nth = counted[output.device, output.kind] = counted.get((output.device, output.kind), 0) + 1
+        output.place = f"{output.kind}-{nth}@{output.device}"
+        words.setdefault(output.word, []).append(output)
+    for word, alike in words.items():
+        for nth, output in enumerate(alike, 1):
+            output.label = word if len(alike) == 1 else f"{word}-{nth}"
+    return found
+
+
+def parts(id_):
+    """An id's place and picture: "VGA-1@0000:01:00.0 240p"."""
+    place, _, picture = id_.partition(" ")
+    return place, picture
+
+
+def option(output, picture):
+    text = PICTURES[picture]
+    on = f" on {output.label}" + ("" if output.analogue else ", through an adapter to VGA")
+    return {"id": f"{output.place} {picture}", "label": f"{output.label} {picture}",
+            "help": text["help"].format(on=on), "warning": text["warning"]}
+
+
+def options(found, kept):
+    """What there is to choose: the displays' own picture, then each output's
+    pictures. A digital output with nothing on it has no adapter either, and
+    isn't offered, but for one that is in force or waits."""
+    named = {parts(kept[key])[0] for key in ("now", "next")}
+    out = [{"id": AUTO, "label": "Automatic", "warning": "",
+            "help": "The display connected, at the resolution it asks for"}]
+    for output in found:
+        if output.word and (output.analogue or output.connected or output.place in named):
+            out += [option(output, picture) for picture in PICTURES]
+    return out
+
+
+# ── The start ─────────────────────────────────────────────────────────────────
+def put_on(id_, found):
+    """The output on its picture: it, or None with the displays as they were."""
+    place, picture = parts(id_)
+    output = next((o for o in found if o.place == place and o.word), None)
+    if output is None or picture not in PICTURES:
+        say(f"{id_}: no such output here")
+        return None
+    write(f"{EDID_FOLDER}/{EDID_NAME}", edid(picture, output.analogue))
+    status = output.folder + "/status"
+    # Looked for first, so that a driver lets go of the EDID it read before,
+    # then on, on its analogue side where a DVI output has two. (On a VGA
+    # output with no EDID of the monitor's, radeon keeps the first it is given
+    # for as long as it is loaded: one start, one picture.)
+    if tell(EDID_PARAMETER, f"{output.name}:{EDID_NAME}"):
+        tell(status, "detect")
+        tell(status, "on" if output.analogue else "on-digital")
+        if mode_of(picture)[1] in read(output.folder + "/modes").split("\n"):
+            return output
+    say(f"{id_}: the driver has no {mode_of(picture)[1]} on it: "
+        + (" ".join(read(output.folder + "/modes").split()) or "no picture at all"))
+    tell(EDID_PARAMETER, NO_EDID)
+    tell(status, "detect")
+    return None
+
+
+def start():
+    # The app starting again, not the PC: all is as it was put.
+    if os.path.exists(path(STATUS)):
+        return 0
+    kept, found = state(), outputs()
+    if kept["trying"]:
+        say(f"{kept['now']}: OSD/OS never drew on it, back to {kept['previous']}")
+        kept.update(now=kept["previous"], next="", trying=False)
+    elif kept["next"]:
+        kept.update(previous=kept["now"], now=kept["next"], next="")
+        kept["trying"] = kept["now"] != AUTO
+        kept["seen"] = any(o.connected and o.place == parts(kept["now"])[0] for o in found)
+    # Noted before the output is touched, which a driver may not survive.
+    if kept != state():
+        write(STATE, json.dumps(kept))
+
+    now, output = kept["now"], None
+    if now != AUTO and not kept["trying"] and kept["seen"]:
+        there = [o.place for o in found if o.connected]
+        if there and parts(now)[0] not in there:
+            say(f"{now}: nothing on it any more, and a display on {', '.join(there)}: shown there")
+            now = AUTO
+    if now != AUTO:
+        output = put_on(now, found)
+        if output is None and kept["trying"]:
+            kept.update(now=kept["previous"], trying=False)
+            write(STATE, json.dumps(kept))
+            now = kept["now"]
+            output = put_on(now, found) if now != AUTO else None
+        if output is None:
+            now = AUTO
+
+    env = ""
+    if output:
+        size, name = mode_of(parts(now)[1])
+        env = f"OSDOS_KMS_CARD={output.card}\nOSDOS_KMS_OUTPUT={output.name}\nOSDOS_KMS_MODE={size}\n"
+        say(f"{name} on {output.name} ({output.card}, {output.device})")
+    write(ENV_FILE, env)
+    write(STATUS, json.dumps({
+        "options": options(found, dict(kept, now=now)), "now": now, "next": "", "previous": kept["previous"],
+        "monitor": PICTURES[parts(now)[1]]["monitor"] if output else ""}))
+    return 0
+
+
+def ready():
+    kept = state()
+    if kept["trying"]:
+        write(STATE, json.dumps(dict(kept, trying=False)))
+    return 0
+
+
+# ── The app's request ─────────────────────────────────────────────────────────
+def request():
+    asked = sys.stdin.readline(200).strip()
+    with open(path(STATUS)) as f:
+        status = json.load(f)
+    if asked == "previous":
+        asked = status["previous"]
+    elif asked not in [o["id"] for o in status["options"]]:
+        say("a request for an output that isn't offered")
+        print("no such output")
+        return 0
+    # The one in force: whatever waited for the next start doesn't any more.
+    kept = state()
+    kept["next"] = "" if asked == kept["now"] else asked
+    write(STATE, json.dumps(kept))
+    status["next"] = "" if asked == status["now"] else asked
+    write(STATUS, json.dumps(status))
+    say(f"from the next start: {asked}")
+    print("ok")
+    return 0
+
+
+def main():
+    global ROOT
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", default="")
+    parser.add_argument("what", choices=("start", "ready", "request"))
+    args = parser.parse_args()
+    ROOT = args.root
+    os.umask(0o022)
+    os.makedirs(path("/run/osdos-display"), exist_ok=True)
+    with open(path("/run/osdos-display/lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return {"start": start, "ready": ready, "request": request}[args.what]()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

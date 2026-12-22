@@ -2885,6 +2885,13 @@ private slots:
                  QStringLiteral("args --roms %1/tshoot.zip --settings %2/settings.ini --saves %2/saves --fullscreen "
                                 "--features scaling=1")
                      .arg(setup.games, shooterData));
+        // Not on a PC, whose graphics cards refuse so slow a pixel clock.
+        arcade.setBoard(board::Family::Other);
+        QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for tshoot in Spelunkomp: none, a PC's graphics card "
+                                        "makes no picture with so few columns");
+        QVERIFY(play(QStringLiteral("tshoot")));
+        QCOMPARE(asked.size(), 2);
+        arcade.setBoard(board::Family::Pi5);
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QStringLiteral("OFF"));
 
         // A monitor turned for vertical games (Vertical Games): Spelunkomp's

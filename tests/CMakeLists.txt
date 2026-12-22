@@ -248,6 +248,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME display_output_pi500 COMMAND display_output_test)
     set_tests_properties(display_output_pi500 PROPERTIES
         ENVIRONMENT "OSDOS_BOARD_MODEL=Raspberry Pi 500 Rev 1.0")
+    # On the image for PCs: the outputs its own helper lists, asked for over
+    # the same socket, a stand-in's.
+    osdos_cpp_test(display_output_pc SOURCES ../src/display/DisplayOutput.cpp
+        LIBRARIES osdos_test_system osdos_test_modes Qt6::Network)
+    qt_add_resources(display_output_pc_test "display_presets" PREFIX "/display" BASE "../os/stage-osdos/03-boot/files"
+                     FILES "../os/stage-osdos/03-boot/files/display-presets.json")
 
     # The OSD/OS image's boot screen (BootProgress) against a stand-in for
     # systemctl: the services it lists as they start, and OSD/OS Setup's
@@ -678,6 +684,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # key made and the modules signed for Secure Boot. Needs Python 3.
     add_test(NAME pc_gpu COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_gpu_test.py
                                  ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
+    # A 15 kHz arcade monitor or CRT TV on a PC's own output
+    # (os/pc/files/display), on a system of its own with a stand-in for the
+    # graphics driver: the EDID of each picture, the outputs offered, one put
+    # on from the next start, and the ways back. Needs Python 3.
+    add_test(NAME pc_display COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_display_test.py
+                                     ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
 
     # The installer's choice of the user OSD/OS runs as (scripts/install.sh):
     # no service yet, one installed before, and the image's own.

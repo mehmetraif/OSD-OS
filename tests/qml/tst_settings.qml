@@ -182,6 +182,8 @@ StandInRoot {
         id: displayOutput
         property bool available: false
         property string boardModel: "Raspberry Pi 4 Model B"
+        property string boardWord: "Pi"
+        property int keepSeconds: 30
         property var options: [{ id: "hdmi", label: "HDMI", help: "A TV on HDMI" },
                                { id: "composite", label: "Composite", help: "A TV on the AV jack" },
                                { id: "jamma-240p", label: "JAMMA 240p", help: "An arcade monitor", warning: "A 15 kHz monitor only" }]
@@ -371,6 +373,8 @@ StandInRoot {
             systemSettings.firewallNote = ""
             bootProgress.available = true
             displayOutput.available = false
+            displayOutput.boardWord = "Pi"
+            displayOutput.keepSeconds = 30
             displayOutput.next = ""
             displayOutput.nextLabel = ""
             displayOutput.powerOffAvailable = false
@@ -1577,6 +1581,24 @@ StandInRoot {
             compare(cursor(page), "Display Output")
             displayOutput.nextStartFinished(true, "")
             compare(promptShown(page), null)
+        }
+
+        // The same on a PC, which says PC and gives longer to turn the
+        // monitor on.
+        function test_displayOutputOnAPc() {
+            displayOutput.available = true
+            displayOutput.boardWord = "PC"
+            displayOutput.keepSeconds = 60
+            var page = open({ group: "screen" })
+            verify(row(page, "Display Output").description.indexOf("the outputs this PC has") > 0)
+            verify(row(page, "Display Output").description.indexOf("in 60 seconds") > 0)
+            moveTo(page, "Display Output")
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(promptShown(page).subtitleText,
+                    "A 15 kHz monitor only\nNow, or from the next time the PC starts. "
+                    + "Keep it there, or in 60 seconds it comes back to HDMI")
         }
 
         // A notice that opens by itself over a question still open (At Next

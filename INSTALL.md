@@ -334,6 +334,19 @@ The first start lays out the stick and takes a little longer. The rest of the st
 
 With Secure Boot off, NVIDIA's driver starts by itself. With it on, the PC has to be told once to trust it: Settings → System → **NVIDIA Driver** shows a password and restarts the PC, and on the blue screen that follows press any key within ten seconds, choose **Enroll MOK → Continue → Yes**, type the password and choose **Reboot**. That takes a keyboard. Until then the picture comes from Linux's own driver, more slowly.
 
+### An arcade monitor or a CRT TV
+
+An arcade cabinet's 15 kHz monitor, or a CRT TV with a SCART socket, can be wired to one of the PC's own outputs, with Secure Boot left on. Set it up with an ordinary monitor or TV connected:
+
+1. Settings → Screen → **Display Output**. Each output is listed with its pictures: **240p** for most arcade monitors and CRT TVs (**288p** at PAL's 50 Hz), **480i** and **576i** with twice the lines, which flicker, and **25 kHz** and **31 kHz** for medium resolution, VGA and tri-sync monitors.
+2. Choose the output the CRT will be on, then **Switch and Power Off**.
+3. Connect the CRT, but leave it off. Switch the PC on, and turn the CRT on once OSD/OS is up, half a minute or so later: **the PC's own start-up screens have a higher scan rate, which can damage a 15 kHz monitor**. A monitor with a sync guard, or a J-PAC between the PC and a cabinet's JAMMA harness, which lets only 15 kHz through, does this for you.
+4. Choose **Keep** within 60 seconds, or the output before comes back by itself.
+
+- **The output.** Best is an analogue one: VGA, or the analogue pins of DVI-I (AMD's cards up to about the R9 280X, NVIDIA's up to the GTX 900 series, a mainboard's VGA). HDMI and DisplayPort carry no analogue picture and need an adapter to VGA; the outputs are listed while something is on them, and not every adapter passes 15 kHz.
+- **The cable.** The outputs have separate syncs. A cabinet's monitor takes them as they are or through its harness; SCART needs them combined into one, by a VGA to SCART cable or box made for 15 kHz.
+- *This is new and hasn't been tried on a real monitor yet: please tell us how it goes in an [issue](https://github.com/mehmetraif/OSD-OS/issues).*
+
 ### Netflix and Prime Video
 
 The first time one of them opens, OSD/OS downloads Widevine, the content protection both need, from Google (about 20 MB). On an arm64 PC there is none, and the two don't play.

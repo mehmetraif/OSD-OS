@@ -1,6 +1,6 @@
 # Display Output
 
-Settings → Screen → **Display Output**, on the OSD/OS image, switches where the picture goes: HDMI, composite, RGB for SCART or a JAMMA board.
+Settings → Screen → **Display Output**, on the OSD/OS image, switches where the picture goes: HDMI, composite, RGB for SCART or a JAMMA board. On the image for PCs it puts the picture on an arcade monitor or a CRT TV on one of the PC's own outputs: [On a PC](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc). The rest of this page is about the Raspberry Pi.
 
 ## Where it is, and when
 
@@ -400,7 +400,7 @@ Each of the board's nine other presets is JAMMA 240p's but for its mode. Its nam
 - **No interlace on a Pi 5.** Its DPI interlaces only with a sync on GPIO 1, which carries the board's controls. JAMMA 480i and 576i are untested on the board.
 - **The picture's shape.** Every JAMMA mode is shown 4:3 whatever its pixels ([below](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#overscan-and-the-safe-area)).
 - **Should the picture roll**, change the syncs as for JAMMA 240p.
-- **A game on its own mode.** The preset is the menus' mode. On a Raspberry Pi 5, with one of the 15 kHz presets, an arcade game can play on a mode made for it, its own lines at its own refresh rate, and the menus come back on the preset's: **Settings → Arcade → Emulator Video → Game's Own Mode** ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-games-own-video-mode)). Each 15 kHz JAMMA preset names the monitor it is for (`"monitor": "arcade_15"` in `display-presets.json`: 15.625 to 16.2 kHz, 49.5 to 65 Hz, 192 to 288 lines), and a game's mode is made within that and never outside it. The 25 and 31 kHz presets, SCART RGB, composite and HDMI name none, and keep their one mode.
+- **A game on its own mode.** The preset is the menus' mode. On a Raspberry Pi 5, or a PC, with one of the 15 kHz presets, an arcade game can play on a mode made for it, its own lines at its own refresh rate, and the menus come back on the preset's: **Settings → Arcade → Emulator Video → Game's Own Mode** ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-games-own-video-mode)). Each 15 kHz JAMMA preset names the monitor it is for (`"monitor": "arcade_15"` in `display-presets.json`: 15.625 to 16.2 kHz, 49.5 to 65 Hz, 192 to 288 lines), and a game's mode is made within that and never outside it. The 25 and 31 kHz presets, SCART RGB, composite and HDMI name none, and keep their one mode.
 
 ### The Pi 5's output
 
@@ -630,6 +630,29 @@ Environment=QT_QPA_EGLFS_DEBUG=1
 ```
 
 Then `sudo systemctl restart osdos`, and read `journalctl -u osdos -b` ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting)).
+
+## On a PC
+
+On the [image for PCs](https://github.com/mehmetraif/OSD-OS/wiki/Installation#a-pc-from-a-usb-stick), **Automatic** shows each display the picture it asks for, as any PC does. The other choices are for a monitor that asks for none, an arcade monitor or a CRT TV. The steps are in [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#an-arcade-monitor-or-a-crt-tv). *They are new, and haven't been tried on a real monitor yet.*
+
+Each output is listed with these pictures, named with the output (**VGA 240p**, **HDMI-2 480i**):
+
+| Picture | Mode | Line rate | For |
+|---|---|---|---|
+| 240p | 1920×240, 60 Hz | 15.66 kHz | A 15 kHz arcade monitor or CRT TV: most arcade games' lines |
+| 288p | 1920×288, 50 Hz | 15.65 kHz | The same, PAL's |
+| 480i | 1440×480 interlaced, 59.94 fields a second | 15.73 kHz | The same, twice the lines, which flicker |
+| 576i | 1440×576 interlaced, 50 fields a second | 15.63 kHz | The same, PAL's |
+| 25 kHz | 1984×384, 60 Hz | 24.96 kHz | A medium resolution (25 kHz) or tri-sync monitor only |
+| 31 kHz | 640×480, 60 Hz | 31.48 kHz | A 31 kHz (VGA) or tri-sync monitor only |
+
+- **Which outputs.** VGA and DVI always; HDMI and DisplayPort while something is connected to them, as they need an adapter to VGA. A laptop's own screen isn't listed. With two graphics cards each output is numbered (**VGA-1**, **VGA-2**).
+- **Interlaced pictures** need a graphics card that makes them: AMD's newer ones (GCN 3 on, from 2014) don't. OSD/OS then says **Still on <output>**.
+- **The monitor stays off until OSD/OS is up.** The PC's own start-up screens are 31 kHz or more whatever is chosen here, and can damage a 15 kHz monitor.
+- **60 seconds** to keep the new output, twice a Pi's. If OSD/OS never comes up on it, switch the PC off and on again: it starts on the output before.
+- **Unplugged.** A monitor or adapter the PC recognises, unplugged with another display connected: the picture goes to that one until it is back.
+- **Which choice is in force** is in `/var/lib/osdos/display.json`. With that file deleted, the next start is on Automatic.
+- **The log**: `journalctl -b | grep "osdos display"` says which mode is on which output, or why the driver didn't take it.
 
 ## See also
 
