@@ -154,10 +154,10 @@ index 495c0d5..8eeedc1 100644
  
  	serflash_scan(nAction, pnMin); // writes back to flash (hiscores ddpdfk, etc) here
 diff --git a/src/burner/libretro/libretro.cpp b/src/burner/libretro/libretro.cpp
-index 2b69462..6b34cc2 100644
+index 16ebc00..974d4fb 100644
 --- a/src/burner/libretro/libretro.cpp
 +++ b/src/burner/libretro/libretro.cpp
-@@ -45,6 +45,10 @@
+@@ -51,6 +51,10 @@
  #define APP_TITLE "FinalBurn Neo (" SUBSET " subset)"
  #endif
  
@@ -168,7 +168,7 @@ index 2b69462..6b34cc2 100644
  int counter;           // General purpose variable used when debugging
  
  static void log_dummy(enum retro_log_level level, const char *fmt, ...) { }
-@@ -527,6 +531,123 @@ void InpDIPSWResetDIPs (void)
+@@ -540,6 +544,167 @@ void InpDIPSWResetDIPs (void)
  	}
  }
  
@@ -289,22 +289,6 @@ index 2b69462..6b34cc2 100644
 +		dip_option->friendly_name_categorized.c_str(), dip_option->default_bdi.szText, players);
 +}
 +
- static int create_variables_from_dipswitches()
- {
- 	HandleMessage(RETRO_LOG_INFO, "Initialize DIP switches.\n");
-@@ -653,6 +774,8 @@ static int create_variables_from_dipswitches()
- 				dipswitch_core_options.pop_back();
- 				continue;
- 			}
-+
-+			LanMostPlayersByDefault(dip_option);
- 		}
- 	}
- 
-@@ -1421,6 +1544,50 @@ static void VideoBufferInit()
- 		memset(pVidImage, 0, nSize);
- }
- 
 +// OSD/OS's LAN build: on screen, who has come in as which player
 +// (retro_input.cpp), what the CV1000 driver waits for, and why its picture
 +// may be wrong on a machine that joined a game already started (d_cv1k.cpp).
@@ -349,10 +333,19 @@ index 2b69462..6b34cc2 100644
 +	}
 +}
 +
- void retro_run()
+ static int create_variables_from_dipswitches()
  {
- 	bool bEnableVideo  = true;
-@@ -1534,6 +1701,8 @@ void retro_run()
+ 	HandleMessage(RETRO_LOG_INFO, "Initialize DIP switches.\n");
+@@ -666,6 +831,8 @@ static int create_variables_from_dipswitches()
+ 				dipswitch_core_options.pop_back();
+ 				continue;
+ 			}
++
++			LanMostPlayersByDefault(dip_option);
+ 		}
+ 	}
+ 
+@@ -1629,6 +1796,8 @@ void retro_run()
  
  	ForceFrameStep();
  
@@ -362,7 +355,7 @@ index 2b69462..6b34cc2 100644
  	{
  		if (bLowPassFilterEnabled)
 diff --git a/src/burner/libretro/retro_input.cpp b/src/burner/libretro/retro_input.cpp
-index 33e0025..c21cadf 100644
+index f7443b5..2446890 100644
 --- a/src/burner/libretro/retro_input.cpp
 +++ b/src/burner/libretro/retro_input.cpp
 @@ -51,6 +51,52 @@ static UINT16 nRumbleState[MAX_PLAYERS][2];
@@ -432,7 +425,7 @@ index 33e0025..c21cadf 100644
  	if (bLibretroSupportsBitmasks && device == RETRO_DEVICE_JOYPAD) {
  		if (nLibretroInputBitmask[port] == -1)
  			nLibretroInputBitmask[port] = input_cb(port, RETRO_DEVICE_JOYPAD, index, RETRO_DEVICE_ID_JOYPAD_MASK);
-@@ -3071,6 +3124,8 @@ void InputMake(void)
+@@ -3124,6 +3177,8 @@ void InputMake(void)
  
  	poll_cb();
  
@@ -441,7 +434,7 @@ index 33e0025..c21cadf 100644
  	if (PollDiagInput())
  		return;
  
-@@ -3290,6 +3345,7 @@ void InputInit()
+@@ -3343,6 +3398,7 @@ void InputInit()
  
  	GameInpInit();
  	GameInpDefault();
@@ -450,7 +443,7 @@ index 33e0025..c21cadf 100644
  	memset(nRumbleState, 0, sizeof(nRumbleState));
  	bRumbleAvailable = environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &sRumbleInterface) && sRumbleInterface.set_rumble_state;
 diff --git a/src/burner/libretro/retro_memory.cpp b/src/burner/libretro/retro_memory.cpp
-index 45d7b9c..c680d24 100644
+index 15a16e0..b2e50a8 100644
 --- a/src/burner/libretro/retro_memory.cpp
 +++ b/src/burner/libretro/retro_memory.cpp
 @@ -1,5 +1,6 @@
@@ -460,7 +453,7 @@ index 45d7b9c..c680d24 100644
  
  // Cheevos support
  static void* pMainRamData = NULL;
-@@ -263,6 +264,9 @@ static int StateLenAcb(BurnArea *pba)
+@@ -271,6 +272,9 @@ static int StateLenAcb(BurnArea *pba)
  	return 0;
  }
  
@@ -470,7 +463,7 @@ index 45d7b9c..c680d24 100644
  static INT32 LibretroAreaScan(INT32 nAction)
  {
  	nStateTmpLen[nSavestateContext] = 0;
-@@ -275,6 +279,7 @@ static INT32 LibretroAreaScan(INT32 nAction)
+@@ -283,6 +287,7 @@ static INT32 LibretroAreaScan(INT32 nAction)
  	// including multiple iterations of the same frame through runahead,
  	// but it needs to stay synced between multiple iterations of a given frame
  	SCAN_VAR(nCurrentFrame);
