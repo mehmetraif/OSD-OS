@@ -56,6 +56,8 @@ const TAG = "v9.8.7";
 const sha256 = data => createHash("sha256").update(data).digest("hex");
 const files = {
     "OSD-OS-v9.8.7-raspberry-pi.img.xz": randomBytes(3 * 1048576),
+    "OSD-OS-v9.8.7-pc-x86_64.img.xz": randomBytes(2000),
+    "OSD-OS-v9.8.7-pc-arm64.img.xz": randomBytes(2000),
     "OSD-OS-v9.8.7-macOS-arm64.dmg": randomBytes(2000),
     "OSD-OS-linux-x86_64.AppImage": randomBytes(2000),
     "install.sh": Buffer.from("#!/usr/bin/env bash\necho OSD/OS installer\n"),
@@ -273,7 +275,11 @@ const systems = [
       next: "pkg_add -D unsigned OSD-OS-9.8.7-openbsd-amd64.tgz" },
     { os: "MINGW64_NT-10.0-26100", arch: "x86_64", file: "OSD-OS-v9.8.7-windows-x64.zip", next: "osdos.exe" },
     { os: "Linux", arch: "x86_64", args: ["image"], file: "OSD-OS-v9.8.7-raspberry-pi.img.xz",
-      next: "Raspberry Pi Imager" },
+      next: "to an SD card with Raspberry Pi Imager" },
+    { os: "Linux", arch: "aarch64", args: ["pc"], file: "OSD-OS-v9.8.7-pc-x86_64.img.xz",
+      next: "to a USB stick with Raspberry Pi Imager" },
+    { os: "Darwin", arch: "arm64", args: ["pc-arm64"], file: "OSD-OS-v9.8.7-pc-arm64.img.xz",
+      next: "INSTALL.md#on-a-pc-from-a-usb-stick" },
 ];
 
 function downloaded(result, file, next) {
@@ -340,7 +346,8 @@ test("get.sh refuses a system OSD/OS has no app for, downloading nothing", async
     assert.deepEqual(hits, before);
     const usage = await getSh({ args: ["everything"] });
     assert.equal(usage.code, 2);
-    assert.match(usage.stderr, /sh -s -- image/);
+    for (const image of ["image", "pc", "pc-arm64"])
+        assert.match(usage.stderr, new RegExp(`sh -s -- ${image} `));
 });
 
 test("get.sh deletes a file that doesn't match its digest, and keeps one GitHub has none for", async () => {
@@ -523,13 +530,16 @@ test("get.ps1 by irm | iex: the zip, checked and unzipped into osdos, then kept 
     assert.equal(readFileSync(join(first.dir, "osdos/mpv.exe"), "utf8"), "the user's own");
 });
 
-test("get.ps1 with image downloads the Raspberry Pi image", { skip: !pwsh && "no PowerShell here" }, async () => {
-    const file = "OSD-OS-v9.8.7-raspberry-pi.img.xz";
-    const result = await getPs1("& ([scriptblock]::Create((irm BASE/get.ps1))) image");
-    assert.doesNotMatch(result.stdout, /Error:/, result.stdout);
-    assert.match(result.stdout, /Raspberry Pi Imager/);
-    assert.deepEqual(result.listing, [file]);
-    assert.ok(readFileSync(join(result.dir, file)).equals(files[file]));
+test("get.ps1 with image, pc or pc-arm64 downloads that image", { skip: !pwsh && "no PowerShell here" }, async () => {
+    for (const [image, file, next] of [["image", "OSD-OS-v9.8.7-raspberry-pi.img.xz", /to an SD card with Raspberry Pi Imager/],
+                                       ["pc", "OSD-OS-v9.8.7-pc-x86_64.img.xz", /to a USB stick with Raspberry Pi Imager/],
+                                       ["pc-arm64", "OSD-OS-v9.8.7-pc-arm64.img.xz", /INSTALL\.md#on-a-pc-from-a-usb-stick/]]) {
+        const result = await getPs1(`& ([scriptblock]::Create((irm BASE/get.ps1))) ${image}`);
+        assert.doesNotMatch(result.stdout, /Error:/, result.stdout);
+        assert.match(result.stdout, next);
+        assert.deepEqual(result.listing, [file]);
+        assert.ok(readFileSync(join(result.dir, file)).equals(files[file]));
+    }
 });
 
 test("get.ps1 deletes a file that doesn't match its digest, and says what went wrong", { skip: !pwsh && "no PowerShell here" }, async () => {
@@ -592,7 +602,7 @@ test("the landing page's terminal commands download what they say", async t => {
     const commands = [...new Set([...page.matchAll(
         /<div class="command">(?:<span class="command-on">[^<]*<\/span>)?<code[^>]*>([^<]+)<\/code>/g)]
         .map(([, code]) => code.replaceAll("&amp;", "&")))];
-    assert.deepEqual(commands.map(c => c.split(" ")[0]).sort(), ["curl", "curl", "fetch", "ftp", "iex", "irm"],
+    assert.deepEqual(commands.map(c => c.split(" ")[0]).sort(), ["curl", "curl", "curl", "fetch", "ftp", "iex", "iex", "irm"],
                      commands.join("\n"));
     const systems = {
         curl: { os: "Linux", arch: "x86_64", file: "OSD-OS-linux-x86_64.AppImage" },
@@ -601,7 +611,8 @@ test("the landing page's terminal commands download what they say", async t => {
     };
     for (const code of commands) {
         const command = code.replaceAll("https://osdos.tv", base);
-        const image = /\bimage"?$/.test(code);
+        const image = { image: "OSD-OS-v9.8.7-raspberry-pi.img.xz", pc: "OSD-OS-v9.8.7-pc-x86_64.img.xz" }[
+            code.match(/ (image|pc)"?$/)?.[1]];
         const program = code.split(" ")[0];
         if (program === "irm" || program === "iex") {
             if (!pwsh) {
@@ -610,13 +621,12 @@ test("the landing page's terminal commands download what they say", async t => {
             }
             const result = await getPs1(command);
             assert.doesNotMatch(result.stdout, /Error:/, `${code}: ${result.stdout}`);
-            assert.deepEqual(result.listing, image ? ["OSD-OS-v9.8.7-raspberry-pi.img.xz"]
-                                                   : ["OSD-OS-v9.8.7-windows-x64.zip", "osdos"], code);
+            assert.deepEqual(result.listing, image ? [image] : ["OSD-OS-v9.8.7-windows-x64.zip", "osdos"], code);
             continue;
         }
         const { file, ...system } = systems[program];
         const result = await getSh({ ...system, command });
-        downloaded(result, image ? "OSD-OS-v9.8.7-raspberry-pi.img.xz" : file, "Next:");
+        downloaded(result, image ?? file, "Next:");
     }
 });
 

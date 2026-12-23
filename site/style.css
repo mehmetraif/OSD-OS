@@ -816,6 +816,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     font-size: 15px;
     text-transform: uppercase;
 }
+.steps a + a { margin-top: 12px; }
 .steps a:hover { text-decoration: underline; }
 .setup-note { display: flex; align-items: center; gap: 12px; margin-top: 39px; }
 .setup-note p { font-size: 14px; margin: 0; }
@@ -926,6 +927,12 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .feature-list { grid-template-columns: 1fr; }
 }
 
+/* The hardware tabs smaller, so that the seven fit side by side down to
+   941 px. */
+@media (max-width: 1200px) {
+    .hardware-tabs button { font-size: 14px; padding: 14px 10px; gap: 8px; }
+}
+
 /* The bar's sections in smaller letters, closer together, where at the
    deck's 14 px they would go to a second row (below 1120 px). */
 @media (max-width: 1140px) {
@@ -944,8 +951,6 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .experience-grid { gap: 36px; }
     .theme-workbench { gap: 30px; }
     .theme-buttons button { font-size: 13px; }
-    /* Smaller, so that the six tabs fit side by side down to 851 px. */
-    .hardware-tabs button { font-size: 14px; padding: 14px 10px; gap: 8px; }
     .hardware-panel { gap: 30px; }
     .pixel-scene { width: 144px; height: 96px; }
     .pixel-scene.fine { width: 196px; height: 104px; }
@@ -981,7 +986,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 
 /* The hardware tabs: the number and the icon on one line, the name under
    them. */
-@media (max-width: 850px) {
+@media (max-width: 940px) {
     .hardware-tabs button { flex-wrap: wrap; gap: 4px 8px; padding: 12px 8px; line-height: 1.5; }
     .hardware-tabs button span:last-child { flex-basis: 100%; }
 }
@@ -1050,8 +1055,12 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 
 @media (max-width: 480px) {
     .needs ul { grid-template-columns: 1fr; }
-    /* The six hardware tabs in two rows of three. */
-    .hardware-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    /* The seven hardware tabs in two rows, three over four, the second's as
+       wide as their names need. */
+    .hardware-tabs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .hardware-tabs button { grid-column: span 4; }
+    .hardware-tabs button:nth-child(4) { grid-column: span 2; }
+    .hardware-tabs button:nth-child(n+6) { grid-column: span 3; }
 }
 
 /* What the page's script lets come up as it nears the screen (home.js), each

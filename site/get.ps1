@@ -1,11 +1,13 @@
 # OSD/OS from PowerShell: downloads the latest release's zip for Windows into
 # the current folder, checks it against the SHA-256 GitHub keeps for it, and
 # unzips it there into an osdos folder, when there isn't one yet. With image,
-# it downloads the OSD/OS image for a Raspberry Pi instead. It installs
-# nothing and needs no administrator.
+# it downloads the OSD/OS image for a Raspberry Pi instead, with pc the one for
+# an x64 PC, and with pc-arm64 the one for an arm64 PC. It installs nothing and
+# needs no administrator.
 #
 #   irm https://osdos.tv/get.ps1 | iex
 #   iex "& { $(irm https://osdos.tv/get.ps1) } image"
+#   iex "& { $(irm https://osdos.tv/get.ps1) } pc"
 #
 # For Windows PowerShell 5.1, which comes with Windows 11, and PowerShell 7.
 # The release is read from GitHub's API. $env:OSDOS_RELEASE_URL names another
@@ -165,7 +167,9 @@
         switch ($What) {
             'app' { $suffix = '-windows-x64.zip'; $kind = 'app for Windows' }
             'image' { $suffix = '-raspberry-pi.img.xz'; $kind = 'Raspberry Pi image' }
-            default { throw "get.ps1 downloads the app for Windows, or with image the OSD/OS image for a Raspberry Pi; '$What' is neither." }
+            'pc' { $suffix = '-pc-x86_64.img.xz'; $kind = 'image for x64 PCs' }
+            'pc-arm64' { $suffix = '-pc-arm64.img.xz'; $kind = 'image for arm64 PCs' }
+            default { throw "get.ps1 downloads the app for Windows, or the OSD/OS image: with image a Raspberry Pi's, with pc an x64 PC's, with pc-arm64 an arm64 PC's. '$What' is none of them." }
         }
         $location = Get-Location
         if ($location.Provider.Name -ne 'FileSystem') {
@@ -247,6 +251,13 @@
             Write-Host 'Next: write it to an SD card with Raspberry Pi Imager (Choose OS, Use Custom),'
             Write-Host 'and choose what the card starts with on OSD/OS Setup: https://osdos.tv/setup/'
             Write-Host "More: https://github.com/$repo/blob/main/os/README.md#flashing"
+            return
+        }
+        if ($What -ne 'app') {
+            Write-Host 'Next: write it to a USB stick with Raspberry Pi Imager (Choose OS, Use Custom),'
+            Write-Host 'which erases the stick, and start the PC from it, in its boot menu. What it'
+            Write-Host 'starts with can be chosen on OSD/OS Setup: https://osdos.tv/setup/'
+            Write-Host "More: $install#on-a-pc-from-a-usb-stick"
             return
         }
         # The zip holds one folder, osdos. One here already is left as it

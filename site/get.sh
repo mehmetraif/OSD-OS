@@ -1,11 +1,13 @@
 #!/bin/sh
 # OSD/OS from a terminal: downloads the latest release's file for this
-# computer, or the image for a Raspberry Pi, into the current folder, checks
-# it against the SHA-256 GitHub keeps for it, and says what comes next. It
-# installs nothing and asks for no password.
+# computer, or the image for a Raspberry Pi or a PC, into the current folder,
+# checks it against the SHA-256 GitHub keeps for it, and says what comes next.
+# It installs nothing and asks for no password.
 #
 #   curl -fsSL https://osdos.tv/get.sh | sh                this computer's file
 #   curl -fsSL https://osdos.tv/get.sh | sh -s -- image    the Raspberry Pi image
+#   curl -fsSL https://osdos.tv/get.sh | sh -s -- pc       the x64 PC image
+#   curl -fsSL https://osdos.tv/get.sh | sh -s -- pc-arm64 the arm64 PC image
 #   fetch -qo - https://osdos.tv/get.sh | sh               on FreeBSD
 #   ftp -MVo - https://osdos.tv/get.sh | sh                on OpenBSD
 #
@@ -23,7 +25,7 @@
 
 REPO=mehmetraif/OSD-OS
 INSTALL=https://github.com/$REPO/blob/main/INSTALL.md
-IMAGE_HINT="The OSD/OS image, for a Raspberry Pi, downloads on any computer: curl -fsSL https://osdos.tv/get.sh | sh -s -- image"
+IMAGE_HINT="The OSD/OS image, for a Raspberry Pi, downloads on any computer: curl -fsSL https://osdos.tv/get.sh | sh -s -- image (pc in place of image for an x64 PC's, pc-arm64 for an arm64 one's)"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -32,6 +34,8 @@ usage() {
     say "get.sh downloads OSD/OS's latest release into the current folder:"
     say "  curl -fsSL https://osdos.tv/get.sh | sh                the file for this computer"
     say "  curl -fsSL https://osdos.tv/get.sh | sh -s -- image    the OSD/OS image, for a Raspberry Pi 4 or 5"
+    say "  curl -fsSL https://osdos.tv/get.sh | sh -s -- pc       the OSD/OS image for an x64 PC, on a USB stick"
+    say "  curl -fsSL https://osdos.tv/get.sh | sh -s -- pc-arm64 the OSD/OS image for an arm64 PC, on a USB stick"
 }
 
 # What downloads here: curl or wget, else the system's own, FreeBSD's fetch
@@ -324,7 +328,7 @@ main() {
     set -eu
     [ $# -le 1 ] || { usage >&2; exit 2; }
     case ${1:-app} in
-        app|image) what=${1:-app} ;;
+        app|image|pc|pc-arm64) what=${1:-app} ;;
         -h|--help|help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -333,6 +337,10 @@ main() {
     arch=$(uname -m)
     if [ "$what" = image ]; then
         suffix=-raspberry-pi.img.xz kind="Raspberry Pi image"
+    elif [ "$what" = pc ]; then
+        suffix=-pc-x86_64.img.xz kind="image for x64 PCs"
+    elif [ "$what" = pc-arm64 ]; then
+        suffix=-pc-arm64.img.xz kind="image for arm64 PCs"
     else
         case $os/$arch in
             Darwin/*)
@@ -413,6 +421,11 @@ EOF
             say "Next: write it to an SD card with Raspberry Pi Imager (Choose OS, Use Custom),"
             say "and choose what the card starts with on OSD/OS Setup: https://osdos.tv/setup/"
             say "More: https://github.com/$REPO/blob/main/os/README.md#flashing" ;;
+        -pc-*.img.xz)
+            say "Next: write it to a USB stick with Raspberry Pi Imager (Choose OS, Use Custom),"
+            say "which erases the stick, and start the PC from it, in its boot menu. What it"
+            say "starts with can be chosen on OSD/OS Setup: https://osdos.tv/setup/"
+            say "More: $INSTALL#on-a-pc-from-a-usb-stick" ;;
         -macOS-arm64.dmg)
             say "Next: open it, and move osdos.app into Applications:"
             say "    open $name"
