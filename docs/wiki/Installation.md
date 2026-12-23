@@ -31,6 +31,7 @@ Or let a terminal download the file for this computer and check it:
 - OpenBSD: `ftp -MVo - https://osdos.tv/get.sh | sh`
 - Windows PowerShell: `irm https://osdos.tv/get.ps1 | iex`, which also unzips it
 - The OSD/OS image, on any of them: `curl -fsSL https://osdos.tv/get.sh | sh -s -- image`, or `iex "& { $(irm https://osdos.tv/get.ps1) } image"` in PowerShell
+- The OSD/OS image for a PC, on any of them: the same with `pc` in place of `image`, or `pc-arm64` for an arm64 PC
 
 Each downloads into the current folder, deletes a file that doesn't match its SHA-256, and installs nothing.
 

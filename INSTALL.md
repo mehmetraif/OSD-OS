@@ -321,7 +321,7 @@ The **OSD/OS image for PCs** is a whole system on a USB stick: the PC starts str
 
 ### Steps
 
-1. Download `OSD-OS-<version>-pc-x86_64.img.xz` from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 one. Don't unpack it.
+1. Download `OSD-OS-<version>-pc-x86_64.img.xz` from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 one. Don't unpack it. From a terminal, `curl -fsSL https://osdos.tv/get.sh | sh -s -- pc` (`pc-arm64` in place of `pc` for the arm64 one) downloads it into the current folder and checks it against the SHA-256 GitHub keeps for it (`iex "& { $(irm https://osdos.tv/get.ps1) } pc"` in Windows PowerShell).
 2. Write it to the stick with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (**No filtering**, **Use custom**, and no OS customisation, which is for Raspberry Pi OS alone) or [balenaEtcher](https://etcher.balena.io/).
 3. Optionally, put an `osdos-setup.json` from [OSD/OS Setup](https://osdos.tv/setup/) on the stick's **bootfs** drive: Wi-Fi, accounts and settings before the first start.
 4. With the stick in, switch the PC on and open its boot menu (often F12, F11, F10, F8 or Esc right after switching on), and choose the stick, with **UEFI** in its name if it is listed twice.
