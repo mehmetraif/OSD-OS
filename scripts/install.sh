@@ -70,7 +70,9 @@ esac
 # ── Resolve version ────────────────────────────────────────────────────────────
 # The release as GitHub's API has it, the latest or the tag named: its tag, and
 # the SHA-256 GitHub keeps for the tarball ("sha256:<hex>"), which the download
-# is checked against, as the in-app updater checks its own.
+# is checked against, as the in-app updater checks its own. The latest is read
+# from the website's copy of that record when the API doesn't answer: it takes
+# 60 requests an hour from an address, which everything behind it shares.
 VERSION="${1:-latest}"
 if [ "$VERSION" = "latest" ]; then
     echo "Fetching the latest release..."
@@ -79,6 +81,7 @@ else
     RELEASE_URL="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
 fi
 RELEASE_JSON=$(curl -fsSL "${RELEASE_URL}") \
+    || { [ "$VERSION" = latest ] && RELEASE_JSON=$(curl -fsSL https://osdos.tv/release.json); } \
     || { echo "Error: couldn't read the OSD/OS release ${VERSION} from GitHub." >&2; exit 1; }
 VERSION=$(printf '%s' "${RELEASE_JSON}" | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
 echo "Installing OSD/OS ${VERSION}"

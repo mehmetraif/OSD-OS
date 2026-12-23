@@ -217,6 +217,47 @@ check "none on Bullseye" "refused" "$(arch_of x86_64 amd64 bullseye | tail -n1)"
 check "a newer release goes on" "arm64" "$(arch_of aarch64 arm64 forky | tail -n1)"
 check "...with a warning" 1 "$(PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipefail; . "$1"' _ "$T/arch.sh" 2>&1 > /dev/null | grep -c '^Warning: ')"
 
+# The latest release, its tag and its tarball's digest read from GitHub's API,
+# and from the website's copy of the record when that refuses (its hourly
+# limit); a release named is the API's alone.
+{
+    echo 'REPO=mehmetraif/OSD-OS ARCH=arm64'
+    awk '/^# ── Resolve version/              { on = 1 }
+         /^# ── Install runtime dependencies/ { exit }
+         on' "$INSTALL_SH"
+    echo 'echo "$VERSION|$DIGEST|$DOWNLOAD_URL"'
+} > "$T/release.sh"
+mkdir -p "$T/curl-bin"
+cat > "$T/curl-bin/curl" << 'EOF'
+#!/bin/sh
+for url; do :; done
+echo "$url" >> "$ASKED"
+case " $ANSWERS " in
+    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "digest": "sha256:abc"}]}' ;;
+    *) exit 22 ;;
+esac
+EOF
+chmod +x "$T/curl-bin/curl"
+release_of() {  # the addresses that answer, the installer's arguments
+    local answers="$1" out
+    shift
+    : > "$T/asked"
+    out=$(ANSWERS="$answers" ASKED="$T/asked" PATH="$T/curl-bin:$PATH" \
+          bash -c 'set -euo pipefail; script="$1"; shift; . "$script"' _ "$T/release.sh" "$@" 2> /dev/null) || { echo refused; return; }
+    echo "${out##*$'\n'}"
+}
+API=https://api.github.com/repos/mehmetraif/OSD-OS/releases
+COPY=https://osdos.tv/release.json
+FOUND="v1.2.3|sha256:abc|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
+check "the latest release, from GitHub's API" "$FOUND" "$(release_of "$API/latest $COPY")"
+check "...which alone is asked" "$API/latest" "$(paste -sd' ' "$T/asked")"
+check "the website's record when the API refuses" "$FOUND" "$(release_of "$COPY")"
+check "...after the API" "$API/latest $COPY" "$(paste -sd' ' "$T/asked")"
+check "neither answering ends it" refused "$(release_of "")"
+check "a release named, from the API" "$FOUND" "$(release_of "$API/tags/v1.2.3" v1.2.3)"
+check "...never the latest in its place" refused "$(release_of "$COPY" v1.2.3)"
+check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
+
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"
     exit 1

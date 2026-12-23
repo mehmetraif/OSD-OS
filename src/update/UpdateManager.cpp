@@ -29,6 +29,18 @@ namespace {
 const QString kDefaultFeedUrl =
     QStringLiteral("https://api.github.com/repos/mehmetraif/OSD-OS/releases/latest");
 
+// The same release's record as the website keeps it (scripts/build-site.py),
+// asked when GitHub's API doesn't answer: the API takes 60 requests an hour
+// from an address without an account, which everything behind it shares (a
+// home, or a provider's customers behind one address), and the website any
+// number.
+const QString kReleaseCopyUrl = QStringLiteral("https://osdos.tv/release.json");
+
+// Where a release's files are, each under its tag: the only place the
+// website's record may send a download to.
+const QString kReleaseFilesUrl =
+    QStringLiteral("https://github.com/mehmetraif/OSD-OS/releases/download/");
+
 // Release asset this build looks for. On Linux each arch has a tarball the
 // launcher swaps into /opt (scripts/install.sh's install: a Raspberry Pi's, a
 // PC's), and x86_64 a self-contained AppImage besides (Steam Deck, a desktop),
@@ -82,9 +94,11 @@ QString installByHand(const QString &tag, const QString &file) {
 }
 #endif
 
-QString feedUrl() {
+// The records of the latest release, in the order they are asked for. One
+// named in the environment is the only one.
+QStringList feedUrls() {
     const QString env = legacy::env("UPDATE_FEED_URL");
-    return env.isEmpty() ? kDefaultFeedUrl : env;
+    return env.isEmpty() ? QStringList{kDefaultFeedUrl, kReleaseCopyUrl} : QStringList{env};
 }
 
 QNetworkRequest githubRequest(const QUrl &url) {
@@ -120,7 +134,7 @@ QString macBundlePath() {
 } // namespace
 
 UpdateManager::UpdateManager(const QString &appRoot, const QString &dataRoot, QObject *parent)
-    : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot) {
+    : QObject(parent), m_feeds(feedUrls()), m_appRoot(appRoot), m_dataRoot(dataRoot) {
     // GitHub stopping halfway (a captive portal holding the socket) fails
     // the check or the download after this long without a byte, instead of
     // leaving Settings on CHECKING... A download that goes on, however long,
@@ -379,31 +393,42 @@ void UpdateManager::checkForUpdates() {
         || m_state == QStringLiteral("applying"))
         return;
     setState(QStringLiteral("checking"));
+    askFeed(0, QString());
+}
 
-    QNetworkReply *reply = m_nam.get(githubRequest(QUrl(feedUrl())));
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+// Asks the record at `index` for the latest release, and the next one when it
+// doesn't answer. `firstError` is what the first one said, GitHub's own, which
+// is what the user is told when none answers.
+void UpdateManager::askFeed(int index, const QString &firstError) {
+    QNetworkReply *reply = m_nam.get(githubRequest(QUrl(m_feeds.at(index))));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, index, firstError]() {
         reply->deleteLater();
         const int status =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status == 403 || status == 429) {
-            setState(QStringLiteral("error"),
-                     QStringLiteral("GitHub rate limit reached — try again later."));
-            return;
-        }
-        if (status == 404) {
+        if (status == 404 && index == 0) {
+            // An answer: the next record could only be of a release taken down.
             setState(QStringLiteral("error"), QStringLiteral("No releases found."));
             return;
         }
-        if (reply->error() != QNetworkReply::NoError) {
-            setState(QStringLiteral("error"),
-                     QStringLiteral("Update check failed: %1").arg(reply->errorString()));
+        QString error;
+        if (status == 403 || status == 429)
+            error = QStringLiteral("GitHub rate limit reached — try again later.");
+        else if (reply->error() != QNetworkReply::NoError)
+            error = QStringLiteral("Update check failed: %1").arg(reply->errorString());
+        if (error.isEmpty()) {
+            handleReleaseInfo(reply->readAll(), index > 0);
             return;
         }
-        handleReleaseInfo(reply->readAll());
+        qWarning("[UpdateManager] %s: %s", qPrintable(m_feeds.at(index)), qPrintable(error));
+        const QString told = index == 0 ? error : firstError;
+        if (index + 1 < m_feeds.size())
+            askFeed(index + 1, told);
+        else
+            setState(QStringLiteral("error"), told);
     });
 }
 
-void UpdateManager::handleReleaseInfo(const QByteArray &json) {
+void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     const QJsonObject release = QJsonDocument::fromJson(json).object();
     const QString tag = release.value(QStringLiteral("tag_name")).toString();
     if (tag.isEmpty()) {
@@ -452,8 +477,12 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json) {
         const QString name = asset.value(QStringLiteral("name")).toString();
         if (!name.endsWith(suffix))
             continue;
+        const QString url = asset.value(QStringLiteral("browser_download_url")).toString();
+        // The website's record names GitHub's own file of that release, or none.
+        if (copy && url != kReleaseFilesUrl + tag + QLatin1Char('/') + name)
+            continue;
         m_assetName = name;
-        m_assetUrl = asset.value(QStringLiteral("browser_download_url")).toString();
+        m_assetUrl = url;
         m_assetSize = asset.value(QStringLiteral("size")).toVariant().toLongLong();
         // The file's SHA-256 as GitHub keeps it with the release
         // ("sha256:<hex>"); a release without one is checked by size alone.

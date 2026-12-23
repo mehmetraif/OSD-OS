@@ -10,8 +10,10 @@
 #   iex "& { $(irm https://osdos.tv/get.ps1) } pc"
 #
 # For Windows PowerShell 5.1, which comes with Windows 11, and PowerShell 7.
-# The release is read from GitHub's API. $env:OSDOS_RELEASE_URL names another
-# record to read: a release's own (.../releases/tags/<tag>), or a test's.
+# The release is read from GitHub's API, or, when that doesn't answer, from the
+# website's copy of its record: the API takes 60 requests an hour from an
+# address, which everything behind it shares. $env:OSDOS_RELEASE_URL names
+# another record to read: a release's own (.../releases/tags/<tag>), or a test's.
 #
 # All of it is one script block, run at the very end: a download of this
 # script cut short runs nothing, and nothing it sets stays in the session.
@@ -182,14 +184,25 @@
         }
 
         Write-Host "Reading OSD/OS's latest release on GitHub..."
-        $releaseUrl = "https://api.github.com/repos/$repo/releases/latest"
+        $records = @("https://api.github.com/repos/$repo/releases/latest", 'https://osdos.tv/release.json')
         if ($env:OSDOS_RELEASE_URL) {
-            $releaseUrl = $env:OSDOS_RELEASE_URL
+            $records = @($env:OSDOS_RELEASE_URL)
         }
-        try {
-            $release = Invoke-RestMethod -UseBasicParsing -Uri $releaseUrl
-        } catch {
-            throw "GitHub didn't answer with OSD/OS's latest release; try again in a while. ($($_.Exception.Message))"
+        $release = $null
+        $refused = ''
+        foreach ($record in $records) {
+            try {
+                $release = Invoke-RestMethod -UseBasicParsing -Uri $record
+                break
+            } catch {
+                # What GitHub said, the first asked.
+                if (-not $refused) {
+                    $refused = $_.Exception.Message
+                }
+            }
+        }
+        if ($null -eq $release) {
+            throw "GitHub didn't answer with OSD/OS's latest release; try again in a while. ($refused)"
         }
         if (-not $release.tag_name) {
             throw "GitHub's answer isn't a release's record."

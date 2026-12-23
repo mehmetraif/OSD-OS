@@ -590,6 +590,91 @@ private slots:
         QCoreApplication::setApplicationVersion(running);
     }
 
+    // GitHub's API refusing (its hourly limit, shared by everything behind an
+    // address) or not answering: the website's copy of the record is asked,
+    // whose files are GitHub's own of that release or none. When neither
+    // answers, what GitHub said is told; one that has no release isn't asked
+    // about elsewhere.
+    void updateAsksTheWebsiteWhenGitHubRefuses() {
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+        const auto record = [](const QString &files) {
+            QJsonArray assets;
+            for (const QString name : { "OSD-OS-v0.1.0-linux-arm64.tar.gz", "OSD-OS-v0.1.0-linux-x86_64.tar.gz",
+                                        "OSD-OS-v0.1.0-macOS-arm64.dmg", "OSD-OS-linux-x86_64.AppImage" })
+                assets.append(QJsonObject{ { "name", name }, { "browser_download_url", files + name }, { "size", 20 },
+                                           { "digest", "sha256:" + QString(64, 'b') } });
+            return QJsonDocument(QJsonObject{ { "tag_name", "v0.1.0" }, { "body", "Notes" }, { "assets", assets } }).toJson();
+        };
+        const QString files = QStringLiteral("https://github.com/mehmetraif/OSD-OS/releases/download/v0.1.0/");
+        const QHash<QByteArray, QPair<QByteArray, QByteArray>> pages{
+            { "/limit", { "403 Forbidden", R"({"message": "API rate limit exceeded"})" } },
+            { "/busy", { "429 Too Many Requests", "" } },
+            { "/broken", { "502 Bad Gateway", "" } },
+            { "/github", { "200 OK", record(QStringLiteral("https://x/")) } },
+            { "/copy", { "200 OK", record(files) } },
+            { "/elsewhere", { "200 OK", record(QStringLiteral("https://x/")) } },
+            { "/other-release", { "200 OK", record(QString(files).replace("v0.1.0", "v0.0.1")) } } };
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QByteArrayList asked;
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray path = socket->readAll().split(' ').value(1);
+                asked << path;
+                const auto [status, body] = pages.value(path, { "404 Not Found", "" });
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size())
+                              + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        const QString base = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+        const QString running = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([&running] { QCoreApplication::setApplicationVersion(running); });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+
+        const QString available = "updateAvailable", error = "error";
+        const QString limit = "GitHub rate limit reached — try again later.";
+        const struct { QByteArrayList feeds; QByteArrayList asks; QString state; QString message; } cases[] = {
+            { { "/github", "/copy" }, { "/github" }, available, "" },
+            { { "/limit", "/copy" }, { "/limit", "/copy" }, available, "" },
+            { { "/busy", "/copy" }, { "/busy", "/copy" }, available, "" },
+            { { "/broken", "/copy" }, { "/broken", "/copy" }, available, "" },
+            { { "/limit", "/none" }, { "/limit", "/none" }, error, limit },
+            { { "/limit", "/broken" }, { "/limit", "/broken" }, error, limit },
+            { { "/none", "/copy" }, { "/none" }, error, "No releases found." },
+            { { "/limit" }, { "/limit" }, error, limit },
+            { { "/limit", "/elsewhere" }, { "/limit", "/elsewhere" }, error, "Release v0.1.0 has no package for this platform." },
+            { { "/limit", "/other-release" }, { "/limit", "/other-release" }, error,
+              "Release v0.1.0 has no package for this platform." },
+        };
+        for (const auto &c : cases) {
+            QTemporaryDir tmp;
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(manager.m_feeds.size(), 2);   // GitHub's, then the website's
+            QVERIFY(manager.m_feeds.at(0).startsWith("https://api.github.com/"));
+            QCOMPARE(manager.m_feeds.at(1), QString("https://osdos.tv/release.json"));
+            manager.m_feeds.clear();
+            for (const QByteArray &path : c.feeds)
+                manager.m_feeds << base + path;
+            asked.clear();
+            manager.checkForUpdates();
+            QCOMPARE(manager.state(), QString("checking"));
+            QTRY_VERIFY(manager.state() != "checking");
+            QCOMPARE(asked, c.asks);
+            QCOMPARE(manager.state(), c.state);
+            QCOMPARE(manager.errorMessage(), c.message);
+            if (c.state == available) {
+                QCOMPARE(manager.latestVersion(), QString("v0.1.0"));
+                QCOMPARE(manager.releaseNotes(), QString("Notes"));
+                QCOMPARE(manager.m_expectedSha256, QString(64, 'b'));
+            }
+        }
+#else
+        QSKIP("This system's packages are named rather than downloaded");
+#endif
+    }
+
     // The package for this platform is picked by its name's ending, with
     // the SHA-256 GitHub keeps for it; a release without one is checked by
     // its size alone.
