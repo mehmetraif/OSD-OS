@@ -7,7 +7,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +80,10 @@ test("with the release's record, each button leads to its file, named with its s
         assert.equal(text, asset ? `${asset.name} · ${shown[suffix]}` : original[suffix], suffix);
     }
     assert.ok(links(html).some(l => l.suffix === "-openbsd-amd64.tgz" && l.href === LATEST), "OpenBSD's left as it was");
+    // The record beside the page, for when GitHub's API doesn't answer: what a
+    // download needs of it, and nothing else.
+    const copy = JSON.parse(readFileSync(join(work, "with/release.json"), "utf8"));
+    assert.deepEqual(copy, { tag_name: "v9.8.7", body: "", assets: assets.map(a => ({ ...a, digest: null })) });
 });
 
 test("without the release's record, every button leads to the releases page", () => {
@@ -88,4 +92,5 @@ test("without the release's record, every button leads to the releases page", ()
     for (const { href, suffix } of links(html))
         assert.equal(href, LATEST, suffix);
     assert.deepEqual(lines(html), lines(source));
+    assert.ok(!existsSync(join(work, "without/release.json")));
 });

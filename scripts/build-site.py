@@ -5,7 +5,8 @@ recordings, the photo and the logo from docs/images, the Arcade screen and LAN G
 docs/screenshots and the stills from site/assets, and themes.json, the themes
 with their colours and pictures; its download buttons lead to the latest
 release's files, given GitHub's record of the release), the terminal
-downloads beside it (site/get.sh and site/get.ps1), and OSD/OS Setup,
+downloads beside it (site/get.sh and site/get.ps1), release.json, that record
+again with what a download needs of it, and OSD/OS Setup,
 the settings page, under setup/ (site/setup/): its own files, the app's font
 and logo, the display presets, what its live preview draws with (the app's
 own shaders, shaders/, the Orb look's shaders and fog picture,
@@ -21,7 +22,8 @@ and the time zone database's countries and zones.
 
 release.json is the latest release as GitHub's API gives it
 (repos/<owner>/<repo>/releases/latest); without it, or for a file the release
-hasn't, a download button leads to the releases page. A folder that is there
+hasn't, a download button leads to the releases page, and without it the
+website has no release.json. A folder that is there
 already is replaced only if it is one this made (its .osdos-site) or empty.
 """
 import json
@@ -527,6 +529,19 @@ def link_downloads(html, release):
     return re.sub(r'(<span class="download-meta" data-asset="([^"]+)">)([^<]*)(</span>)', line, html)
 
 
+def release_copy(release):
+    """GitHub's record of the release, in what a download needs of it: read
+    in its place by the app's updater, the terminal downloads and install.sh
+    when GitHub's API doesn't answer, which takes 60 requests an hour from an
+    address without an account."""
+    return {
+        "tag_name": release["tag_name"],
+        "body": release.get("body") or "",
+        "assets": [{key: asset.get(key) for key in ("name", "size", "digest", "browser_download_url")}
+                   for asset in release.get("assets", [])],
+    }
+
+
 def schema():
     extra = json.loads((SETUP / "schema-extra.json").read_text())
     mods = modules(extra)
@@ -574,6 +589,8 @@ def main():
     # curl -fsSL https://osdos.tv/get.sh | sh, irm https://osdos.tv/get.ps1 | iex.
     for name in ("get.sh", "get.ps1"):
         shutil.copy2(SITE / name, out / name)
+    if release:
+        (out / "release.json").write_text(json.dumps(release_copy(release), indent=1) + "\n")
     (out / "js").mkdir()
     shutil.copy2(SITE / "js/home.js", out / "js")
     shutil.copy2(SITE / "js/live.mjs", out / "js")

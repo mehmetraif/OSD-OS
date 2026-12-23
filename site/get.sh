@@ -17,7 +17,9 @@
 # Windows (Git Bash). Windows' PowerShell has a script of its own:
 #   irm https://osdos.tv/get.ps1 | iex
 #
-# The release is read from GitHub's API. OSDOS_RELEASE_URL names another
+# The release is read from GitHub's API, or, when that doesn't answer, from the
+# website's copy of its record: the API takes 60 requests an hour from an
+# address, which everything behind it shares. OSDOS_RELEASE_URL names another
 # record to read: a release's own (.../releases/tags/<tag>), or a test's.
 #
 # Everything runs from main, at the very end: a download of this script cut
@@ -363,8 +365,12 @@ main() {
     pick_downloader
 
     say "Reading OSD/OS's latest release on GitHub..."
-    record=$(download "${OSDOS_RELEASE_URL:-https://api.github.com/repos/$REPO/releases/latest}") \
-        || die "GitHub didn't answer with OSD/OS's latest release; try again in a while."
+    if [ -n "${OSDOS_RELEASE_URL:-}" ]; then
+        record=$(download "$OSDOS_RELEASE_URL")
+    else
+        record=$(download "https://api.github.com/repos/$REPO/releases/latest" 2> /dev/null) \
+            || record=$(download https://osdos.tv/release.json)
+    fi || die "GitHub didn't answer with OSD/OS's latest release; try again in a while."
     found=$(printf '%s\n' "$record" | release_file "$suffix") \
         || die "GitHub's answer isn't a release's record."
     { IFS= read -r tag; IFS= read -r name; IFS= read -r size; IFS= read -r digest; IFS= read -r url; } << EOF

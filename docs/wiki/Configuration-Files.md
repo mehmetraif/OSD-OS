@@ -62,7 +62,7 @@ Each is also read under its 240-MP name, `MP240_<NAME>`, when the `OSDOS_` one i
 | `OSDOS_ZONEINFO_DIR` | Nothing; `/usr/share/zoneinfo` by default | Where Wi-Fi finds the list of countries (`iso3166.tab`) |
 | `OSDOS_WATCHDOG` | Nothing | `0`: no freeze reports, and no restart after 20 seconds frozen. For a debugger ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#when-it-crashes-or-freezes-the-reports)) |
 | `OSDOS_EMBEDDED_RENDER` | Nothing | With Transparent Background: `sw` draws the video on the CPU; `gpu` with OpenGL even when OpenGL runs on the CPU |
-| `OSDOS_UPDATE_FEED_URL` | Nothing | The release feed Update asks, in place of `https://api.github.com/repos/mehmetraif/OSD-OS/releases/latest` |
+| `OSDOS_UPDATE_FEED_URL` | Nothing | The release feed Update asks, in place of `https://api.github.com/repos/mehmetraif/OSD-OS/releases/latest` and, when that doesn't answer, `https://osdos.tv/release.json` |
 | `OSDOS_NFC_DEBUG` | Nothing | Set to anything: the NFC Reader logs how it looks for readers |
 | `OSDOS_NFC_SERIAL_DEVICE` | Nothing | A serial device to use as the PN532 reader (`/dev/ttyUSB0`), instead of looking for one |
 | `OSDOS_WEB_PLAYER_UA` | Nothing | Read by `scripts/web-player.sh`: the user agent the Netflix and Prime Video browser sends |

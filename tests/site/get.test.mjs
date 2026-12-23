@@ -8,7 +8,7 @@
 //   node --test tests/site/*.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
@@ -103,6 +103,18 @@ function record(base, variant) {
     };
 }
 
+// A script as it asks when OSDOS_RELEASE_URL names no record, GitHub's API and
+// the website's copy of the record stood in for by api and copy here.
+function asking(script, api, copy) {
+    let text = readFileSync(script, "utf8");
+    for (const [address, path] of [[/https:\/\/api\.github\.com\/repos\/\$repo\/releases\/latest/gi, api],
+                                   [/https:\/\/osdos\.tv\/release\.json/g, copy]]) {
+        assert.equal(text.match(address)?.length, 1, `${address} once in ${script}`);
+        text = text.replace(address, `${base}${path}`);
+    }
+    return text;
+}
+
 let base;
 const hits = {};
 // How each slow download ended: "finished", or "stopped" by the downloader.
@@ -115,6 +127,24 @@ const server = createServer((request, response) => {
         response.setHeader("Content-Type", "application/json; charset=utf-8");
         return response.end(m[1] === "compact" ? JSON.stringify(r) : m[1] === "broken" ? JSON.stringify(r).slice(0, 900)
                             : JSON.stringify(r, null, 2));
+    }
+    // GitHub's API past its hourly limit, and the website's copy of the
+    // record, as scripts/build-site.py makes it.
+    if (path === "/limited") {
+        hits.limited = (hits.limited || 0) + 1;
+        response.statusCode = 403;
+        return response.end('{"message": "API rate limit exceeded"}');
+    }
+    if (path === "/copy") {
+        hits.copy = (hits.copy || 0) + 1;
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        return response.end(readFileSync(join(work, "website/release.json")));
+    }
+    if ((m = path.match(/^\/(limited|answered|neither)-get\.ps1$/))) {
+        const [api, copy] = { limited: ["/limited", "/copy"], answered: ["/release/pretty", "/copy"],
+                              neither: ["/limited", "/none"] }[m[1]];
+        response.setHeader("Content-Type", "application/octet-stream");
+        return response.end(asking(GET_PS1, api, copy));
     }
     if ((m = path.match(/^\/download\/v9\.8\.7\/(.+)$/)) && files[m[1]]) {
         hits[m[1]] = (hits[m[1]] || 0) + 1;
@@ -159,6 +189,9 @@ const server = createServer((request, response) => {
 });
 before(() => new Promise(resolve => server.listen(0, "127.0.0.1", () => {
     base = `http://127.0.0.1:${server.address().port}`;
+    writeFileSync(join(work, "release.json"), JSON.stringify(record(base, "pretty")));
+    execFileSync("python3", ["-I", join(root, "scripts/build-site.py"), join(work, "website"), join(work, "release.json")],
+                 { stdio: "ignore" });
     resolve();
 })));
 after(() => server.close());
@@ -239,7 +272,7 @@ sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(s
 // said), all it said there in stdout, with env's variables, and Ctrl-C typed
 // once interrupt shows.
 async function getSh({ os = "Linux", arch = "x86_64", arm64, args = [], shell = shells[0], awk = awks[0],
-                       tools = ["curl", "sha256sum"], variant = "pretty", dir, command, terminal }) {
+                       tools = ["curl", "sha256sum"], variant = "pretty", dir, command, terminal, script = GET_SH }) {
     dir ??= mkdtempSync(join(work, "run-"));
     const programs = { awk, mv: REAL.mv, rm: REAL.rm, chmod: REAL.chmod, printf: REAL.printf, test: REAL.test,
                        "[": REAL["["], uname: STAND_INS.uname, sysctl: STAND_INS.sysctl, sh: shell[0] };
@@ -250,12 +283,12 @@ async function getSh({ os = "Linux", arch = "x86_64", arm64, args = [], shell = 
     if (terminal)
         for (const name of ["ls", "date", "sleep", "stty", "kill"])
             programs[name] = REAL[name];
-    const env = { PATH: bin(programs), HOME: home, OSDOS_RELEASE_URL: `${base}/release/${variant}`,
+    const env = { PATH: bin(programs), HOME: home, ...(variant && { OSDOS_RELEASE_URL: `${base}/release/${variant}` }),
                   UNAME_S: os, UNAME_M: arch, SYSCTL_ARM64: arm64 ?? "", LANG: "C.UTF-8", ...terminal?.env };
     if (process.env.LD_LIBRARY_PATH)
         env.LD_LIBRARY_PATH = process.env.LD_LIBRARY_PATH;
     const [program, ...before] = shell;
-    const argv = [...before, ...(command ? ["-c", command] : [GET_SH, ...args])];
+    const argv = [...before, ...(command ? ["-c", command] : [script, ...args])];
     const result = terminal
         ? await run(python, ["-I", "-c", PTY, String(terminal.cols ?? 80), terminal.interrupt ?? "-", JSON.stringify(env),
                              program, ...argv], { cwd: dir })
@@ -490,6 +523,39 @@ test("get.sh's next steps are INSTALL.md's", () => {
         assert.ok(anchors(page).includes(anchor), `${page}#${anchor}`);
 });
 
+test("get.sh reads the website's copy of the record when GitHub's API refuses, by each downloader", async () => {
+    const script = (name, ...addresses) => {
+        writeFileSync(join(work, name), asking(GET_SH, ...addresses));
+        return join(work, name);
+    };
+    const file = "OSD-OS-v9.8.7-pc-arm64.img.xz";
+    const args = ["pc-arm64"];
+    const limited = script("limited.sh", "/limited", "/copy");
+    for (const [os, ...tools] of [["Linux", "curl", "sha256sum"], ["Linux", "wget", "sha256sum"],
+                                  ["FreeBSD", "fetch", "sha256"], ["OpenBSD", "ftp", "sha256"]]) {
+        if (tools[0] === "wget" && !REAL.wget)
+            continue;
+        const before = { ...hits };
+        const result = await getSh({ script: limited, variant: null, os, tools, args });
+        assert.equal(result.code, 0, `${tools[0]}: ${result.stderr}`);
+        assert.deepEqual(result.listing, [file], tools[0]);
+        assert.ok(readFileSync(join(result.dir, file)).equals(files[file]), tools[0]);
+        assert.match(result.stdout, /Checked: it matches the SHA-256 GitHub keeps for it\./, tools[0]);
+        assert.doesNotMatch(result.stderr, /403/, "GitHub's refusal isn't the user's to read");
+        assert.equal(hits.limited, (before.limited ?? 0) + 1, `${tools[0]} asks GitHub first`);
+        assert.equal(hits.copy, (before.copy ?? 0) + 1, tools[0]);
+    }
+    // GitHub answering, the copy isn't asked for; neither answering, it says so.
+    const copies = hits.copy;
+    const answered = await getSh({ script: script("answered.sh", "/release/pretty", "/copy"), variant: null, args });
+    assert.deepEqual(answered.listing, [file], answered.stderr);
+    assert.equal(hits.copy, copies);
+    const neither = await getSh({ script: script("neither.sh", "/limited", "/none"), variant: null, args });
+    assert.equal(neither.code, 1);
+    assert.match(neither.stderr, /Error: GitHub didn't answer/);
+    assert.deepEqual(neither.listing, []);
+});
+
 // --- get.ps1
 
 const pwsh = which("pwsh");
@@ -498,7 +564,7 @@ const pwsh = which("pwsh");
 // getSh() has it.
 async function getPs1(command, { variant = "pretty", dir, terminal } = {}) {
     dir ??= mkdtempSync(join(work, "ps-"));
-    const env = { PATH: process.env.PATH, HOME: home, OSDOS_RELEASE_URL: `${base}/release/${variant}`,
+    const env = { PATH: process.env.PATH, HOME: home, ...(variant && { OSDOS_RELEASE_URL: `${base}/release/${variant}` }),
                   POWERSHELL_TELEMETRY_OPTOUT: "1", DOTNET_CLI_TELEMETRY_OPTOUT: "1", POWERSHELL_UPDATECHECK: "Off",
                   ...(terminal && { TERM: "xterm-256color", ...terminal.env }) };
     const argv = ["-NoProfile", "-NonInteractive", "-Command", command.replaceAll("BASE", base)];
@@ -528,6 +594,23 @@ test("get.ps1 by irm | iex: the zip, checked and unzipped into osdos, then kept 
     assert.match(again.stdout, /is here already, so the zip stays as it is/);
     assert.equal(hits[zipName], count, "not downloaded again");
     assert.equal(readFileSync(join(first.dir, "osdos/mpv.exe"), "utf8"), "the user's own");
+});
+
+test("get.ps1 reads the website's copy of the record when GitHub's API refuses", { skip: !pwsh && "no PowerShell here" }, async () => {
+    const zipName = "OSD-OS-v9.8.7-windows-x64.zip";
+    const before = { ...hits };
+    const limited = await getPs1("irm BASE/limited-get.ps1 | iex", { variant: null });
+    assert.doesNotMatch(limited.stdout, /Error:/, limited.stdout);
+    assert.match(limited.stdout, /Checked: it matches the SHA-256 GitHub keeps for it\./);
+    assert.deepEqual(limited.listing, [zipName, "osdos"]);
+    assert.equal(hits.limited, (before.limited ?? 0) + 1, "GitHub is asked first");
+    assert.equal(hits.copy, (before.copy ?? 0) + 1);
+    const answered = await getPs1("irm BASE/answered-get.ps1 | iex", { variant: null });
+    assert.deepEqual(answered.listing, [zipName, "osdos"], answered.stdout);
+    assert.equal(hits.copy, (before.copy ?? 0) + 1, "GitHub answering, the copy isn't asked for");
+    const neither = await getPs1("irm BASE/neither-get.ps1 | iex", { variant: null });
+    assert.match(neither.stdout + neither.stderr, /GitHub didn't answer with OSD\/OS's latest release.*403/s);
+    assert.deepEqual(neither.listing, []);
 });
 
 test("get.ps1 with image, pc or pc-arm64 downloads that image", { skip: !pwsh && "no PowerShell here" }, async () => {

@@ -9,8 +9,9 @@
 
 class QNetworkReply;
 
-// In-app self-update: checks GitHub Releases for a newer version, downloads the
-// platform asset into DATA_ROOT/updates, and applies it.
+// In-app self-update: checks GitHub Releases for a newer version (by the
+// website's copy of the latest release's record when GitHub's API doesn't
+// answer), downloads the platform asset into DATA_ROOT/updates, and applies it.
 //   - Linux (RPi): download stages the tarball; choosing Apply writes the
 //     staged.sha256 marker that arms it — the launcher (/usr/local/bin/osdos,
 //     written by scripts/install.sh) verifies and swaps an armed stage into
@@ -69,7 +70,9 @@ private:
     void setState(const QString &state, const QString &error = QString());
     void evaluateApplyCapability();
     void reconcileStagingDir();
-    void handleReleaseInfo(const QByteArray &json);
+    void askFeed(int index, const QString &firstError);
+    // The latest release's record, GitHub's or the website's copy of it.
+    void handleReleaseInfo(const QByteArray &json, bool copy = false);
     // The hex of a release asset's digest as GitHub gives it ("sha256:<64
     // hex digits>"), in lower case; "" for none or another kind.
     static QString assetDigest(const QString &digest);
@@ -98,6 +101,7 @@ private:
     void clearStagingFiles();
 
     QNetworkAccessManager m_nam;
+    QStringList m_feeds;   // the records of the latest release, in the order asked
     QString m_appRoot;
     QString m_dataRoot;
 
