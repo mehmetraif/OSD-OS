@@ -1,5 +1,5 @@
-# OSD/OS's changes to SF3comp 0.5.0-beta.1 (tag v0.5.0-beta.1, commit
-# a75e4b85be142ed95cdb1b6d3e6ddd23315bab55), which scripts/build-recomp-bsd.sh
+# OSD/OS's changes to SF3comp 1.0.0 (tag v1.0.0, commit
+# 9814b740bfc3a19c90cba81413b13b5ec3a783bb), which scripts/build-recomp-bsd.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
 # (scripts/cps2recomp-bsd.patch), whose kit SF3comp's cps3recomp shares: the
@@ -42,13 +42,12 @@
 #    would come out byte-swapped, a recording no player could play.
 #
 # None of it changes the version the programs say, their online protocol
-# or what two programs send each other. Made on 2026-12-21 for
-# 0.5.0-beta.1, with diff -u against the tag; applied with patch -p1
-# --fuzz=0.
+# or what two programs send each other. Made on 2026-12-24 for
+# 1.0.0, with diff -u against the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -27,6 +27,9 @@
+@@ -40,6 +40,9 @@
  endif ()
  
  find_package(ZLIB REQUIRED)
@@ -58,15 +57,15 @@
  include(${CR}/recomp-common/archive.cmake) # (recomp_archive: the ROM sets' .zip and .7z, recomp-common/archive.h)
  if (APPLE)
      find_package(SDL3 3.4.16 REQUIRED CONFIG)
-@@ -181,7 +184,7 @@
- if (SOURCES_GAME)
-     target_include_directories(${GAME} PRIVATE "${CMAKE_SOURCE_DIR}/games/${SOURCES_GAME}/src")
- endif ()
--target_link_libraries(${GAME} PRIVATE cps3runtime cps3machine SDL3::SDL3 video_encoders)
-+target_link_libraries(${GAME} PRIVATE cps3runtime cps3machine SDL3::SDL3 video_encoders Threads::Threads)
- # (Switchres, GPL-2.0-or-later, downloaded and linked in on Windows: the Arcade monitor's modes made at the board's
- # exact rate, recomp-common's arcade_screen.h)
- include(${CR}/recomp-common/switchres.cmake)
+@@ -332,7 +335,7 @@
+         game_cfg_of(${id} name full_name)
+         recomp_windows_resources(${program} ${id} "${full_name}" "${RECOMP_VERSION}")
+     endif ()
+-    target_link_libraries(${program} PRIVATE ${prefix}cps3runtime cps3machine SDL3::SDL3 video_encoders)
++    target_link_libraries(${program} PRIVATE ${prefix}cps3runtime cps3machine SDL3::SDL3 video_encoders Threads::Threads)
+     recomp_switchres(${program})
+     if (APPLE)
+         target_link_libraries(${program} PRIVATE "-framework AppKit")
 --- a/cps3recomp/port/netplay.cpp
 +++ b/cps3recomp/port/netplay.cpp
 @@ -302,12 +302,14 @@
