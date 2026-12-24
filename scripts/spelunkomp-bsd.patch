@@ -1,5 +1,5 @@
-# OSD/OS's changes to Spelunkomp 0.10.4-beta.1 (tag v0.10.4-beta.1, commit
-# f4e1965c43eead4797b69058a582282073783758), which scripts/build-recomp-bsd.sh
+# OSD/OS's changes to Spelunkomp 0.14.0-beta.1 (tag v0.14.0-beta.1, commit
+# 4f08fff7107228e9e97627e0934e53f214bc5733), which scripts/build-recomp-bsd.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
 # (scripts/cps2recomp-bsd.patch), whose kit Spelunkomp shares: the link on
@@ -7,11 +7,11 @@
 # Each part, and why:
 #
 # 1. CMakeLists.txt: every game's program links CMake's Threads::Threads.
-#    Its display shader, its log and online play start threads
-#    (std::thread, std::async), and
-#    FreeBSD's compiler links no thread library to a C++ program unless it
-#    is asked to (the link stops at pthread_create), where Linux's C
-#    library has the threads in it and OpenBSD's compiler links them anyway.
+#    Its display shader, its log, its save states and online play start
+#    threads (std::thread, std::async), and FreeBSD's compiler links no
+#    thread library to a C++ program unless it is asked to (the link stops
+#    at pthread_create), where Linux's C library has the threads in it and
+#    OpenBSD's compiler links them anyway.
 # 2. port/netplay.cpp, UdpSocket::Open(): online play's socket is IPv6 with
 #    IPv4 through it where the system lets an IPv6 socket be both. OpenBSD
 #    has no IPv4-mapped addresses: it refuses IPV6_V6ONLY off (EINVAL,
@@ -35,8 +35,8 @@
 #    them, and was dropped.
 #
 # None of it changes the version the programs say, their online protocol
-# or what two programs send each other. Made on 2026-12-21 for
-# 0.10.4-beta.1, with diff -u against the tag; applied with patch -p1
+# or what two programs send each other. Made on 2026-12-24 for
+# 0.14.0-beta.1, with diff -u against the tag; applied with patch -p1
 # --fuzz=0.
 
 --- a/CMakeLists.txt
@@ -51,18 +51,18 @@
  # (the ROM sets' .zip and .7z: recomp-common/archive.h)
  include(recomp-common/archive.cmake)
  
-@@ -223,7 +226,7 @@
- endif()
- set_target_properties(game PROPERTIES OUTPUT_NAME ${GAME})
- recomp_icon(game)
--target_link_libraries(game PRIVATE spelunk_game spelunk_machine spelunk_gen spelunk_game_config SDL3::SDL3)
-+target_link_libraries(game PRIVATE spelunk_game spelunk_machine spelunk_gen spelunk_game_config SDL3::SDL3 Threads::Threads)
- # (no translations: the program runs the game on the interpreters, and says so as it starts and to the launcher,
- # port/build_note.h. CI's builds are these; the app's and the releases' never are, unless asked: tools/check_gen.sh)
- if(NOT GEN_SOURCES)
+@@ -371,7 +374,7 @@
+     set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${GAMES_OUT}/${id} LIBRARY_OUTPUT_DIRECTORY ${GAMES_OUT}/${id})
+   endif()
+   recomp_icon(${program})
+-  target_link_libraries(${program} PRIVATE ${prefix}game ${prefix}machine ${prefix}gen ${prefix}game_config SDL3::SDL3)
++  target_link_libraries(${program} PRIVATE ${prefix}game ${prefix}machine ${prefix}gen ${prefix}game_config SDL3::SDL3 Threads::Threads)
+   if(ANDROID)
+     # (the system's log; and the library's calls of its own functions kept inside it, not through the PLT: as
+     # Soulcalibur II's Android build found, that is several per cent of a frame)
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -260,12 +260,14 @@
+@@ -262,12 +262,14 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -79,7 +79,7 @@
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
          }
-@@ -308,6 +310,9 @@
+@@ -310,6 +312,9 @@
      if (use->ai_family == AF_INET) {
          sockaddr_in6 mapped{};
          mapped.sin6_family = AF_INET6;
@@ -89,7 +89,7 @@
          mapped.sin6_port = reinterpret_cast<const sockaddr_in *>(use->ai_addr)->sin_port;
          mapped.sin6_addr.s6_addr[10] = 0xFF;
          mapped.sin6_addr.s6_addr[11] = 0xFF;
-@@ -365,6 +370,24 @@
+@@ -367,6 +372,24 @@
          return -1;
      }
      from = NetAddress{};
