@@ -17,10 +17,10 @@
 // ahead of time to C++ and built into a program of its own for one exact ROM
 // set, with a launcher OSD/OS never starts and its own online service: CPS-2
 // Recomp (github.com/tmcleroy/cps2recomp: Capcom's CPS-2 and CPS-1 games),
-// SF3comp (github.com/tmcleroy/sf3comp: the CPS-3's Street Fighter III
-// games) and Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on
-// the CV1000, Cave's 68000 board and IGS's PGM), each GPL-3.0-only. Each is
-// a row of modules/arcade/recomp-projects.json
+// SF3comp (github.com/tmcleroy/sf3comp: the CPS-3's games) and Spelunkomp
+// (github.com/tmcleroy/spelunkomp: shooting games on Cave's, Toaplan's,
+// Psikyo's and other boards), each GPL-3.0-only. Each is a row of
+// modules/arcade/recomp-projects.json
 // (Project), its version and archives' SHA-256 in scripts/engines.env under
 // its own prefix, and the list of the sets it plays (its sets file, made by
 // scripts/make-recomp-sets.py): data, not code. Their programs hold the
@@ -263,8 +263,11 @@ struct Game;
 QString folderName(const QString &name, bool windows);
 // A game's folder for what its program keeps (its settings.ini, its saves):
 // <data>/arcade/<its id>/user/<folderName() of the game's name>, the folder
-// its launcher keeps for it in portable mode, so the two share it. Never in
-// the folder of the programs a package brings (packagedFolder()), which
+// its launcher keeps for it in portable mode, so the two share it; or, once
+// that launcher has moved it there, <the project's name>/Games/<the same>
+// in user (recomp-common's CollectionGameFolder(), in SF3comp 1.0.0 and
+// Spelunkomp 0.14.0-beta.1), so what a game kept isn't left behind. Never
+// in the folder of the programs a package brings (packagedFolder()), which
 // isn't the user's.
 QString dataFolder(const Project &project, const QString &dataRoot, const Game &game, bool windows);
 // The row's dataArgs with "{data}" that folder, its "/" kept on every system
