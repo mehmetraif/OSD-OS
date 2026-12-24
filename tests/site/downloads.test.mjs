@@ -2,7 +2,8 @@
 // each led to its file in the latest release, given GitHub's record of the
 // release, with the file's name and size under it, and to the releases page
 // without the record, or for a file the release hasn't. Every button names a
-// file the release workflow publishes.
+// file the release workflow publishes. And the page's count of downloads,
+// given every release's record.
 //   node --test tests/site/*.test.mjs
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -18,14 +19,14 @@ after(() => rmSync(work, { recursive: true, force: true }));
 
 const LATEST = "https://github.com/mehmetraif/OSD-OS/releases/latest";
 
-// The landing page as the script builds it, with the release's record or
-// without one.
-function landing(name, release) {
+// The landing page as the script builds it, with the release's record, and
+// every release's, or without.
+function landing(name, ...records) {
     const out = join(work, name);
     const args = ["-I", join(root, "scripts/build-site.py"), out];
-    if (release) {
-        writeFileSync(join(work, `${name}.json`), JSON.stringify(release));
-        args.push(join(work, `${name}.json`));
+    for (const [i, record] of records.entries()) {
+        writeFileSync(join(work, `${name}-${i}.json`), JSON.stringify(record));
+        args.push(join(work, `${name}-${i}.json`));
     }
     execFileSync("python3", args, { stdio: "ignore" });
     return readFileSync(join(out, "index.html"), "utf8");
@@ -87,10 +88,42 @@ test("with the release's record, each button leads to its file, named with its s
 });
 
 test("without the release's record, every button leads to the releases page", () => {
-    const html = landing("without", null);
+    const html = landing("without");
     assert.ok(links(html).length >= suffixes.length);
     for (const { href, suffix } of links(html))
         assert.equal(href, LATEST, suffix);
     assert.deepEqual(lines(html), lines(source));
     assert.ok(!existsSync(join(work, "without/release.json")));
+});
+
+test("the tape counter adds up every release's files, by system", () => {
+    const file = (name, count) => ({ name, size: 1, browser_download_url: `https://example.invalid/${name}`, download_count: count });
+    const releases = [
+        { tag_name: "v0.0.3", assets: [file("OSD-OS-v0.0.3-raspberry-pi.img.xz", 700), file("OSD-OS-v0.0.3-linux-arm64.tar.gz", 300),
+                                       file("OSD-OS-v0.0.3-pc-arm64.img.xz", 2), file("OSD-OS-linux-x86_64.AppImage", 250),
+                                       file("SHA256SUMS", 5000), file("install.sh", 5000)] },
+        { tag_name: "v0.0.2", assets: [file("OSD-OS-v0.0.2-raspberry-pi.img.xz", 234), file("OSD-OS-0.0.2-openbsd-amd64.tgz", 3),
+                                       file("OSD-OS-v0.0.2-freebsd-amd64.pkg", 4), file("OSD-OS-v0.0.2-macOS-arm64.dmg", 0)] },
+        { tag_name: "v0.0.1", assets: [] },
+    ];
+    const html = landing("counted", releases[0], releases);
+    const section = html.match(/<section class="counter-section[^]*?<\/section>/)[0];
+    assert.match(section, /aria-label="1,493 downloads"/);
+    assert.equal([...section.matchAll(/<span>(\d)<\/span>/g)].map(m => m[1]).join(""), "1493");
+    const rows = [...section.matchAll(/<dt>([^<]*)<\/dt>.*?width: ([\d.]+)%.*?<dd>([^<]*)<\/dd>/g)].map(m => m.slice(1));
+    // The most first, each line against it; a system never downloaded has none.
+    assert.deepEqual(rows, [["Raspberry Pi", "100.0", "1,234"], ["Linux / Steam Deck", "20.3", "250"],
+                            ["FreeBSD / OpenBSD", "0.6", "7"], ["PC image", "0.2", "2"]]);
+    assert.match(section, /Read on \d{1,2} [A-Z][a-z]+ \d{4}\./);
+    assert.doesNotMatch(html, /<!-- \/?counts|TOTAL|DIGITS|SYSTEMS/);
+    // Every system's files are ones the release workflow publishes.
+    const counted = [...readFileSync(join(root, "scripts/build-site.py"), "utf8").match(/^SYSTEMS = \([^]*?^\)/m)[0].matchAll(/"(-[^"]+)"/g)];
+    for (const suffix of suffixes)
+        assert.ok(counted.some(([, end]) => end === suffix), `${suffix} is counted`);
+});
+
+test("without every release's record, or a download, the page has no count", () => {
+    const release = { tag_name: "v9.8.7", assets: [] };
+    for (const html of [landing("uncounted", release), landing("none", release, [release])])
+        assert.doesNotMatch(html, /counter-section|counts -->/);
 });

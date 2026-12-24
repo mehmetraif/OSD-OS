@@ -445,7 +445,7 @@ h1 em { font-style: normal; }
 }
 
 /* --- Sections. */
-.intro-section, .arcade-section, .together-section, .hardware-section, .faq-section { padding-block: 96px; }
+.intro-section, .arcade-section, .together-section, .hardware-section, .counter-section, .faq-section { padding-block: 96px; }
 .section-intro {
     display: flex;
     align-items: flex-end;
@@ -822,6 +822,27 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 .setup-note p { font-size: 14px; margin: 0; }
 .setup-note a { text-decoration: underline; }
 
+/* The tape counter: the downloads in all, its digits a deck's own wheels, and
+   each system's under one another, the longest line the most. */
+.counter-section { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 55px; align-items: center; }
+.counter { display: flex; gap: 6px; margin: 28px 0 20px; font-family: var(--deck); font-size: 56px; line-height: 1; }
+.counter span {
+    color: var(--ink);
+    padding: 0.2em 0.22em 0.16em;
+    background: linear-gradient(180deg, #00032f, #000a70 45%, #000a70 55%, #00032f);
+    border: 1px solid var(--card-line);
+    border-radius: 6px;
+}
+.counter-note { max-width: 390px; margin: 0; font-size: 14px; }
+.counter-bars { margin: 0; padding: 12px 26px; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; box-shadow: 0 14px 34px var(--drop); }
+.counter-bars > div { display: grid; grid-template-columns: 190px 1fr 64px; align-items: center; gap: 16px; }
+.counter-bars > div, .counter-bars > div:first-child { padding: 14px 0; }
+.counter-bars > div:last-child { border-bottom: 0; }
+.counter-bars dt { margin: 0; font-size: 15px; color: var(--ink); }
+.counter-bars .bar { height: 10px; background: rgba(255, 255, 255, 0.1); border-radius: 0 4px 4px 0; }
+.counter-bars .bar i { display: block; height: 100%; min-width: 2px; background: var(--line); border-radius: 0 4px 4px 0; }
+.counter-bars .bar + dd { font-family: var(--deck); font-size: 17px; line-height: 1.2; text-align: right; }
+
 /* The questions. */
 .faq-section { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 55px; }
 .faq details { margin-bottom: 10px; padding: 0 22px; border-radius: 12px; }
@@ -947,7 +968,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     h1 { font-size: clamp(40px, 5.3vw, 60px); }
     .hero-copy p { font-size: 16px; }
     .signal-strip { font-size: 13px; }
-    .intro-section, .arcade-section, .together-section, .hardware-section, .faq-section, .themes-section, .setup-section { padding-block: 72px; }
+    .intro-section, .arcade-section, .together-section, .hardware-section, .counter-section, .faq-section, .themes-section, .setup-section { padding-block: 72px; }
     .experience-grid { gap: 36px; }
     .theme-workbench { gap: 30px; }
     .theme-buttons button { font-size: 13px; }
@@ -1011,7 +1032,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .hero-photo, .screen-demo, .theme-monitor, .closing { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05), 0 18px 40px rgba(0, 0, 50, 0.55), 0 0 50px var(--glow); }
     .signal-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding-block: 19px; font-size: 12px; }
     .signal-strip li::before { margin-right: 8px; }
-    .intro-section, .arcade-section, .together-section, .hardware-section, .faq-section, .themes-section, .setup-section { padding-block: 52px; }
+    .intro-section, .arcade-section, .together-section, .hardware-section, .counter-section, .faq-section, .themes-section, .setup-section { padding-block: 52px; }
     .together-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 32px; }
     .together-specs > div:nth-child(3) { border-left: 0; }
     .together-specs > div:nth-child(n+3) { border-top: 1px solid var(--card-line); }
@@ -1022,7 +1043,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .section-intro { display: block; margin-bottom: 28px; }
     .section-intro > p { margin-top: 20px; max-width: 440px; }
     h2 { font-size: 30px; line-height: 1.2; }
-    .experience-grid, .experience-grid.flip, .theme-workbench, .faq-section { grid-template-columns: 1fr; }
+    .experience-grid, .experience-grid.flip, .theme-workbench, .counter-section, .faq-section { grid-template-columns: 1fr; }
     .hardware-panel { grid-template-columns: minmax(0, 1fr); }
     .flip .screen-demo { order: 0; }
     .download { padding: 11px 13px; gap: 12px; }
@@ -1043,6 +1064,10 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .setup-note { align-items: flex-start; }
     .setup-note .led { margin-top: 6px; }
     .faq-section { gap: 20px; }
+    .counter-section { gap: 30px; }
+    .counter { font-size: 40px; }
+    .counter-bars > div { grid-template-columns: 1fr auto; row-gap: 8px; }
+    .counter-bars .bar { grid-row: 2; grid-column: 1 / -1; }
     .faq details { padding-inline: 16px; }
     .faq summary { font-size: 15px; }
     .closing { padding: 28px 20px 100px; border-radius: 16px; }
