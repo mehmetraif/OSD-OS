@@ -365,7 +365,7 @@
       "type": "module_view",
       "params": { "recomp": "sf3comp" },
       "requires_capability": { "name": "recomp_sf3comp", "slot": "machineCapabilities", "reason": "Only on Linux on a PC (x86_64), Windows and macOS, which SF3comp has releases for, and in OSD/OS's Raspberry Pi (Linux arm64), FreeBSD and OpenBSD packages, which bring it" },
-      "description": "A recomp engine as CPS-2 Recomp is, native ports of Capcom's three Street Fighter III games on the CPS-3 with training mode, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+      "description": "A recomp engine as CPS-2 Recomp is, native ports of Capcom's CPS-3 games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth) with training mode, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
     },
     {
       "key": "recomp_spelunkomp",
@@ -373,7 +373,7 @@
       "type": "module_view",
       "params": { "recomp": "spelunkomp" },
       "requires_capability": { "name": "recomp_spelunkomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Spelunkomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
-      "description": "A recomp engine as CPS-2 Recomp is, native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
+      "description": "A recomp engine as CPS-2 Recomp is, native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
     },
     {
       "key": "recomp_neogecomp",

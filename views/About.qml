@@ -177,9 +177,9 @@ FocusScope {
                        + " FAAC (LGPL v2.1), MAME's CPS-2 cipher and ymfm (BSD) • {select} The license's text" },
         { key: "sf3comp", label: "SF3comp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
-          description: "Native ports of Capcom's three Street Fighter III games on the CPS-3, a program per game,"
-                       + " by Tommy McLeroy and its contributors, github.com/tmcleroy/sf3comp • Not shipped with"
-                       + " OSD/OS on Linux, Windows and macOS: Settings → Arcade → SF3comp downloads its project's"
+          description: "Native ports of Capcom's CPS-3 games (Street Fighter III, JoJo's Bizarre Adventure and Red"
+                       + " Earth), a program per game, by Tommy McLeroy and its contributors,"
+                       + " github.com/tmcleroy/sf3comp • Not shipped with OSD/OS on Linux, Windows and macOS: Settings → Arcade → SF3comp downloads its project's"
                        + " release, the version OSD/OS pins, when you ask, and OSD/OS starts its programs • Free"
                        + " software under the GNU General Public License, version 3 only, its source at the"
                        + " release's tag • Its programs carry their own notices (THIRD_PARTY_NOTICES.md beside"
@@ -187,14 +187,14 @@ FocusScope {
                        + " SH7604 model, FAAC, zlib and flag-icons • {select} The license's text" },
         { key: "spelunkomp", label: "Spelunkomp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",
-          description: "Native ports of Cave's shooting games on the CV1000, Cave's 68000 board and IGS's PGM, a"
+          description: "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others, a"
                        + " program per game, by Tommy McLeroy and its contributors, github.com/tmcleroy/spelunkomp"
                        + " • Not shipped with OSD/OS on Linux, Windows and macOS: Settings → Arcade → Spelunkomp"
                        + " downloads its project's release, the version OSD/OS pins, when you ask, and OSD/OS"
                        + " starts its programs • Free software under the GNU General Public License, version 3"
                        + " only, its source at the release's tag • Its programs carry their own notices"
                        + " (THIRD_PARTY_NOTICES.md beside them): SDL 3, Dear ImGui, the Inter font, librashader,"
-                       + " MAME's Cave and PGM drivers, ymfm, HyperSquid3, flag-icons, the LZMA SDK, and Switchres"
+                       + " MAME's drivers of its boards, ymfm, HyperSquid3, flag-icons, the LZMA SDK, and Switchres"
                        + " on Windows • {select} The license's text" },
         { key: "neogecomp", label: "Neogecomp", value: "GPL v3", license: "LICENSE",
           licenseName: "GNU General Public License, version 3",

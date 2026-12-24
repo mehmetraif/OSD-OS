@@ -56,9 +56,9 @@
     {
       "id": "sf3comp",
       "name": "SF3comp",
-      "about": "Native ports of Capcom's three Street Fighter III arcade games (CPS-3), a program per game, with training mode, widescreen and its own menu",
+      "about": "Native ports of Capcom's CPS-3 arcade games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth), a program per game, with training mode, widescreen and its own menu",
       "license": "GPL-3.0",
-      "size": "some 200 MB",
+      "size": "some 360 MB",
       "repo": "tmcleroy/sf3comp",
       "pins": "SF3COMP",
       "archive": "SF3comp",
@@ -101,9 +101,9 @@
     {
       "id": "spelunkomp",
       "name": "Spelunkomp",
-      "about": "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM, a program per game, with the boards' slowdown, training tools and its own menu",
+      "about": "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others, a program per game, with the boards' slowdown, training tools and its own menu",
       "license": "GPL-3.0",
-      "size": "some 260 MB",
+      "size": "some 340 MB",
       "repo": "tmcleroy/spelunkomp",
       "pins": "SPELUNKOMP",
       "archive": "Spelunkomp",
