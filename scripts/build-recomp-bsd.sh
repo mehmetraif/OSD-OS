@@ -351,6 +351,10 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
         if [ -f "$src/third_party/neogeo-launcher/LICENSE" ]; then
             cp "$src/third_party/neogeo-launcher/LICENSE" "$licenses/licenses/neogeo-launcher-MIT.txt"
         fi
+        # (the in-game menu's Korean letters, which the font's licence goes with)
+        if [ -f "$src/${kit}recomp-common/Galmuri-OFL.txt" ]; then
+            cp "$src/${kit}recomp-common/Galmuri-OFL.txt" "$licenses/licenses/Galmuri-OFL.txt"
+        fi
         third_party=${kit}third_party
         if [ "$records" = yes ]; then
             cp "$faac/COPYING" "$licenses/licenses/FAAC-LGPL-2.1.txt"
