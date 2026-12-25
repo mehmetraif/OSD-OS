@@ -85,19 +85,24 @@ THEME_ABOUT = {
 THEME_RECORDED = {
     "orb": "on the Arcade screen as a game is chosen and started",
 }
-# The landing page's count of downloads, by system: the ends of the names of
-# the files that are OSD/OS on it, as the release workflow names them. The
-# Linux arm64 tarball is what a Raspberry Pi installs and updates itself
-# from. The other files of a release (the checksums, the scripts) aren't
-# OSD/OS and aren't counted. GitHub keeps one number for a file, with the
-# downloads by programs that fetch every file of a release in it.
-SYSTEMS = (
-    ("Raspberry Pi", ("-raspberry-pi.img.xz", "-linux-arm64.tar.gz")),
+# The landing page's count of downloads, by system, as the operating system
+# and as an app: the ends of the names of the files that are OSD/OS on it, as
+# the release workflow names them. The Linux arm64 tarball is what the
+# installer puts on Raspberry Pi OS, and with the x86_64 one what a machine of
+# OSD/OS's own updates itself from. The other files of a release (the
+# checksums, the scripts) aren't OSD/OS and aren't counted. GitHub keeps one
+# number for a file, with the downloads by programs that fetch every file of
+# a release in it.
+IMAGES_FOR = (
+    ("Raspberry Pi", ("-raspberry-pi.img.xz",)),
+    ("PC", ("-pc-x86_64.img.xz", "-pc-arm64.img.xz")),
+)
+APPS_FOR = (
+    ("Raspberry Pi OS", ("-linux-arm64.tar.gz",)),
     ("Linux / Steam Deck", ("-linux-x86_64.AppImage", "-linux-x86_64.tar.gz")),
     ("Windows", ("-windows-x64.zip",)),
     ("macOS", ("-macOS-arm64.dmg",)),
     ("FreeBSD / OpenBSD", ("-freebsd-amd64.pkg", "-openbsd-amd64.tgz")),
-    ("PC image", ("-pc-x86_64.img.xz", "-pc-arm64.img.xz")),
 )
 
 
@@ -567,29 +572,32 @@ def page_part(html, name, fill):
     return out
 
 
-def download_counts(releases):
-    """How often OSD/OS was downloaded, by system (SYSTEMS), the most first,
-    as GitHub counts its releases' files; None for none."""
+def download_counts(releases, systems):
+    """How often OSD/OS was downloaded, by system (IMAGES_FOR, APPS_FOR), the
+    most first, as GitHub counts its releases' files."""
     files = [(asset["name"], asset.get("download_count") or 0)
              for release in releases or [] for asset in release.get("assets", [])]
-    counts = [(system, sum(count for name, count in files if name.endswith(ends))) for system, ends in SYSTEMS]
-    counts = sorted((c for c in counts if c[1]), key=lambda c: -c[1])
-    return counts or None
+    counts = [(system, sum(count for name, count in files if name.endswith(ends))) for system, ends in systems]
+    return sorted(counts, key=lambda c: -c[1])
 
 
-def counter(counts, today):
-    """What the landing page's tape counter shows of them."""
-    if not counts:
+def counter(releases, today):
+    """What the landing page's tape counter shows of them; None for none."""
+    images, apps = (download_counts(releases, systems) for systems in (IMAGES_FOR, APPS_FOR))
+    most = max(count for _, count in images + apps)
+    if not most:
         return None
-    total = sum(count for _, count in counts)
+    total = sum(count for _, count in images + apps)
     row = ('<div><dt>{}</dt><dd class="bar" aria-hidden="true"><i style="width: {:.1f}%"></i></dd>'
            "<dd>{:,}</dd></div>")
+    rows = lambda counts: "\n        ".join(row.format(htmltext.escape(system), 100 * count / most, count)
+                                             for system, count in counts)
     return {
         "TOTAL": f"{total:,}",
         "DIGITS": "".join(f"<span>{digit}</span>" for digit in f"{total:04}"),
         "DATE": f"{today.day} {today:%B %Y}",
-        "SYSTEMS": "\n      ".join(row.format(htmltext.escape(system), 100 * count / counts[0][1], count)
-                                   for system, count in counts),
+        "IMAGES": rows(images),
+        "APPS": rows(apps),
     }
 
 
@@ -656,7 +664,7 @@ def main():
     # The landing page, at the root: its own files, its downloads led to the
     # release's, the app's font and icon, its pictures and its themes.
     landing = link_downloads((SITE / "index.html").read_text(encoding="utf-8"), release)
-    landing = page_part(landing, "counts", counter(download_counts(releases), datetime.datetime.now(datetime.timezone.utc)))
+    landing = page_part(landing, "counts", counter(releases, datetime.datetime.now(datetime.timezone.utc)))
     landing = page_part(landing, "visits", counted)
     (out / "index.html").write_text(landing, encoding="utf-8")
     shutil.copy2(SITE / "style.css", out / "style.css")

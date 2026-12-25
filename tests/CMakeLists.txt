@@ -532,8 +532,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/make-recomp-sets.py
                                       ${CMAKE_CURRENT_SOURCE_DIR}/data/recomp)
 
-    # The Downloads table at the end of the notes (.github/workflows/release.yml):
-    # a row per file published, in the order the release page lists the files.
+    # The Downloads tables at the end of the notes (.github/workflows/release.yml),
+    # the images' and the app's: a row per file published, in the order the
+    # release page lists the files.
     add_test(NAME release_downloads COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_downloads_test.sh
                                             ${CMAKE_CURRENT_SOURCE_DIR}/../.github/workflows/release.yml)
 
