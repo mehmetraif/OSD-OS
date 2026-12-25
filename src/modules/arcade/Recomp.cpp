@@ -478,7 +478,12 @@ QString dataFolder(const Project &project, const QString &dataRoot, const Game &
     if (name == QLatin1String(".") || name == QLatin1String(".."))
         name = game.id;
     name.replace(QLatin1Char('/'), QLatin1Char('-'));
-    return installFolder(project, dataRoot) + QStringLiteral("/user/") + name;
+    const QString user = installFolder(project, dataRoot) + QStringLiteral("/user/");
+    const QString folder = user + name;
+    // The launchers of December 2026 on move a game's folder into their
+    // collection's as they start: played on from there once they have.
+    const QString moved = user + folderName(project.name, windows) + QStringLiteral("/Games/") + name;
+    return !QFileInfo::exists(folder) && QFileInfo::exists(moved) ? moved : folder;
 }
 
 QStringList dataArguments(const Project &project, const QString &folder) {

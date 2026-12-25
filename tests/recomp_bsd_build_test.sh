@@ -90,7 +90,8 @@ libarchive_url=https://github.com/libarchive/libarchive/releases/download/v3.8.9
 # program, and `configure`, what its configure says, GAME for the game's id.
 # standin_source <folder> [<engine>]: Spelunkomp's has no FAAC, no encoders
 # and no decoders; SF3comp's has its kit in cps3recomp/, other words, and
-# `launcher-parts`, what its configure downloads for the launcher.
+# `launcher-parts`, what its configure downloads for the launcher; both have
+# the licence of the font their in-game menu's Korean letters are from.
 standin_source() {
     local s=$1 engine=${2:-neogecomp} kit=
     [ "$engine" != sf3comp ] || kit=cps3recomp/
@@ -107,6 +108,8 @@ standin_source() {
     if [ "$engine" = neogecomp ]; then
         mkdir -p "$s/third_party/neogeo-launcher"
         echo "MIT License" > "$s/third_party/neogeo-launcher/LICENSE"
+    else
+        echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/${kit}recomp-common/Galmuri-OFL.txt"
     fi
     echo 'find_package(ZLIB REQUIRED)' > "$s/CMakeLists.txt"
     if [ "$engine" != spelunkomp ]; then
@@ -388,9 +391,10 @@ check "Spelunkomp's games configured with libarchive's source alone" \
 strip ./out/lib/osdos/spelunkomp/aaa
 cmake -S $src -B $build_dir/game-bbb -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME=bbb -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
 strip ./out/lib/osdos/spelunkomp/bbb" "$(cat "$CALLS")"
-check "Spelunkomp's licences: its own, libarchive's, the patch and SOURCE.txt" "LICENSE.txt
+check "Spelunkomp's licences: its own, its font's, libarchive's, the patch and SOURCE.txt" "LICENSE.txt
 SOURCE.txt
 THIRD_PARTY_NOTICES.md
+licenses/Galmuri-OFL.txt
 licenses/libarchive-BSD-2-Clause.txt
 spelunkomp-bsd.patch" "$(cd out/share/osdos/spelunkomp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
 check "Spelunkomp's SOURCE.txt ends with libarchive's archive" "with the licences its release carries in licenses/. libarchive's .rar readers
@@ -428,6 +432,7 @@ check "SF3comp's licences" "LICENSE.txt
 SOURCE.txt
 THIRD_PARTY_NOTICES.md
 licenses/FAAC-LGPL-2.1.txt
+licenses/Galmuri-OFL.txt
 licenses/libarchive-BSD-2-Clause.txt
 licenses/sound-decoders.txt
 licenses/video-encoders.txt
@@ -490,6 +495,7 @@ check "SF3comp's licences for Linux arm64: SDL's, no patch" "LICENSE.txt
 SOURCE.txt
 THIRD_PARTY_NOTICES.md
 licenses/FAAC-LGPL-2.1.txt
+licenses/Galmuri-OFL.txt
 licenses/SDL3.txt
 licenses/libarchive-BSD-2-Clause.txt
 licenses/sound-decoders.txt

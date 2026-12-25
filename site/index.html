@@ -30,6 +30,9 @@
 </style></noscript>
 <script src="js/home.js" defer></script>
 <script type="module" src="js/live.mjs"></script>
+<!-- visits: kept where the build is given a GoatCounter site (scripts/build-site.py) -->
+<script src="js/visits.js" data-count="COUNT" defer></script>
+<!-- /visits -->
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="icon-defs" aria-hidden="true">
@@ -307,7 +310,7 @@
           <span class="feature-num">05</span>
           <div>
             <h3>Capcom, Cave and TAD, natively.</h3>
-            <p>Five recomp engines play their games as programs of their own, not emulated: CPS-2 Recomp's 33 Capcom CPS-2 and CPS-1 games, with a training mode (hit boxes, frame data, a dummy that records and replays), match replays and online play with rollback; SF3comp's Street Fighter III; Spelunkomp's Cave shooting games; Neogecomp's Neo Geo games, The King of Fighters and Metal Slug among them; and TAD reComp's TAD Corporation games (Blood Bros., Cabal, Toki and Exzisus). The first four are downloaded from Settings on Linux, Windows and macOS and come with the FreeBSD and OpenBSD packages, built by OSD/OS with none of a game's code in them, and TAD reComp's programs are downloaded on every system, FreeBSD and OpenBSD too, its libretro core coming with OSD/OS; each one's games join a filter of their own once their sets pass its check.</p>
+            <p>Five recomp engines play their games as programs of their own, not emulated: CPS-2 Recomp's 33 Capcom CPS-2 and CPS-1 games, with a training mode (hit boxes, frame data, a dummy that records and replays), match replays and online play with rollback; SF3comp's Street Fighter III, JoJo's Bizarre Adventure and Red Earth; Spelunkomp's shooting games by Cave, Toaplan, Psikyo and others; Neogecomp's Neo Geo games, The King of Fighters and Metal Slug among them; and TAD reComp's TAD Corporation games (Blood Bros., Cabal, Toki and Exzisus). The first four are downloaded from Settings on Linux, Windows and macOS and come with the FreeBSD and OpenBSD packages, built by OSD/OS with none of a game's code in them, and TAD reComp's programs are downloaded on every system, FreeBSD and OpenBSD too, its libretro core coming with OSD/OS; each one's games join a filter of their own once their sets pass its check.</p>
             <p class="tags">CPS-2 RECOMP / SF3COMP / SPELUNKOMP / TAD RECOMP</p>
           </div>
         </article>
@@ -621,6 +624,20 @@
     <p class="hardware-note">A filled label: tried on real hardware. An outlined one: built and tested by machine. Every file, with its SHA-256 digest and the release notes, is in <a href="https://github.com/mehmetraif/OSD-OS/releases/latest">the latest release</a>.</p>
   </section>
 
+  <!-- counts: kept, with its numbers put in, where the build is given GitHub's record of every release (scripts/build-site.py) -->
+  <section class="counter-section wrap" id="downloads">
+    <div>
+      <p class="section-label">07 / THE TAPE COUNTER</p>
+      <h2>Every copy<br>counts.</h2>
+      <p class="counter" role="img" aria-label="TOTAL downloads">DIGITS</p>
+      <p class="counter-note">Downloads of OSD/OS since its first release, as GitHub counts them: app updates and automatic ones among them. Read on DATE.</p>
+    </div>
+    <dl class="counter-bars">
+      SYSTEMS
+    </dl>
+  </section>
+  <!-- /counts -->
+
   <section class="faq-section wrap">
     <div>
       <p class="section-label">BEFORE YOU PLUG IN</p>
@@ -687,6 +704,9 @@
     <a href="setup/">Setup</a>
   </nav>
   <p class="legal">This page and OSD/OS Setup are part of the OSD/OS repository, under the same licence. The screens are recorded in OSD/OS itself or drawn live by Setup's preview, with the app's own shaders; the letters are VCR OSD Mono by Riciery Leal. Product names belong to their owners.</p>
+  <!-- visits -->
+  <p class="legal">Visits to these pages and presses on the download buttons are counted with <a href="https://www.goatcounter.com/">GoatCounter</a>, without cookies and without anything that names a visitor. OSD/OS itself counts and reports nothing.</p>
+  <!-- /visits -->
 </footer>
 </body>
 </html>

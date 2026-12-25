@@ -260,12 +260,12 @@ StandInRoot {
         readonly property var recompIds: ["cps2recomp", "sf3comp", "spelunkomp"]
         property var recompSiblings: ({})
         readonly property var recompSiblingsAtFirst: ({
-            sf3comp: { name: "SF3comp", license: "GPL-3.0", size: "some 200 MB", repo: "tmcleroy/sf3comp",
-                       about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)",
+            sf3comp: { name: "SF3comp", license: "GPL-3.0", size: "some 360 MB", repo: "tmcleroy/sf3comp",
+                       about: "Native ports of Capcom's CPS-3 arcade games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth)",
                        offered: true, installed: false, canDownload: true, pinned: "0.2.0-beta.2",
                        archive: "SF3comp-linux-x86_64.tar.gz", folder: "/data/arcade/sf3comp" },
-            spelunkomp: { name: "Spelunkomp", license: "GPL-3.0", size: "some 260 MB", repo: "tmcleroy/spelunkomp",
-                          about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM",
+            spelunkomp: { name: "Spelunkomp", license: "GPL-3.0", size: "some 340 MB", repo: "tmcleroy/spelunkomp",
+                          about: "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others",
                           offered: true, installed: false, canDownload: true, pinned: "0.7.0-beta.1",
                           archive: "Spelunkomp-linux-arm64.tar.gz", folder: "/data/arcade/spelunkomp" }
         })
@@ -1703,10 +1703,10 @@ StandInRoot {
         // (Linux on arm64): no download, the page saying nothing of one.
         function test_recompSiblingPage_data() {
             return [{ tag: "sf3comp", name: "SF3comp", version: "0.2.0-beta.2", archive: "SF3comp-linux-x86_64.tar.gz",
-                      size: "some 200 MB", about: "Native ports of Capcom's three Street Fighter III arcade games (CPS-3)" },
+                      size: "some 360 MB", about: "Native ports of Capcom's CPS-3 arcade games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth)" },
                     { tag: "spelunkomp", name: "Spelunkomp", version: "0.7.0-beta.1",
-                      archive: "Spelunkomp-linux-arm64.tar.gz", size: "some 260 MB",
-                      about: "Native ports of Cave's arcade shooting games on the CV1000, Cave's 68000 board and IGS's PGM" }]
+                      archive: "Spelunkomp-linux-arm64.tar.gz", size: "some 340 MB",
+                      about: "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others" }]
         }
         function test_recompSiblingPage(data) {
             var page = open("Recomp.qml", { project: data.tag })

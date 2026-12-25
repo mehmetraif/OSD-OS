@@ -999,6 +999,18 @@ private slots:
         QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
         game.name.clear();
         QCOMPARE(recomp::dataFolder(cave, QStringLiteral("/data"), game, false), QStringLiteral("/data/arcade/spelunkomp/user/sfiii3"));
+        // A game's folder its launcher has moved into its collection's is
+        // played on from there; one still in its first place (or both, one
+        // begun anew) stays there, as does one there is none of yet.
+        QTemporaryDir data;
+        game.name = title;
+        const QString user = data.path() + QStringLiteral("/arcade/sf3comp/user/");
+        const QString moved = user + QStringLiteral("SF3comp/Games/Street Fighter III - 3rd Strike");
+        QCOMPARE(recomp::dataFolder(sf3, data.path(), game, true), user + QStringLiteral("Street Fighter III - 3rd Strike"));
+        QVERIFY(QDir().mkpath(moved));
+        QCOMPARE(recomp::dataFolder(sf3, data.path(), game, true), moved);
+        QVERIFY(QDir().mkpath(user + QStringLiteral("Street Fighter III - 3rd Strike")));
+        QCOMPARE(recomp::dataFolder(sf3, data.path(), game, true), user + QStringLiteral("Street Fighter III - 3rd Strike"));
         // A row that says none: nothing given, only the game's folder.
         recomp::Project none = cave;
         none.dataArgs.clear();

@@ -18,15 +18,23 @@ them in its display-presets.json), the themes and skins (assets/), the
 looks Main.qml has (its colour schemes and effects), the subtitle languages,
 and the time zone database's countries and zones.
 
-  scripts/build-site.py <out-dir> [release.json]
+  scripts/build-site.py <out-dir> [release.json [releases.json]]
 
 release.json is the latest release as GitHub's API gives it
 (repos/<owner>/<repo>/releases/latest); without it, or for a file the release
 hasn't, a download button leads to the releases page, and without it the
-website has no release.json. A folder that is there
-already is replaced only if it is one this made (its .osdos-site) or empty.
+website has no release.json. releases.json is every release, a list of the
+same (repos/<owner>/<repo>/releases), whose files' downloads the landing page
+counts; without it the page has no count. GOATCOUNTER in the environment, the
+code of a site at goatcounter.com (<code>.goatcounter.com), has the pages'
+visits counted there (site/js/visits.js), and the landing page say so;
+without it nothing is counted or sent. A folder that is there already is
+replaced only if it is one this made (its .osdos-site) or empty.
 """
+import datetime
+import html as htmltext
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -77,6 +85,20 @@ THEME_ABOUT = {
 THEME_RECORDED = {
     "orb": "on the Arcade screen as a game is chosen and started",
 }
+# The landing page's count of downloads, by system: the ends of the names of
+# the files that are OSD/OS on it, as the release workflow names them. The
+# Linux arm64 tarball is what a Raspberry Pi installs and updates itself
+# from. The other files of a release (the checksums, the scripts) aren't
+# OSD/OS and aren't counted. GitHub keeps one number for a file, with the
+# downloads by programs that fetch every file of a release in it.
+SYSTEMS = (
+    ("Raspberry Pi", ("-raspberry-pi.img.xz", "-linux-arm64.tar.gz")),
+    ("Linux / Steam Deck", ("-linux-x86_64.AppImage", "-linux-x86_64.tar.gz")),
+    ("Windows", ("-windows-x64.zip",)),
+    ("macOS", ("-macOS-arm64.dmg",)),
+    ("FreeBSD / OpenBSD", ("-freebsd-amd64.pkg", "-openbsd-amd64.tgz")),
+    ("PC image", ("-pc-x86_64.img.xz", "-pc-arm64.img.xz")),
+)
 
 
 def option(o):
@@ -529,6 +551,56 @@ def link_downloads(html, release):
     return re.sub(r'(<span class="download-meta" data-asset="([^"]+)">)([^<]*)(</span>)', line, html)
 
 
+def page_part(html, name, fill):
+    """The page with its parts of that name, <!-- name --> to <!-- /name -->,
+    filled in, a word of the part's to what goes there, or, with nothing to
+    fill them with, left out."""
+    def filled(m):
+        text = m.group(1)
+        for word, value in (fill or {}).items():
+            text = re.sub(rf"\b{word}\b", lambda _: value, text)
+        return text if fill else ""
+
+    out, found = re.subn(rf"[ ]*<!-- {name}\b[^>]*-->\n(.*?)[ ]*<!-- /{name} -->\n", filled, html, flags=re.S)
+    if not found:
+        raise SystemExit(f"build-site: the page has no part named {name}")
+    return out
+
+
+def download_counts(releases):
+    """How often OSD/OS was downloaded, by system (SYSTEMS), the most first,
+    as GitHub counts its releases' files; None for none."""
+    files = [(asset["name"], asset.get("download_count") or 0)
+             for release in releases or [] for asset in release.get("assets", [])]
+    counts = [(system, sum(count for name, count in files if name.endswith(ends))) for system, ends in SYSTEMS]
+    counts = sorted((c for c in counts if c[1]), key=lambda c: -c[1])
+    return counts or None
+
+
+def counter(counts, today):
+    """What the landing page's tape counter shows of them."""
+    if not counts:
+        return None
+    total = sum(count for _, count in counts)
+    row = ('<div><dt>{}</dt><dd class="bar" aria-hidden="true"><i style="width: {:.1f}%"></i></dd>'
+           "<dd>{:,}</dd></div>")
+    return {
+        "TOTAL": f"{total:,}",
+        "DIGITS": "".join(f"<span>{digit}</span>" for digit in f"{total:04}"),
+        "DATE": f"{today.day} {today:%B %Y}",
+        "SYSTEMS": "\n      ".join(row.format(htmltext.escape(system), 100 * count / counts[0][1], count)
+                                   for system, count in counts),
+    }
+
+
+def visits():
+    """Where the pages count their visits (site/js/visits.js), if anywhere."""
+    code = os.environ.get("GOATCOUNTER", "")
+    if code and not re.fullmatch(r"[a-z0-9][a-z0-9-]*", code):
+        sys.exit(f"build-site: {code!r} is no goatcounter.com site's code")
+    return {"COUNT": f"https://{code}.goatcounter.com/count"} if code else None
+
+
 def release_copy(release):
     """GitHub's record of the release, in what a download needs of it: read
     in its place by the app's updater, the terminal downloads and install.sh
@@ -568,10 +640,11 @@ def schema():
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) not in (2, 3, 4):
         sys.exit(__doc__)
     out = pathlib.Path(sys.argv[1])
-    release = json.loads(pathlib.Path(sys.argv[2]).read_text()) if len(sys.argv) == 3 else None
+    release, releases = ([json.loads(pathlib.Path(arg).read_text()) for arg in sys.argv[2:]] + [None, None])[:2]
+    counted = visits()
     if out.exists():
         if not (out / MARK).is_file() and any(out.iterdir()):
             sys.exit(f"build-site: {out} is there and isn't a page this built: not replaced")
@@ -583,6 +656,8 @@ def main():
     # The landing page, at the root: its own files, its downloads led to the
     # release's, the app's font and icon, its pictures and its themes.
     landing = link_downloads((SITE / "index.html").read_text(encoding="utf-8"), release)
+    landing = page_part(landing, "counts", counter(download_counts(releases), datetime.datetime.now(datetime.timezone.utc)))
+    landing = page_part(landing, "visits", counted)
     (out / "index.html").write_text(landing, encoding="utf-8")
     shutil.copy2(SITE / "style.css", out / "style.css")
     # The terminal downloads the landing page gives, served from the root:
@@ -594,6 +669,8 @@ def main():
     (out / "js").mkdir()
     shutil.copy2(SITE / "js/home.js", out / "js")
     shutil.copy2(SITE / "js/live.mjs", out / "js")
+    if counted:
+        shutil.copy2(SITE / "js/visits.js", out / "js")
     copy_fonts(out)
     write_icons(out, logo=False)
     (out / "assets").mkdir()
@@ -611,8 +688,9 @@ def main():
     # display presets, what its live preview draws with, and schema.json.
     setup = out / "setup"
     (setup / "js").mkdir(parents=True)
-    for name in ("index.html", "style.css"):
-        shutil.copy2(SETUP / name, setup / name)
+    shutil.copy2(SETUP / "style.css", setup / "style.css")
+    page = page_part((SETUP / "index.html").read_text(encoding="utf-8"), "visits", counted)
+    (setup / "index.html").write_text(page, encoding="utf-8")
     for path in (SETUP / "js").rglob("*.mjs"):
         target = setup / "js" / path.relative_to(SETUP / "js")
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -122,13 +122,14 @@ check "SF3comp: the CPS-3's picture and rate, its display" \
       "$(say "' '.join(str($street[k]) for k in ('screen', 'display', 'players'))")"
 
 # Spelunkomp's games (tests/data/recomp/cave): the CV1000, Cave's 68000
-# board, the PGM, Toaplan's second board and Psikyo's SH-2 board, files at
+# board, the PGM, Toaplan's second board, Psikyo's SH-2 and 68EC020 boards,
+# Taito's F2, Seta's SSV, Seibu's SPI and Kaneko's Super Nova, files at
 # offsets, turned screens, the 68000 board's EEPROM left out and the others'
 # kept.
 said=$(python3 -I "$script" "$data/cave" 0.7.0-beta.1 "$work/out.json")
-check "Spelunkomp: the run says what it made" "$work/out.json: 5 games, 0 left out (none)" "$said"
+check "Spelunkomp: the run says what it made" "$work/out.json: 10 games, 0 left out (none)" "$said"
 check "Spelunkomp: its list says so" "The sets Spelunkomp 0.7.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
-check "Spelunkomp: each game's board" "bee cave68k, pgmgame pgm, raider toaplan2, shooter cv1000, wing psikyosh" \
+check "Spelunkomp: each game's board" "ace psikyo, bee cave68k, front taitof2, nova skns, pgmgame pgm, raider toaplan2, shooter cv1000, spi seibuspi, strato ssv, wing psikyosh" \
       "$(say "', '.join(g['id'] + ' ' + g['board'] for g in d['games'])")"
 shooter='[g for g in d["games"] if g["id"] == "shooter"][0]'
 bee='[g for g in d["games"] if g["id"] == "bee"][0]'
@@ -168,6 +169,41 @@ check "Spelunkomp: a Psikyo SH's program, data and EEPROM, its tiles and samples
 check "Spelunkomp: a Psikyo SH's frame, turned, its set its own parent" \
       "{'width': 320, 'height': 224, 'refresh': 60.0, 'rotate': 270} twing" \
       "$(say "str($wing['screen']) + ' ' + $wing['parent']")"
+ace='[g for g in d["games"] if g["id"] == "ace"][0]'
+front='[g for g in d["games"] if g["id"] == "front"][0]'
+nova='[g for g in d["games"] if g["id"] == "nova"][0]'
+spi='[g for g in d["games"] if g["id"] == "spi"][0]'
+strato='[g for g in d["games"] if g["id"] == "strato"][0]'
+check "Spelunkomp: a Psikyo's program, sprites, tiles and sprites' table, its Z80's and both kinds of samples" \
+      "[['1-u40.bin', 'a2000001'], ['2-u41.bin', 'a2000002']] [['u20.bin', 'a2000010'], ['u22.bin', 'a2000011'], ['u34.bin', 'a2000012'], ['u1.bin', 'a2000013']] [['3-u63.bin', 'a2000003']] [['u61.bin', 'a2000020'], ['u62.bin', 'a2000021']]" \
+      "$(say "' '.join(str($ace['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Psikyo's frame, not turned" \
+      "{'width': 320, 'height': 224, 'refresh': 59.922745} tace" \
+      "$(say "str($ace['screen']) + ' ' + $ace['parent']")"
+check "Spelunkomp: a Taito F2's program, tiles and sprites, its Z80's and samples" \
+      "[['f2-09.ic42', 'a3000001'], ['f2-08.ic41', 'a3000002']] [['f2-02.ic59', 'a3000010'], ['f2-03.ic19', 'a3000011']] [['f2-12.ic49', 'a3000003']] [['f2-01.ic29', 'a3000020']]" \
+      "$(say "' '.join(str($front['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Taito F2's frame, turned" \
+      "{'width': 320, 'height': 224, 'refresh': 60.055995, 'rotate': 270} tfront" \
+      "$(say "str($front['screen']) + ' ' + $front['parent']")"
+check "Spelunkomp: a Super Nova's BIOS with its program, its sprites and both layers' tiles, its samples" \
+      "[['tsknsa1.u10', 'a4000001'], ['tn01.u6', 'a4000002'], ['tn01.u4', 'a4000003']] [['tn100.u21', 'a4000010'], ['tn200.u17', 'a4000011'], ['tn210.u3', 'a4000012']] [] [['tn300.u1', 'a4000020']]" \
+      "$(say "' '.join(str($nova['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Super Nova's frame, turned, the BIOS set its parent" \
+      "{'width': 320, 'height': 240, 'refresh': 59.5971, 'rotate': 90} skns" \
+      "$(say "str($nova['screen']) + ' ' + $nova['parent']")"
+check "Spelunkomp: a Seibu SPI's program, its text, tiles and sprites, its samples and flash" \
+      "[['tr_prg0.u0211', 'a5000001'], ['tr_prg1.u0212', 'a5000002']] [['tr_5.u0423', 'a5000010'], ['tr_bg1-d.u0415', 'a5000011'], ['tr_obj-1.u0322', 'a5000012']] [] [['tr_pcm.u0217', 'a5000020'], ['tr_8.u0216', 'a5000021'], ['flash0_blank.u1053', 'a5000022']]" \
+      "$(say "' '.join(str($spi['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Seibu SPI's frame, turned" \
+      "{'width': 320, 'height': 240, 'refresh': 53.98985, 'rotate': 270} traid" \
+      "$(say "str($spi['screen']) + ' ' + $spi['parent']")"
+check "Spelunkomp: an SSV's programs and ST010, its sprites and both banks of samples" \
+      "[['ts-pd0.u26', 'a6000001'], ['ts.u37', 'a6000002'], ['st010.bin', 'a6000003']] [['ts-a0.u41', 'a6000010'], ['ts-b0.u25', 'a6000011']] [] [['ts-s0.u22', 'a6000020'], ['ts-s1.u7', 'a6000021']]" \
+      "$(say "' '.join(str($strato['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: an SSV's frame, as wide as its game's picture" \
+      "{'width': 336, 'height': 240, 'refresh': 60.186854, 'rotate': 270} tstrato" \
+      "$(say "str($strato['screen']) + ' ' + $strato['parent']")"
 
 # TAD reComp's games (tests/data/recomp/tad): TAD Corporation's boards, each
 # game's screen as its game.cfg gives it, no key, other sets with their own

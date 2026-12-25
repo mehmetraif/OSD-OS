@@ -35,15 +35,26 @@ game.cfg in their own boards' terms, read here as the same lists:
   other games' sets sfiii3 shows stages of (stage_*) are left out: it
   starts without them.
 - Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on the CV1000,
-  on Cave's 68000 board and on IGS's PGM, Toaplan's second board's and
-  Psikyo's SH-2 board's), its files as "name:crc" or "name:crc@offset": a
+  on Cave's 68000 board and on IGS's PGM, and those of Toaplan's second
+  board, Psikyo's 68EC020 and SH-2 boards, Taito's F2, Seta's SSV, Seibu's
+  SPI and Kaneko's Super Nova), its files as "name:crc" or
+  "name:crc@offset": a
   CV1000's program, NAND flash (nand) and sound ROMs; a 68000 board's
   (hardware = cave68k) program halves, second program, sprites and tile
   layers, Z80 program and samples; a PGM's (hardware = pgm) program, ARM
   program, factory RAM (nvram), tiles, sprites and samples; a Toaplan 2's
   (hardware = toaplan2) program, its video chips' tiles and text layer
   (tiles, tiles2, text), Z80 program and samples; a Psikyo SH's (hardware
-  = psikyosh) program and data ROM, tiles and samples. A 68000 board's
+  = psikyosh) program and data ROM, tiles and samples; a Psikyo 68EC020
+  board's (hardware = psikyo) program halves, Z80 program, sprites, tiles
+  and the sprites' table, and its samples (sound, sound_b); a Taito F2's
+  (hardware = taitof2) program halves, Z80 program, tiles, sprites and
+  samples; a Seta SSV's (hardware = ssv) programs, the ST010's program and
+  data (data), sprites and samples; a Seibu SPI's (hardware = seibuspi)
+  program, text layer (chars), tiles and sprites, samples and the sound
+  flash as the board comes (flash); a Super Nova's (hardware = skns) BIOS,
+  the parent set's, program, sprites, both layers' tiles and samples. A
+  68000 board's
   EEPROM file (eeprom) is left out: without it the game writes its own. A
   Toaplan 2's or a Psikyo SH's is the program's where game.cfg names it:
   the game reads the settings and scores the set has in it, and doesn't
@@ -97,9 +108,14 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # 16,896,000 ns, on machine/igs023.h's 448 x 224); Toaplan's second board
 # (machine/toaplan2.h: 16,832,000 ns, on machine/gp9001.h's 320 x 240);
 # Psikyo's SH-2 board (machine/psikyosh.h: the SH-2's clock / 60, on its
-# 320 x 224); the Neo Geo (neogecomp's machine/neogeo.h: 16,896,000 ns, on
-# machine/neo_video.h's 320 x 224). TAD reComp's boards: none here, each
-# game.cfg's own.
+# 320 x 224) and 68EC020 boards (machine/psikyo.h: 16,688,154 ns, on its
+# 320 x 224); Taito's F2 (machine/taitof2.h: 16,651,127 ns, on its
+# 320 x 224); Seta's SSV (port/hw_ssv.h: 16,614,924 ns, on machine/ssv.h's
+# 352 x 240, or the game's screen_width); Seibu's SPI (port/hw_seibuspi.h:
+# 18,522,000 ns, on machine/seibuspi.h's 320 x 240); Kaneko's Super Nova
+# (port/hw_skns.h: 16,779,340 ns, on machine/skns.h's 320 x 240); the Neo
+# Geo (neogecomp's machine/neogeo.h: 16,896,000 ns, on machine/neo_video.h's
+# 320 x 224). TAD reComp's boards: none here, each game.cfg's own.
 SCREENS = {
     "cps1": (384, 224, round(8000000.0 / 512 / 262, 6)),
     "cps2": (384, 224, round(8000000.0 / 512 / 262, 6)),
@@ -109,10 +125,15 @@ SCREENS = {
     "pgm": (448, 224, round(1e9 / 16896000, 6)),
     "toaplan2": (320, 240, round(1e9 / 16832000, 6)),
     "psikyosh": (320, 224, 60.0),
+    "psikyo": (320, 224, round(1e9 / 16688154, 6)),
+    "taitof2": (320, 224, round(1e9 / 16651127, 6)),
+    "ssv": (352, 240, round(1e9 / 16614924, 6)),
+    "seibuspi": (320, 240, round(1e9 / 18522000, 6)),
+    "skns": (320, 240, round(1e9 / 16779340, 6)),
     "neogeo": (320, 224, round(1e9 / 16896000, 6)),
 }
 # Spelunkomp's boards its game.cfg names (hardware); the CV1000 it doesn't.
-SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh")
+SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh", "psikyo", "taitof2", "ssv", "seibuspi", "skns")
 # TAD reComp's boards, by its game.cfg's hardware.
 TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
@@ -183,16 +204,17 @@ def files(text, where):
 
 
 def board_of(keys, path):
-    """The game's board, by what its game.cfg names: a CPS-3's cartridge ROM
-    (bios), Spelunkomp's or TAD reComp's hardware or a CV1000's NAND flash,
-    else a CPS-1 or a CPS-2 as CPS-2 Recomp's board key says."""
-    if one(keys, "bios"):
-        return "cps3"
+    """The game's board, by what its game.cfg names: Spelunkomp's or TAD
+    reComp's hardware (a Super Nova's names its BIOS too), a CPS-3's
+    cartridge ROM (bios) or a CV1000's NAND flash, else a CPS-1 or a CPS-2
+    as CPS-2 Recomp's board key says."""
     hardware = one(keys, "hardware")
     if hardware:
         if hardware not in SPELUNKOMP_BOARDS + TAD_BOARDS + ("neogeo",):
             raise SystemExit("%s: hardware %r is not a board this script knows" % (path, hardware))
         return hardware
+    if one(keys, "bios"):
+        return "cps3"
     if one(keys, "nand"):
         return "cv1000"
     board = one(keys, "board").split()
@@ -281,6 +303,21 @@ def board_files(keys, board, path, folder):
                 "sound_program": of("z80"), "samples": of("sound"), "key": []}
     if board == "psikyosh":
         return {"program": of("program", "data", "eeprom"), "graphics": of("tiles"), "sound_program": [],
+                "samples": of("sound"), "key": []}
+    if board == "psikyo":
+        return {"program": of("program"), "graphics": of("sprites", "tiles", "sprite_table"),
+                "sound_program": of("z80"), "samples": of("sound", "sound_b"), "key": []}
+    if board == "taitof2":
+        return {"program": of("program"), "graphics": of("tiles", "sprites"), "sound_program": of("z80"),
+                "samples": of("sound"), "key": []}
+    if board == "ssv":
+        return {"program": of("program", "program2", "data"), "graphics": of("sprites"), "sound_program": [],
+                "samples": of("sound", "sound2"), "key": []}
+    if board == "seibuspi":
+        return {"program": of("program"), "graphics": of("chars", "tiles", "sprites"), "sound_program": [],
+                "samples": of("sound", "sound2", "flash"), "key": []}
+    if board == "skns":
+        return {"program": of("bios", "program"), "graphics": of("sprites", "tiles0", "tiles1"), "sound_program": [],
                 "samples": of("sound"), "key": []}
     return {"program": of("program"), "graphics": of("graphics"), "sound_program": of("sound_program"),
             "samples": of("samples"), "key": [] if board == "cps1" else of("key")}

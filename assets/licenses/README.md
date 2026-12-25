@@ -131,7 +131,8 @@ https://github.com/tmcleroy/sf3comp, modified by
 `scripts/spelunkomp-bsd.patch` and `scripts/sf3comp-bsd.patch`, with their
 licences in `share/osdos/spelunkomp/` and `share/osdos/sf3comp/`: each one's
 `LICENSE.txt`, `THIRD_PARTY_NOTICES.md`, the patch, `SOURCE.txt` and
-`licenses/`, libarchive's BSD-2-Clause licence in both, and in SF3comp's
+`licenses/`, libarchive's BSD-2-Clause licence and the SIL Open Font License
+of Galmuri7, the in-game menu's Korean letters, in both, and in SF3comp's
 FAAC's LGPL v2.1 and the video encoders' and sound decoders' statements
-(Spelunkomp's programs record no video). MAME's drivers, ymfm and
+(Spelunkomp's programs record no video). MAME's drivers and chips, ymfm and
 HyperSquid3 (Spelunkomp's) are under BSD licences, in the notices.
