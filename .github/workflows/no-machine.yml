@@ -1,0 +1,46 @@
+name: No machine
+
+# Starts the jobs of a run again that GitHub found no machine for
+# (scripts/rerun-without-machine.sh). It has few for macOS and gives up on a
+# job after 15 minutes without one, which leaves the run red, and a release
+# unpublished, though nothing failed. These are the workflows with a macOS
+# job. A run with a job that failed is left as it is.
+#
+# A release published at such a try has the website built for it from here:
+# what a workflow's own token starts may start no other workflow, but by hand.
+
+on:
+  workflow_run:
+    workflows: [FinalBurn Neo cores, TAD reComp core, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+# One at a time for a run: its end at a later try may start this again.
+concurrency:
+  group: no-machine-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Start again
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      # main's, whichever branch the run was of.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the jobs without a machine again
+        run: bash scripts/rerun-without-machine.sh "$RUN"
+      - name: The website, for a release published now
+        if: github.event.workflow_run.name == 'Release'
+        run: |
+          ended=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .conclusion)
+          [ "$ended" != success ] || gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/dispatches" -f ref=main

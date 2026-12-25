@@ -537,6 +537,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME release_downloads COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_downloads_test.sh
                                             ${CMAKE_CURRENT_SOURCE_DIR}/../.github/workflows/release.yml)
 
+    # The CI jobs GitHub found no machine for, started again
+    # (scripts/rerun-without-machine.sh), against a stand-in gh.
+    add_test(NAME rerun_without_machine COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/rerun_without_machine_test.sh
+                                                ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/rerun-without-machine.sh)
+
     # The logs' copy to the card for Quit → Save Logs on the image
     # (scripts/save-logs.sh), on a stand-in partition and journalctl.
     add_test(NAME save_logs COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/save_logs_test.sh
