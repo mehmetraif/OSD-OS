@@ -286,6 +286,8 @@ h1 em { font-style: normal; }
     display: grid;
 }
 .install-tabs { display: flex; flex-wrap: wrap; }
+.install-tabs .tab-group + .tab-group { border-left: 1px solid var(--card-line); }
+.install-tabs p.kind { margin: 0; padding: 11px 14px 3px; font-size: 12px; line-height: 1.4; color: #c2cbff; }
 /* Every panel in the same place under the tabs, the closed ones only unseen:
    the box keeps the tallest panel's height whichever tab is open, so the
    page and the photo beside it stay as they are. A shorter panel's note
@@ -461,6 +463,7 @@ h2 {
 }
 h3 { font-size: 23px; line-height: 1.2; text-transform: uppercase; }
 .section-intro > p { max-width: 390px; margin: 0 0 3px; }
+.section-intro > p a { text-decoration: underline; }
 
 /* The experience: the screen and the three points. */
 .experience-grid {
@@ -638,16 +641,42 @@ h3 { font-size: 23px; line-height: 1.2; text-transform: uppercase; }
 .theme-monitor figcaption span:first-child { font-size: 18px; text-transform: uppercase; }
 .theme-monitor figcaption span:last-child { font-size: 12px; }
 
+/* OSD/OS's two forms, the operating system and the app: the tabs of each in
+   a group under its name, with a lamp lit for the one that is the machine. */
+.kind {
+    margin: 0;
+    font-family: var(--deck);
+    font-size: 12px;
+    line-height: 1.4;
+    text-transform: uppercase;
+    color: #c2cbff;
+}
+.kind::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+}
+.kind.os::before, .os > .kind::before { background: var(--lamp); border-color: var(--lamp); box-shadow: 0 0 8px var(--lamp); }
+.tab-row { display: flex; flex-wrap: wrap; }
+
 /* The hardware: the systems as one row of tabs in a card, the one chosen
    white, and its panel a card under them. */
 .hardware-tabs {
     display: flex;
-    gap: 6px;
+    gap: 18px;
     padding: 6px;
     background: var(--card);
     border: 1px solid var(--card-line);
     border-radius: 14px;
 }
+.hardware-tabs .tab-group { flex: 3; min-width: 0; }
+.hardware-tabs .tab-group.app { flex: 4; }
+.hardware-tabs .kind { padding: 8px 10px 8px; }
+.hardware-tabs .tab-row { flex-wrap: nowrap; gap: 6px; }
 .hardware-tabs button {
     flex: 1;
     display: flex;
@@ -677,6 +706,7 @@ h3 { font-size: 23px; line-height: 1.2; text-transform: uppercase; }
     box-shadow: 0 30px 70px rgba(0, 0, 50, 0.35);
 }
 .mini-label { font-size: 12px; }
+.mini-label b { font-weight: 400; color: var(--ink); }
 .hardware-panel h3 { font-size: 30px; margin: 19px 0 15px; }
 .hardware-panel p { max-width: 380px; margin-bottom: 24px; }
 dl { margin: 0; }
@@ -823,7 +853,8 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 .setup-note a { text-decoration: underline; }
 
 /* The tape counter: the downloads in all, its digits a deck's own wheels, and
-   each system's under one another, the longest line the most. */
+   each system's under one another, the operating system's and then the
+   app's, the longest line of them all the most. */
 .counter-section { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 55px; align-items: center; }
 .counter { display: flex; gap: 6px; margin: 28px 0 20px; font-family: var(--deck); font-size: 56px; line-height: 1; }
 .counter span {
@@ -834,10 +865,11 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     border-radius: 6px;
 }
 .counter-note { max-width: 390px; margin: 0; font-size: 14px; }
-.counter-bars { margin: 0; padding: 12px 26px; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; box-shadow: 0 14px 34px var(--drop); }
-.counter-bars > div { display: grid; grid-template-columns: 190px 1fr 64px; align-items: center; gap: 16px; }
-.counter-bars > div, .counter-bars > div:first-child { padding: 14px 0; }
-.counter-bars > div:last-child { border-bottom: 0; }
+.counter-bars { padding: 24px 26px 12px; background: var(--card); border: 1px solid var(--card-line); border-radius: 14px; box-shadow: 0 14px 34px var(--drop); }
+.counter-bars dl > div { display: grid; grid-template-columns: 190px 1fr 64px; align-items: center; gap: 16px; }
+.counter-bars dl > div, .counter-bars dl > div:first-child { padding: 14px 0; }
+.counter-bars dl > div:last-child { border-bottom: 0; }
+.counter-bars dl + .kind { margin-top: 18px; }
 .counter-bars dt { margin: 0; font-size: 15px; color: var(--ink); }
 .counter-bars .bar { height: 10px; background: rgba(255, 255, 255, 0.1); border-radius: 0 4px 4px 0; }
 .counter-bars .bar i { display: block; height: 100%; min-width: 2px; background: var(--line); border-radius: 0 4px 4px 0; }
@@ -1025,6 +1057,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     /* The tabs fill their row, each its own cell, and so does a second row
        on the narrowest phones. */
     .install-tabs button { flex: 1 1 auto; padding: 9px 6px; font-size: 12px; }
+    .install-tabs .tab-group { flex: 1 1 auto; }
     .button { font-size: 16px; padding: 14px 16px; gap: 14px; }
     .text-link { font-size: 13px; }
     .actions { gap: 20px; }
@@ -1052,7 +1085,8 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .theme-buttons { grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 20px; }
     .theme-buttons button { font-size: 12px; padding: 12px 8px; gap: 8px; }
     .theme-monitor { padding: 9px; border-radius: 12px; }
-    .hardware-tabs { gap: 4px; padding: 4px; }
+    .hardware-tabs { flex-direction: column; gap: 4px; padding: 4px; }
+    .hardware-tabs .tab-row { gap: 4px; }
     .hardware-tabs button { font-size: 12px; padding: 12px 6px; }
     .hardware-panel { padding: 25px 19px; gap: 24px; border-radius: 14px; }
     .hardware-panel h3 { font-size: 26px; }
@@ -1066,7 +1100,7 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     .faq-section { gap: 20px; }
     .counter-section { gap: 30px; }
     .counter { font-size: 40px; }
-    .counter-bars > div { grid-template-columns: 1fr auto; row-gap: 8px; }
+    .counter-bars dl > div { grid-template-columns: 1fr auto; row-gap: 8px; }
     .counter-bars .bar { grid-row: 2; grid-column: 1 / -1; }
     .faq details { padding-inline: 16px; }
     .faq summary { font-size: 15px; }
@@ -1080,12 +1114,12 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
 
 @media (max-width: 480px) {
     .needs ul { grid-template-columns: 1fr; }
-    /* The seven hardware tabs in two rows, three over four, the second's as
-       wide as their names need. */
-    .hardware-tabs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
-    .hardware-tabs button { grid-column: span 4; }
-    .hardware-tabs button:nth-child(4) { grid-column: span 2; }
-    .hardware-tabs button:nth-child(n+6) { grid-column: span 3; }
+    /* The app's four hardware tabs as wide as their names need. */
+    .hardware-tabs .app .tab-row { display: grid; grid-template-columns: 2fr 4fr 3fr 3fr; }
+    .hardware-tabs button { min-width: 0; }
+    /* The terminal's tabs, the app's under the operating system's. */
+    .install-tabs .tab-group { flex-basis: 100%; }
+    .install-tabs .tab-group + .tab-group { border-left: 0; border-top: 1px solid var(--card-line); }
 }
 
 /* What the page's script lets come up as it nears the screen (home.js), each

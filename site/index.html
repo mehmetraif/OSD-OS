@@ -94,12 +94,22 @@
       <p>Films and streams on one side, an arcade on the other, on a Raspberry Pi or a PC that boots straight into its menus, drawn like a VCR's on-screen display. For the CRT in your living room, the monitor in your arcade cabinet or any HDMI screen, and with friends on every machine in the house.</p>
       <div class="install">
         <div class="install-tabs" role="tablist" aria-label="Get OSD/OS from a terminal">
-          <button type="button" role="tab" id="get-pi" aria-selected="true" aria-controls="get-pi-panel">Pi image</button>
-          <button type="button" role="tab" id="get-pc" aria-selected="false" aria-controls="get-pc-panel" tabindex="-1">PC image</button>
-          <button type="button" role="tab" id="get-bsd" aria-selected="false" aria-controls="get-bsd-panel" tabindex="-1">BSD</button>
-          <button type="button" role="tab" id="get-linux" aria-selected="false" aria-controls="get-linux-panel" tabindex="-1">Linux</button>
-          <button type="button" role="tab" id="get-mac" aria-selected="false" aria-controls="get-mac-panel" tabindex="-1">macOS</button>
-          <button type="button" role="tab" id="get-windows" aria-selected="false" aria-controls="get-windows-panel" tabindex="-1">Windows</button>
+          <div class="tab-group os">
+            <p class="kind" id="get-os" aria-hidden="true">As the operating system</p>
+            <div class="tab-row">
+              <button type="button" role="tab" aria-describedby="get-os" id="get-pi" aria-selected="true" aria-controls="get-pi-panel">Pi image</button>
+              <button type="button" role="tab" aria-describedby="get-os" id="get-pc" aria-selected="false" aria-controls="get-pc-panel" tabindex="-1">PC image</button>
+            </div>
+          </div>
+          <div class="tab-group app">
+            <p class="kind" id="get-app" aria-hidden="true">As an app on your system</p>
+            <div class="tab-row">
+              <button type="button" role="tab" aria-describedby="get-app" id="get-bsd" aria-selected="false" aria-controls="get-bsd-panel" tabindex="-1">BSD</button>
+              <button type="button" role="tab" aria-describedby="get-app" id="get-linux" aria-selected="false" aria-controls="get-linux-panel" tabindex="-1">Linux</button>
+              <button type="button" role="tab" aria-describedby="get-app" id="get-mac" aria-selected="false" aria-controls="get-mac-panel" tabindex="-1">macOS</button>
+              <button type="button" role="tab" aria-describedby="get-app" id="get-windows" aria-selected="false" aria-controls="get-windows-panel" tabindex="-1">Windows</button>
+            </div>
+          </div>
         </div>
         <div class="install-panel" role="tabpanel" id="get-pi-panel" aria-labelledby="get-pi">
           <div class="command"><code data-prompt="$">curl -fsSL https://osdos.tv/get.sh | sh -s -- image</code><button type="button" class="copy" aria-live="polite" hidden>Copy</button></div>
@@ -176,7 +186,7 @@
       <p class="section-label">01 / PRESS PLAY</p>
       <div class="section-intro">
         <h2>Your next evening,<br>in three steps.</h2>
-        <p>Prepare everything on your computer. Then let the little screen take over.</p>
+        <p>For OSD/OS as the operating system of a Raspberry Pi or a PC. To run it on the system you have, <a href="#hardware">get the app</a>.</p>
       </div>
       <div class="steps">
         <article>
@@ -421,20 +431,30 @@
     <p class="section-label">06 / FIND YOUR CONNECTION</p>
     <div class="section-intro">
       <h2>From the living room<br>to the arcade floor.</h2>
-      <p>An image that turns a Raspberry Pi or a PC into a machine of its own. An app for the computer you already have. Choose your starting point.</p>
+      <p>OSD/OS comes in two forms: the operating system of a Raspberry Pi or a PC, which then does nothing else, or an app beside the others on the computer you have. Choose yours.</p>
     </div>
     <div class="hardware-tabs" role="tablist" aria-label="Where OSD/OS runs">
-      <button type="button" role="tab" id="tab-tv" aria-selected="true" aria-controls="panel-tv"><span class="tab-num">01</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-crt"/></svg><span>CRT television</span></button>
-      <button type="button" role="tab" id="tab-arcade" aria-selected="false" aria-controls="panel-arcade" tabindex="-1"><span class="tab-num">02</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-cabinet"/></svg><span>Arcade cabinet</span></button>
-      <button type="button" role="tab" id="tab-pc" aria-selected="false" aria-controls="panel-pc" tabindex="-1"><span class="tab-num">03</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-pc"/></svg><span>PC</span></button>
-      <button type="button" role="tab" id="tab-bsd" aria-selected="false" aria-controls="panel-bsd" tabindex="-1"><span class="tab-num">04</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-beastie"/></svg><span>BSD</span></button>
-      <button type="button" role="tab" id="tab-linux" aria-selected="false" aria-controls="panel-linux" tabindex="-1"><span class="tab-num">05</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-handheld"/></svg><span>Linux / Steam&nbsp;Deck</span></button>
-      <button type="button" role="tab" id="tab-mac" aria-selected="false" aria-controls="panel-mac" tabindex="-1"><span class="tab-num">06</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-laptop"/></svg><span>macOS</span></button>
-      <button type="button" role="tab" id="tab-windows" aria-selected="false" aria-controls="panel-windows" tabindex="-1"><span class="tab-num">07</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-window"/></svg><span>Windows</span></button>
+      <div class="tab-group os">
+        <p class="kind" id="runs-os" aria-hidden="true">As the operating system</p>
+        <div class="tab-row">
+          <button type="button" role="tab" aria-describedby="runs-os" id="tab-tv" aria-selected="true" aria-controls="panel-tv"><span class="tab-num">01</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-crt"/></svg><span>CRT television</span></button>
+          <button type="button" role="tab" aria-describedby="runs-os" id="tab-arcade" aria-selected="false" aria-controls="panel-arcade" tabindex="-1"><span class="tab-num">02</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-cabinet"/></svg><span>Arcade cabinet</span></button>
+          <button type="button" role="tab" aria-describedby="runs-os" id="tab-pc" aria-selected="false" aria-controls="panel-pc" tabindex="-1"><span class="tab-num">03</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-pc"/></svg><span>PC</span></button>
+        </div>
+      </div>
+      <div class="tab-group app">
+        <p class="kind" id="runs-app" aria-hidden="true">As an app on your system</p>
+        <div class="tab-row">
+          <button type="button" role="tab" aria-describedby="runs-app" id="tab-bsd" aria-selected="false" aria-controls="panel-bsd" tabindex="-1"><span class="tab-num">04</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-beastie"/></svg><span>BSD</span></button>
+          <button type="button" role="tab" aria-describedby="runs-app" id="tab-linux" aria-selected="false" aria-controls="panel-linux" tabindex="-1"><span class="tab-num">05</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-handheld"/></svg><span>Linux / Steam&nbsp;Deck</span></button>
+          <button type="button" role="tab" aria-describedby="runs-app" id="tab-mac" aria-selected="false" aria-controls="panel-mac" tabindex="-1"><span class="tab-num">06</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-laptop"/></svg><span>macOS</span></button>
+          <button type="button" role="tab" aria-describedby="runs-app" id="tab-windows" aria-selected="false" aria-controls="panel-windows" tabindex="-1"><span class="tab-num">07</span><svg class="pixel-icon" aria-hidden="true"><use href="#pix-window"/></svg><span>Windows</span></button>
+        </div>
+      </div>
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-tv" aria-labelledby="tab-tv" tabindex="0">
       <div>
-        <p class="mini-label">THE DEDICATED SETUP</p>
+        <p class="mini-label"><b>OPERATING SYSTEM</b> / THE DEDICATED SETUP</p>
         <p class="badge tested">TESTED ON A PI 4 AND A PI 5</p>
         <h3>A small Pi.<br>A proper TV experience.</h3>
         <p>Write the OSD/OS image to an SD card and connect the Raspberry Pi to the TV. It boots straight into OSD/OS, ready for a remote, a keyboard or a gamepad.</p>
@@ -462,7 +482,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-arcade" aria-labelledby="tab-arcade" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE CABINET SETUP</p>
+        <p class="mini-label"><b>OPERATING SYSTEM</b> / THE CABINET SETUP</p>
         <p class="badge tested">TESTED IN A JAMMA CABINET</p>
         <h3>The original monitor.<br>A new game night.</h3>
         <p>A Raspberry Pi to JAMMA board puts OSD/OS in a cabinet: browse the games with the cabinet's sticks and buttons, start straight on the Arcade screen, and play on the monitor it came with.</p>
@@ -491,7 +511,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-pc" aria-labelledby="tab-pc" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE PC SETUP</p>
+        <p class="mini-label"><b>OPERATING SYSTEM</b> / THE PC SETUP</p>
         <p class="badge">TESTED IN A VIRTUAL MACHINE</p>
         <h3>A whole PC.<br>Straight into OSD/OS.</h3>
         <p>Write the image to a USB stick and start the PC from it: it boots straight into OSD/OS, as a Raspberry Pi does, and what is on its own disk stays as it is. To keep it there, Install to Disk in Settings puts OSD/OS on the PC's disk, which it erases first.</p>
@@ -522,7 +542,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-bsd" aria-labelledby="tab-bsd" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE BSD SETUP</p>
+        <p class="mini-label"><b>APP</b> / THE BSD SETUP</p>
         <p class="badge">TESTED IN A VIRTUAL MACHINE</p>
         <h3>FreeBSD or OpenBSD.<br>One package.</h3>
         <p>Install OSD/OS on FreeBSD or OpenBSD as a package of the system's, with its own Qt 6, SDL2 and mpv packages, and run it as a desktop app: the menus, films and media servers, YouTube, and the arcade with the system's MAME, or FinalBurn Neo in its RetroArch.</p>
@@ -549,7 +569,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE LINUX SETUP</p>
+        <p class="mini-label"><b>APP</b> / THE LINUX SETUP</p>
         <p class="badge">TESTED BY CI</p>
         <h3>A Steam Deck or a Linux PC.<br>One file.</h3>
         <p>Run OSD/OS on a Steam Deck or another Linux x86_64 computer from one AppImage, with Qt, SDL2 and mpv inside: nothing to install, not even on SteamOS's read-only system. Added to Steam as a non-Steam game, it starts from Gaming Mode and plays with the Deck's own controls.</p>
@@ -574,7 +594,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-mac" aria-labelledby="tab-mac" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE MAC SETUP</p>
+        <p class="mini-label"><b>APP</b> / THE MAC SETUP</p>
         <p class="badge">BUILT BY CI</p>
         <h3>Your Mac.<br>Another way to play.</h3>
         <p>Run OSD/OS as an app on an Apple Silicon Mac: drag it from the DMG into Applications, and add mpv with Homebrew. Try the interface before building a machine for it.</p>
@@ -598,7 +618,7 @@
     </div>
     <div class="hardware-panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" tabindex="0" hidden>
       <div>
-        <p class="mini-label">THE WINDOWS SETUP</p>
+        <p class="mini-label"><b>APP</b> / THE WINDOWS SETUP</p>
         <p class="badge tested">TESTED ON A WINDOWS 11 PC</p>
         <h3>Your PC.<br>Unzip and play.</h3>
         <p>Unzip OSD/OS on a Windows 11 PC and run <code>osdos.exe</code>: nothing to install. MAME, and RetroArch with FinalBurn Neo, download from its own Settings in the versions the Pi image has, so a PC plays online and over the local network with a Pi.</p>
@@ -630,11 +650,18 @@
       <p class="section-label">07 / THE TAPE COUNTER</p>
       <h2>Every copy<br>counts.</h2>
       <p class="counter" role="img" aria-label="TOTAL downloads">DIGITS</p>
-      <p class="counter-note">Downloads of OSD/OS since its first release, as GitHub counts them: app updates and automatic ones among them. Read on DATE.</p>
+      <p class="counter-note">Downloads of OSD/OS since its first release, as GitHub counts them, automatic ones among them. Updates count under the app, an image's too. Read on DATE.</p>
     </div>
-    <dl class="counter-bars">
-      SYSTEMS
-    </dl>
+    <div class="counter-bars">
+      <p class="kind os">As the operating system</p>
+      <dl>
+        IMAGES
+      </dl>
+      <p class="kind app">As an app</p>
+      <dl>
+        APPS
+      </dl>
+    </div>
   </section>
   <!-- /counts -->
 
@@ -644,6 +671,10 @@
       <h2>A few good<br>questions.</h2>
     </div>
     <div class="faq">
+      <details>
+        <summary>The operating system or the app?<span class="faq-sign" aria-hidden="true"><svg class="pixel-icon"><use href="#icon-plus"/></svg></span></summary>
+        <p>The image is an operating system: a Raspberry Pi or a PC starts from it straight into OSD/OS, and is a machine for that alone. The app runs on the system you have, FreeBSD, OpenBSD, Linux, a Steam Deck, macOS or Windows, like any other program there, and leaves the rest as it is. The menus are the same in both.</p>
+      </details>
       <details>
         <summary>Do I need a CRT?<span class="faq-sign" aria-hidden="true"><svg class="pixel-icon"><use href="#icon-plus"/></svg></span></summary>
         <p>No. OSD/OS is made for CRTs first, but it draws just as well on an HDMI screen, and it runs as an app on FreeBSD or OpenBSD, a Linux PC, a Steam Deck, a Mac or a Windows PC.</p>

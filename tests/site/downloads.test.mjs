@@ -110,14 +110,17 @@ test("the tape counter adds up every release's files, by system", () => {
     const section = html.match(/<section class="counter-section[^]*?<\/section>/)[0];
     assert.match(section, /aria-label="1,493 downloads"/);
     assert.equal([...section.matchAll(/<span>(\d)<\/span>/g)].map(m => m[1]).join(""), "1493");
-    const rows = [...section.matchAll(/<dt>([^<]*)<\/dt>.*?width: ([\d.]+)%.*?<dd>([^<]*)<\/dd>/g)].map(m => m.slice(1));
-    // The most first, each line against it; a system never downloaded has none.
-    assert.deepEqual(rows, [["Raspberry Pi", "100.0", "1,234"], ["Linux / Steam Deck", "20.3", "250"],
-                            ["FreeBSD / OpenBSD", "0.6", "7"], ["PC image", "0.2", "2"]]);
+    const [images, apps] = section.split('<p class="kind app">')
+        .map(part => [...part.matchAll(/<dt>([^<]*)<\/dt>.*?width: ([\d.]+)%.*?<dd>([^<]*)<\/dd>/g)].map(m => m.slice(1)));
+    // As the operating system and as an app, the most first in each, every
+    // line against the most of all.
+    assert.deepEqual(images, [["Raspberry Pi", "100.0", "934"], ["PC", "0.2", "2"]]);
+    assert.deepEqual(apps, [["Raspberry Pi OS", "32.1", "300"], ["Linux / Steam Deck", "26.8", "250"],
+                            ["FreeBSD / OpenBSD", "0.7", "7"], ["Windows", "0.0", "0"], ["macOS", "0.0", "0"]]);
     assert.match(section, /Read on \d{1,2} [A-Z][a-z]+ \d{4}\./);
     assert.doesNotMatch(html, /<!-- \/?counts|TOTAL|DIGITS|SYSTEMS/);
     // Every system's files are ones the release workflow publishes.
-    const counted = [...readFileSync(join(root, "scripts/build-site.py"), "utf8").match(/^SYSTEMS = \([^]*?^\)/m)[0].matchAll(/"(-[^"]+)"/g)];
+    const counted = [...readFileSync(join(root, "scripts/build-site.py"), "utf8").match(/^IMAGES_FOR = \([^]*?^\)\nAPPS_FOR = \([^]*?^\)/m)[0].matchAll(/"(-[^"]+)"/g)];
     for (const suffix of suffixes)
         assert.ok(counted.some(([, end]) => end === suffix), `${suffix} is counted`);
 });
@@ -126,4 +129,21 @@ test("without every release's record, or a download, the page has no count", () 
     const release = { tag_name: "v9.8.7", assets: [] };
     for (const html of [landing("uncounted", release), landing("none", release, [release])])
         assert.doesNotMatch(html, /counter-section|counts -->/);
+});
+
+test("the images are offered as the operating system, the rest as the app", () => {
+    // Each panel by its tab's group, and what it says it is.
+    const kinds = {};
+    for (const [, kind, tabs] of source.matchAll(/<div class="tab-group (os|app)">([^]*?)<\/div>\s*<\/div>/g))
+        for (const [, panel] of tabs.matchAll(/aria-controls="([^"]+)"/g))
+            kinds[panel] = kind;
+    const panels = [...source.matchAll(/<div class="hardware-panel"[^>]* id="([^"]+)"[^]*?(?=<div class="hardware-panel"|<p class="hardware-note">)/g)];
+    assert.ok(panels.length >= 7, `${panels.length} panels`);
+    for (const [html, id] of panels) {
+        const image = links(html).map(l => l.suffix.endsWith(".img.xz"));
+        assert.ok(image.length && image.every(i => i === (kinds[id] === "os")), `${id} as ${kinds[id]}`);
+        assert.match(html, kinds[id] === "os" ? /<b>OPERATING SYSTEM<\/b>/ : /<b>APP<\/b>/, id);
+    }
+    for (const [, id, html] of source.matchAll(/<div class="install-panel"[^>]* id="([^"]+)"([^]*?)<\/p>/g))
+        assert.equal(/ (image|pc)(<|")/.test(html), kinds[id] === "os", id);
 });
