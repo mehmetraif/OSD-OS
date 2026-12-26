@@ -33,7 +33,7 @@
       "tag": "CPS2R",
       "online": "https://cps2recomp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 30,
+        "protocol": 32,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],
