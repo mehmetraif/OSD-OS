@@ -4393,13 +4393,22 @@ StandInRoot {
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
         }
 
-        // Plex's main menu: back brings the cursor to the row it left by
-        // the row's key, as CONTINUE WATCHING comes or goes at the top in
-        // the meantime, not to the row now in its place.
-        function test_plexLibrariesCursorBackOnItsRow() {
-            var films = { key: "1", title: "FILMS", sectionId: "1", sectionType: "movie" }
-            var shows = { key: "2", title: "SHOWS", sectionId: "2", sectionType: "show" }
+        // Plex's, Jellyfin's and Emby's main menu: back brings the cursor to
+        // the row it left by the row's key, as CONTINUE WATCHING and NEXT UP
+        // come or go at the top in the meantime, not to the row now in its
+        // place. Every kind of row leaves its key.
+        function test_librariesCursorBackOnItsRow_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }]
+        }
+        function test_librariesCursorBackOnItsRow(data) {
+            var backend = data.module === "plex" ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var library = function(key, title, type) {
+                return { key: key, title: title, sectionId: key, sectionType: type, itemId: key, collectionType: type }
+            }
+            var films = library("1", "FILMS", "movies"), shows = library("2", "SHOWS", "tvshows")
             var watching = { key: "continue_watching", title: "CONTINUE WATCHING" }
+            var nextUp = { key: "up_next", title: "NEXT UP" }
             var listOf = function(page) {
                 for (var i = 0; i < page.children.length; i++) {
                     if (typeof page.children[i].positionViewAtIndex === "function")
@@ -4407,19 +4416,35 @@ StandInRoot {
                 }
                 return null
             }
-            var page = open("plex", "Libraries.qml", {})
-            plexBackend.librariesLoaded([films, shows])
+            var page = open(data.module, "Libraries.qml", {})
+            backend.librariesLoaded([films, shows])
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             var left = root.navigations[root.navigations.length - 1].listState
             compare(left.currentKey, "2")
 
-            page = open("plex", "Libraries.qml", { navListState: left })
-            plexBackend.librariesLoaded([watching, films, shows])
-            compare(listOf(page).currentIndex, 2)
-            page = open("plex", "Libraries.qml", { navListState: { currentIndex: 2, currentKey: "2" } })
-            plexBackend.librariesLoaded([films, shows])
+            page = open(data.module, "Libraries.qml", { navListState: left })
+            backend.librariesLoaded([watching, nextUp, films, shows])
+            compare(listOf(page).currentIndex, 3)
+            page = open(data.module, "Libraries.qml", { navListState: { currentIndex: 3, currentKey: "2" } })
+            backend.librariesLoaded([films, shows])
             compare(listOf(page).currentIndex, 1)
+            // The row left gone: its place.
+            page = open(data.module, "Libraries.qml", { navListState: { currentIndex: 0, currentKey: "continue_watching" } })
+            backend.librariesLoaded([films, shows])
+            compare(listOf(page).currentIndex, 0)
+
+            if (data.module === "plex")
+                return
+            var rows = [watching, nextUp, films, shows, library("3", "SETS", "boxsets"),
+                        library("4", "HOME", "homevideos")]
+            page = open(data.module, "Libraries.qml", {})
+            backend.librariesLoaded(rows)
+            for (var i = 0; i < rows.length; i++) {
+                keyClick(Qt.Key_Return)
+                compare(root.navigations[root.navigations.length - 1].listState.currentKey, rows[i].key)
+                keyClick(Qt.Key_Down)
+            }
         }
 
         // Plex's show page: PLAY's Play Next Episode asks for the show's On

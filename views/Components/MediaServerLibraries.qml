@@ -40,7 +40,16 @@ FocusScope {
             browseRoot.loaded = true
             browseRoot.libraries = items
             if (items.length > 0) {
+                // Back on the row left, by its key: Continue Watching and Next
+                // Up come and go at the top as the server has something in
+                // them, so the place alone could be a row or two off.
                 var restore = (navListState.currentIndex !== undefined) ? navListState.currentIndex : 0
+                for (var i = 0; navListState.currentKey && i < items.length; i++) {
+                    if (String(items[i].key) === navListState.currentKey) {
+                        restore = i
+                        break
+                    }
+                }
                 libraryList.currentIndex = Math.min(restore, items.length - 1)
                 libraryList.positionViewAtIndex(libraryList.currentIndex, ListView.Contain)
             }
@@ -57,6 +66,12 @@ FocusScope {
         browseRoot.serverName = backend.get_server_name()
         browseRoot.userName = backend.get_user_name()
         backend.load_libraries()
+    }
+
+    // Where the cursor is, for back to bring it to again.
+    function listState() {
+        var lib = libraries[libraryList.currentIndex]
+        return { currentIndex: libraryList.currentIndex, currentKey: lib ? String(lib.key) : "" }
     }
 
     focus: true
@@ -114,7 +129,7 @@ FocusScope {
                 browseRoot.navigateTo("Items.qml", {
                     mode: "resume",
                     libraryName: "CONTINUE WATCHING"
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
                 return
             }
 
@@ -122,7 +137,7 @@ FocusScope {
                 browseRoot.navigateTo("Items.qml", {
                     mode: "up_next",
                     libraryName: "NEXT UP"
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
                 return
             }
 
@@ -134,7 +149,7 @@ FocusScope {
                     parentId: lib.itemId,
                     libraryName: lib.title,
                     mode: "boxset"
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
                 return
             }
 
@@ -145,7 +160,7 @@ FocusScope {
                     parentId: lib.itemId,
                     libraryName: lib.title,
                     mode: "folder"
-                }, { currentIndex: libraryList.currentIndex })
+                }, browseRoot.listState())
                 return
             }
 
@@ -157,7 +172,7 @@ FocusScope {
                 parentId: lib.itemId,
                 libraryName: lib.title,
                 includeTypes: includeTypes
-            }, { currentIndex: libraryList.currentIndex })
+            }, browseRoot.listState())
         }
 
         Keys.onPressed: function(event) {
