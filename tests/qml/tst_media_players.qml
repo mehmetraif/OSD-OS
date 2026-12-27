@@ -52,6 +52,7 @@ StandInRoot {
     // and leaving the module at once (leaveModule).
     property var navigations: []
     property var replaced: []
+    property var replacedParams: ({})
     property int backs: 0
     property int leaves: 0
 
@@ -519,7 +520,9 @@ StandInRoot {
         }
         function get_access_token() { return "" }
         function load_next_episode(itemId) { nextAsks++ }
-        function report_playback_stopped() { stops++ }
+        // Reported stopped: how many, and where the last was ([item, ms]).
+        property var lastStop: []
+        function report_playback_stopped(itemId, mediaSourceId, ticks) { stops++; lastStop = [itemId, ticks / 10000] }
         function update_playback_progress() {}
         // The tracks kept as the user's own choice ([kind, language]), which
         // lead over the server's preference (its audio's language, of a user
@@ -623,6 +626,7 @@ StandInRoot {
         ignoreUnknownSignals: true
         function onGoBack() { root.backs++ }
         function onReplaceWith(path, params) { root.replaced = root.replaced.concat([path]) }
+        function onReplaceCurrent(path, params) { root.replaced = root.replaced.concat([path]); root.replacedParams = params }
         function onNavigateTo(path, params, listState) {
             root.navigations = root.navigations.concat([{ path: path, params: params, listState: listState }])
         }
@@ -715,6 +719,7 @@ StandInRoot {
                 backend.asks = 0
                 backend.nextAsks = 0
                 backend.stops = 0
+                backend.lastStop = []
                 backend.signIns = []
                 backend.lastAsk = []
                 backend.remembered = []
@@ -1115,6 +1120,51 @@ StandInRoot {
             next(episode(2, ["eng"], ["eng"]))
             compare(playing(player), ["eng", "off"])
             compare(plexBackend.trackWrites, plex ? [["audio", "200", "p2"], ["subtitle", "0", "p2"]] : [])
+        }
+
+        // A next episode watched in part before, left before its first
+        // picture: it starts from the beginning, and is reported stopped at
+        // its own resume point, not at 0, which would wipe it. So are a
+        // queue's items, the first one too, started at 0 as they all are.
+        function test_autoplayedEpisodeKeepsItsResumePoint_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }, { tag: "plex queue", module: "plex", queue: true }]
+        }
+        function test_autoplayedEpisodeKeepsItsResumePoint(data) {
+            appCore.settings = { autoplay_next_episode: true, resume_playback: "always" }
+            var plex = data.module === "plex"
+            var backend = plex ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var episode = function(n, resume) {
+                return { ratingKey: "e" + n, partKey: "/library/parts/" + n, itemId: "e" + n, title: "E" + n,
+                         viewOffset: resume, duration: 2700000 }
+            }
+            var stoppedAt = function() {
+                if (!plex)
+                    return backend.lastStop
+                var last = plexBackend.timelines[plexBackend.timelines.length - 1]
+                return [last[0], last[2]]
+            }
+            if (data.queue) {
+                open("plex", "QueuePlay.qml", { queueItems: [{ ratingKey: "e1", type: "episode" }] })
+                plexBackend.queueReady(["e1", "e2"])
+                plexBackend.nextEpisodeReady(episode(1, 600000))
+                compare(root.replaced, ["Player.qml"])
+                open("plex", "Player.qml", root.replacedParams)
+                compare(mpvController.starts, [0])
+                loader.source = ""
+                compare(stoppedAt(), ["e1", 600000])
+                mpvController.starts = []
+                open("plex", "Player.qml", root.replacedParams)
+            } else {
+                open(data.module, "Player.qml", Object.assign({ streamUrl: "http://server/e1" }, episode(1, 0)))
+            }
+            mpvController.playbackEnded(2700000, 2700000, "eof")
+            backend.nextEpisodeReady(episode(2, 900000))
+            if (!plex)
+                backend.streamUrlReady("http://server/e2", "DirectPlay", true)
+            compare(mpvController.starts, [0, 0])
+            mpvController.playbackEnded(0, 0, "stopped")
+            compare(stoppedAt(), ["e2", 900000])
         }
 
         // The server refuses the stream PLAY asked for: why, and back from

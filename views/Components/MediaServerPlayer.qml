@@ -23,6 +23,9 @@ FocusScope {
     property string mediaSourceId:  navParams.mediaSourceId  || itemId
     property string itemTitle:      navParams.title          || ""
     property int    viewOffset:     navParams.viewOffset     || 0
+    // The item's own resume point, which a stop before the first picture is
+    // reported at: autoplay starts its episodes at 0 whatever it is.
+    property int    resumePoint:    viewOffset
     // How long it is, from the server, and where the last start began: the
     // loading screen's counters.
     property int    itemDurationMs: navParams.duration       || 0
@@ -259,10 +262,10 @@ FocusScope {
     function reportStopped(finalPositionMs, finalDurationMs, failed) {
         if (stoppedReported) return
         stoppedReported = true
-        // Fall back to viewOffset when playback never reported a position
+        // Fall back to resumePoint when playback never reported a position
         // (canceled resume overlay, back during LOADING): Stopped with
         // PositionTicks=0 would wipe the server-side resume point.
-        var pos = lastKnownPositionMs || finalPositionMs || viewOffset
+        var pos = lastKnownPositionMs || finalPositionMs || resumePoint
         backend.report_playback_stopped(itemId, mediaSourceId, msToTicks(pos), failed || false)
     }
 
@@ -278,6 +281,7 @@ FocusScope {
 
         // Fresh-start state for the new episode
         viewOffset           = 0
+        resumePoint          = detail.viewOffset || 0
         stoppedReported      = false
         playbackStarted      = false
         lastKnownPositionMs  = 0

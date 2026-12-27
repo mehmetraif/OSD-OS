@@ -154,6 +154,7 @@ FocusScope {
                 // A queue always starts its items from the beginning, so no resume
                 // prompt on the first one either — every later item starts at 0 too.
                 viewOffset:         0,
+                resumePoint:        d.viewOffset || 0,
                 // The queue owns advancing: the season-based autoplay chain must
                 // not also fire at the end of an episode inside a playlist. A
                 // jukebox is the other way round — it rides on that same chain,

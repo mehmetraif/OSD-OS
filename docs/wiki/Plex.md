@@ -145,7 +145,7 @@ Resume points are Plex's own, shared with every Plex app.
 
 ### Autoplay Next Episode
 
-With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one, with the same audio and subtitle languages: the next of its season, and after a season's last the first of the next season (Specials passed over). An episode without one of them plays its first audio track, or no subtitles, and the one after it has them again. After the show's last episode, or a special, the page returns.
+With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one, with the same audio and subtitle languages: the next of its season, and after a season's last the first of the next season (Specials passed over). An episode without one of them plays its first audio track, or no subtitles, and the one after it has them again. It starts from its beginning, even with a resume point of its own, which stays if you leave before its picture comes. After the show's last episode, or a special, the page returns.
 
 ### Audio and subtitles during playback
 

@@ -18,6 +18,9 @@ FocusScope {
     property string partId:       navParams.partId       || ""
     property string sessionId:    navParams.sessionId    || ""
     property int    viewOffset:   navParams.viewOffset   || 0
+    // The item's own resume point, which a stop before the first picture is
+    // reported at: a queue and autoplay start their items at 0 whatever it is.
+    property int    resumePoint:  navParams.resumePoint  || viewOffset
     // How long it is, from the server, and where the last start began: the
     // loading screen's counters.
     property int    itemDurationMs: navParams.duration   || 0
@@ -136,7 +139,7 @@ FocusScope {
         if (stoppedReported) return
         stoppedReported = true
         if (!trackProgress) return
-        var pos = lastKnownPositionMs || finalPositionMs || viewOffset
+        var pos = lastKnownPositionMs || finalPositionMs || resumePoint
         var dur = lastKnownDurationMs || finalDurationMs
         plexBackend.update_timeline(ratingKey, partKey, "stopped", pos, dur)
     }
@@ -330,6 +333,7 @@ FocusScope {
         // Fresh-start state for the new episode: the loading screen again
         // until its first frame.
         viewOffset           = 0
+        resumePoint          = detail.viewOffset || 0
         stoppedReported      = false
         playbackStarted      = false
         lastKnownPositionMs  = 0
