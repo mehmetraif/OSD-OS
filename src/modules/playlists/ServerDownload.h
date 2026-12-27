@@ -11,14 +11,22 @@ class QThread;
 // thread of its own: the reply is read and the file written there, so a
 // server faster than the card never holds the app's thread (the kernel
 // pauses whoever writes while the card catches up, and that is minutes for a
-// film). The bytes go to a QSaveFile temporary file, committed atomically to
-// <base>.<extension> only when complete. An existing good file survives failure.
-// The target name is chosen once
-// the server's reply says what the file is (its Content-Disposition name,
-// else its type). A transfer that stops moving for half a minute fails, and
+// film). The bytes go to <base>.part, synced to the card and renamed to
+// <base>.<extension> only when complete. An existing good file survives
+// failure. The extension is what the server's reply says the file is (its
+// Content-Disposition name, else its type).
+//
+// One cut short (the network gone, the app ended) keeps its part file, with a
+// note of what it is of beside it (<base>.part.json), and the next one of the
+// same base carries on from there: the server is asked for the rest, of that
+// same copy (Range and If-Range), and its answer is held against the note. A
+// server that sends the whole file, has another copy by now or names its
+// copies by nothing has it all sent again.
+//
+// A transfer that stops moving for half a minute fails, and
 // so does one that runs more than a megabyte past the size the server
 // announced, or that would leave less than 200 MB free on the folder's volume
-// (checked as it starts and every 16 MB written). The
+// (checked as it starts and every 16 MB written): those two keep nothing. The
 // server's own TLS allowances apply (SslErrors.h). Reports on the app's
 // thread; deletes itself once it has.
 //
@@ -30,8 +38,11 @@ class ServerDownload : public QObject {
 public:
     static ServerDownload *start(const QNetworkRequest &request, const QString &base, QObject *parent);
 
-    // Ends it and removes the part file; finished() doesn't follow.
+    // Ends it, keeping its part file to carry on from; finished() doesn't
+    // follow.
     void cancel();
+    // Ends it for good: its part file goes too.
+    void discard();
 
     // Whether writing still more leaves the folder's volume the 200 MB a
     // download must leave (yt-dlp's too, PlaylistsBackend); "" where it does,
@@ -57,6 +68,7 @@ signals:
 private:
     explicit ServerDownload(QObject *parent);
     ~ServerDownload() override;
+    void giveUp(bool keep);
 
     QPointer<QObject> m_worker;
     bool m_cancelled = false;

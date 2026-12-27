@@ -191,23 +191,26 @@ private:
     // not from inside whatever started it.
     void failLater(const QString &reason);
     void cancel(const QString &key);
-    void stopActive();
+    // Ends the download under way; for good, a server's leaves nothing
+    // (yt-dlp's files are cancel()'s to remove, once it has ended).
+    void stopActive(bool forGood = false);
     void pauseDownloads();
     bool m_held = false;     // a game is playing: no download starts (setHeld())
     bool moduleEnabled() const;
     QString sourceFolder(const QString &name) const;
     // Whether a download can go in the folder; if not, it fails, saying so.
     bool writable(const QString &folder);
-    // What a YouTube download cut short left in the download folder it ran
-    // in (Active's folder, a failed one's record's); how many bytes it was.
+    // What a download cut short left in the download folder it ran in
+    // (Active's folder, a failed one's record's); how many bytes it was.
     qint64 removePartials(const QString &key, const QString &folder) const;
     // The download folder a failed download ran in, as its record has it;
     // the one now chosen for a record from before it was kept.
     QString failedFolder(const QString &key) const;
-    // The temporary files that servers' downloads cut short by the power
-    // going left in their folders: deleted as the lists are queued (15 s
-    // after the start, the module turned on, Retry Downloads), unless a
-    // server's download is under way.
+    // What servers' downloads cut short left in their folders for no one to
+    // carry on from: the part file of a film no offline list has any more,
+    // and temporary files the power going left. Deleted as the lists are
+    // queued (15 s after the start, the module turned on, Retry Downloads),
+    // unless a server's download is under way.
     void removeStaleTemporaries() const;
     // A list's m3us, all but the one named keep.
     void removeM3us(const QString &playlistId, const QString &keep = QString()) const;

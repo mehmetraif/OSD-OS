@@ -203,8 +203,8 @@ PlaylistsBackend::PlaylistsBackend(const QString &dataRoot, AppCore *appCore, Lo
 }
 
 PlaylistsBackend::~PlaylistsBackend() {
-    // A download cut short is begun again next time; its part file stays for
-    // yt-dlp to carry on from.
+    // A download cut short is begun again next time, and carries on from its
+    // part file, which stays.
     if (QProcess *process = m_active.process) {
         process->disconnect(this);
         signalDownload(process, false);
@@ -1187,9 +1187,10 @@ void PlaylistsBackend::record(bool ok) {
         // The network is there: the next failure is waited on from the start.
         m_retryMs = kRetryFirstMs;
     } else {
-        // What was fetched stays for a retry to carry on from (yt-dlp does);
-        // only a download no list wants loses it (cancel), and one that is
-        // to wait for room, or for nothing (judgeFailure).
+        // What was fetched stays for a retry to carry on from (yt-dlp does,
+        // and ServerDownload); only a download no list wants loses it
+        // (cancel), and one that is to wait for room, or for nothing
+        // (judgeFailure).
         const QString reason = m_active.reason.isEmpty() ? QStringLiteral("error") : m_active.reason;
         QJsonObject failed{{QStringLiteral("state"), QStringLiteral("failed")},
                            {QStringLiteral("reason"), reason},
@@ -1217,13 +1218,15 @@ void PlaylistsBackend::record(bool ok) {
     QTimer::singleShot(0, this, &PlaylistsBackend::startNext);
 }
 
-void PlaylistsBackend::stopActive() {
+void PlaylistsBackend::stopActive(bool forGood) {
     if (QProcess *process = m_active.process) {
         process->disconnect(this);
         connect(process, &QProcess::finished, process, &QObject::deleteLater);
         endDownload(process);
     }
-    if (m_active.download)
+    if (m_active.download && forGood)
+        m_active.download->discard();
+    else if (m_active.download)
         m_active.download->cancel();
     m_active = Active();
 }
@@ -1237,7 +1240,7 @@ void PlaylistsBackend::cancel(const QString &key) {
     const QString finalPath = m_active.finalPath;
     const QString folder = m_active.folder;
     const QPointer<QProcess> process = m_active.process;
-    stopActive();
+    stopActive(true);
     // Removed once yt-dlp has ended, and the ffmpeg under it with it: until
     // then they may hold the files open, and Windows removes no file a
     // program has open, while elsewhere a file removed under them was
@@ -1268,8 +1271,8 @@ void PlaylistsBackend::cancel(const QString &key) {
 
 void PlaylistsBackend::pauseDownloads() {
     // The module turned off: the download under way stops and waits at the
-    // head of the queue, what yt-dlp fetched kept for it to carry on from
-    // once the module is on again. One already on its way to the card ends.
+    // head of the queue, what it fetched kept for it to carry on from once
+    // the module is on again. One already on its way to the card ends.
     if (m_active.key.isEmpty() || m_active.flushing)
         return;
     qDebug("[Playlists] module off, download of %s paused", qPrintable(m_active.key));
@@ -1281,8 +1284,8 @@ void PlaylistsBackend::pauseDownloads() {
 // Held while a game plays (main.cpp, from the Arcade module's running): the
 // game has the processor and the card to itself. A YouTube download stops and
 // waits at the head of the queue, as when the module is turned off, and
-// carries on from what yt-dlp fetched; a server's, which would start again
-// from nothing, is left to end, and the next one waits. Let go, the queue
+// carries on from what yt-dlp fetched; a server's, which not every server
+// lets carry on, is left to end, and the next one waits. Let go, the queue
 // goes on.
 void PlaylistsBackend::setHeld(bool held) {
     if (m_held == held)
@@ -1309,14 +1312,24 @@ QString PlaylistsBackend::failedFolder(const QString &key) const {
 
 qint64 PlaylistsBackend::removePartials(const QString &key, const QString &folder) const {
     // What yt-dlp leaves of a video it didn't finish: its .part files and the
-    // streams it was to merge (".f137.mp4"), all named with "[<id>]".
-    if (!key.startsWith(QLatin1String("youtube:")) || folder.isEmpty())
+    // streams it was to merge (".f137.mp4"), all named with "[<id>]". Of a
+    // server's, the part file and its note (ServerDownload).
+    QString module;
+    if (key.startsWith(keyPrefix(kYouTube)))
+        module = kYouTube;
+    for (auto it = m_servers.constBegin(); it != m_servers.constEnd(); ++it)
+        if (key.startsWith(keyPrefix(it.key())))
+            module = it.key();
+    if (module.isEmpty() || folder.isEmpty())
         return 0;
     qint64 bytes = 0;
-    const QString tag = QLatin1Char('[') + key.mid(8) + QLatin1Char(']');
-    QDir dir(QDir(folder).filePath(sourceFolderName(kYouTube)));
+    const QString tag = QLatin1Char('[') + key.mid(keyPrefix(module).size()) + QLatin1Char(']');
+    QDir dir(QDir(folder).filePath(sourceFolderName(module)));
     for (const QFileInfo &f : dir.entryInfoList(QDir::Files)) {
-        if (!f.fileName().contains(tag))
+        const QString name = f.fileName();
+        if (module == kYouTube ? !name.contains(tag)
+                               : !name.endsWith(tag + QLatin1String(".part"))
+                                     && !name.endsWith(tag + QLatin1String(".part.json")))
             continue;
         const qint64 size = f.size();
         if (QFile::remove(f.absoluteFilePath()))
@@ -1326,20 +1339,26 @@ qint64 PlaylistsBackend::removePartials(const QString &key, const QString &folde
 }
 
 void PlaylistsBackend::removeStaleTemporaries() const {
-    // A server's download is written to a temporary file beside the film
-    // (ServerDownload's QSaveFile), which a failure or a cancel removes; the
-    // power going doesn't. Where the filesystem has no unnamed files (the
-    // film partition's exFAT) it is left there under the film's name with
-    // six letters after it ("Film [id].mkv.RkYmKP"), up to a film's size
-    // each time, and the download begun again writes another. None is a
-    // download's own while no server's download runs.
+    // A server's download cut short keeps its part file ("Film [id].part",
+    // and the note beside it), for the next to carry on from: of no use once
+    // no offline list has the film (taken off with the app ended, say). And
+    // where the filesystem has no unnamed files (the film partition's
+    // exFAT), the power going leaves a file QSaveFile was writing under its
+    // name with six letters after it: a part file's note, or a whole film an
+    // older version wrote so ("Film [id].mkv.RkYmKP"). None is a download's
+    // own while no server's download runs.
     if (m_active.download)
         return;
-    static const QRegularExpression kTemporary(QStringLiteral("\\]\\.[A-Za-z0-9]{1,5}\\.[A-Za-z]{6}$"));
+    static const QRegularExpression kTemporary(
+        QStringLiteral("\\]\\.[A-Za-z0-9]{1,5}(?:\\.json)?\\.[A-Za-z]{6}$"));
+    static const QRegularExpression kPart(QStringLiteral("\\[([^\\[\\]]+)\\]\\.part(?:\\.json)?$"));
     for (auto it = m_servers.constBegin(); it != m_servers.constEnd(); ++it) {
         const QDir dir(QDir(downloadFolder()).filePath(sourceFolderName(it.key())));
         for (const QFileInfo &f : dir.entryInfoList(QDir::Files)) {
-            if (kTemporary.match(f.fileName()).hasMatch() && QFile::remove(f.absoluteFilePath()))
+            const QRegularExpressionMatch part = kPart.match(f.fileName());
+            const bool stale = part.hasMatch() ? !referencedOffline(keyPrefix(it.key()) + part.captured(1))
+                                               : kTemporary.match(f.fileName()).hasMatch();
+            if (stale && QFile::remove(f.absoluteFilePath()))
                 qInfo("[Playlists] removed what a download cut short left: %s", qPrintable(f.absoluteFilePath()));
         }
     }

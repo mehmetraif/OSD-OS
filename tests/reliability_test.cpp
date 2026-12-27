@@ -79,6 +79,13 @@ public slots:
 class ReliabilityTest : public QObject {
     Q_OBJECT
     static QByteArray contents(const QString &path) { QFile file(path); file.open(QIODevice::ReadOnly); return file.readAll(); }
+    // A request's header, as a server reads it.
+    static QByteArray headerOf(const QByteArray &request, const QByteArray &name) {
+        for (const QByteArray &line : request.split('\n'))
+            if (line.toLower().startsWith(name.toLower() + ':'))
+                return line.mid(name.size() + 1).trimmed();
+        return {};
+    }
 private slots:
     void staleGeocodesCannotTouchReplacementList() {
         QTemporaryDir tmp;
@@ -1437,6 +1444,179 @@ private slots:
             // No part file left beside it.
             QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{"movie.mp4"});
         }
+    }
+
+    // A server's download cut short carries on from its part file. The
+    // stand-in server sends some of a film and drops the connection; asked
+    // again, it is asked for the rest of that same copy, from what the part
+    // file's note says is on the card (what is past it, as a power cut may
+    // leave, isn't trusted), and the film is whole, byte for byte. A server
+    // that sends the whole file again, that has another copy by now (as it
+    // should say, or in a 206 all the same), or that has no such rest (416)
+    // has it all sent from the start, and one that names its copies by
+    // nothing leaves no part file to carry on from.
+    void serverDownloadCarriesOn_data() {
+        QTest::addColumn<QByteArray>("names");      // the server's headers, the first time
+        QTest::addColumn<QByteArray>("ifRange");    // what the second request asks by
+        QTest::addColumn<QByteArray>("answer");     // its status line and headers, to a range
+        QTest::addColumn<bool>("rest");             // what it sends is the rest of the first copy
+        const QByteArray etag("ETag: \"one\"\r\n"), weak("ETag: W/\"one\"\r\n"),
+            modified("Last-Modified: Wed, 21 Oct 2026 07:28:00 GMT\r\n");
+        const QByteArray date("Wed, 21 Oct 2026 07:28:00 GMT");
+        QTest::newRow("etag") << etag + modified << QByteArray("\"one\"") << "206 Partial Content\r\n" + etag << true;
+        QTest::newRow("last-modified") << modified << date << "206 Partial Content\r\n" + modified << true;
+        QTest::newRow("weak etag") << weak << QByteArray() << "206 Partial Content\r\n" + weak << true;
+        QTest::newRow("no ranges") << etag << QByteArray("\"one\"") << "200 OK\r\n" + etag << false;
+        QTest::newRow("another copy") << etag << QByteArray("\"one\"") << QByteArray("200 OK\r\nETag: \"two\"\r\n")
+                                      << false;
+        QTest::newRow("another copy's rest") << etag << QByteArray("\"one\"")
+                                             << QByteArray("206 Partial Content\r\nETag: \"two\"\r\n") << false;
+        QTest::newRow("weak etag gone") << weak << QByteArray() << QByteArray("206 Partial Content\r\n") << false;
+        QTest::newRow("no such rest") << etag << QByteArray("\"one\"") << QByteArray("416 Range Not Satisfiable\r\n")
+                                      << false;
+        QTest::newRow("nothing to name it by") << QByteArray() << QByteArray() << QByteArray() << false;
+    }
+    void serverDownloadCarriesOn() {
+        QFETCH(QByteArray, names);
+        QFETCH(QByteArray, ifRange);
+        QFETCH(QByteArray, answer);
+        QFETCH(bool, rest);
+        QTemporaryDir tmp;
+        const QString base = tmp.path() + "/movie", target = base + ".mp4", part = base + ".part";
+        QVERIFY(writeFileAtomically(target, "previous-good-file"));
+        // Every byte in its place shows; the copy there is by the second
+        // request is another one, unless it is the rest of the first.
+        const auto film = [](int copy) {
+            QByteArray data(3 * 1024 * 1024, 0);
+            for (qsizetype i = 0; i < data.size(); ++i)
+                data[i] = char((i * 7 + i / 251 + copy) & 0xff);
+            return data;
+        };
+        const QByteArray first = film(0), second = rest ? first : film(1);
+        QList<QByteArray> requests;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                const QByteArray request = socket->readAll();
+                requests << request;
+                const QByteArray common = "Content-Type: video/mp4\r\nConnection: close\r\n";
+                const QByteArray whole = QByteArray::number(first.size());
+                if (requests.size() == 1) {
+                    socket->write("HTTP/1.1 200 OK\r\n" + common + names + "Content-Length: " + whole + "\r\n\r\n"
+                                  + first.left(first.size() / 2));
+                    socket->flush();
+                    // Some of it there, then gone.
+                    QTimer::singleShot(200, socket, &QTcpSocket::disconnectFromHost);
+                    return;
+                }
+                const qint64 from = headerOf(request, "Range").mid(6).split('-').first().toLongLong();
+                if (from == 0) {
+                    socket->write("HTTP/1.1 200 OK\r\n" + common + "ETag: \"two\"\r\nContent-Length: " + whole + "\r\n\r\n"
+                                  + second);
+                } else if (answer.startsWith("206")) {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Range: bytes " + QByteArray::number(from) + '-'
+                                  + QByteArray::number(first.size() - 1) + '/' + whole + "\r\nContent-Length: "
+                                  + QByteArray::number(first.size() - from) + "\r\n\r\n" + second.mid(from));
+                } else if (answer.startsWith("200")) {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Length: " + whole + "\r\n\r\n" + second);
+                } else {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Length: 0\r\n\r\n");
+                }
+                socket->disconnectFromHost();
+            });
+        });
+        const QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/file").arg(server.serverPort())));
+        auto *cut = ServerDownload::start(request, base, this);
+        QSignalSpy failed(cut, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 10000);
+        QVERIFY(!failed.first().at(0).toBool());
+        QVERIFY(failed.first().at(3).toBool());    // may pass
+        QCOMPARE(contents(target), QByteArray("previous-good-file"));
+        QCOMPARE(QFile::exists(part), !names.isEmpty());
+        QCOMPARE(QFile::exists(part + ".json"), !names.isEmpty());
+        const qint64 had = QFileInfo(part).size();
+        if (!names.isEmpty()) {
+            QVERIFY(had > 0 && had <= first.size() / 2);
+            QCOMPARE(contents(part), first.left(had));
+            QFile more(part);
+            QVERIFY(more.open(QIODevice::Append) && more.write(QByteArray(5000, 0)) == 5000);
+        }
+
+        auto *again = ServerDownload::start(request, base, this);
+        QSignalSpy finished(again, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        QCOMPARE(finished.first().at(1).toString(), target);
+        QVERIFY(contents(target) == second);
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+        QCOMPARE(headerOf(requests.at(1), "Range"),
+                 names.isEmpty() ? QByteArray() : "bytes=" + QByteArray::number(had) + '-');
+        QCOMPARE(headerOf(requests.at(1), "If-Range"), ifRange);
+        const bool asked = answer.startsWith("416") || (answer.startsWith("206") && !rest);
+        QCOMPARE(requests.size(), asked ? 3 : 2);
+        if (asked)
+            QVERIFY(headerOf(requests.at(2), "Range").isEmpty());
+    }
+
+    // A download given up while it runs: cancelled, its part file stays,
+    // and the next of the same film, started before the first has let go of
+    // it, waits and carries on; discarded, nothing stays. One that came
+    // whole but for its name takes it, the server not asked.
+    void serverDownloadGivenUp() {
+        QTemporaryDir tmp;
+        const QString base = tmp.path() + "/movie", target = base + ".mp4", part = base + ".part";
+        const QByteArray film = QByteArray(1024 * 1024, 'a') + QByteArray(1024 * 1024, 'b');
+        QList<QByteArray> requests;
+        bool holds = true;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                requests << socket->readAll();
+                const qint64 from = headerOf(requests.last(), "Range").mid(6).split('-').first().toLongLong();
+                socket->write((from ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-'
+                                          + QByteArray::number(film.size() - 1) + '/' + QByteArray::number(film.size()) + "\r\n"
+                                    : QByteArray("HTTP/1.1 200 OK\r\n"))
+                              + "Content-Type: video/mp4\r\nETag: \"one\"\r\nContent-Length: "
+                              + QByteArray::number(film.size() - from) + "\r\n\r\n"
+                              + (holds ? film.mid(from, 1024 * 1024) : film.mid(from)));
+            });
+        });
+        const QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/file").arg(server.serverPort())));
+        auto *discarded = ServerDownload::start(request, base, this);
+        QTRY_VERIFY(QFileInfo(part).size() > 0);
+        discarded->discard();
+        QTRY_VERIFY(QDir(tmp.path()).entryList(QDir::Files).isEmpty());
+        QTest::qWait(100);
+        QVERIFY(QDir(tmp.path()).entryList(QDir::Files).isEmpty());
+
+        auto *cancelled = ServerDownload::start(request, base, this);
+        QTRY_COMPARE(QFileInfo(part).size(), 1024 * 1024);
+        cancelled->cancel();
+        holds = false;
+        auto *next = ServerDownload::start(request, base, this);
+        QSignalSpy finished(next, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        QVERIFY(contents(target) == film);
+        QCOMPARE(headerOf(requests.last(), "Range"), QByteArray("bytes=1048576-"));
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+
+        // Whole, but for its name.
+        const qsizetype asked = requests.size();
+        QVERIFY(QFile::rename(target, part));
+        QVERIFY(writeFileAtomically(part + ".json",
+                                    "{\"size\":2097152,\"synced\":2097152,\"extension\":\"mp4\",\"etag\":\"\\\"one\\\"\"}"));
+        auto *whole = ServerDownload::start(request, base, this);
+        QSignalSpy named(whole, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(named.count(), 1, 10000);
+        QVERIFY(named.first().at(0).toBool());
+        QVERIFY(contents(target) == film);
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+        QCOMPARE(requests.size(), asked);
     }
 
     // Audio Output's note without a USB sound card to play through: nothing

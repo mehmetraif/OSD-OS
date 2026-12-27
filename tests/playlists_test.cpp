@@ -198,8 +198,10 @@ private slots:
     // What a server's download cut short by the power going left in its
     // folder, the temporary file it was writing (the film's name with six
     // letters after it, where the filesystem has no unnamed files: exFAT),
-    // is deleted as the downloads start. The films themselves, a file of the
-    // user's own and yt-dlp's part file, which it carries on from, stay.
+    // is deleted as the downloads start, and so is the part file of a film no
+    // offline list has any more. The films themselves, a file of the user's
+    // own, the part file of a film that is still to come and yt-dlp's, which
+    // they carry on from, stay.
     void leftoversOfADownloadCutShortAreCleared() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -208,8 +210,13 @@ private slots:
         QVERIFY(QDir().mkpath(folder + QStringLiteral("/YouTube")));
         const QString film = folder + QStringLiteral("/Jellyfin/Film [abc123].mkv");
         const QStringList left{ film + QStringLiteral(".RkYmKP"),
-                                folder + QStringLiteral("/Jellyfin/Another Film [def456].mp4.MZbRcq") };
+                                folder + QStringLiteral("/Jellyfin/Another Film [def456].mp4.MZbRcq"),
+                                folder + QStringLiteral("/Jellyfin/Film [abc123].part.json.QwErTy"),
+                                folder + QStringLiteral("/Jellyfin/Another Film [def456].part"),
+                                folder + QStringLiteral("/Jellyfin/Another Film [def456].part.json") };
         const QStringList kept{ film,
+                                folder + QStringLiteral("/Jellyfin/Film [abc123].part"),
+                                folder + QStringLiteral("/Jellyfin/Film [abc123].part.json"),
                                 folder + QStringLiteral("/Jellyfin/Holiday.mkv.backup"),
                                 folder + QStringLiteral("/Jellyfin/Notes [mine].txt"),
                                 folder + QStringLiteral("/YouTube/Clip [aqz-KE-bpKQ].mp4.part") };
@@ -220,6 +227,12 @@ private slots:
         PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr,
                                    { { QStringLiteral("com.osdos.jellyfin"), &server } });
         QCOMPARE(playlists.downloadFolder(), folder);
+        playlists.setHeld(true);    // nothing of it is asked for here
+        const QString id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+        QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.jellyfin"),
+                                   { { QStringLiteral("itemId"), QStringLiteral("abc123") },
+                                     { QStringLiteral("title"), QStringLiteral("Film") } })
+                    .value(QStringLiteral("ok")).toBool());
         // As 15 s after the start, or as the module is turned on.
         playlists.queueOfflineItems();
         for (const QString &path : left)
@@ -652,6 +665,78 @@ private slots:
         QFETCH(bool, lasting);
         QCOMPARE(ytdlp::errorIn(line), said);
         QCOMPARE(ytdlp::lasting(said), lasting);
+    }
+
+    // A server's film cut short by the app's end is carried on with after
+    // the next start, from its part file, the server asked for the rest; one
+    // taken off its last list on the way leaves nothing.
+    void serverDownloadCarriesOnAfterTheAppEnds() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QByteArray film = QByteArray(300000, 'a') + QByteArray(300000, 'b');
+        QStringList ranges;
+        bool holds = true;    // half of it, and no more
+        QTcpServer network;
+        QVERIFY(network.listen(QHostAddress::LocalHost));
+        connect(&network, &QTcpServer::newConnection, &network, [&]() {
+            while (QTcpSocket *socket = network.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                    static const QRegularExpression kRange(QStringLiteral("\r\nRange: bytes=(\\d+)-\r\n"),
+                                                           QRegularExpression::CaseInsensitiveOption);
+                    const QString from = kRange.match(QString::fromLatin1(socket->readAll())).captured(1);
+                    ranges << from;
+                    const qsizetype at = from.toLongLong();
+                    const QByteArray size = QByteArray::number(film.size());
+                    socket->write((at ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(at) + '-'
+                                            + QByteArray::number(film.size() - 1) + '/' + size + "\r\n"
+                                      : QByteArray("HTTP/1.1 200 OK\r\n"))
+                                  + "Content-Type: video/mp4\r\nLast-Modified: Wed, 21 Oct 2026 07:28:00 GMT\r\n"
+                                    "Content-Length: " + QByteArray::number(film.size() - at) + "\r\n\r\n"
+                                  + (holds ? film.left(300000) : film.mid(at)));
+                });
+            }
+        });
+        StandInServer server;
+        server.url = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(network.serverPort()));
+        const QHash<QString, MediaServer *> servers{ { QStringLiteral("com.osdos.jellyfin"), &server } };
+        const QString folder = data.path() + QStringLiteral("/media/Playlists/Jellyfin");
+        const QString part = folder + QStringLiteral("/Film [abc123].part");
+        QString id;
+        {
+            PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, servers);
+            id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+            QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.jellyfin"),
+                                       { { QStringLiteral("itemId"), QStringLiteral("abc123") },
+                                         { QStringLiteral("title"), QStringLiteral("Film") } })
+                        .value(QStringLiteral("ok")).toBool());
+            QTRY_COMPARE(QFileInfo(part).size(), 300000);
+        }
+        QTRY_VERIFY(exists(part + QStringLiteral(".json")));
+        QCOMPARE(contents(part), film.left(300000));
+        // The note names the copy, and nothing of whose it is or where.
+        QVERIFY(!contents(part + QStringLiteral(".json")).contains("127.0.0.1"));
+
+        holds = false;
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, servers);
+        playlists.queueOfflineItems();
+        QTRY_COMPARE_WITH_TIMEOUT(firstItem(playlists, id).value(QStringLiteral("state")).toString(),
+                                  QStringLiteral("ready"), 10000);
+        QCOMPARE(ranges, QStringList({ QString(), QStringLiteral("300000") }));
+        QVERIFY(contents(folder + QStringLiteral("/Film [abc123].mp4")) == film);
+        QCOMPARE(QDir(folder).entryList(QDir::Files), QStringList{ QStringLiteral("Film [abc123].mp4") });
+
+        holds = true;
+        const QString other = playlists.createPlaylist(QStringLiteral("Gone"), QStringLiteral("offline"));
+        QVERIFY(playlists.addEntry(other, QStringLiteral("com.osdos.jellyfin"),
+                                   { { QStringLiteral("itemId"), QStringLiteral("def456") },
+                                     { QStringLiteral("title"), QStringLiteral("Gone") } })
+                    .value(QStringLiteral("ok")).toBool());
+        QTRY_VERIFY(exists(folder + QStringLiteral("/Gone [def456].part")));
+        playlists.deletePlaylist(other);
+        QTRY_COMPARE(QDir(folder).entryList(QDir::Files), QStringList{ QStringLiteral("Film [abc123].mp4") });
+        QTest::qWait(300);
+        QCOMPARE(QDir(folder).entryList(QDir::Files), QStringList{ QStringLiteral("Film [abc123].mp4") });
     }
 
     // A server's film there is no room for waits the same way: its size once

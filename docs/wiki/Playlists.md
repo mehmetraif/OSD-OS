@@ -241,7 +241,8 @@ A server video downloads as its original file from `/Items/<id>/Download`, signe
 - **You must be signed in.** Otherwise the download fails with `signed out`: sign in again in the Jellyfin or Emby module and select **Retry Downloads**.
 - A transfer that stops moving for 30 seconds fails.
 - A download that runs more than a megabyte past the size the server gave for it fails with `larger than the server said it was`, and one that would leave less than 200 MB free where it is saved fails with `not enough free space: less than 200 MB would be left`. Free some space: the download goes on by itself within the hour, or at once with **Retry Downloads**.
-- A server download that fails or is cut short starts again from the beginning.
+- A server download cut short (the network gone, OSD/OS ended, the power cut) carries on where it was: what came stays beside the film as `<title> [<id>].part`, with a small `.part.json` that names the copy it is of, and the server is asked for the rest of that same copy. A file changed on the server since, or a server that can't send part of a file, starts it again from the beginning.
+- The film gets its own name only once it is whole and written to the card.
 
 ### One at a time
 
