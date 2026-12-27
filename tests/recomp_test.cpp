@@ -2700,6 +2700,43 @@ private slots:
         }
     }
 
+    // As the folder has been read, whether a recomp engine plays a set is
+    // still awaited, which Play at Startup waits for, until its check ends;
+    // not for one it doesn't know, nor where MAME was chosen.
+    void awaitedChecks() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tfightj.zip"), { "tfj.03", "tfightj.key" });
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        // The second time with what the first one's check said kept.
+        for (int start = 0; start < 2; ++start) {
+            ArcadeBackend arcade(setup.data.path(), setup.data.path(), nullptr, nullptr);
+            arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
+                                    QVariantMap{ { QStringLiteral("tfightj"), QStringLiteral("mame") } });
+            QStringList awaited;
+            int reads = 0;
+            connect(&arcade, &ArcadeBackend::readingChanged, &arcade, [&] {
+                if (arcade.reading() || reads++ > 0)
+                    return;
+                for (const char *set : { "tfightu", "tfightj", "galaga" }) {
+                    if (arcade.recompAwaited(QLatin1String(set)))
+                        awaited << QLatin1String(set);
+                }
+            });
+            bool plays = false;
+            connect(&arcade, &ArcadeBackend::recompChanged, &arcade, [&] {
+                plays = plays || (!arcade.recompAwaited(QStringLiteral("tfightu"))
+                                  && arcade.engineOf(QStringLiteral("tfightu")) == kCps2);
+            });
+            readAll(arcade);
+            QTRY_VERIFY(plays);
+            QCOMPARE(awaited, QStringList({ "tfightu" }));
+        }
+    }
+
     // No MAME, and a folder of games CPS-2 Recomp plays: nothing is in the
     // way, neither while its check of them is under way nor for the parent's
     // set one of them is read with; a game it doesn't play needs MAME.

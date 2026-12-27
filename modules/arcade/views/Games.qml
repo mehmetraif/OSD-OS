@@ -66,17 +66,37 @@ FocusScope {
 
     // The startup favourite, played as if chosen in Favorites, so coming back
     // from it lands there, as the view opens. Once the folder has been read
-    // (ArcadeBackend reads it as the module opens): till then it waits here.
+    // (ArcadeBackend reads it as the module opens), and the recomp engines
+    // have said whether one of them plays it, which its engine and how to
+    // come back from it go by: till then it waits here, for the engines a
+    // few seconds at most.
     property var startupEntry: null
+    Timer {
+        id: startupLimit
+        objectName: "startupLimit"
+        interval: 5000
+        onTriggered: gamesRoot.playWaiting(true)
+    }
+    function playWaiting(late) {
+        var entry = startupEntry
+        if (!entry || arcadeBackend.reading)
+            return
+        startupEntry = null
+        playAtStartup(entry, late)
+    }
     Component.onCompleted: {
         if (navParams.startupPlay)
             Qt.callLater(playAtStartup, navParams.startupPlay)
     }
-    function playAtStartup(entry) {
-        if (arcadeBackend.reading) {
+    function playAtStartup(entry, late) {
+        var awaited = !late && arcadeBackend.recompAwaited(String(entry.path || "").replace("game:", ""))
+        if (arcadeBackend.reading || awaited) {
             startupEntry = entry
+            if (!arcadeBackend.reading)
+                startupLimit.start()
             return
         }
+        startupLimit.stop()
         // Favorites' row in the tree's first folder: where the backend lists
         // it, after Online Games and LAN Games while those are on.
         var top = arcadeBackend.requestEntries("top") || []
@@ -180,13 +200,8 @@ FocusScope {
         function onEntriesReady(path) { tree.refresh(path, true) }
         // A game played from the tree, now on Recently Played.
         function onFinished() { tree.refresh("recent", true) }
-        function onReadingChanged() {
-            var entry = gamesRoot.startupEntry
-            if (entry && !arcadeBackend.reading) {
-                gamesRoot.startupEntry = null
-                gamesRoot.playAtStartup(entry)
-            }
-        }
+        function onReadingChanged() { gamesRoot.playWaiting(false) }
+        function onRecompChanged() { gamesRoot.playWaiting(false) }
     }
 
     // What the entry under the cursor is: a game's year, maker, players and

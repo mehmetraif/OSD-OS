@@ -856,17 +856,35 @@ FocusScope {
 
     // The startup favourite, played as if chosen in Favorites, as the view
     // opens. Waits here while the folder is read (ArcadeBackend reads it as
-    // the module opens).
+    // the module opens), and until the recomp engines have said whether one
+    // of them plays it, which its engine and how to come back from it go by:
+    // for them a few seconds at most.
     property var startupEntry: null
-    function playAtStartup(entry) {
-        if (arcadeBackend.reading) {
-            startupEntry = entry
+    Timer {
+        id: startupLimit
+        objectName: "startupLimit"
+        interval: 5000
+        onTriggered: arcadeScreen.playWaiting(true)
+    }
+    function playWaiting(late) {
+        var entry = startupEntry
+        if (!entry || arcadeBackend.reading)
             return
-        }
+        startupEntry = null
+        playAtStartup(entry, late)
+    }
+    function playAtStartup(entry, late) {
         var path = String(entry.path || "")
         if (path.indexOf("game:") !== 0)
             return
         var set = path.substring(5)
+        if (arcadeBackend.reading || (!late && arcadeBackend.recompAwaited(set))) {
+            startupEntry = entry
+            if (!arcadeBackend.reading)
+                startupLimit.start()
+            return
+        }
+        startupLimit.stop()
         var game = arcadeBackend.gameDetails(set)
         if (!game.set || game.unknown)
             return
@@ -892,13 +910,8 @@ FocusScope {
     Connections {
         target: arcadeBackend
         function onGamesChanged() { arcadeScreen.reload() }
-        function onReadingChanged() {
-            var entry = arcadeScreen.startupEntry
-            if (entry && !arcadeBackend.reading) {
-                arcadeScreen.startupEntry = null
-                arcadeScreen.playAtStartup(entry)
-            }
-        }
+        function onReadingChanged() { arcadeScreen.playWaiting(false) }
+        function onRecompChanged() { arcadeScreen.playWaiting(false) }
         // A game played from the screen itself (Start Info Screen off): its
         // play time, Recently Played, a snapshot taken in it and its high
         // scores, as the screen opening again would read them.

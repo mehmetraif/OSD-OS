@@ -116,6 +116,9 @@ StandInRoot {
         property bool played: true
         property bool scanning: false
         property bool reading: false
+        // The sets a recomp engine hasn't said yet whether it plays.
+        property var awaited: []
+        function recompAwaited(set) { return awaited.indexOf(set) >= 0 }
         property string problem: ""
         property bool folderReadable: true
         property bool playResult: true
@@ -651,6 +654,7 @@ StandInRoot {
             arcadeBackend.played = true
             arcadeBackend.scanning = false
             arcadeBackend.reading = false
+            arcadeBackend.awaited = []
             arcadeBackend.problem = ""
             arcadeBackend.folderReadable = true
             arcadeBackend.playResult = true
@@ -998,6 +1002,40 @@ StandInRoot {
             arcadeBackend.reading = false
             tryVerify(function() { return root.navigations.length === 1 })
             compare(root.navigations[0].params.game, "sf2")
+        }
+
+        // Nor before the recomp engines have said whether one plays it, on
+        // both screens; then it plays, or once they have taken too long.
+        function test_startupWaitsForEngines() {
+            var screens = [["Games.qml", "Pac-Man (Midway)", "pacman"], ["ArcadeScreen.qml", "Street Fighter II", "sf2"]]
+            for (var i = 0; i < screens.length; ++i) {
+                var entry = { name: screens[i][1], path: "game:" + screens[i][2] }
+                for (var late = 0; late < 2; ++late) {
+                    loader.source = ""
+                    root.navigations = []
+                    arcadeBackend.reading = true
+                    arcadeBackend.awaited = [screens[i][2]]
+                    var view = i === 0 ? open("Games.qml", { startupPlay: entry }) : openScreen({ startupPlay: entry })
+                    var limit = findChild(view, "startupLimit")
+                    verify(limit.interval <= 5000)
+                    limit.interval = late ? 100 : 5000
+                    arcadeBackend.reading = false
+                    // One engine of two done.
+                    arcadeBackend.recompChanged()
+                    wait(late ? 0 : 200)
+                    compare(root.navigations, [])
+                    verify(limit.running)
+                    if (!late) {
+                        arcadeBackend.awaited = []
+                        arcadeBackend.recompChanged()
+                    }
+                    tryVerify(function() { return root.navigations.length === 1 })
+                    compare(root.navigations[0].params.game, screens[i][2])
+                    verify(!limit.running)
+                    arcadeBackend.recompChanged()
+                    compare(root.navigations.length, 1)
+                }
+            }
         }
 
         // How to come back, then MAME has the screen and every key is kept

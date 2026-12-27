@@ -7258,6 +7258,9 @@ bool ArcadeBackend::recompHas(const RecompEngine &engine, const QString &game) c
 }
 
 bool ArcadeBackend::recompAwaited(const QString &set) const {
+    const QString chosen = m_engines.value(set).toString();
+    if (chosen == QLatin1String("mame") || chosen == QLatin1String("fbneo"))
+        return false;
     return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, &set](const auto &engine) {
         const QString &id = engine->project.id;
         return (engine->checking || !engine->verdictsLoaded) && !engine->verdicts.contains(set) && recompInstalled(id)

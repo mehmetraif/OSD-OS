@@ -439,8 +439,10 @@ public:
     // know, one not checked yet, or with it not installed.
     const recomp::Verdict *recompVerdict(const QString &engine, const QString &set) const;
     // An engine here that knows the set hasn't said yet whether it plays it:
-    // its check of the folder is still to come or under way.
-    bool recompAwaited(const QString &set) const;
+    // its check of the folder is still to come or under way (recompChanged()
+    // as it ends), which a startup favourite waits for. Not for a game MAME
+    // or FinalBurn Neo was chosen for.
+    Q_INVOKABLE bool recompAwaited(const QString &set) const;
     // The list of the sets an engine plays, read once (its sets file beside
     // recomp-projects.json, or an empty one where the app has none).
     const recomp::Catalog &recompCatalog(const QString &engine) const;
