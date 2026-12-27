@@ -2992,6 +2992,18 @@ StandInRoot {
             asWritten(held.page, 2)
         }
 
+        // The notes are shown as what changed: headings in capitals, a dot
+        // before each line, none of Markdown's signs, and not the table of
+        // downloads GitHub's page ends with.
+        function test_updateNotesPlain() {
+            var held = createTemporaryObject(updatePage, root)
+            held.manager.releaseNotes = "## What's New\r\n\r\n- An **image** for `arm64` PCs\r\n- A [page](https://osdos.tv) of its own\r\n\r\n"
+                    + "\r\n## Bug Fixes\r\n\r\n- 2 * 3 stays\r\n\r\n## Downloads\r\n\r\n| System | File |\r\n|---|---|\r\n"
+            compare(held.page.releaseNotes, "WHAT'S NEW\n\n• An image for arm64 PCs\n• A page of its own\n\nBUG FIXES\n\n• 2 * 3 stays")
+            held.manager.releaseNotes = ""
+            compare(held.page.releaseNotes, "")
+        }
+
         // The release notes' box stays above the hint bar and inside the
         // pane under a status of several lines (Windows' install by hand
         // after every check), with and without the hint bar.
