@@ -220,6 +220,8 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **No TMDB API key: type one in Settings, in the module's TMDB Key.** | The row is empty, and the file is missing, empty, or in the wrong folder. See [The TMDB API key](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#the-tmdb-api-key). |
 | **TMDB turned the API key down: check the TMDB Key in Settings.** | Check that the whole key or token is on one line, with nothing else on it. |
 | **Could not reach TMDB: check the network.** | No answer from `api.themoviedb.org`. |
+| **TMDB is busy: waiting a few seconds.** | TMDB asked for fewer requests. OSD/OS goes on by itself. |
+| **TMDB is busy: try again in a minute.** | It asked for a longer pause, or went on asking. A search shows the titles it knows of; search again for the rest. |
 | A folder is empty, or titles are missing. | Check Catalog Region. Only titles on the subscription are listed. |
 | **Could not open Netflix: Chromium is not installed** (or **cage is not installed**) | `sudo apt install chromium libwidevinecdm0 cage wtype`. On SteamOS, Google Chrome from Flathub, in Discover. |
 | **web-player.sh is missing from the app** | Reinstall OSD/OS. |

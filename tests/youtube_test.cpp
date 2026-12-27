@@ -734,6 +734,118 @@ private slots:
         QCOMPARE(lookups, 2);
     }
 
+    // A search TMDB turns away for asking too much (429): waited out as long
+    // as its answer says and asked again, and said meanwhile as what it is,
+    // not as a network that is down. A pause longer than anyone waits is said
+    // at once, with the titles that were answered for, and nothing more is
+    // asked while it lasts. A title answered for in one search isn't asked
+    // about in the next.
+    void webSearchKeepsWhatWasAnswered() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        // What the titles' requests are answered with, in the order they
+        // come, "" once these are through: "200 OK".
+        QByteArrayList answers;
+        QByteArray lookup;
+        int asked = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                const QByteArray path = request.split(' ').value(1).split('?').value(0);
+                QByteArray status = "200 OK", body;
+                if (path == "/3/watch/providers/movie") {
+                    status = lookup;
+                    body = R"({"results":[{"provider_name":"Stand-in","provider_id":42}]})";
+                } else if (path == "/3/search/multi") {
+                    body = R"({"results":[{"id":1,"media_type":"movie","title":"One"},{"id":2,"media_type":"tv","name":"Two"},)"
+                           R"({"id":3,"media_type":"movie","title":"Three"}]})";
+                } else {
+                    ++asked;
+                    if (!answers.isEmpty())
+                        status = answers.takeFirst();
+                    // The third isn't on the service.
+                    body = "{\"id\":1,\"results\":{\"US\":{\"flatrate\":[{\"provider_id\":"
+                           + QByteArray(path == "/3/movie/3/watch/providers" ? "7" : "42") + "}]}}}";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName       = QStringLiteral("Stand-in");
+        service.fallbackProviderId = 42;
+        service.homeLabel          = QStringLiteral("Home");
+        TmdbCatalog waited(data.path(), nullptr, service), turnedAway(data.path(), nullptr, service),
+            cutShort(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        const auto names = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("name")).toString();
+            return out;
+        };
+        const QStringList both{ QStringLiteral("One"), QStringLiteral("Two") };
+        const QString words = QStringLiteral("search/o"), other = QStringLiteral("search/t");
+
+        lookup = "200 OK";
+        answers = { "200 OK", "429 Too Many Requests\r\nRetry-After: 1", "429 Too Many Requests\r\nRetry-After: 1" };
+        {
+            QSignalSpy ready(&waited, &TmdbCatalog::listingReady);
+            QStringList said;
+            connect(&waited, &TmdbCatalog::problemChanged, &waited, [&] { said << waited.problem(); });
+            QVERIFY(!waited.listing(words).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 8000);
+            QCOMPARE(names(waited.listing(words)), both);
+            QCOMPARE(said, (QStringList{ QStringLiteral("TMDB is busy: waiting a few seconds"), QString() }));
+            QCOMPARE(asked, 5);
+        }
+
+        asked = 0;
+        answers = { "200 OK", "429 Too Many Requests\r\nRetry-After: 900", "429 Too Many Requests\r\nRetry-After: 900" };
+        {
+            QSignalSpy ready(&turnedAway, &TmdbCatalog::listingReady);
+            QVERIFY(!turnedAway.listing(words).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+            QVERIFY(names(turnedAway.listing(words)).size() <= 1);
+            QCOMPARE(turnedAway.problem(), QStringLiteral("TMDB is busy: try again in a minute"));
+            QCOMPARE(asked, 3);
+            QVERIFY(!turnedAway.listing(other).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
+            QCOMPARE(turnedAway.listing(other).toList().size(), 0);
+            QCOMPARE(asked, 3);
+        }
+
+        // One title's request fails, and so does the look for the service's
+        // id: the search goes by its usual one, and is complete with one
+        // request more.
+        asked = 0;
+        lookup = "500 Internal Server Error";
+        answers = { "200 OK", "200 OK", "500 Internal Server Error" };
+        QSignalSpy ready(&cutShort, &TmdbCatalog::listingReady);
+        QVERIFY(!cutShort.listing(words).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+        QVERIFY(!names(cutShort.listing(words)).isEmpty());
+        QCOMPARE(cutShort.problem(), QStringLiteral("Could not reach TMDB: check the network"));
+        QCOMPARE(asked, 3);
+        QVERIFY(!cutShort.listing(other).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
+        QCOMPARE(names(cutShort.listing(other)), both);
+        QCOMPARE(asked, 4);
+    }
+
     // A web player's catalogue with no TMDB key says so, and says that it
     // is the key (keyMissing), for the browser to offer the module's
     // settings; a visit starting again clears both.
