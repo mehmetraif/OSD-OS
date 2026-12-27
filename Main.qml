@@ -269,7 +269,7 @@ Window {
         { "shader": builtInShader("bg-stardust"), "heavy": true, "span": 22 }
     ]
     readonly property var selectorPresets: ["Sparkles", "Welding", "Lightning", "Rainbow", "Snow"]
-    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop"]
+    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop", "Flames"]
     // Cube Left, Right, Up and Down fixed the way the cube turned; it turns a
     // way of its own each time now, and those names, saved or a theme's, are
     // the cube.
@@ -476,7 +476,8 @@ Window {
     readonly property var transitionShaders: ({
         "Ripple": builtInShader("ripple"),
         "Wave":   builtInShader("wave"),
-        "Drop":   builtInShader("drop")
+        "Drop":   builtInShader("drop"),
+        "Flames": builtInShader("flames")
     })
     function transitionUsable(name) {
         return !(name in transitionShaders) || (transitionShaders[name] !== "" && gpu)

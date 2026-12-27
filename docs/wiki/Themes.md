@@ -10,7 +10,7 @@ A theme is the whole look of OSD/OS in one folder: two colours, a [skin](https:/
 | **Late Show** | Late Night | DOS | Screen: VHS · Text: Flicker | Fade | a slow, swung tune |
 | **Green Screen** | green, its own | DOS | Screen: numbers of its own · Text: Glow | Wave | none |
 | **Matrix** | green on black, its own | DOS | Background: Matrix · Text: Glow · Selector: Lightning | Ripple | a dark, pulsing tune |
-| **Inferno** | amber on brown, its own | Rounded | Background: Fire · Selector: Welding | Cube | a fast, driving tune |
+| **Inferno** | amber on brown, its own | Rounded | Background: Fire · Selector: Welding | Flames | a fast, driving tune |
 | **Arcade** | Synthwave | Rounded | Background: Stars · Text: Rainbow · Selector: Rainbow | Cube | a bouncy chiptune |
 | **Winter** | ice on night blue, its own | Rounded | Background: Snow · Text: Shimmer · Selector: Sparkles | Drop | a music box |
 | **Demoscene** | gold on purple, its own | DOS | Background: Demo · Text: Glow · Selector: Sparkles | Cube | a tracker's XM |
@@ -126,13 +126,13 @@ Each part has a row of its own ([Settings](https://github.com/mehmetraif/OSD-OS/
 | Background Effect | `effects.background` | `app.background_effect` | Off | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night |
 | Selector Effect | `effects.selector` | `app.selector_effect` | Off | Sparkles, Welding, Lightning, Rainbow, Snow |
 | Screen Effect | `effects.screen` | `app.screen_effect` | Off | Scanlines, CRT, VHS |
-| Transition | `effects.transition` | `app.transition` | Off | Fade, Cube, Ripple, Wave, Drop |
+| Transition | `effects.transition` | `app.transition` | Off | Fade, Cube, Ripple, Wave, Drop, Flames |
 | Menu Music | `music` | `app.menu_music` | Off | File: the Music File row's file |
 
 - **Choosing a theme** sets all these rows back to **THEME** (saved as `""`). Music File and Music Volume keep their values.
 - **Off** and a choice of its own stay until the next theme is chosen.
 - **Without a theme** the rows have no THEME, and `""` shows as Video 1, None or Off.
-- **Without a GPU or Qt Shader Tools**, Text, Background and Screen Effect are dimmed, and Transition has no Ripple, Wave or Drop ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#what-needs-a-gpu-and-qt-shader-tools)).
+- **Without a GPU or Qt Shader Tools**, Text, Background and Screen Effect are dimmed, and Transition has no Ripple, Wave, Drop or Flames ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#what-needs-a-gpu-and-qt-shader-tools)).
 
 ### What is in force
 
@@ -248,7 +248,7 @@ Each key takes an effect's name, `"Off"`, or, for three of them, an object of it
 | `background` | `Matrix`, `Fire`, `Stars`, `Snow`, `Checkered Flag`, `Plasma`, `Demo`, `Neon Road`, `Honeycomb`, `Phosphor`, `Glass Cubes`, `Stardust`, `Aurora`, `Clouds Sunset`, `Clouds Golden`, `Cloud Flight`, `Cloud Tower`, `Sea Sunset`, `Sea Night` | `shader`: a compiled shader (`.qsb`) in the theme's folder; `area`: `"window"` (when left out) or `"foot"` |
 | `selector` | `Sparkles`, `Welding`, `Lightning`, `Rainbow`, `Snow` | None: a name only |
 | `screen` | `Scanlines`, `CRT`, `VHS` | Any of `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette`: numbers from 0 to 1; `shader`: a `.qsb` in the theme's folder; `animate`: `true` for a shader that moves |
-| `transition` | `Fade`, `Cube`, `Ripple`, `Wave`, `Drop` | None: a name only |
+| `transition` | `Fade`, `Cube`, `Ripple`, `Wave`, `Drop`, `Flames` | None: a name only |
 
 What each looks like, and the numbers behind each name: [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects). A shader of your own: [Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders).
 
@@ -487,7 +487,7 @@ More: [Configuration files](https://github.com/mehmetraif/OSD-OS/wiki/Configurat
 | Video 1's colours instead of its own | Color Scheme isn't THEME. Or `colors` isn't two `#rrggbb` (logged) or names no scheme: a typo, or a custom scheme added without a restart | Choose the theme again. Check the spelling |
 | One part doesn't show | Its row isn't THEME. A name is misspelt (not logged). A file is out of the folder or of the wrong type (logged) | Check the row, the spelling, the log |
 | No window frame | OSD Background isn't Box, or OSD Frame is Off | Settings → Look → OSD Background: Box, OSD Frame: On or Shadow |
-| Text, Background and Screen Effect are dimmed; no Ripple, Wave or Drop | No Qt Shader Tools in this build, or Qt draws without a GPU | [Above](#theme-and-the-rows-under-it) |
+| Text, Background and Screen Effect are dimmed; no Ripple, Wave, Drop or Flames | No Qt Shader Tools in this build, or Qt draws without a GPU | [Above](#theme-and-the-rows-under-it) |
 | The menus vanish with a theme's screen shader; the log has `Failed to build graphics pipeline state` (after `No GLSL shader code found` with OpenGL) | The `.qsb` lacks the variant for this graphics API: OpenGL on the Pi and Linux, Metal on a Mac | Take the theme out ([below](#getting-back-from-a-theme-that-hides-the-menus)), then compile with the full command |
 | No music | Menu Music isn't THEME, the theme has none, or it couldn't play | The `[MenuMusic]` line in the log |
 | No effects or music while a video plays | By design | [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#never-over-a-video) |

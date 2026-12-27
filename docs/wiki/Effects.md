@@ -10,7 +10,7 @@ OSD/OS has five kinds of effect: on the text, behind the menus, round the select
 | Background | Background Effect | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night | the GPU | `effects.background` | `app.background_effect` |
 | Selector | Selector Effect | Sparkles, Welding, Lightning, Rainbow, Snow | the CPU | `effects.selector` | `app.selector_effect` |
 | Screen | Screen Effect | Scanlines, CRT, VHS | the GPU | `effects.screen` | `app.screen_effect` |
-| Transition | Transition | Fade, Cube, Ripple, Wave, Drop | Qt Quick; Ripple, Wave and Drop the GPU | `effects.transition` | `app.transition` |
+| Transition | Transition | Fade, Cube, Ripple, Wave, Drop, Flames | Qt Quick; Ripple, Wave, Drop and Flames the GPU | `effects.transition` | `app.transition` |
 
 Every row also offers **Off**, and **THEME** while there is a theme. The default is THEME; without a theme, Off.
 
@@ -179,13 +179,14 @@ How one window gives way to the next.
 | **Ripple** | The old window ripples out as the new ripples in | 0.48 s | slow at both ends |
 | **Wave** | A wave runs out from a corner at random, the old window settling into the new as it passes | 0.9 s | even |
 | **Drop** | A drop falls in a corner at random. Its ring spreads, the new window inside it | 1 s | slowing |
+| **Flames** | Flames climb from the foot until they cover the old window, and sink back from the new | 1.5 s | even |
 
 <table>
 <tr><th width="50%">Cube</th><th width="50%">Drop</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/transition-cube.gif" width="100%" alt="Transition: Cube" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/transition-drop.gif" width="100%" alt="Transition: Drop" /></td></tr>
 </table>
 
-Ripple, Wave and Drop are shaders on the GPU. Where they can't run, Settings doesn't offer them, and a theme's is played as a Fade.
+Ripple, Wave, Drop and Flames are shaders on the GPU. Where they can't run, Settings doesn't offer them, and a theme's is played as a Fade.
 
 ### When a window changes without one
 
@@ -229,7 +230,7 @@ A video played inside the window never passes through a shader.
 | Effect | Needs Qt Shader Tools in the build | Needs a GPU |
 |---|---|---|
 | Text, Background and Screen effects | yes | yes |
-| Transition: Ripple, Wave, Drop | yes | yes |
+| Transition: Ripple, Wave, Drop, Flames | yes | yes |
 | A theme's own background or screen shader | no: its `.qsb` comes compiled | yes |
 | Selector effects | no | no |
 | Transition: Fade, Cube | no | no |
@@ -237,7 +238,7 @@ A video played inside the window never passes through a shader.
 - **Qt Shader Tools** compiles OSD/OS's [shaders](https://github.com/mehmetraif/OSD-OS/tree/main/shaders) into the app when it is built. The releases and the OSD/OS image have them.
 - **A build from source** needs `qt6-shadertools-dev` on Debian and Raspberry Pi OS, or Qt Shader Tools from Qt's installer. Without it, CMake says `Qt Shader Tools not found — the shader effects will be unavailable` ([Building from source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source)).
 - **A GPU** is Qt Quick drawing with OpenGL, OpenGL ES, Metal, Direct3D or Vulkan. Qt's software renderer draws no shaders.
-- **Without either**, Text Effect, Background Effect and Screen Effect are dimmed in Settings, and Transition leaves out Ripple, Wave and Drop. A theme's Ripple, Wave or Drop is played as a Fade.
+- **Without either**, Text Effect, Background Effect and Screen Effect are dimmed in Settings, and Transition leaves out Ripple, Wave, Drop and Flames. A theme's is played as a Fade.
 
 ## What they cost
 

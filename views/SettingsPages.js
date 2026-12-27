@@ -307,7 +307,7 @@ function effectRows(items) {
     screenFx.unavailable = noGpu
     items.push(screenFx)
     items.push(partRow("transition", "Transition", root.transitionPresets.filter(root.transitionUsable), true,
-        "How one window gives way to the next\n[THEME] The theme's  [FADE] The old fades away  [CUBE] The window turns over like a cube, the next on a face at random  [RIPPLE] The old ripples out as the new ripples in  [WAVE] A wave runs out from a corner and dies away, the new one behind it  [DROP] A drop falls in a corner, the new one inside its spreading ring"))
+        "How one window gives way to the next\n[THEME] The theme's  [FADE] The old fades away  [CUBE] The window turns over like a cube, the next on a face at random  [RIPPLE] The old ripples out as the new ripples in  [WAVE] A wave runs out from a corner and dies away, the new one behind it  [DROP] A drop falls in a corner, the new one inside its spreading ring  [FLAMES] Flames climb until they cover the old, and sink back from the new"))
 
     // Orb Fog, the last — the fog behind the panels of the Arcade screen's Orb look
     // (OrbLook.qml; Main.qml's orbFogLive), for a theme with that look:

@@ -482,7 +482,7 @@ Settings never hides a row. One that can't be used is dimmed, a checkerboard ove
 | Logo Image (TV / Movie) | Channel Logo isn't Off |
 | Orb Fog (Look → Effects) | The theme has the Arcade screen's Orb look |
 | OSD Frame (Look) | OSD Background is Box |
-| Text Effect, Background Effect, Screen Effect (Look → Effects) | The build has Qt Shader Tools and Qt draws on a GPU, not with its software renderer. Without them Transition lists no Ripple, Wave or Drop |
+| Text Effect, Background Effect, Screen Effect (Look → Effects) | The build has Qt Shader Tools and Qt draws on a GPU, not with its software renderer. Without them Transition lists no Ripple, Wave, Drop or Flames |
 | Selector Effect, and Fade and Cube (Look → Effects) | Always |
 | Display Output (Screen) | On the OSD/OS image, started by its service, on a Pi with more than one output |
 | Window Mode (Screen) | On Windows, or a Linux or BSD desktop (X11 or Wayland) |

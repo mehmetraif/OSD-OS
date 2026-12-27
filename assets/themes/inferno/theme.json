@@ -5,7 +5,7 @@
     "effects": {
         "background": "Fire",
         "selector": "Welding",
-        "transition": "Cube"
+        "transition": "Flames"
     },
     "music": "inferno.ogg"
 }

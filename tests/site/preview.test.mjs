@@ -125,7 +125,7 @@ test("a look's effects and skin: Settings' row unless it is THEME, else the them
     let look = lookOf(looks, settings(theme));
     assert.equal(look.background, looks.background[looks.themes.inferno.effects.background].shader);
     assert.equal(look.selector, looks.themes.inferno.effects.selector);
-    assert.equal(look.transition, "Cube");
+    assert.equal(look.transition, "Flames");
     assert.deepEqual(look.skin, looks.skins[looks.themes.inferno.skin]);
     look = lookOf(looks, settings({ ...theme, skin: "Off", background_effect: "Off", selector_effect: "Snow", transition: "Off" }));
     assert.deepEqual([look.background, look.selector, look.transition, look.skin], ["", "Snow", "", {}]);

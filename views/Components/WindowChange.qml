@@ -13,8 +13,10 @@ import QtQuick
 // Ripple: the old ripples out as the new ripples in. Wave: a wave runs
 // out from a corner and dies away, the new window behind it. Drop: a drop
 // falls in a corner, the new window inside its spreading ring. Which
-// corner, at random. The last three are shaders (root.transitionShaders),
-// Fade where they can't be used (root.transitionUsable()).
+// corner, at random. Flames: a fire climbs from the foot until it covers the
+// old, and sinks back from the new. The last four are shaders
+// (root.transitionShaders), Fade where they can't be used
+// (root.transitionUsable()).
 //
 // Main.qml lays the window in its screen, and every view changes through
 // it (root.changeWindow(), which hands the change on to change()); the view
@@ -35,8 +37,8 @@ Item {
     // window's, or (0, 0) for the screen's own.
     property size textureSize: Qt.size(0, 0)
 
-    // The change playing ("Fade", "Cube", "Ripple", "Wave", "Drop"), ""
-    // none, and how far it is, 0 the old window to 1 the new.
+    // The change playing ("Fade", "Cube", "Ripple", "Wave", "Drop",
+    // "Flames"), "" none, and how far it is, 0 the old window to 1 the new.
     property string kind: ""
     property real progress: 0
     readonly property bool running: kind !== ""
@@ -118,9 +120,9 @@ Item {
         from: 0
         to: 1
         duration: windowChange.kind === "Cube" ? 650 : windowChange.kind === "Wave" ? 900
-                  : windowChange.kind === "Drop" ? 1000 : 480
-        // A wave runs at one speed; a drop's ring slows as it spreads.
-        easing.type: windowChange.kind === "Wave" ? Easing.Linear
+                  : windowChange.kind === "Drop" ? 1000 : windowChange.kind === "Flames" ? 1500 : 480
+        // A wave and a fire run at one speed; a drop's ring slows as it spreads.
+        easing.type: windowChange.kind === "Wave" || windowChange.kind === "Flames" ? Easing.Linear
                      : windowChange.kind === "Drop" ? Easing.OutQuad : Easing.InOutQuad
         onFinished: windowChange.kind = ""
     }

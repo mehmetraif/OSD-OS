@@ -312,6 +312,7 @@ if(Qt6ShaderTools_FOUND)
             shaders/demo-logo.frag
             shaders/demo-solids.frag
             shaders/ripple.frag
+            shaders/flames.frag
             shaders/wave.frag
             shaders/drop.frag)
 else()

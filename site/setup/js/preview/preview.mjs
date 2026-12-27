@@ -21,9 +21,10 @@ import { OrbLook } from "./orb.mjs";
 
 const TICK = FRAME * 1000;
 // The window changes (WindowChange.qml): how long each takes, and how it eases.
-const DURATIONS = { Cube: 650, Wave: 900, Drop: 1000 };
+const DURATIONS = { Cube: 650, Wave: 900, Drop: 1000, Flames: 1500 };
 const EASINGS = {
     Wave: t => t,
+    Flames: t => t,
     Drop: t => 1 - (1 - t) * (1 - t),
     other: t => t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t),
 };
