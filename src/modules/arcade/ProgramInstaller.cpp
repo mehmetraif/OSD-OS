@@ -111,7 +111,8 @@ constexpr const char *kRetroArchVersion = OSDOS_RETROARCH_VERSION;
 constexpr const char *kMameVersion = OSDOS_MAME_VERSION;
 // The SHA-256 each one's Windows download has (scripts/engines.env), checked
 // before anything of it is unpacked: MAME's from its release's SHA256SUMS,
-// RetroArch's empty, as libretro publishes none (not checked, and logged).
+// RetroArch's that of the file libretro's build server has, as libretro
+// publishes none.
 constexpr const char *kRetroArchSha256 = OSDOS_RETROARCH_WIN_SHA256;
 constexpr const char *kMameSha256 = OSDOS_MAME_WIN_SHA256;
 

@@ -7134,8 +7134,7 @@ private slots:
         QVERIFY(finished.wait(10000));
         QCOMPARE(finished.last().at(1).toString(), QString());
         QVERIFY(contents(program).startsWith("MZ a stand-in for RetroArch for Windows"));
-        // None known, as for libretro's builds: installed unchecked, and
-        // said so in the log.
+        // None known: installed unchecked, and said so in the log.
         writeFile(program, "the one before");
         ProgramInstaller::Source unchecked = source("/stable/1.20.0/windows/x86_64/RetroArch.7z");
         unchecked.sha256.clear();
@@ -7161,8 +7160,7 @@ private slots:
         QCOMPARE(pinned.version, QStringLiteral("1.20.0"));
         QCOMPARE(pinned.archive, QUrl(QStringLiteral("https://buildbot.libretro.com/stable/1.20.0/windows/x86_64/RetroArch.7z")));
         QCOMPARE(pinned.program, QStringLiteral("retroarch.exe"));
-        // libretro publishes no SHA-256 for it (scripts/engines.env).
-        QCOMPARE(pinned.sha256, QString());
+        QCOMPARE(pinned.sha256, QStringLiteral("968b5df7130ce9aabb45b41661e811a77eca983d78c1e1e1d4f5c14fcc58c979"));
         QCOMPARE(pinned.target, home);
     }
 

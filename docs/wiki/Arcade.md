@@ -542,7 +542,7 @@ OSD/OS's core is in the bundle on a Mac and beside `osdos.exe` on Windows. Elsew
 
 A remap file of your own (**Save Core Remap File**, **Save Content Directory Remap File** or **Save Game Remap File** in RetroArch's menu) is loaded in place of OSD/OS's, and a config override of yours that changes the controls (**Quick Menu → Overrides**) is laid over OSD/OS's settings. With either, the JAMMA board's sticks play the cabinet's buttons by number rather than on the 6-Button Panel, and a pad's Game Buttons are left out, played alone and hosted; the log names the file. Delete it to have OSD/OS's back.
 
-**Download RetroArch**, on Windows only, shows while no RetroArch is found. It works as Download MAME does ([MAME's page](#mames-page)), except that libretro publishes no SHA-256 for its build, so the file is not checked against one (the log says so).
+**Download RetroArch**, on Windows only, shows while no RetroArch is found. It works as Download MAME does ([MAME's page](#mames-page)). libretro publishes no SHA-256 for its build, so the one OSD/OS checks the download against is that of the file as libretro's server had it when the version was chosen.
 
 - It fetches RetroArch 1.20.0 for 64-bit Windows from libretro's build server, some 200 MB.
 - It unpacks into `arcade/retroarch/RetroArch-Win64` in the data folder, which takes some 400 MB of memory and about 750 MB of disk.
