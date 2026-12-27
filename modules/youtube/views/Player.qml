@@ -150,6 +150,7 @@ FocusScope {
             // code 2 before any position event — show the error instead of leaving,
             // with mpv's own line on it (yt-dlp's ERROR). mpv itself missing says so.
             if (reason === "failed" && !playbackStarted) {
+                playerMenu.close()
                 failure.show(mpvController.playerFailed ? mpvController.lastError
                                                         : "Please check that yt-dlp is installed and up to date",
                              mpvController.lastErrorDetail, true)

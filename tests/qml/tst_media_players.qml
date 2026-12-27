@@ -3867,6 +3867,29 @@ StandInRoot {
             compare(root.backs, 0)
         }
 
+        // A video that fails to start while its menu is up (back over the
+        // loading screen): the menu gives way to the reason, and RETRY plays
+        // it with the menu gone, not under it.
+        function test_aFailureTakesTheMenuDown_data() { return test_closeVideoLeavesTheModule_data() }
+        function test_aFailureTakesTheMenuDown(data) {
+            var player = open(data.module, "Player.qml", data.params)
+            player.openMenu()
+            var menu = null
+            for (var i = 0; i < player.children.length; i++) {
+                if (typeof player.children[i].exits === "function")
+                    menu = player.children[i]
+            }
+            verify(menu !== null && menu.visible)
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(!menu.visible)
+            verify(noticeOf(player).visible)
+            keyClick(Qt.Key_Return)
+            compare(mpvController.loads, 2)
+            verify(!menu.visible)
+            verify(!noticeOf(player).visible)
+            verify(tapeOf(player).visible)
+        }
+
         // A video chosen while yt-dlp, too old for YouTube, is updated: the
         // loading screen says so, mpv is started once the update is over, at
         // the point asked for, and back meanwhile leaves the player, none of
