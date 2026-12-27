@@ -109,6 +109,7 @@ Other variables:
 ├── youtube_subscriptions.txt   you write it, if you like: YouTube channel ids beside Settings' Subscriptions
 ├── youtube_playlists.txt       you write it, if you like: YouTube playlists beside Settings' Playlists
 ├── playlists.json              the Playlists module's lists, where each stopped, its downloads
+├── playlists.json.damaged      a playlists.json that couldn't be read, kept aside
 ├── playlists/                  the m3u a list was last played from
 ├── plex_auth.json              the Plex sign-in            (owner-only)
 ├── plex_key.pem                Plex's key for this device  (owner-only)

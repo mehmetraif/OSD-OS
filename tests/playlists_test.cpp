@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -20,7 +21,8 @@
 // says so, plays nothing, and leaves the one before. And an offline list's
 // downloads: only while the module is on, what a server's download cut
 // short by the power going left in its folder cleared as they start, and
-// one that failed for the network tried again once a while has passed.
+// one that failed for the network tried again once a while has passed. And
+// a playlists.json that can't be read, kept aside.
 
 // A media server signed in to, whose downloads are asked of url.
 class StandInServer : public MediaServer {
@@ -387,6 +389,44 @@ private slots:
         QCOMPARE(playlists.m_retryMs, 60 * 1000);
         QCOMPARE(playlists.m_downloads.value(QStringLiteral("jellyfin:abc123")).keys(),
                  QStringList({ QStringLiteral("path"), QStringLiteral("state") }));
+    }
+
+    // A playlists.json that isn't JSON (a comma lost as it was edited by
+    // hand) is kept as playlists.json.damaged, in place of one kept before:
+    // the next save writes a file of its own, not over it. One that can be
+    // read, and an empty one, which has nothing to keep, are left as they are.
+    void damagedFileIsKept() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString file = data.path() + QStringLiteral("/playlists.json");
+        const QString aside = file + QStringLiteral(".damaged");
+        const auto contents = [](const QString &path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const QByteArray damaged = R"({ "playlists": [ { "id": "list" "name": "Films", "kind": "online" } ] })";
+        QVERIFY(writeFileAtomically(aside, "an older one"));
+        QVERIFY(writeFileAtomically(file, damaged));
+        {
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
+                "^\\[Playlists\\] playlists\\.json can't be read \\(.+\\): kept as playlists\\.json\\.damaged$")));
+            PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+            QVERIFY(playlists.playlists().isEmpty());
+            QVERIFY(!exists(file));
+            QCOMPARE(contents(aside), damaged);
+            QVERIFY(!playlists.createPlaylist(QStringLiteral("New"), QStringLiteral("online")).isEmpty());
+            QVERIFY(exists(file));
+            QCOMPARE(contents(aside), damaged);
+        }
+        {
+            PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+            QCOMPARE(playlists.playlists().size(), 1);
+            QCOMPARE(contents(aside), damaged);
+        }
+        QVERIFY(writeFileAtomically(file, ""));
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+        QVERIFY(playlists.playlists().isEmpty());
+        QCOMPARE(contents(aside), damaged);
     }
 
     // A playlists.json an older version wrote, a finished download's size

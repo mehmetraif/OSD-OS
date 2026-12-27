@@ -312,6 +312,7 @@ The module's entry in `config.json` ([Configuration Files](https://github.com/me
 | File | What it holds |
 |---|---|
 | `playlists.json` in the data folder | The playlists and the downloads ([below](#playlistsjson)) |
+| `playlists.json.damaged` in the data folder | A `playlists.json` that couldn't be read, kept ([below](#playlistsjson)) |
 | `playlists/<playlist id>-<n>.m3u` in the data folder | What a list played last ([below](#the-m3u-it-writes)) |
 | The download folder | The downloaded videos |
 
@@ -383,7 +384,7 @@ An offline playlist of two videos, as OSD/OS writes it:
 ```
 
 - The list stopped 12 minutes 34 seconds into Kickboxer. This user can't download the Emby film.
-- Edit the file only with OSD/OS stopped (`sudo systemctl stop osdos` on the image), and keep it valid JSON. A file that can't be read is taken as no playlists at all.
+- Edit the file only with OSD/OS stopped (`sudo systemctl stop osdos` on the image), and keep it valid JSON. A file that can't be read is renamed to `playlists.json.damaged` as OSD/OS starts, in place of one kept before, and the module starts with no playlists. To have them back, stop OSD/OS, correct that file and rename it to `playlists.json`.
 
 ### The m3u it writes
 
@@ -417,6 +418,7 @@ http://192.168.1.30:8096/Videos/20733/stream?static=true&api_key=<token>
 | **MISSING** | The Local Files file was moved, renamed or deleted, or is on a USB drive that is out. A moved file has to be added again |
 | A video stays **QUEUED** | Downloads run one at a time, start 15 seconds after OSD/OS does, and only while the Playlists module is on |
 | The card fills up | Take videos off offline lists, or delete lists: their downloads go at once. `bytes` in `playlists.json` gives each file's size |
+| Every playlist is gone, and the data folder has a `playlists.json.damaged` | `playlists.json` couldn't be read: correct the kept file and put it back ([above](#playlistsjson)) |
 | A Jellyfin or Emby video doesn't play on an online list | The server must be reachable. The list streams the original file, so a file mpv can't decode won't play here |
 
 - The app's log has the module's warnings: `journalctl -u osdos -b | grep Playlists`, such as `[Playlists] download of youtube:aBcD3fGh1jK failed: <reason>` or `[Playlists] can't write playlists.json`.

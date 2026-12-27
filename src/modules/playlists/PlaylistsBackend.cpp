@@ -4,6 +4,7 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/FileNames.h"
+#include "../../util/FileText.h"
 #include "../../util/DurableFile.h"
 #include "../../util/YtDlpLocator.h"
 #include "../local_files/LocalFilesBackend.h"
@@ -201,10 +202,23 @@ PlaylistsBackend::~PlaylistsBackend() {
 // ---------------------------------------------------------------------------
 
 void PlaylistsBackend::load() {
-    QFile file(m_dataRoot + QStringLiteral("/playlists.json"));
-    if (!file.open(QIODevice::ReadOnly))
+    const QString path = m_dataRoot + QStringLiteral("/playlists.json");
+    QJsonObject root;
+    QString why;
+    if (!filetext::readJsonObject(path, &root, &why)) {
+        // One that is there but isn't JSON (a stray comma from editing it by
+        // hand) is kept aside, in place of one kept before: the next save
+        // would write over every playlist in it.
+        if (!why.isEmpty()) {
+            const QString aside = path + QStringLiteral(".damaged");
+            QFile::remove(aside);
+            if (QFile::rename(path, aside))
+                qWarning("[Playlists] playlists.json can't be read (%s): kept as playlists.json.damaged", qPrintable(why));
+            else
+                qWarning("[Playlists] playlists.json can't be read (%s), nor kept aside", qPrintable(why));
+        }
         return;
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    }
     for (const QJsonValue &v : root.value(QStringLiteral("playlists")).toArray())
         m_playlists << v.toObject();
     const QJsonObject downloads = root.value(QStringLiteral("downloads")).toObject();
