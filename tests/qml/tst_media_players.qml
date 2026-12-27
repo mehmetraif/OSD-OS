@@ -206,6 +206,7 @@ StandInRoot {
         property var shuffles: []
         property var loops: []
         property var keys: []
+        signal pictureShown()
         signal playbackEnded(int finalPositionMs, int finalDurationMs, string reason)
         signal playlistPosChanged(int pos)
         signal playerMenuRequested()
@@ -636,9 +637,11 @@ StandInRoot {
         // The videos that can't play, left out of the m3u as the backend
         // does.
         property var unplayable: []
+        // A picture among them.
+        property bool images: false
         function prepare(id, fromItemId) {
             var from = fromItemId === "" || unplayable.indexOf(fromItemId) >= 0 ? -1 : indexOfItem(fromItemId)
-            return { file: "/data/" + id + ".m3u", count: 2 - unplayable.length, youtube: false, images: false,
+            return { file: "/data/" + id + ".m3u", count: 2 - unplayable.length, youtube: false, images: images,
                      startIndex: from, resumeIndex: resumeIndex, resumeMs: resumeMs }
         }
         function savedPositionMs(id) { return 0 }
@@ -742,6 +745,7 @@ StandInRoot {
             playlistsBackend.resumeMs = 0
             playlistsBackend.saves = []
             playlistsBackend.unplayable = []
+            playlistsBackend.images = false
             youtubeBackend.saved = {}
             youtubeBackend.updating = false
             youtubeBackend.folders = {}
@@ -4290,6 +4294,37 @@ StandInRoot {
             compare(notice.detail, "On macOS: brew install mpv")
             keyClick(Qt.Key_Return)
             compare(mpvController.loads, 2)
+        }
+
+        // A still picture never moves mpv's clock: with one in what plays,
+        // the loading screen stands until mpv shows its first picture, and a
+        // playlist none of whose videos would play says so.
+        function test_stillPicturesLoadToo_data() {
+            return [{ tag: "playlists", params: { playlistId: "p1" } },
+                    { tag: "local_files", params: { filePath: "/films/cover.jpg", title: "cover.jpg" } }]
+        }
+        function test_stillPicturesLoadToo(data) {
+            playlistsBackend.images = true
+            var player = open(data.tag, "Player.qml", data.params)
+            compare(mpvController.loads, 1)
+            verify(tapeOf(player).visible)
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(noticeOf(player).visible)
+            compare(root.backs, 0)
+            keyClick(Qt.Key_Return)
+            compare(mpvController.loads, 2)
+            verify(tapeOf(player).visible)
+            mpvController.pictureShown()
+            verify(!tapeOf(player).visible)
+            mpvController.playbackEnded(0, 0, "eof")
+            compare(root.backs, 1)
+        }
+        // A film's stands until its first position, as before.
+        function test_aFilmLoadsUntilItsFirstPosition() {
+            var player = open("local_files", "Player.qml", { filePath: "/films/A.mkv", title: "A.mkv" })
+            mpvController.pictureShown()
+            verify(!player.playbackStarted)
+            verify(tapeOf(player).visible)
         }
 
         // PLAY FROM HERE on a video that can't play yet (not downloaded, its

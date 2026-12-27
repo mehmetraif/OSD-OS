@@ -27,6 +27,9 @@ QtObject {
     property Item menu: null
     // The player plays playlists: the video mpv is on is followed too.
     property bool followsPlaylist: false
+    // What plays may be a still image, which never moves mpv's clock: its
+    // picture is what it has started with, no position past 0 coming.
+    property bool stills: false
 
     // The video has shown its first position: the loading screen goes.
     property bool started: false
@@ -170,6 +173,10 @@ QtObject {
                 session.positionMs = ms
                 session.started = true
             }
+        }
+        function onPictureShown() {
+            if (session.stills)
+                session.started = true
         }
         function onDurationChanged(ms) {
             if (ms > 0)

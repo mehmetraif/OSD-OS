@@ -1148,6 +1148,7 @@ void MpvController::play(const PlaybackRequest &request) {
     m_softwareRetry = false;
     m_startFailed = false;
     m_started = false;
+    m_pictureShown = false;
     m_startClock.invalidate();
     m_ipcWanted = false;
     endEmbedded();
@@ -1423,6 +1424,7 @@ QString MpvController::startFailureDetail(const QString &mpvSaid) const {
 // (file-loaded) to the first picture.
 void MpvController::watchStart() {
     m_started = false;
+    m_pictureShown = false;
     m_softwareAsked = false;
     m_startClock.start();
     m_startTimer->start(startTimeoutMs(m_launchMedia, m_launchArgs, false));
@@ -1436,6 +1438,17 @@ void MpvController::noteStarted() {
     if (m_softwareAsked || m_softwareRetry)
         qWarning("[MpvController] The video plays without the hardware decoder, %.1f s after its mpv started",
                  m_startClock.elapsed() / 1000.0);
+}
+
+// The session's first picture is up, and its player told, unless it plays on
+// behind the menus with no player (reattach() tells the one that takes it).
+void MpvController::notePicture() {
+    noteStarted();
+    if (m_pictureShown)
+        return;
+    m_pictureShown = true;
+    if (!m_background || m_playerMenu)
+        emit pictureShown();
 }
 
 // The watch's time is up with nothing shown. What the mpv was doing goes to
@@ -1587,7 +1600,7 @@ void MpvController::startProcess(QStringList args, const QStringList &media) {
         // does with the first frame in hand: started, whatever becomes of
         // its control connection (watchStart()).
         if (out.contains(QLatin1String("VO: [")))
-            noteStarted();
+            notePicture();
     });
     m_headlessMode = DisplayHandoff::isHeadless();
     if (m_headlessMode && !(m_handoff && m_handoff->isHeldBy(QLatin1String(kHandoffOwner)))) {
@@ -1909,7 +1922,7 @@ void MpvController::onIpcReadyRead() {
             if (event == "file-loaded" && !m_started && m_startTimer->isActive())
                 m_startTimer->start(startTimeoutMs(m_launchMedia, m_launchArgs, true));
             else if (event == "playback-restart")
-                noteStarted();
+                notePicture();
             // A seek's result is shown at once: the position as it lands
             // (playback-restart), and the next that comes from either.
             if (event == "seek" || event == "playback-restart") {
@@ -1981,7 +1994,7 @@ void MpvController::onIpcReadyRead() {
         if (name == "core-idle") {
             // Playing: its first picture is up (or its sound, with none).
             if (!data.toBool())
-                noteStarted();
+                notePicture();
             continue;
         }
         const double val = data.toDouble();
@@ -1995,7 +2008,7 @@ void MpvController::onIpcReadyRead() {
         if (name == "time-pos") {
             m_position = ms(val);
             if (m_position > 0)
-                noteStarted();
+                notePicture();
             if (report)
                 reportPosition();
         } else if (name == "duration") {
@@ -2766,6 +2779,8 @@ void MpvController::reattach(float startSeconds) {
     if (m_playlistPos >= 0)
         emit playlistPosChanged(m_playlistPos);
     emitPosition();
+    if (m_pictureShown)
+        emit pictureShown();
 }
 
 bool MpvController::takeBack() {

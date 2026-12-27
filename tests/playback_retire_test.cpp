@@ -1121,6 +1121,42 @@ private slots:
         QVERIFY2(furthest < 12000, qPrintable(QString::number(furthest)));
     }
 
+    // A still picture, whose position never leaves 0, is told as it is shown,
+    // once, and again to a player that takes it back from behind the menus.
+    // A session that shows nothing ends without it.
+    void aStillPictureIsToldAsItIsShown() {
+        if (!EmbeddedMpv::available())
+            QSKIP("libmpv isn't installed here");
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString picture = data.path() + QStringLiteral("/cover.png");
+        QImage grey(64, 48, QImage::Format_RGB32);
+        grey.fill(Qt::gray);
+        QVERIFY(grey.save(picture));
+        AppCore core(data.path(), data.path());
+        useEmbedded(core, data.path());
+        const auto end = qScopeGuard([this] { delete m_mpv; m_mpv = nullptr; });
+        QSignalSpy shown(m_mpv, &MpvController::pictureShown);
+        QSignalSpy ended(m_mpv, &MpvController::playbackEnded);
+        m_mpv->loadAndPlay({ { "url", data.path() + QStringLiteral("/deleted.png") }, { "imageContent", true } });
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 15000);
+        QCOMPARE(ended.last().at(2).toString(), QStringLiteral("failed"));
+        QCOMPARE(shown.count(), 0);
+
+        const QVariantMap still{ { "url", picture }, { "imageDurationSec", 60 }, { "imageContent", true } };
+        m_mpv->loadAndPlay(still);
+        QCOMPARE(shown.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(shown.count(), 1, 15000);
+        QTest::qWait(300);
+        QCOMPARE(shown.count(), 1);
+        QCOMPARE(m_mpv->position(), 0);
+        m_mpv->sendKey(QStringLiteral("ESC"));
+        QVERIFY(m_mpv->background());
+        m_mpv->loadAndPlay(still);
+        QVERIFY(!m_mpv->background());
+        QCOMPARE(shown.count(), 2);
+    }
+
     // Transparent Background: a video behind the menus whose screen saver is
     // up, chosen again, carries on with the saver over it; back then goes to
     // the saver, as it did before, and the video stays in front.

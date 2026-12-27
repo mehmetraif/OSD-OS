@@ -234,6 +234,9 @@ signals:
     void positionChanged(int ms);
     void durationChanged(int ms);
     void playlistPosChanged(int pos);
+    // The session's first picture is up, once: a still one too, whose
+    // position never leaves 0.
+    void pictureShown();
     // Emitted exactly once when mpv exits, with the reason it ended:
     //   "eof"     — file played to its natural end. (What a module does with this
     //               is its own concern.  as an example: Plex may autoplay the next episode)
@@ -364,11 +367,12 @@ private:
     void stopAfterRetirement(int serial, int positionMs, const QString &reason);
     // A session that shows nothing (MpvController.cpp, startTimedOut()):
     // watched from its mpv's start (watchStart()) until its first picture
-    // (noteStarted()), tried once more without the hardware decoder
+    // (notePicture()), tried once more without the hardware decoder
     // (relaunch()), then ended as failed. logStartState() writes what its mpv
     // was doing to the log.
     void watchStart();
     void noteStarted();
+    void notePicture();
     void startTimedOut();
     void relaunch();
     void logStartState(const char *what);
@@ -552,6 +556,7 @@ private:
     // environment (startProcess()), a second try's too.
     AudioOutput::Player m_sound;
     bool          m_started        = false;
+    bool          m_pictureShown   = false;
     bool          m_hardwareDecode = false;
     bool          m_softwareAsked  = false;
     bool          m_softwareRetry  = false;

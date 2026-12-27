@@ -175,10 +175,6 @@ FocusScope {
         mpvController.noteSession({ module: moduleRoot.moduleId, title: playlist.name || "",
                                     params: { playlistId: playlistId, prepared: prepared, plPos: plPos },
                                     menu: true })
-        // A still image never moves mpv's clock, so no first position would
-        // end the loading screen.
-        if (spec.images)
-            playbackStarted = true
     }
 
     // --- Its menu ---
@@ -222,6 +218,7 @@ FocusScope {
         player: playerRoot
         menu: playerMenu
         followsPlaylist: true
+        stills: !!playerRoot.prepared.images
         onMenuRequested: playerRoot.openMenu()
         onRestartRequested: playerRoot.play(playerRoot.lastKnownPositionMs,
                                             playerRoot.lastKnownPlaylistPos >= 0 ? playerRoot.lastKnownPlaylistPos

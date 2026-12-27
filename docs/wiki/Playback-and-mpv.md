@@ -305,7 +305,7 @@ A player tells mpv which tracks to start with; the deck menu's AUDIO and SUBTITL
 
 <img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/loading.png" width="100%" alt="Loading: a tape loading, VHS noise, the tracking band and a dubbing deck's display" />
 
-- While a video starts, the player shows a tape loading, until mpv reports its first position ([Using OSD/OS → The tape loading](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS#the-tape-loading)).
+- While a video starts, the player shows a tape loading, until mpv reports its first position, or shows its first picture where a still image is in what plays ([Using OSD/OS → The tape loading](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS#the-tape-loading)).
 - On a Pi without Transparent Background it stands still once mpv has the screen.
 
 ## The channel logo
