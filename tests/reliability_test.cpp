@@ -735,7 +735,10 @@ private slots:
         qunsetenv("APPIMAGE");
         qint64 free = 0;
         UpdateManager::freeSpace = [&free](const QString &) { return free; };
-        QTemporaryDir tmp;
+        // On the disk the app is on, as its data folder is on a Pi: on another
+        // (a container's /tmp), each is asked for its own part alone.
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + "/room-XXXXXX");
+        QVERIFY(tmp.isValid());
         const QString updates = tmp.path() + "/updates";
         const QString name = QSysInfo::currentCpuArchitecture() == QLatin1String("arm64")
                                  ? "OSD-OS-v0.1.0-linux-arm64.tar.gz" : "OSD-OS-v0.1.0-linux-x86_64.tar.gz";
