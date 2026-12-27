@@ -1185,7 +1185,10 @@ Window {
             // full screen: its player's view would go, the picture staying
             // over the menus with no one to take it back), nor before the
             // start module has opened. A video behind the menus is no bar.
-            if (!root.cabinetLockOn || root.screenHandedOff || (root.videoActive && !root.videoBehind)
+            // Nor while a script runs in its console: it would run on with
+            // no view of it, and nothing to stop it with.
+            if (!root.cabinetLockOn || root.screenHandedOff || scriptsBackend.scriptBusy
+                    || (root.videoActive && !root.videoBehind)
                     || root.bootActive || root.startupHolding
                     || !root._startupNavigated || appCore.startupModuleEntryPoint() === "")
                 return

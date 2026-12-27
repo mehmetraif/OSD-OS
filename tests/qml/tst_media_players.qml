@@ -429,6 +429,32 @@ StandInRoot {
         property int favoriteAsks: 0
         function setFavorite(basename, favorite) { favoriteAsks++; return false }
         function scriptsFolder() { return "/home/pi/Scripts" }
+        // A run (Console.qml, Takeover.qml): started, and over as a test says.
+        property var runs: []
+        property bool scriptRunning: false
+        property bool scriptBusy: false
+        property bool scriptDraining: false
+        property string consoleOutput: ""
+        property string ended: ""
+        signal scriptFinished(int exitCode, string reason)
+        function modeFor(basename) { return basename === "game.sh" ? "takeover" : "console" }
+        function nameFor(basename) { return basename }
+        function confirmFor(basename) { return false }
+        function runScript(basename) {
+            runs = runs.concat([basename])
+            ended = ""
+            scriptRunning = scriptBusy = true
+            return true
+        }
+        function stopScript() { finish(15, "stopped", "STOPPED") }
+        function lastError() { return "" }
+        function wasDowngraded() { return false }
+        function lastEnding() { return ended }
+        function finish(code, reason, ending) {
+            ended = ending
+            scriptRunning = scriptBusy = false
+            scriptFinished(code, reason)
+        }
     }
 
     // JellyfinBackend and EmbyBackend (the same) as the views use them:
@@ -641,6 +667,9 @@ StandInRoot {
             ambientModeBackend.videos = []
             ambientModeBackend.audios = []
             scriptsBackend.none = false
+            scriptsBackend.runs = []
+            scriptsBackend.scriptRunning = scriptsBackend.scriptBusy = false
+            root.leavingBarred = false
             playlistsBackend.kind = "online"
             playlistsBackend.items = [{ id: "v1" }, { id: "v2" }]
             playlistsBackend.lists = []
@@ -3517,6 +3546,65 @@ StandInRoot {
             compare(findChild(items, "emptyFolder").text, "/home/pi/Scripts")
             verify(findChild(items, "emptyFolder").visible)
             root.hints = root.keyboardHints
+        }
+
+        // A script run at start ends on its last view, with nothing behind it.
+        // Back leaves the module; on a locked cabinet, which it can't leave,
+        // it goes to the scripts' list, where it then stays. Run again from
+        // the list, back is the list as ever.
+        function test_scriptsRunAtStart_data() {
+            return [{ tag: "console", script: "backup.sh", view: "Console.qml", locked: true },
+                    { tag: "takeover", script: "game.sh", view: "Takeover.qml", locked: true },
+                    { tag: "not locked", script: "backup.sh", view: "Console.qml", locked: false }]
+        }
+        function test_scriptsRunAtStart(data) {
+            root.leavingBarred = data.locked
+            appCore.settings = { startup_script: data.script }
+            var backs = 0
+            var left = function() { backs++ }
+            var router = open("scripts", "Root.qml", { fromAppStartup: true })
+            router.goBack.connect(left)
+            var shown = function() {
+                var inner = null
+                for (var i = 0; i < router.children.length; i++) {
+                    if (router.children[i].source !== undefined && router.children[i].item)
+                        inner = router.children[i]
+                }
+                return inner ? String(inner.source).split("/").pop() : ""
+            }
+            tryCompare(scriptsBackend, "runs", [data.script], 3000)
+            compare(shown(), data.view)
+            scriptsBackend.finish(11, "failed", "KILLED BY SIGNAL 11")
+            compare(shown(), data.view)
+            verify(hasText(router, "KILLED BY SIGNAL 11"))
+            keyClick(Qt.Key_Escape)
+            if (!data.locked) {
+                compare(backs, 1)
+                return
+            }
+            tryVerify(function() { return shown() === "Items.qml" })
+            compare(backs, 0)
+            compare(scriptsBackend.runs.length, 1)
+            keyClick(Qt.Key_Escape)
+            compare(shown(), "Items.qml")
+            compare(backs, 1)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return shown() === "Console.qml" })
+            compare(scriptsBackend.runs, [data.script, "hello.sh"])
+            scriptsBackend.finish(0, "ok", "EXIT 0")
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return shown() === "Items.qml" })
+            compare(backs, 1)
+        }
+        function hasText(item, text) {
+            if (item.text === text)
+                return true
+            for (var i = 0; i < item.children.length; i++) {
+                if (hasText(item.children[i], text))
+                    return true
+            }
+            return false
         }
 
         // ► that couldn't be saved says so; OK gives the list the keys back.

@@ -358,7 +358,7 @@ Cabinet Lock keeps OSD/OS on Start On's module, such as a cabinet's Arcade scree
 While it is locked:
 
 - **Back** on the start module goes nowhere, and **Ctrl+Q** doesn't quit.
-- **The unlock buttons**, held together for three seconds, open the main menu. Held again, or after a restart, OSD/OS is locked again.
+- **The unlock buttons**, held together for three seconds, open the main menu. Held again, or after a restart, OSD/OS is locked again. They do nothing while a game, a script or a full-screen video plays.
 - An unlock button pressed alone acts 0.3 seconds late; a direction acts at once.
 - With only one unlock button, that button acts as it is let go (a tap), since holding it is the unlock; a direction still acts at once.
 

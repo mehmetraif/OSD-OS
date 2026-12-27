@@ -112,6 +112,7 @@ A script with `favorite = yes` (or marked with ► in the list) gets its own row
 
 - At start, OSD/OS opens Scripts and runs the script without asking, even with `confirm = yes`.
 - If the script no longer exists, the Scripts list opens instead.
+- Once it is over, back opens the main menu. Under [Cabinet Lock](https://github.com/mehmetraif/OSD-OS/wiki/Settings#cabinet-lock), which has no way there, it opens the Scripts list.
 - A favourite chosen with **Play at Startup** ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings)) comes before Start On.
 - The setting stores the script's file name, not its path.
 
