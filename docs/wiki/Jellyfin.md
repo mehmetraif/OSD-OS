@@ -112,7 +112,7 @@ The page shows **PLAY ►** (**RSUM ►** with a resume point), the name, year, 
 
 - Select on PLAY plays. Back cancels the loading screen.
 - ► on PLAY puts the video on a playlist ([below](#putting-a-video-on-a-playlist)); the hint bar shows `[►]:PLAYLIST`.
-- The tracks start as your Jellyfin user's language preferences and subtitle mode say.
+- The tracks start as your Jellyfin user's language preferences and subtitle mode say. An audio track or subtitles you change lead over the preference on the pages opened after it, until you sign out or restart. A title without the preferred language changes nothing: the next one that has it opens on it again.
 
 ## Playing
 

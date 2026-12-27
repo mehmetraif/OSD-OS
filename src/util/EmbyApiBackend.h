@@ -89,8 +89,13 @@ public:
 
     Q_INVOKABLE int get_last_audio_lang_idx() const;
     Q_INVOKABLE int get_last_sub_lang_idx() const;
-    Q_INVOKABLE void set_last_track_langs(const QString &audioLang, const QString &subLang,
-                                           int audioLangIdx = -1, int subLangIdx = -1);
+    // The track the user chose, by its place in the item's streams (-1 for
+    // subtitles off): its language, and which of that language's tracks it
+    // is, lead what the next item opens on (load_server_preferences) over the
+    // server's own preference, until sign-out. Told of the user's own choice
+    // alone, never of a track taken because the item has no better one.
+    Q_INVOKABLE void remember_audio(const QVariantList &streams, int index);
+    Q_INVOKABLE void remember_subtitle(const QVariantList &streams, int index);
 
 signals:
     void authStateChanged();

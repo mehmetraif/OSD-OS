@@ -2848,9 +2848,34 @@ private slots:
                                          static_cast<EmbyApiBackend *>(&emby) }) {
             Network *network = signIn(*backend);
             QSignalSpy languages(backend, &EmbyApiBackend::serverLanguagePreferencesReady);
-            backend->set_last_track_langs(QStringLiteral("fra"), QStringLiteral("eng"), 1, 0);
+            const auto streams = [](const QStringList &codes) {
+                QVariantList list;
+                for (const QString &code : codes)
+                    list << QVariantMap{ { "language", code } };
+                return list;
+            };
+            // The second of the French tracks, and the English subtitles: the
+            // languages told from then on, with which of each it was. One
+            // chosen alone leaves the other as it was; Off is no language.
+            backend->remember_audio(streams({ "eng", "fra", "fra" }), 2);
+            QCOMPARE(backend->get_last_audio_lang_idx(), 1);
+            QCOMPARE(backend->get_last_sub_lang_idx(), -1);
+            backend->remember_subtitle(streams({ "spa", "eng" }), 1);
             QCOMPARE(backend->get_last_audio_lang_idx(), 1);
             QCOMPARE(backend->get_last_sub_lang_idx(), 0);
+            const QByteArray preferences = QJsonDocument(QJsonObject{ { "Configuration", QJsonObject{
+                { "AudioLanguagePreference", "jpn" }, { "SubtitleLanguagePreference", "ita" } } } }).toJson();
+            const auto told = [&] {
+                backend->load_server_preferences();
+                network->last()->complete(preferences);
+                const QList<QVariant> last = languages.takeLast();
+                return QStringList{ last.at(0).toString(), last.at(1).toString() };
+            };
+            QCOMPARE(told(), QStringList({ "fra", "eng" }));
+            backend->remember_subtitle(streams({ "spa", "eng" }), -1);
+            QCOMPARE(backend->get_last_sub_lang_idx(), -1);
+            QCOMPARE(told(), QStringList({ "fra", "ita" }));
+            backend->remember_subtitle(streams({ "spa", "eng" }), 1);
             backend->logout();
             QVERIFY(!backend->has_auth());
             QCOMPARE(backend->get_last_audio_lang_idx(), -1);

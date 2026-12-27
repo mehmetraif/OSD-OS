@@ -521,7 +521,17 @@ StandInRoot {
         function load_next_episode(itemId) { nextAsks++ }
         function report_playback_stopped() { stops++ }
         function update_playback_progress() {}
-        function set_last_track_langs() {}
+        // The tracks kept as the user's own choice ([kind, language]), which
+        // lead over the server's preference (its audio's language, of a user
+        // who has one) as the backend's do.
+        property var remembered: []
+        function remember(kind, streams, index) {
+            remembered = remembered.concat([[kind, index >= 0 ? streams[index].language : "off"]])
+        }
+        function remember_audio(streams, index) { remember("audio", streams, index) }
+        function remember_subtitle(streams, index) { remember("subtitle", streams, index) }
+        function get_last_audio_lang_idx() { return -1 }
+        function get_last_sub_lang_idx() { return -1 }
         function fetchSegments(itemId) {}
         // The home screen's libraries (Libraries.qml), answered by the test.
         signal librariesLoaded(var libraries)
@@ -707,6 +717,7 @@ StandInRoot {
                 backend.stops = 0
                 backend.signIns = []
                 backend.lastAsk = []
+                backend.remembered = []
             }
         }
 
@@ -965,6 +976,69 @@ StandInRoot {
             compare(root.navigations.length, 1)
             compare(root.navigations[0].path, "Player.qml")
             compare(root.navigations[0].params.streamUrl, "http://plex/film")
+        }
+
+        // A track's language, as the servers' details give it.
+        function track(id, language) {
+            return { id: String(id), language: language, displayTitle: language }
+        }
+
+        // Jellyfin and Emby keep a track for the next item only as the
+        // user's own choice: a film without the preferred language, opened,
+        // played or left, keeps nothing, so the preference still leads on
+        // the next one; the one kind of track the user changed is kept, not
+        // the other. A next episode's tracks are no choice either; one
+        // switched to during a transcode is.
+        function test_mediaServerKeepsOnlyChosenTracks_data() {
+            return [{ tag: "jellyfin", module: "jellyfin" }, { tag: "emby", module: "emby" }]
+        }
+        function test_mediaServerKeepsOnlyChosenTracks(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            var film = { itemId: "f1", title: "Film", audioStreams: [track(1, "eng"), track(2, "fra")],
+                         subtitleStreams: [track(3, "eng"), track(4, "spa")] }
+            var opened = function() {
+                var page = open(data.module, "Item.qml", { item: { itemId: "f1", title: "Film" } })
+                backend.itemLoaded(film)
+                backend.serverLanguagePreferencesReady("jpn", "", "Default")
+                return page
+            }
+            opened()
+            keyClick(Qt.Key_Escape)
+            loader.source = ""
+            opened()
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(backend.remembered, [])
+
+            // Subtitles changed: they alone; then Off, a choice too.
+            opened()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Escape)
+            verify(backend.remembered.length > 0)
+            for (var kept of backend.remembered)
+                compare(kept, ["subtitle", "spa"])
+            loader.source = ""
+            backend.remembered = []
+            opened()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            loader.source = ""
+            compare(backend.remembered, [["audio", "fra"]])
+
+            // The player: the next episode keeps nothing, a track switched to does.
+            backend.remembered = []
+            appCore.settings = { autoplay_next_episode: true }
+            open(data.module, "Player.qml", Object.assign({ streamUrl: "http://server/f1" }, film))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            backend.nextEpisodeReady(Object.assign({}, film, { itemId: "f2", audioStreams: [track(5, "eng")] }))
+            compare(backend.remembered, [])
+            backend.streamUrlReady("http://server/f2", "Transcode", false)
+            mpvController.subtitleCycleRequested()
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            compare(backend.remembered, [["subtitle", "eng"]])
         }
 
         // The server refuses the stream PLAY asked for: why, and back from

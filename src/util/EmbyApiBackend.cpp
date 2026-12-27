@@ -25,6 +25,8 @@
 #include <QFutureWatcher>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <tuple>
+#include <utility>
 
 // Library CollectionTypes the module knows how to browse + play. Anything else
 // (music, books, photos, mixed/empty, etc.) is hidden from both the browse list
@@ -1445,12 +1447,22 @@ int EmbyApiBackend::get_last_sub_lang_idx() const {
     return m_lastSubLangIdx;
 }
 
-void EmbyApiBackend::set_last_track_langs(const QString &audioLang, const QString &subLang,
-                                          int audioLangIdx, int subLangIdx) {
-    m_lastAudioLang = audioLang;
-    m_lastSubLang = subLang;
-    m_lastAudioLangIdx = audioLangIdx;
-    m_lastSubLangIdx = subLangIdx;
+// A stream's language, and its place among the streams of that language (an
+// English main track and an English commentary): -1 without either.
+static std::pair<QString, int> languageOf(const QVariantList &streams, int index) {
+    const QString lang = streams.value(index).toMap()["language"].toString();
+    int place = -1;
+    for (int i = 0; !lang.isEmpty() && i <= index; ++i)
+        if (streams[i].toMap()["language"].toString() == lang) ++place;
+    return { lang, place };
+}
+
+void EmbyApiBackend::remember_audio(const QVariantList &streams, int index) {
+    std::tie(m_lastAudioLang, m_lastAudioLangIdx) = languageOf(streams, index);
+}
+
+void EmbyApiBackend::remember_subtitle(const QVariantList &streams, int index) {
+    std::tie(m_lastSubLang, m_lastSubLangIdx) = languageOf(streams, index);
 }
 
 void EmbyApiBackend::load_server_preferences() {

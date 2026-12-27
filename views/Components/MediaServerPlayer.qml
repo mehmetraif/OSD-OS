@@ -53,8 +53,8 @@ FocusScope {
     property string carryAudioLang:     ""
     property string carrySubLang:       "__off__"
     // Full stream metadata used to disambiguate when several streams share a language.
-    // These are runtime carry-over hints for autoplay; the persisted backend cache
-    // stores the language plus its position within the language group.
+    // These are runtime carry-over hints for autoplay; the backend keeps a track the
+    // user chose for the next item's page (remember_audio, remember_subtitle).
     property var carryAudioPrefs: ({ language: "", title: "", displayTitle: "", codec: "", channels: "" })
     property var carrySubPrefs:   ({ language: "__off__", title: "", displayTitle: "", codec: "", forced: false })
 
@@ -302,30 +302,6 @@ FocusScope {
         selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
         selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
         captureCarryLanguages()
-        // Compute same-language index for the cache so menu navigation can
-        // restore the exact track, not just the first stream with that language.
-        var aLangIdx = -1
-        if (carryAudioLang && audioStreams && audioStreams.length > 0) {
-            var found = -1
-            for (var ai2 = 0; ai2 < audioStreams.length; ai2++) {
-                if (audioStreams[ai2].language === carryAudioLang) {
-                    found++
-                    if (ai2 === audioIdx) { aLangIdx = found; break }
-                }
-            }
-        }
-        var sLangIdx = -1
-        if (carrySubLang !== "__off__" && carrySubLang !== "" && subtitleStreams && subtitleStreams.length > 0) {
-            var sfound = -1
-            for (var si2 = 0; si2 < subtitleStreams.length; si2++) {
-                if (subtitleStreams[si2].language === carrySubLang) {
-                    sfound++
-                    if (si2 === subtitleIdx) { sLangIdx = sfound; break }
-                }
-            }
-        }
-        backend.set_last_track_langs(carryAudioLang, carrySubLang === "__off__" ? "" : carrySubLang,
-                                     aLangIdx, sLangIdx)
 
         // Request the new stream URL — get_playback_url() reports the playback
         // Start to the server once PlaybackInfo resolves (correct session/method).
@@ -633,10 +609,12 @@ FocusScope {
                     // no-audio step from `cycle audio`.
                     audioIdx = (audioIdx + 1) % audioStreams.length
                     selectedAudioId = String(audioStreams[audioIdx].id || "")
+                    backend.remember_audio(audioStreams, audioIdx)
                 } else {
                     subtitleIdx++
                     if (subtitleIdx >= subtitleStreams.length) subtitleIdx = -1
                     selectedSubtitleId = subtitleIdx >= 0 ? subtitleStreams[subtitleIdx].id : ""
+                    backend.remember_subtitle(subtitleStreams, subtitleIdx)
                 }
                 // Keep the autoplay carry-over hints in step with the new choice so
                 // the next episode inherits it.
