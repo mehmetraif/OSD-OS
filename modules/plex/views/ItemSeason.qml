@@ -42,6 +42,8 @@ FocusScope {
         target: plexBackend
 
         function onChildrenLoaded(loadedItems) {
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             seasonRoot.isLoading = false
             seasonRoot.episodes = loadedItems
             if (loadedItems.length > 0) {
@@ -57,9 +59,13 @@ FocusScope {
             if (navListState.focusRow === 1 && items.length > 0) focusRow = 1
         }
 
+        // The episodes that didn't come: said, where the page showed none
+        // and a PLAY that did nothing.
         function onErrorOccurred(msg) {
-            seasonRoot.isLoading = false
             console.log("[SeasonItem] Error: " + msg)
+            if (seasonRoot.isLoading && !loadFailed.visible)
+                loadFailed.show("The server did not send its episodes", msg, true)
+            seasonRoot.isLoading = false
         }
     }
 
@@ -146,8 +152,8 @@ FocusScope {
     }
     Keys.onReturnPressed: {
         if (focusRow === 0) {
-            if (episodes.length === 0) return
-            playChoice.open()
+            if (episodes.length === 0) playFailed.show("This season has no episodes", "", false)
+            else playChoice.open()
         } else if (focusRow === 4) {
             cardWriter.open()
         } else if (focusRow === 1) {
@@ -416,4 +422,25 @@ FocusScope {
         onClosed: seasonRoot.forceActiveFocus()
     }
 
+    // The season's episodes didn't come: why, select to ask again, back to
+    // the show.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load the season"
+        z: 101
+        onRetried: {
+            seasonRoot.isLoading = true
+            plexBackend.load_children(seasonRoot.item.ratingKey)
+        }
+        onDismissed: seasonRoot.goBack()
+    }
+
+    // PLAY of a season with none: said, and back to the season.
+    PlaybackNotice {
+        id: playFailed
+        objectName: "playFailed"
+        title: "Can't play"
+        z: 101
+    }
 }

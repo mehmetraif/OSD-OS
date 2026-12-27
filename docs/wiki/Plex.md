@@ -268,6 +268,7 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 | **NO SERVER CONFIGURED**, or **LOAD LIBRARIES FAILED: …** | The server is off or out of reach: its saved address and those plex.tv has for it now were tried. Check the server and the network and open Plex again; if it stays, **Settings → TV / Movie → Plex → Sign out**, then sign in again |
 | **SERVER REJECTED THIS DEVICE. PLEASE TRY AGAIN.** | Try again; if it stays, sign out and in |
 | **LOADING...** for half a minute, then an error such as **LOAD LIBRARY FAILED: …** | The server stopped answering (a NAS asleep, the Wi-Fi dropped); a request is given up after 30 seconds. Wake the server or check the network, then open the list again |
+| **Can't load it** or **Can't load the season** | The server didn't send the page, for the reason under it (a server restarting, the network gone). Select asks again, back leaves. **The server has nothing of it to play**: its file is gone from the server, or can't be read there |
 | **PLEX DID NOT ISSUE A SERVER TOKEN FOR THIS DEVICE…** | Sign out and sign in again |
 | Back on the sign-in screen by itself | plex.tv refused to renew the sign-in: the device was most likely removed from your Plex account. Sign in again. A network failure never brings it up, and backing out of it changes nothing of the sign-in there was |
 | A library is missing | Settings → TV / Movie → Plex → Libraries; music and photo libraries are never listed |

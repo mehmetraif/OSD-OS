@@ -124,8 +124,16 @@ FocusScope {
         }
 
         function onItemLoaded(d) {
+            // The last item asked for, this one, has nothing to play (a file
+            // the server has lost): asking again would bring the same.
+            if (!d.ratingKey && !detailRoot.detail) {
+                loadFailed.show("The server has nothing of it to play", "", false)
+                return
+            }
             // The item left for this one, answering late: not this screen's.
             if (d.ratingKey !== detailRoot.item.ratingKey) return
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             detailRoot.detail = d
             // The list row may not have carried grandparentRatingKey; the detail does.
             detailRoot.showYearRequest()
@@ -167,9 +175,13 @@ FocusScope {
 
         function onErrorOccurred(msg) {
             console.log("[Item] Error: " + msg)
-            // The stream PLAY asked for won't come: said so.
+            // The stream PLAY asked for won't come: said so. Nor will the
+            // page, with nothing of it come yet (a server restarting): said
+            // so too, where it read LOADING... for good.
             if (detailRoot.isLaunching)
                 failure.show("The server could not stream it", msg, false)
+            else if (!detailRoot.detail && !loadFailed.visible)
+                loadFailed.show("The server did not send its details", msg, true)
             detailRoot.isLaunching = false
         }
     }
@@ -594,5 +606,16 @@ FocusScope {
     PlaybackNotice {
         id: failure
         z: 101
+    }
+
+    // The item's details didn't come: why, select to ask again, back to
+    // where it was opened from.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load it"
+        z: 101
+        onRetried: plexBackend.load_item_detail(detailRoot.item.ratingKey)
+        onDismissed: detailRoot.goBack()
     }
 }

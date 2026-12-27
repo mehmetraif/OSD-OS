@@ -299,7 +299,9 @@ StandInRoot {
         property var trackWrites: []
         function set_audio_stream(streamId, partId) { trackWrites = trackWrites.concat([["audio", streamId, partId]]) }
         function set_subtitle_stream(streamId, partId) { trackWrites = trackWrites.concat([["subtitle", streamId, partId]]) }
-        function load_item_detail(ratingKey) {}
+        // The items' pages (Item.qml) asked for, answered by the test.
+        property var detailAsks: []
+        function load_item_detail(ratingKey) { detailAsks = detailAsks.concat([ratingKey]) }
         function load_extras(ratingKey) {}
         function load_show_year(ratingKey) {}
         // A show's page: its seasons, and what PLAY looks for.
@@ -687,6 +689,8 @@ StandInRoot {
             plexBackend.liveStops = 0
             plexBackend.timelines = []
             plexBackend.trackWrites = []
+            plexBackend.detailAsks = []
+            plexBackend.childrenAsks = []
             ambientModeBackend.audioStarts = 0
             ambientModeBackend.audioStops = 0
             ambientModeBackend.videos = []
@@ -4403,6 +4407,70 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             plexBackend.inProgressEpisodeLoaded({})
             compare(plexBackend.childrenAsks[plexBackend.childrenAsks.length - 1], "s0")
+        }
+
+        // Plex's item and season pages say what didn't come: the item's
+        // details, where it read LOADING... for good, or a season's episodes,
+        // where PLAY did nothing. Select asks again, back leaves, and the
+        // answer coming after all takes the notice off the page. An item with
+        // nothing to play says so with nothing to ask again, and so does the
+        // PLAY of a season without episodes, which stays.
+        function test_plexPagesSayWhatDidNotCome() {
+            var pages = [
+                { view: "Item.qml", item: { ratingKey: "f1", type: "movie", title: "Film" }, title: "Can't load it",
+                  asks: function() { return plexBackend.detailAsks },
+                  answer: function() { plexBackend.itemLoaded({ ratingKey: "f1", title: "Film", audioStreams: [],
+                                                                subtitleStreams: [] }) } },
+                { view: "ItemSeason.qml", item: { ratingKey: "s1", title: "Season 1", index: 1 },
+                  title: "Can't load the season", asks: function() { return plexBackend.childrenAsks },
+                  answer: function() { plexBackend.childrenLoaded([{ ratingKey: "e1", title: "Pilot", index: 1 }]) } }]
+            for (var at of pages) {
+                var key = at.item.ratingKey
+                var page = open("plex", at.view, { item: at.item })
+                var failed = findChild(page, "loadFailed")
+                compare(at.asks(), [key])
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible, at.view)
+                compare(failed.title, at.title)
+                compare(failed.detail, "LOAD FAILED: Connection refused")
+                keyClick(Qt.Key_Return)
+                verify(!failed.visible)
+                compare(at.asks(), [key, key])
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible)
+                at.answer()
+                verify(!failed.visible, at.view)
+                verify(page.activeFocus)
+                // Shown, the page takes no other request's error for its own.
+                plexBackend.errorOccurred("LOAD HUBS FAILED: timeout")
+                verify(!failed.visible)
+                page = open("plex", at.view, { item: at.item })
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                compare(root.backs, 0)
+                keyClick(Qt.Key_Escape)
+                compare(root.backs, 1)
+                root.backs = 0
+            }
+
+            page = open("plex", "Item.qml", { item: pages[0].item })
+            plexBackend.itemLoaded({})
+            failed = findChild(page, "loadFailed")
+            verify(failed.visible)
+            compare(failed.reason, "The server has nothing of it to play")
+            verify(!failed.canRetry)
+            keyClick(Qt.Key_Return)
+            compare(root.backs, 1)
+
+            page = open("plex", "ItemSeason.qml", { item: pages[1].item })
+            plexBackend.childrenLoaded([])
+            keyClick(Qt.Key_Return)
+            var played = findChild(page, "playFailed")
+            verify(played.visible)
+            compare(played.reason, "This season has no episodes")
+            keyClick(Qt.Key_Return)
+            verify(!played.visible)
+            verify(page.activeFocus)
+            compare(root.backs, 1)
         }
 
         // Jellyfin's and Emby's pages say what didn't come, where they read

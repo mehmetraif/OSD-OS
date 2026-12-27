@@ -2250,10 +2250,9 @@ void PlexBackend::load_item_detail(const QString &ratingKey) {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                 handle498([this, ratingKey]{ load_item_detail(ratingKey); }); return;
             }
-            // The detail page shows nothing of an item that didn't come, so
-            // the log says which and why (serverlog): here, for an answer
-            // without the item, and for an item with nothing to play, which
-            // the page drops as it does another's.
+            // The detail page says that its item didn't come, the log which
+            // and from where (serverlog): here, for an answer without the
+            // item, and for an item with nothing to play.
             serverlog::loadFailed("Plex", "item " + ratingKey, reply);
             emit errorOccurred("LOAD DETAIL FAILED: " + serverlog::why(reply)); return;
         }
@@ -2284,7 +2283,7 @@ void PlexBackend::load_children(const QString &ratingKey) {
                 handle498([this, ratingKey]{ load_children(ratingKey); }); return;
             }
             // As the detail page's item: a show's page without its seasons,
-            // or a season's without its episodes, says nothing, the log does.
+            // or a season's without its episodes, is said and logged.
             serverlog::loadFailed("Plex", "the seasons or episodes of item " + ratingKey, reply);
             emit errorOccurred("LOAD CHILDREN FAILED: " + serverlog::why(reply)); return;
         }
