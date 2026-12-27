@@ -78,7 +78,7 @@ A strip runs along the foot of every screen: the date and a clock in the place's
 |---|---|---|---|
 | Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there (**PAUSED** in the status bar) |
 | Pause or resume the loop | Enter | A | Stays on the screen you are on (**PAUSED** in the status bar), or carries on |
-| Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged |
+| Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged. Music that couldn't be reached is tried again |
 | Leave | Esc | B | Back to the main menu; the music stops |
 
 While the module is open, the screen saver stays away. Once it is left the screen saver comes again in the menus, with a video playing behind them too.
@@ -106,7 +106,7 @@ While the module is open, the screen saver stays away. Once it is left the scree
 
 With **Music** on (the default), music plays while the weather is up: shuffled once, then looped.
 
-- Without a list of your own, it streams eight tracks from the Weatherscan collection on the Internet Archive, so it needs the network.
+- Without a list of your own, it streams eight tracks from the Weatherscan collection on the Internet Archive, so it needs the network. When they can't be reached, the strip at the foot of the screen says **MUSIC: CAN'T BE REACHED** among its readings; ▼ tries again.
 - It plays on the card set in Settings → Sound → Audio Output. The menu music is held off meanwhile.
 
 To play your own, list them in Settings → TV / Movie → Weather → **Music List**, a line each, or in `weather_music.txt` in the data folder. Either replaces the built-in list, and Music List comes before the file:
@@ -199,7 +199,7 @@ When the module can't start, it says why. Select on that screen opens Settings �
 | The wrong town, or a place missing from Other Locations | Add qualifiers (`Portland, ME, USA`), or use coordinates with a label. The log says `skipping other location` for a place left out: `(notfound)` for one the geocoder doesn't know, `(network)` for one it couldn't be asked for, which is looked up again at the next refresh. |
 | It stays on **LOADING...** | The forecast didn't arrive: check the network. It tries again every 10 minutes while open. |
 | A change to the location file doesn't show | Restart OSD/OS. |
-| No music | Check the Music setting, the network (the built-in tracks stream), the paths in `weather_music.txt`, and Settings → Sound → Audio Output. The log says `music process exited` or `mpv not found`. |
+| No music, or **MUSIC: CAN'T BE REACHED**, **CAN'T BE PLAYED** or **NO SOUND CARD** in the strip | Check the Music setting, the network (the built-in tracks stream), the paths in `weather_music.txt`, and Settings → Sound → Audio Output. The log says `music process exited` or `mpv not found`. |
 | The clock shows another time than the device | It shows the time where the weather is. |
 
 The log on the image: `sudo journalctl -u osdos -f`. More in [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting).

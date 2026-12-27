@@ -1,5 +1,6 @@
 #include "WeatherBackend.h"
 #include "../../AppCore.h"
+#include "../../audio/AudioOutput.h"
 #include "../../audio/BackgroundMpv.h"
 
 #include <QDir>
@@ -20,6 +21,7 @@
 #include <QTimeZone>
 #include <QtMath>
 #include <QDebug>
+#include <algorithm>
 
 namespace {
 
@@ -474,6 +476,20 @@ WeatherBackend::WeatherBackend(const QString &appRoot, const QString &dataRoot,
         refreshOthers();
     });
     connect(m_music, &BackgroundMpv::stateChanged, this, &WeatherBackend::musicStateChanged);
+    // None of the tracks could be played: the built-in ones, and any list of
+    // links, stream, so with no network (or their site down) the module was
+    // silent with only the log to say why. mpv ends the same way without a
+    // sound card to play on.
+    connect(m_music, &BackgroundMpv::gaveUp, this, [this]() {
+        const QStringList tracks = musicPlaylist();
+        const bool streamed = std::all_of(tracks.cbegin(), tracks.cend(), [](const QString &track) {
+            return track.contains(QLatin1String("://"));
+        });
+        m_musicProblem = !AudioOutput::hasPlaybackCard() ? QStringLiteral("MUSIC: NO SOUND CARD")
+                         : streamed ? QStringLiteral("MUSIC: CAN'T BE REACHED")
+                                    : QStringLiteral("MUSIC: CAN'T BE PLAYED");
+        emit musicStateChanged();
+    });
 }
 
 // As the app ends: mpv is gone before this returns.
@@ -619,6 +635,7 @@ void WeatherBackend::startMusic() {
     const QStringList tracks = musicPlaylist();
     if (tracks.isEmpty()) return;
 
+    m_musicProblem.clear();
     // Shuffled once at load and looped forever, so the app never has to
     // track a current track.
     if (!m_music->start(tracks, { QStringLiteral("--shuffle") },
@@ -632,10 +649,15 @@ void WeatherBackend::startMusic() {
 // Leaving the module, mpv is not waited for: the menus come back at once, mpv
 // goes in its own time, and the menu music has the card only once it has.
 void WeatherBackend::stopMusic() {
+    m_musicProblem.clear();
     m_music->end(false);
 }
 
 void WeatherBackend::toggleMusic() {
+    if (!m_musicProblem.isEmpty()) {
+        startMusic();
+        return;
+    }
     if (!m_music->running()) return;
     if (!m_music->setPaused(!m_music->paused()))
         qWarning("[Weather] music IPC not connected — ignoring toggle");

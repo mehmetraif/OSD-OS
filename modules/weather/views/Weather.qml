@@ -207,7 +207,7 @@ FocusScope {
         lines: {
             var c = weatherBackend.current
             if (!weatherBackend.hasData) return []
-            return [
+            var readings = [
                 weatherBackend.locationName,
                 "CURRENTLY: " + c.condition + " " + c.temperature,
                 "HUMIDITY: " + c.humidity,
@@ -216,6 +216,10 @@ FocusScope {
                 "WIND: " + c.wind,
                 "VISIBILITY: " + c.visibility
             ]
+            // Music that can't be played is said among them.
+            if (weatherBackend.musicProblem !== "")
+                readings.splice(1, 0, weatherBackend.musicProblem)
+            return readings
         }
     }
 }

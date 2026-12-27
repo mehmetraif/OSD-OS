@@ -111,6 +111,7 @@ Item {
 
     Text {
         id: dataRow
+        objectName: "weatherReading"
         anchors.top: dateRow.bottom
         anchors.left: parent.left
         anchors.right: parent.right

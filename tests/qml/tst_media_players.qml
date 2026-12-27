@@ -82,6 +82,7 @@ StandInRoot {
         property var otherLocations: []
         property string tempUnitLabel: "°C"
         property int utcOffsetSeconds: 0
+        property string musicProblem: ""
         signal dataChanged()
         signal locationError(string reason)
         function start() {}
@@ -2335,6 +2336,32 @@ StandInRoot {
             verify(!paused.visible)
             weatherBackend.otherLocations = []
             weatherBackend.hasOtherLocations = false
+        }
+
+        // Music that can't be reached is said among the status bar's
+        // readings, inside the bar, and goes once the music plays.
+        function test_weatherSaysItsMusicCantBeReached() {
+            moduleRoot.moduleId = "com.osdos.weather"
+            weatherBackend.hasData = true
+            var view = open("weather", "Weather.qml", {})
+            var reading = findChild(view, "weatherReading")
+            verify(reading)
+            compare(reading.text, "Home")
+            weatherBackend.musicProblem = "MUSIC: CAN'T BE REACHED"
+            var seen = []
+            var bar = reading.parent
+            for (var i = 0; i < bar.lines.length; i++) {
+                bar._lineIndex = i
+                seen.push(reading.text)
+                verify(!reading.truncated)
+            }
+            compare(seen.length, 8)
+            compare(seen[0], "Home")
+            compare(seen[1], "MUSIC: CAN'T BE REACHED")
+            weatherBackend.musicProblem = ""
+            compare(bar.lines.indexOf("MUSIC: CAN'T BE REACHED"), -1)
+            compare(bar.lines.length, 7)
+            weatherBackend.hasData = false
         }
 
         // A sign-in that failed offers TRY AGAIN on select, which asks
