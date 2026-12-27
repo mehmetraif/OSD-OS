@@ -308,11 +308,13 @@ if(Qt6ShaderTools_FOUND)
             shaders/bg-cloud-flight.frag
             shaders/bg-cloud-tower.frag
             shaders/bg-sea.frag
+            shaders/bg-data-city.frag
             shaders/demo-bars.frag
             shaders/demo-logo.frag
             shaders/demo-solids.frag
             shaders/ripple.frag
             shaders/flames.frag
+            shaders/glitch.frag
             shaders/wave.frag
             shaders/drop.frag)
 else()

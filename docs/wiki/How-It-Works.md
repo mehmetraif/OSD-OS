@@ -342,7 +342,7 @@ flowchart LR
 - **Its uniforms**, 0 to 1: `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette` for the screen; `rainbow`, `shimmer`, `flicker`, `inkGlow` for the text.
 - **The background**: `BackgroundFx` draws its shader (`shaders/bg-*.frag`, or a theme's) at the size of the art pixels, scaled up without smoothing.
 - **The selector**: [`SelectorFx`](https://github.com/mehmetraif/OSD-OS/blob/main/src/fx/SelectorFx.cpp), a C++ item, draws sparks, bolts or a rainbow round the selected line.
-- **The transitions**: Fade and the cubes move pictures of the old and new window; Ripple, Wave, Drop and Flames are shaders (`ripple.frag`, `wave.frag`, `drop.frag`, `flames.frag`).
+- **The transitions**: Fade and the cubes move pictures of the old and new window; Ripple, Wave, Drop, Flames and Glitch are shaders (`ripple.frag`, `wave.frag`, `drop.frag`, `flames.frag`, `glitch.frag`).
 - **Time** counts every 33 ms, only while something moves.
 - **They rest around a video** (`root.effectsRest`): a video playing or loading, a player's view or menu, or another program with the screen. No video frame passes through a shader.
 - **The shaders are compiled into the app** by Qt Shader Tools (`qt_add_shaders`). Without it, or under Qt's software renderer, Settings doesn't offer them.

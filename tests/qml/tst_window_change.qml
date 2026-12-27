@@ -29,8 +29,8 @@ Rectangle {
     property bool bootActive: false
     property bool startupHolding: false
     readonly property var playbackView: /(Player|Play|Takeover|SignIn|Launch|Console)\.qml$/
-    // No shader for any of the four: the software renderer draws none.
-    readonly property var transitionShaders: ({ "Ripple": "", "Wave": "", "Drop": "", "Flames": "" })
+    // No shader for any of the five: the software renderer draws none.
+    readonly property var transitionShaders: ({ "Ripple": "", "Wave": "", "Drop": "", "Flames": "", "Glitch": "" })
     function transitionUsable(name) { return !(name in transitionShaders) || transitionShaders[name] !== "" }
     // Main.qml's showView(): the view set, and noted.
     property var shown: []

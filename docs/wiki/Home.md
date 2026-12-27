@@ -58,7 +58,7 @@ Arcade games for up to six players, alone or with others.
 | Page | What is in it |
 |---|---|
 | [Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings) | Every row, its choices and where it is saved |
-| [Themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes) | The whole look at once: the nine included, and making your own |
+| [Themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes) | The whole look at once: the ten included, and making your own |
 | [Skins](https://github.com/mehmetraif/OSD-OS/wiki/Skins) | The window's shapes and icons, and drawing your own |
 | [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects) | Text, background, selector and screen effects, transitions |
 | [Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders) | Writing a background or screen effect |

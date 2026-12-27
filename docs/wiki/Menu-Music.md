@@ -32,7 +32,7 @@ On the OSD/OS image, copy the tune onto the card's OSD-OS partition from a compu
 
 ## The themes' tunes
 
-Seven of the nine themes have a tune, each a short loop made by [make-menu-music.py](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/make-menu-music.py) ([below](#making-tunes-with-make-menu-musicpy)):
+Eight of the ten themes have a tune, each a short loop made by [make-menu-music.py](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/make-menu-music.py) ([below](#making-tunes-with-make-menu-musicpy)):
 
 | Theme | File | What it is | Length |
 |---|---|---|---|
@@ -42,10 +42,11 @@ Seven of the nine themes have a tune, each a short loop made by [make-menu-music
 | Inferno | `inferno.ogg` | Fast, 140 beats a minute | 14 s |
 | Arcade | `arcade.ogg` | A bouncy chiptune, 128 beats a minute | 15 s |
 | Winter | `winter.ogg` | A music box, 84 beats a minute | 23 s |
+| Cyberspace | `cyberspace.ogg` | Electronic, 132 beats a minute | 29 s |
 | Demoscene | `demoscene.xm` | A four-channel FastTracker 2 module | 31 s |
 | Green Screen, Orb | — | No music | — |
 
-- The six OGGs are Opus, mono, 90 to 170 KB each, and loop without a seam. Demoscene's module is 7 KB.
+- The seven OGGs are Opus, mono, 90 to 200 KB each, and loop without a seam. Demoscene's module is 7 KB.
 - The [theme template](https://github.com/mehmetraif/OSD-OS/tree/main/docs/theme-template)'s tune is a MIDI file, `tune.mid`, 20 seconds long.
 
 ## What plays it
@@ -164,7 +165,7 @@ If you replace a SoundFont under the same name, delete the [cache folder](#the-c
 
 | Name | It writes | What |
 |---|---|---|
-| `trinitron`, `late-show`, `matrix`, `inferno`, `arcade`, `winter` | `assets/themes/<name>/<name>.ogg` | Each theme's tune: eight bars that loop, encoded as Opus |
+| `trinitron`, `late-show`, `matrix`, `inferno`, `arcade`, `winter`, `cyberspace` | `assets/themes/<name>/<name>.ogg` | Each theme's tune: eight bars that loop (Cyberspace's sixteen), encoded as Opus |
 | `demoscene` | `assets/themes/demoscene/demoscene.xm` | A FastTracker 2 module |
 | `template` | `docs/theme-template/tune.mid` | The theme template's MIDI file |
 

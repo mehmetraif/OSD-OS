@@ -255,7 +255,8 @@ Window {
         "Cloud Flight":  { "shader": builtInShader("bg-cloud-flight"), "heavy": true },
         "Cloud Tower":   { "shader": builtInShader("bg-cloud-tower"), "heavy": true },
         "Sea Sunset":    { "shader": builtInShader("bg-sea"), "heavy": true, "look": 0 },
-        "Sea Night":     { "shader": builtInShader("bg-sea"), "heavy": true, "look": 1 }
+        "Sea Night":     { "shader": builtInShader("bg-sea"), "heavy": true, "look": 1 },
+        "Data City":     { "shader": builtInShader("bg-data-city"), "heavy": true }
     })
     // The Demo's parts, in their order: each one's shader and seconds, 144
     // together, a whole number of times in fxTime's hour. Each ends in the
@@ -269,7 +270,7 @@ Window {
         { "shader": builtInShader("bg-stardust"), "heavy": true, "span": 22 }
     ]
     readonly property var selectorPresets: ["Sparkles", "Welding", "Lightning", "Rainbow", "Snow"]
-    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop", "Flames"]
+    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop", "Flames", "Glitch"]
     // Cube Left, Right, Up and Down fixed the way the cube turned; it turns a
     // way of its own each time now, and those names, saved or a theme's, are
     // the cube.
@@ -477,7 +478,8 @@ Window {
         "Ripple": builtInShader("ripple"),
         "Wave":   builtInShader("wave"),
         "Drop":   builtInShader("drop"),
-        "Flames": builtInShader("flames")
+        "Flames": builtInShader("flames"),
+        "Glitch": builtInShader("glitch")
     })
     function transitionUsable(name) {
         return !(name in transitionShaders) || (transitionShaders[name] !== "" && gpu)

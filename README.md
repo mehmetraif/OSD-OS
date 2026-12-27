@@ -11,7 +11,7 @@
 
 <p align="center"><img src="docs/images/default-look.gif" width="640" alt="OSD/OS as it comes, in two colors: the main menu, Local Files' tree, the Arcade screen's games on a 3D wheel, its filters and the games others host online, and Settings" /></p>
 
-Out of the box it is plain: two colors, and nothing moving but the cursor. A theme changes the whole look at once. Nine come with it:
+Out of the box it is plain: two colors, and nothing moving but the cursor. A theme changes the whole look at once. Ten come with it:
 
 <table>
 <tr>
@@ -30,7 +30,13 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
 <tr><td align="center">Late Show</td><td align="center">Green Screen</td><td align="center">Arcade</td><td align="center">Winter</td></tr>
 </table>
 
-<p align="center"><img src="docs/images/orb-look.gif" width="640" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></p>
+<table>
+<tr>
+<td width="50%"><img src="docs/images/orb-look.gif" width="100%" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></td>
+<td width="50%"><img src="docs/images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td>
+</tr>
+<tr><td align="center">Orb</td><td align="center">Cyberspace</td></tr>
+</table>
 
 ## What it does
 

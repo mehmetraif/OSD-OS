@@ -64,12 +64,14 @@ RECORDINGS = (".gif", ".mp4")
 THEME_ABOUT = {
     "arcade": "Synthwave's colours, a starfield, text running through the rainbow and a pixel rainbow "
               "dripping from under the selected line",
-    "demoscene": "gold on purple, a starfield, glowing text and sparkles, windows turning like a demo's "
+    "cyberspace": "neon on near black, a flight between glass towers with data running up them, the logo "
+                  "in lights over the avenue; windows break up like a bad signal",
+    "demoscene": "gold on purple, a small demo of its own, glowing text and sparkles, windows turning like a demo's "
                  "cube, and a tracker's music",
     "green-screen": "a phosphor green of its own, DOS windows, a glowing tube and glowing text; windows "
                     "come in on a wave from a corner",
     "inferno": "amber on brown, pixel flames burning up from the window's foot and a welder's sparks "
-               "bursting from the selected line",
+               "bursting from the selected line; flames climb over a window and sink back from the next",
     "late-show": "Late Night's white on black in DOS windows, with a tape's colour bleed and noise and "
                  "text flickering like a neon sign",
     "matrix": "green on black, Matrix rain behind the menus, glowing text and lightning crackling out "

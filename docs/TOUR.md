@@ -357,13 +357,19 @@ Settings → Look → Theme sets the whole look at once: the color scheme, the s
 <table>
 <tr><th width="50%">Inferno</th><th width="50%">Arcade</th></tr>
 <tr><td><img src="images/theme-inferno.gif" width="100%" alt="Theme: Inferno" /></td><td><img src="images/theme-arcade.gif" width="100%" alt="Theme: Arcade" /></td></tr>
-<tr><td>Amber on brown: pixel flames burning up from the window's foot, inside its frame, and a welder's sparks bursting from the selected line's corners.</td><td>Synthwave's colors: a starfield, text running through the rainbow, and a pixel rainbow dripping from under the selected line.</td></tr>
+<tr><td>Amber on brown: pixel flames burning up from the window's foot, inside its frame, and a welder's sparks bursting from the selected line's corners. Flames climb over a window and sink back from the next.</td><td>Synthwave's colors: a starfield, text running through the rainbow, and a pixel rainbow dripping from under the selected line.</td></tr>
 </table>
 
 <table>
 <tr><th width="50%">Winter</th><th width="50%">Demoscene</th></tr>
 <tr><td><img src="images/theme-winter.gif" width="100%" alt="Theme: Winter" /></td><td><img src="images/theme-demoscene.gif" width="100%" alt="Theme: Demoscene" /></td></tr>
-<tr><td>Ice on night blue: snow falling, a glint sweeping across the text, and sparkles flying off the selected line. Windows spread from a drop.</td><td>Gold on purple: a starfield, glowing text and sparkles, windows turning left like a demo's cube, and a tracker's XM for its music.</td></tr>
+<tr><td>Ice on night blue: snow falling, a glint sweeping across the text, and sparkles flying off the selected line. Windows spread from a drop.</td><td>Gold on purple: a small demo of its own, glowing text and sparkles, windows turning left like a demo's cube, and a tracker's XM for its music.</td></tr>
+</table>
+
+<table>
+<tr><th width="50%">Cyberspace</th></tr>
+<tr><td><img src="images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td></tr>
+<tr><td>Neon on near black: a flight between glass towers with data running up them, the logo in lights over the avenue, and lightning round the selected line. Windows break up like a bad signal.</td></tr>
 </table>
 
 <table>

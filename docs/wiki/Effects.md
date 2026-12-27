@@ -7,10 +7,10 @@ OSD/OS has five kinds of effect: on the text, behind the menus, round the select
 | Kind | Settings row | Choices | Drawn by | Theme key | Config key |
 |---|---|---|---|---|---|
 | Text | Text Effect | Rainbow, Shimmer, Glow, Flicker | the GPU | `effects.text` | `app.text_effect` |
-| Background | Background Effect | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night | the GPU | `effects.background` | `app.background_effect` |
+| Background | Background Effect | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night, Data City | the GPU | `effects.background` | `app.background_effect` |
 | Selector | Selector Effect | Sparkles, Welding, Lightning, Rainbow, Snow | the CPU | `effects.selector` | `app.selector_effect` |
 | Screen | Screen Effect | Scanlines, CRT, VHS | the GPU | `effects.screen` | `app.screen_effect` |
-| Transition | Transition | Fade, Cube, Ripple, Wave, Drop, Flames | Qt Quick; Ripple, Wave, Drop and Flames the GPU | `effects.transition` | `app.transition` |
+| Transition | Transition | Fade, Cube, Ripple, Wave, Drop, Flames, Glitch | Qt Quick; Ripple, Wave, Drop, Flames and Glitch the GPU | `effects.transition` | `app.transition` |
 
 Every row also offers **Off**, and **THEME** while there is a theme. The default is THEME; without a theme, Off.
 
@@ -110,11 +110,12 @@ They are drawn behind the menus.
 | **Cloud Flight** | Low over a deck of clouds, weaving between the tall ones |
 | **Cloud Tower** | Past towers of cloud, the sun behind them burning along their edges |
 | **Sea Sunset**, **Sea Night** | Waves under a setting sun, or blue at night |
+| **Data City** | A flight down an avenue between glass towers with data running up and down them, over a floor of traces with pulses running along it. The OSD/OS logo stands over the avenue in dots of light, again and again |
 
 - **In the window** (all of them): with OSD Background: Box, inside the window's frame, which is the skin's `border` wide. With Full or Off, the whole screen.
 - **Along the foot** (`"area": "foot"`, for a theme's own shader): from the window's top down to the screen's foot ([Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders#a-background-effects-shader)).
 - **On art pixels**: one pixel per art pixel, a pixel of a 240-line picture, scaled up without smoothing. A dialog's ground draws the same picture in the same place.
-- **As fine as the GPU can**: those from the Demo down are pictures rather than pixels. On a PC or a Mac they are drawn twice as fine as the menus' pixels. On a Raspberry Pi 4 the ones that ask much of the GPU (the clouds, the seas, Aurora, Glass Cubes, Stardust) are drawn in pixels twice as big, smoothed. Where the GPU still doesn't keep up, they are drawn coarser by themselves, and the log says so.
+- **As fine as the GPU can**: those from the Demo down are pictures rather than pixels. On a PC or a Mac they are drawn twice as fine as the menus' pixels. On a Raspberry Pi 4 the ones that ask much of the GPU (the clouds, the seas, Aurora, Glass Cubes, Stardust, Data City) are drawn in pixels twice as big, smoothed. Where the GPU still doesn't keep up, they are drawn coarser by themselves, and the log says so.
 
 ### The Demo
 
@@ -180,13 +181,14 @@ How one window gives way to the next.
 | **Wave** | A wave runs out from a corner at random, the old window settling into the new as it passes | 0.9 s | even |
 | **Drop** | A drop falls in a corner at random. Its ring spreads, the new window inside it | 1 s | slowing |
 | **Flames** | Flames climb from the foot until they cover the old window, and sink back from the new | 1.5 s | even |
+| **Glitch** | The old window's signal breaks up: bars of it torn aside, its colours apart, the new one coming in by blocks | 0.7 s | even |
 
 <table>
 <tr><th width="50%">Cube</th><th width="50%">Drop</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/transition-cube.gif" width="100%" alt="Transition: Cube" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/transition-drop.gif" width="100%" alt="Transition: Drop" /></td></tr>
 </table>
 
-Ripple, Wave, Drop and Flames are shaders on the GPU. Where they can't run, Settings doesn't offer them, and a theme's is played as a Fade.
+Ripple, Wave, Drop, Flames and Glitch are shaders on the GPU. Where they can't run, Settings doesn't offer them, and a theme's is played as a Fade.
 
 ### When a window changes without one
 
@@ -230,7 +232,7 @@ A video played inside the window never passes through a shader.
 | Effect | Needs Qt Shader Tools in the build | Needs a GPU |
 |---|---|---|
 | Text, Background and Screen effects | yes | yes |
-| Transition: Ripple, Wave, Drop, Flames | yes | yes |
+| Transition: Ripple, Wave, Drop, Flames, Glitch | yes | yes |
 | A theme's own background or screen shader | no: its `.qsb` comes compiled | yes |
 | Selector effects | no | no |
 | Transition: Fade, Cube | no | no |
@@ -238,7 +240,7 @@ A video played inside the window never passes through a shader.
 - **Qt Shader Tools** compiles OSD/OS's [shaders](https://github.com/mehmetraif/OSD-OS/tree/main/shaders) into the app when it is built. The releases and the OSD/OS image have them.
 - **A build from source** needs `qt6-shadertools-dev` on Debian and Raspberry Pi OS, or Qt Shader Tools from Qt's installer. Without it, CMake says `Qt Shader Tools not found — the shader effects will be unavailable` ([Building from source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source)).
 - **A GPU** is Qt Quick drawing with OpenGL, OpenGL ES, Metal, Direct3D or Vulkan. Qt's software renderer draws no shaders.
-- **Without either**, Text Effect, Background Effect and Screen Effect are dimmed in Settings, and Transition leaves out Ripple, Wave, Drop and Flames. A theme's is played as a Fade.
+- **Without either**, Text Effect, Background Effect and Screen Effect are dimmed in Settings, and Transition leaves out Ripple, Wave, Drop, Flames and Glitch. A theme's is played as a Fade.
 
 ## What they cost
 

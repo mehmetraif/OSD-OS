@@ -1,0 +1,12 @@
+{
+    "name": "Cyberspace",
+    "colors": { "primary": "#7DFFE0", "surface": "#06010F" },
+    "skin": "dos",
+    "effects": {
+        "background": "Data City",
+        "text": "Glow",
+        "selector": "Lightning",
+        "transition": "Glitch"
+    },
+    "music": "cyberspace.ogg"
+}

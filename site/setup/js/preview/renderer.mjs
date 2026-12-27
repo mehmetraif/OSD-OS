@@ -5,8 +5,9 @@
 //     in art pixels and scaled up),
 //     the rainbow selector behind the view, the view, the other selectors;
 //   a window change between the face caught a moment before and the new
-//     one: Fade, the Cube's turn (its matrices), or Ripple, Wave, Drop and
-//     Flames (shaders/ripple.frag, wave.frag, drop.frag, flames.frag);
+//     one: Fade, the Cube's turn (its matrices), or Ripple, Wave, Drop,
+//     Flames and Glitch (shaders/ripple.frag, wave.frag, drop.frag,
+//     flames.frag, glitch.frag);
 //   the screen's and the text's effects over all of it (shaders/effects.frag).
 // Each pass sets its shader's uniforms by the names the app's ShaderEffects
 // set them by. The Orb look's scene (orb.mjs) is drawn with it too, its own
