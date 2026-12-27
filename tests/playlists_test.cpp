@@ -40,7 +40,16 @@ public:
         return QNetworkRequest(item);
     }
     QString streamUrl(const QString &) const override { return {}; }
-    void browse(const QString &, QObject *, std::function<void(bool, const QVariantList &)>) override {}
+    // Its folders: no answer while down.
+    bool down = false;
+    int browsed = 0;
+    void browse(const QString &, QObject *context, std::function<void(bool, const QVariantList &)> done) override {
+        ++browsed;
+        QTimer::singleShot(0, context, [ok = !down, done] {
+            done(ok, ok ? QVariantList{ QVariantMap{ { "itemId", "7" }, { "title", "Films" }, { "isFolder", true } } }
+                        : QVariantList());
+        });
+    }
 };
 
 class PlaylistsTest : public QObject {
@@ -130,6 +139,35 @@ private slots:
                      QStringLiteral("unsupported"));
         }
         QCOMPARE(playlists.prepare(id).value(QStringLiteral("count")).toInt(), 1);
+    }
+
+    // A server's folder that doesn't come is listed empty and said to have
+    // failed, and is asked for again a while later; one that came isn't.
+    void serverFolderThatDidNotCome() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString jellyfin = QStringLiteral("com.osdos.jellyfin");
+        StandInServer server;
+        server.down = true;
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, { { jellyfin, &server } });
+        QSignalSpy ready(&playlists, &PlaylistsBackend::serverListingReady);
+        QVERIFY(!playlists.serverListing(jellyfin, QString()).isValid());
+        QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QVERIFY(playlists.serverListing(jellyfin, QString()).toList().isEmpty());
+        QVERIFY(playlists.serverListingFailed(jellyfin, QString()));
+        QVERIFY(!playlists.serverListingFailed(jellyfin, QStringLiteral("resume")));
+        QCOMPARE(server.browsed, 1);
+
+        server.down = false;
+        for (qint64 &failed : playlists.m_listingsFailedAt)
+            failed -= 60000;
+        QVERIFY(!playlists.serverListing(jellyfin, QString()).isValid());
+        QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
+        QCOMPARE(playlists.serverListing(jellyfin, QString()).toList().size(), 1);
+        QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
+        QCOMPARE(server.browsed, 2);
     }
 
     // An offline list's downloads only while the module is on: off, a video

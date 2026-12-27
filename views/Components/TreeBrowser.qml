@@ -302,7 +302,9 @@ FocusScope {
     // Open folders left of this one are off to the left: their names are
     // hidden and the spine runs on through them from the screen's edge.
     property int firstShown: 0
+    // The open folder's name ("" for the root's) and path.
     property string folderName: ""
+    property string openPath: ""
     // The top folder has nothing in it (once it has come in). Not asked
     // before the tree is ready: a listing is measured once and kept, and until
     // then the measuring font may not be set yet.
@@ -428,6 +430,7 @@ FocusScope {
                 firstShown++
         }
         folderName = active > 0 ? (trail.get(active).name || baseName(trail.get(active).path)) : ""
+        openPath = active >= 0 ? trail.get(active).path : ""
     }
 
     // A block of a folder's entries for a branch: a window of anchorRows

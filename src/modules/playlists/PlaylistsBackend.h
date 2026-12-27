@@ -97,6 +97,9 @@ public:
     // serverListingReady. forgetListings() has them all asked for again.
     Q_INVOKABLE QVariant serverListing(const QString &moduleId, const QString &parentId,
                                        bool preview = false);
+    // Whether the server gave no answer to the last request for a folder,
+    // which is listed empty until it is asked for again.
+    Q_INVOKABLE bool serverListingFailed(const QString &moduleId, const QString &parentId) const;
     Q_INVOKABLE void forgetListings();
 
     // Held while a game plays: no download runs beside it (setHeld()).

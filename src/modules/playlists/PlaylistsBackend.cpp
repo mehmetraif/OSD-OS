@@ -730,6 +730,7 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
     if (preview || m_listingsPending.contains(key))
         return QVariant();
     m_listingsPending.insert(key);
+    m_listingsFailedAt.remove(key);
     const int epoch = m_listingsEpoch;
     // Episodes in a season come with their numbers; what is being watched
     // doesn't, as the servers' own views have them.
@@ -759,6 +760,10 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
         emit serverListingReady(moduleId, parentId);
     });
     return QVariant();
+}
+
+bool PlaylistsBackend::serverListingFailed(const QString &moduleId, const QString &parentId) const {
+    return m_listingsFailedAt.contains(moduleId + QLatin1Char('|') + parentId);
 }
 
 void PlaylistsBackend::forgetListings() {

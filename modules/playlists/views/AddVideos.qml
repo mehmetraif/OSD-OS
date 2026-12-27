@@ -8,7 +8,7 @@ import Components
 // WATCHING, NEXT UP and the libraries, down to their shows' seasons), each
 // where its module is on (a server, signed in to). Select on a video adds it
 // and stays, so several go on in a row; the line above the hints says what
-// became of the last one.
+// became of the last one, and why a source could not list its folder.
 FocusScope {
     id: addRoot
     // In the layout's frame (Main.qml): its tree or list in the pane, beside
@@ -32,6 +32,20 @@ FocusScope {
     readonly property string kEmby: "com.osdos.emby"
     // A server's paths: its module, by the prefix they start with.
     readonly property var servers: ({ "jf": "com.osdos.jellyfin", "em": "com.osdos.emby" })
+    readonly property var serverNames: ({ "jf": "Jellyfin", "em": "Emby" })
+    // Why the open folder's source couldn't list it, as its own module's
+    // browser says it, or came only in part; "" when nothing stands in the way.
+    readonly property string problem: {
+        tree.revision   // asked again as a folder comes in
+        var path = tree.openPath
+        if (path.indexOf("yt:") === 0)
+            return typeof youtubeBackend !== "undefined" && youtubeBackend ? youtubeBackend.problem : ""
+        var prefix = path.substring(0, 2)
+        if (servers[prefix] !== undefined && playlistsBackend
+                && playlistsBackend.serverListingFailed(servers[prefix], path.substring(3)))
+            return "Could not load this from " + serverNames[prefix] + ": check its server, and the network"
+        return ""
+    }
     // Where the on-screen keyboard searches: a module's prefix ("local:",
     // "yt:").
     property string searchIn: ""
@@ -189,6 +203,7 @@ FocusScope {
         // there is no other sign of it.
         always: addRoot.outcome !== ""
         text: addRoot.outcome !== "" ? addRoot.outcome
+              : addRoot.problem !== "" ? addRoot.problem
               : tree.currentEntry && tree.currentEntry.kind === "video"
                 ? (addRoot.offline && tree.currentEntry.module !== addRoot.kLocal
                    ? "Select adds it to " + addRoot.playlistName + ", to download once"

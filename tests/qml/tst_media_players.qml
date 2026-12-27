@@ -112,7 +112,8 @@ StandInRoot {
             return { modules: modules }
         }
         function get_module_info(id) { return { name: moduleRoot.moduleName, icon: "" } }
-        function is_module_enabled(id) { return false }
+        property var modulesOn: []
+        function is_module_enabled(id) { return modulesOn.indexOf(id) >= 0 }
         // The video's menu (PlayerMenu): the module's rows, none unless a
         // test gives some.
         property var schema: []
@@ -375,6 +376,14 @@ StandInRoot {
         property var saved: ({})
         // yt-dlp's update is waited for.
         property bool updating: false
+        // Its tree's folders as Add Videos asks for them (null while one is
+        // on its way), and why one didn't come.
+        property var folders: ({})
+        property string problem: ""
+        signal listingReady(string path)
+        function entries(path, preview) {
+            return folders[path] === null ? undefined : folders[path] || []
+        }
         function playbackArgs(settings) { return [] }
         // The ADVANCED settings as the backend reads them, each at its
         // manifest default until set.
@@ -549,6 +558,7 @@ StandInRoot {
         function fetchSegments(itemId) {}
         // The home screen's libraries (Libraries.qml), answered by the test.
         signal librariesLoaded(var libraries)
+        function has_auth() { return true }
         function get_server_name() { return "Server" }
         function get_user_name() { return "User" }
         function load_libraries() {}
@@ -587,6 +597,16 @@ StandInRoot {
         }
         function downloadFolder() { return "/media/Playlists" }
         function supports(module) { return true }
+        // A server's folders (Add Videos), none in by itself.
+        property var failedListings: []
+        signal serverListingReady(string moduleId, string parentId)
+        function serverListing(moduleId, parentId, preview) {
+            return failedListings.indexOf(moduleId + "|" + parentId) >= 0 ? [] : undefined
+        }
+        function serverListingFailed(moduleId, parentId) {
+            return failedListings.indexOf(moduleId + "|" + parentId) >= 0
+        }
+        function forgetListings() {}
         function addEntry(playlistId, module, entry) { return { ok: true, title: entry.title } }
         function indexOfItem(itemId) {
             for (var i = 0; i < items.length; i++) {
@@ -662,6 +682,7 @@ StandInRoot {
             root.videoBehind = false
             root.takeBackNote = ({})
             appCore.settings = {}
+            appCore.modulesOn = []
             appCore.schema = []
             TypedFields.clear()
             appCore.lists = {}
@@ -722,6 +743,9 @@ StandInRoot {
             playlistsBackend.unplayable = []
             youtubeBackend.saved = {}
             youtubeBackend.updating = false
+            youtubeBackend.folders = {}
+            youtubeBackend.problem = ""
+            playlistsBackend.failedListings = []
             nfcReaderBackend.saved = {}
             nfcReaderBackend.saves = []
             nfcReaderBackend.readerConnected = false
@@ -4854,6 +4878,49 @@ StandInRoot {
             } finally {
                 root.helpLine = true
             }
+        }
+
+        // Add Videos: a folder its source couldn't list says why on the help
+        // line, as the source's own module does: YouTube's in yt-dlp's words
+        // (YouTubeBackend.problem) in any of its folders, a server's in the
+        // one it gave no answer for, by the server's kind. What became of a
+        // video selected goes before it, and elsewhere the line is as ever.
+        function test_addVideosSaysWhyASourceFailed() {
+            appCore.modulesOn = ["com.osdos.youtube", "com.osdos.jellyfin"]
+            youtubeBackend.folders = { home: [{ name: "Playlists", path: "playlists", isFolder: true }],
+                                       playlists: null }
+            var page = open("playlists", "AddVideos.qml", { playlistId: "p1", playlistName: "Night" })
+            var help = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].frameRole === "help")
+                    help = page.children[i]
+            }
+            compare(help.text, "Choose the videos to add")
+            // YouTube, then its playlists, which don't come.
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            youtubeBackend.folders = { home: youtubeBackend.folders.home, playlists: [] }
+            youtubeBackend.problem = "Could not load the playlists: The playlist does not exist"
+            youtubeBackend.listingReady("playlists")
+            compare(help.text, youtubeBackend.problem)
+            page.outcome = "Added: Film A"
+            compare(help.text, "Added: Film A")
+            page.outcome = ""
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Escape)
+            compare(help.text, "Choose the videos to add")
+            // Jellyfin, whose libraries don't come; its Continue Watching,
+            // still on its way, says nothing of them.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            playlistsBackend.failedListings = ["com.osdos.jellyfin|"]
+            playlistsBackend.serverListingReady("com.osdos.jellyfin", "")
+            compare(help.text, "Could not load this from Jellyfin: check its server, and the network")
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
         }
 
         // Remove from Playlist asks first, Cancel under the cursor: back
