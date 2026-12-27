@@ -681,6 +681,11 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         const QString k = QLatin1String(key);
         applySetting(k, m_appCore ? m_appCore->get_setting(kModuleId, k) : QVariant());
     }
+    // Game's Own Mode saved as the toggle it was (0.0.60's) is saved again as
+    // the choice it became.
+    if (m_appCore && m_appCore->get_setting(kModuleId, QStringLiteral("own_video_mode")).typeId() == QMetaType::Bool)
+        m_appCore->save_setting(kModuleId, QStringLiteral("own_video_mode"),
+                                m_ownMode == OwnModes::On ? QStringLiteral("On") : QStringLiteral("Auto"));
     // A Start Filter saved under one of catver.ini's own genres (0.0.9's:
     // Fighter, Driving) is saved again as the genre it became, and one saved
     // under a company's other name (Nintendo of America) as the company.
@@ -900,8 +905,17 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("mame_vsync")) {
         m_mameVsync = value.toString();
     } else if (key == QLatin1String("own_video_mode")) {
-        // Off unless it says on: unset too.
-        m_ownMode = isOn(value, false);
+        // Auto unless it says otherwise: unset too, and the Off of the
+        // toggle it was before (false), which was its default.
+        const QString own = value.toString();
+        const OwnModes before = m_ownMode;
+        m_ownMode = value.typeId() == QMetaType::Bool ? (value.toBool() ? OwnModes::On : OwnModes::Auto)
+                    : own.compare(QLatin1String("On"), Qt::CaseInsensitive) == 0  ? OwnModes::On
+                    : own.compare(QLatin1String("Off"), Qt::CaseInsensitive) == 0 ? OwnModes::Off
+                                                                                  : OwnModes::Auto;
+        // Auto's engine may be another for it (recompDraws()).
+        if (m_ownMode != before)
+            emit gamesChanged();
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
@@ -3119,7 +3133,8 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     // mode's lines in place of the menu's, and is preloaded with what makes
     // its SDL keep the mode it finds; where it isn't, MAME starts with the
     // arguments above, as without the setting.
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, QStringLiteral("MAME"))) {
+    if (const std::optional<modetest::ModeLine> mode = m_ownMode == OwnModes::On ? ownMode(name, QStringLiteral("MAME"))
+                                                                                 : std::nullopt) {
         QStringList own = args.mid(0, screenAt);
         own << mame::ownModeArguments(m_machines.value(name), mode->vdisplay, screenShape(), m_fitScreen, m_video);
         own << args.mid(screenAt + screen.size());
@@ -3256,18 +3271,21 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
     return listed;
 }
 
-std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
-                                                         const std::optional<mame::Machine> &figures, int across) const {
-    if (!m_ownMode)
-        return std::nullopt;
+mame::OwnMode ArcadeBackend::ownModeOf(const QString &set, const mame::Machine &figures, int across) const {
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
+        own = mame::ownModeFor(figures, m_monitor, !monitorFor(set).isEmpty(), across);
     if (own.mode && m_board == board::Family::Other && own.mode->clockMHz < kPcLeastClockMHz) {
         own.mode.reset();
         own.why = QStringLiteral("a PC's graphics card makes no picture with so few columns");
     }
+    return own;
+}
+
+std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
+                                                         const std::optional<mame::Machine> &figures, int across) const {
+    const mame::OwnMode own = ownModeOf(set, figures ? *figures : ownModeFigures(set), across);
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),
@@ -3316,13 +3334,22 @@ void ArcadeBackend::relayServerOptions() {
 }
 
 void ArcadeBackend::setScreen(bool tube, const QSize &size, double refresh) {
+    const bool other = m_tube != tube || m_screenSize != size;
     m_tube = tube;
     m_screenSize = size;
     m_screenRefresh = refresh;
+    // Auto's engine may be another on it (recompDraws()).
+    if (other)
+        emit gamesChanged();
 }
 
 QString ArcadeBackend::screenShape() const {
     return mame::screenShapeFor(m_screenShape, m_tube, m_screenSize);
+}
+
+double ArcadeBackend::screenGlass() const {
+    const QString glass = screenShape();
+    return glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
 }
 
 QString ArcadeBackend::screenMonitor() const {
@@ -3378,6 +3405,76 @@ std::optional<QStringList> ArcadeBackend::recompTurn(const QString &engine, cons
                                                                                   : 0);
 }
 
+ArcadeBackend::RecompPicture ArcadeBackend::recompPicture(const recomp::Game &game, const QString &set,
+                                                         const std::optional<QStringList> &turn) const {
+    // The game's turn as its list says it, else as MAME knows it: a
+    // vertical game on a monitor as it is stands up on the screen, its
+    // picture as many lines tall as the board's are wide, which its
+    // programs fit to a screen of fewer lines where they don't do so
+    // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
+    // show its middle alone).
+    RecompPicture picture;
+    picture.figures = ownModeFigures(set);
+    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
+    const bool turnKnown = game.rotate || picture.figures.width > 0;
+    picture.figures.width = game.width;
+    picture.figures.height = game.height;
+    picture.figures.refresh = game.refresh;
+    if (game.rotate)
+        picture.figures.rotate = game.rotate;
+    picture.figures.screens = 1;
+    picture.standing = picture.figures.rotate % 180 != 0 && turn && turn->isEmpty();
+    picture.across = turnKnown && !picture.standing;
+    return picture;
+}
+
+std::pair<mame::Machine, int> ArcadeBackend::recompOwnFigures(const RecompPicture &picture, double glass) {
+    if (!picture.standing)
+        return { picture.figures, mame::kOwnModeWidth };
+    mame::Machine upright = picture.figures;
+    upright.rotate = 0;
+    return { upright, mame::squareColumns(upright.height, glass > 0 ? glass : 4.0 / 3.0) };
+}
+
+bool ArcadeBackend::recompDraws(const QString &engine, const QString &set) const {
+    const recomp::Project *project = recompProject(engine);
+    const recomp::Game *game = recompCatalog(engine).gameOf(set);
+    const std::optional<QStringList> turn = recompTurn(engine, set);
+    if (!project || !game || !turn)
+        return false;
+    const double glass = screenGlass();
+    if (!recomp::squeezed(*project, glass, m_screenSize))
+        return true;
+    // Its picture its own shape there all the same: told of the arcade
+    // monitor, or on the game's own mode (startRecomp()).
+    const RecompPicture picture = recompPicture(*game, set, turn);
+    if (!recompCrt(*project, *game, picture).isEmpty())
+        return true;
+    if (!recompWantsOwnMode(*project, *game, picture))
+        return false;
+    const auto [figures, across] = recompOwnFigures(picture, glass);
+    return ownModeOf(set, figures, across).mode.has_value();
+}
+
+QStringList ArcadeBackend::recompCrt(const recomp::Project &project, const recomp::Game &game,
+                                     const RecompPicture &picture) const {
+    if (!picture.across || recompsdl::consoleEnvironment(libretro::packageLibraryFolder()).isEmpty())
+        return {};
+    return recomp::crtArguments(project, QSize(game.width, game.height), game.refresh, m_screenSize, m_screenRefresh);
+}
+
+bool ArcadeBackend::recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game,
+                                       const RecompPicture &picture) const {
+    if (m_ownMode != OwnModes::Auto)
+        return m_ownMode == OwnModes::On;
+    // Its menu squeezed, or its picture, and the mode's to mend: told of the
+    // arcade monitor there, or stood up on pixels that are square.
+    const double glass = screenGlass();
+    return recomp::narrowPixels(glass, m_screenSize) && (project.menu || recomp::squeezed(project, glass, m_screenSize))
+           && (picture.standing || (picture.across && !project.crt.isEmpty()))
+           && recompCrt(project, game, picture).isEmpty();
+}
+
 QString ArcadeBackend::engineOf(const QString &set) const {
     return engineFor(set, fbneoReady(), !mamePath().isEmpty());
 }
@@ -3405,7 +3502,7 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
         if (chosen != QLatin1String("tadrecomp")) {
             for (const auto &engine : m_recomps) {
                 const QString &id = engine->project.id;
-                if (recompPlays(id, set) && recompTurn(id, set))
+                if (recompPlays(id, set) && recompDraws(id, set))
                     return id;
             }
         }
@@ -3416,14 +3513,19 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
         // On Auto, one whose programs can't stand the game's picture up on
         // its monitor as it is turned (recompTurn(): a game across on a
         // monitor that stays turned, a vertical one turned a way they don't
-        // turn it) is passed over while MAME or FinalBurn Neo, which turn
-        // every picture, can play it.
+        // turn it), or would draw it far too narrow on the screen's mode
+        // (recompDraws()), is passed over while MAME or FinalBurn Neo, which
+        // turn and shape every picture, can play it. So is one whose programs
+        // are OSD/OS's package's own (a Raspberry Pi's SF3comp, FreeBSD's and
+        // OpenBSD's): they run the board's code in interpreters, at a
+        // fraction of a release's speed, and are there to be chosen.
         const bool emulatorPlays = emulator == QLatin1String("fbneo")
                                        ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1
                                        : haveMame && m_machines.contains(set) && mameRoms(set) != -1;
         for (const auto &engine : m_recomps) {
             const QString &id = engine->project.id;
-            if (recompPlays(id, set) && (!emulatorPlays || recompTurn(id, set)))
+            if (recompPlays(id, set)
+                && (!emulatorPlays || (!programs().recompPackaged.contains(id) && recompDraws(id, set))))
                 return id;
         }
     }
@@ -4056,8 +4158,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // glass, black at its sides (recomp::shapeArguments()). Over the
     // network, how it is played after the rest (recompnet::arguments()):
     // the name it goes by there, a code, an address.
-    const QString glass = screenShape();
-    const double screen = glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
+    const double screen = screenGlass();
     // A monitor on its side (Settings → Screen → Rotation, Vertical Games):
     // a vertical game's picture as its board sends it, or turned half
     // round, where its programs can (recompTurn()), lying along the
@@ -4071,22 +4172,9 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
     if (!turned.isEmpty())
         shown = 1.0 / shown;
-    // The game's turn as its list says it, else as MAME knows it: a
-    // vertical game on a monitor as it is stands up on the screen, its
-    // picture as many lines tall as the board's are wide, which its
-    // programs fit to a screen of fewer lines where they don't do so
-    // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
-    // show its middle alone).
-    mame::Machine figures = ownModeFigures(name);
-    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
-    const bool turnKnown = game->rotate || figures.width > 0;
-    figures.width = game->width;
-    figures.height = game->height;
-    figures.refresh = game->refresh;
-    if (game->rotate)
-        figures.rotate = game->rotate;
-    figures.screens = 1;
-    const bool standing = figures.rotate % 180 != 0 && turn && turn->isEmpty();
+    const RecompPicture picture = recompPicture(*game, name, turn);
+    const mame::Machine &figures = picture.figures;
+    const bool standing = picture.standing;
     const int pictureLines = standing ? game->width : game->height;
     // On a Linux console with no display server, OSD/OS's own SDL 3 with
     // KMS/DRM (recompsdl::consoleEnvironment(), below); on a Pi's, what its
@@ -4096,10 +4184,16 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
                               + QStringList{ QStringLiteral("--fullscreen") }
                               + (pi && !console.isEmpty() ? project.piConsole : QStringList());
+    // Told of the arcade monitor where the screen's own mode is one its
+    // programs take for one's (JAMMA 240p super's 1920 x 240), as on Game's
+    // Own Mode, below, and for a game that may be told of it there: on the
+    // mode's columns taken for square its menu would be a sixth as wide as
+    // it should, and so would Neogecomp's and Spelunkomp's picture.
+    const QStringList crt = recompCrt(project, *game, picture);
     // (one --features of them all: Spelunkomp's programs read the last alone)
     const QStringList args = recomp::joinFeatures(
         start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
-        + recomp::fitArguments(project, pictureLines, m_screenSize.height()) + turned + net.args);
+        + recomp::fitArguments(project, pictureLines, m_screenSize.height()) + crt + turned + net.args);
 
     ScriptEntry entry;
     entry.path = program;
@@ -4167,20 +4261,17 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // where its programs show the board's picture as it is, on its side;
     // nor is a game whose turn none of the lists knows (CPS-2 Recomp's
     // list has none: Dimahoo's is MAME's), which may be such a game.
-    const int across = standing ? mame::squareColumns(game->height, screen > 0 ? screen : 4.0 / 3.0)
-                                : mame::kOwnModeWidth;
-    mame::Machine upright = figures;
-    if (standing)
-        upright.rotate = 0;
+    const auto [upright, across] = recompOwnFigures(picture, screen);
     // (none for a picture its programs don't turn for the monitor)
-    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, upright, across)
-                                                            : std::nullopt) {
+    if (const std::optional<modetest::ModeLine> mode = turn && recompWantsOwnMode(project, *game, picture)
+                                                           ? ownMode(name, project.name, upright, across)
+                                                           : std::nullopt) {
         entry.mode = mode;
         // (the picture's shape in the mode's pixels: a board's lines across
         // a screen's columns)
         entry.modeArgv = recomp::joinFeatures(
             start + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay), m_fitScreen)
-            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (standing || !turnKnown ? QStringList() : project.crt)
+            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (picture.across ? project.crt : QStringList())
             + turned + net.args);
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
@@ -4666,7 +4757,8 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // shape in the mode's pixels, no mode asked for of its own) and
     // preloaded with what makes its KMS context keep the mode it finds;
     // where it isn't, with the arguments above, as without the setting.
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, engineName)) {
+    if (const std::optional<modetest::ModeLine> mode = m_ownMode == OwnModes::On ? ownMode(name, engineName)
+                                                                                 : std::nullopt) {
         const double tube = shape == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
         const QString ownConfig = home + QStringLiteral("/own-mode.cfg");
         const QString text = libretro::ownModeConfigText(

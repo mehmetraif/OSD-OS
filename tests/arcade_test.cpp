@@ -1683,7 +1683,7 @@ private slots:
             return logLines(QStringLiteral("play ")).value(0) + QLatin1Char('\n') + logLines(QStringLiteral("preload ")).value(0);
         };
         const auto setting = [&arcade, module](bool on) {
-            arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), on ? QStringLiteral("ON") : QStringLiteral("OFF"));
+            arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), on ? QStringLiteral("On") : QStringLiteral("Off"));
         };
         const auto capabilities = [&arcade] {
             QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
@@ -1693,8 +1693,8 @@ private slots:
         const QString arcade15 = QString::fromLatin1(modetest::kArcade15);
         const QByteArray line = "[Arcade] Game's own mode for mslug in MAME: ";
 
-        // Nothing saved: off, even where it can work. No mode is asked for
-        // and nothing is preloaded, as with the setting off.
+        // Nothing saved: Auto, which is the recomp engines' alone. No mode is
+        // asked for and nothing is preloaded, as with the setting off.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
         const QString unset = run("mslug");
@@ -11793,22 +11793,24 @@ private slots:
         QCOMPARE(named, QStringList({ "cpu_full_speed", "frame_buffers" }));
         QCOMPARE(QString::fromLatin1(GameSystem::kFullSpeedKey), QStringLiteral("cpu_full_speed"));
 
-        // Emulator Video → Game's Own Mode: a row of Emulator Video's, off
-        // unless turned on, which waits for a capability of its own from the
+        // Emulator Video → Game's Own Mode: a row of Emulator Video's, Auto
+        // (the recomp engines' alone) unless set, which waits for a capability of its own from the
         // same slot. That comes only on a Raspberry Pi 5 or a PC on a display
         // output that names its monitor's ranges, with osdos_keepmode.so
         // there: never on a Pi 4, whatever the display output.
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
-        QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("toggle"));
-        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("OFF"));
+        QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("list_single"));
+        QCOMPARE(ownMode.value(QLatin1String("options")).toArray(), QJsonArray({ "Auto", "On", "Off" }));
+        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("Auto"));
         const QJsonObject need = ownMode.value(QLatin1String("requires_capability")).toObject();
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QCOMPARE(need.value(QLatin1String("reason")).toString(),
                  QStringLiteral("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor"));
         const QString help = ownMode.value(QLatin1String("description")).toString();
-        QVERIFY2(help.contains(QStringLiteral("\n[ON] ")) && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
+        QVERIFY2(help.contains(QStringLiteral("\n[AUTO] ")) && help.contains(QStringLiteral("  [ON] "))
+                     && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
         const auto offered = [&](board::Family family, const QString &monitor) {
             arcade.setBoard(family);

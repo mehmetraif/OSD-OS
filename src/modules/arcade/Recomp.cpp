@@ -535,6 +535,31 @@ QStringList fitArguments(const Project &project, int pictureLines, int screenLin
     return project.fit;
 }
 
+QStringList crtArguments(const Project &project, const QSize &board, double rate, const QSize &screen, double refresh) {
+    // recomp-common's kSuperLeastColumns, kSuperTallLines and
+    // kArcadeRateRoom (arcade_sdl.h).
+    constexpr int kSuperColumns = 1920;
+    constexpr int kSuperLines = 240;
+    constexpr double kRateRoom = 5.0;
+    if (board.isEmpty() || screen.isEmpty())
+        return {};
+    const bool lines = screen.height() == board.height()
+                       || (board.height() < kSuperLines && screen.height() == kSuperLines);
+    if (!(lines && screen.width() >= kSuperColumns) && screen != board)
+        return {};
+    if (rate > 0 && refresh > 0 && std::abs(refresh - rate) > kRateRoom)
+        return {};
+    return project.crt;
+}
+
+bool narrowPixels(double screen, const QSize &mode) {
+    return screen > 0 && !mode.isEmpty() && screen * mode.height() / mode.width() < 2.0 / 3.0;
+}
+
+bool squeezed(const Project &project, double screen, const QSize &mode) {
+    return project.shapeFill.isEmpty() && narrowPixels(screen, mode);
+}
+
 QStringList joinFeatures(const QStringList &arguments) {
     static const QString option = QStringLiteral("--features");
     QStringList out;

@@ -1212,6 +1212,7 @@ private:
     // can do nothing (ownModeUnavailable()), and for a game that gets none.
     // With the setting on, the log has one line for each game started: the
     // mode asked for and what it was made from, or why there is none.
+    mame::OwnMode ownModeOf(const QString &set, const mame::Machine &figures, int across) const;
     std::optional<modetest::ModeLine> ownMode(const QString &set, const QString &engine,
                                               const std::optional<mame::Machine> &figures = std::nullopt,
                                               int across = mame::kOwnModeWidth) const;
@@ -1554,6 +1555,34 @@ private:
     // MAME's (recomp::turnArguments()): none for a monitor as it is;
     // std::nullopt where they can't.
     std::optional<QStringList> recompTurn(const QString &engine, const QString &set) const;
+    // How a recomp engine's programs draw a game: its figures, the list's
+    // over MAME's or FinalBurn Neo's; standing, a vertical one stood up on
+    // the screen as it is; across, its lines along the screen's (a game
+    // across, or a vertical one on a monitor on its side), which can be
+    // told of an arcade monitor. Neither where no list knows its turn.
+    struct RecompPicture {
+        mame::Machine figures;
+        bool standing = false;
+        bool across = false;
+    };
+    RecompPicture recompPicture(const recomp::Game &game, const QString &set, const std::optional<QStringList> &turn) const;
+    // The figures and columns its own mode is made of (ownModeFor()): a
+    // vertical game's stood up on pixels that are square on the glass.
+    static std::pair<mame::Machine, int> recompOwnFigures(const RecompPicture &picture, double glass);
+    // Its row's "crt" on the display output's mode (recomp::crtArguments()),
+    // on the console, for a game whose lines lie along the screen's.
+    QStringList recompCrt(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
+    // The game is to have a video mode of its own (Game's Own Mode): with the
+    // setting On; on Auto where the display output's mode would show its
+    // programs' menu or picture far too narrow, and its own wouldn't.
+    bool recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
+    // A recomp engine's programs can show the game upright on its monitor
+    // (recompTurn()) and near its shape on the screen's mode: not where they
+    // would draw it far too narrow (recomp::squeezed()).
+    bool recompDraws(const QString &engine, const QString &set) const;
+    // The screen's glass wide to its height as Screen Shape has it: 4:3,
+    // 16:9, or 0 for its pixels as square.
+    double screenGlass() const;
     // A setting only FinalBurn Neo serves is on (Online High Scores, Online
     // Play, LAN Play): Auto then plays a game it has in it.
     bool fbneoWanted() const { return m_achievements || m_onlinePlay || m_lanPlay; }
@@ -1674,10 +1703,13 @@ private:
     bool    m_showPing = false;
     libretro::Stats m_stats = libretro::Stats::Off;   // Show Stats
     QString m_mameVsync;
-    // Emulator Video → Game's Own Mode, off unless turned on; the monitor's
-    // ranges it makes each mode within (setMonitor()), and a test's
-    // osdos_keepmode.so (setKeepModeLibrary()).
-    bool    m_ownMode = false;
+    // Emulator Video → Game's Own Mode: for every game, for none, or (Auto,
+    // unless it is set) for a recomp engine's that the display output's mode
+    // would show squeezed (recompWantsOwnMode()); the monitor's ranges it
+    // makes each mode within (setMonitor()), and a test's osdos_keepmode.so
+    // (setKeepModeLibrary()).
+    enum class OwnModes { Auto, On, Off };
+    OwnModes m_ownMode = OwnModes::Auto;
     QString m_monitor;
     QString m_keepModeLibrary;
     board::Family m_board = board::family();   // setBoard()

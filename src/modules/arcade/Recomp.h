@@ -124,7 +124,9 @@ struct Project {
     // tall. None: its programs fit it themselves (fitArguments()).
     QStringList fit;
     // The arguments that have its programs draw for a 15 kHz arcade monitor
-    // on Game's Own Mode (the row's "crt"): recomp-common's "--features
+    // on Game's Own Mode, and on a display output whose own mode is one
+    // they take for such a monitor's (crtArguments()) (the row's "crt"):
+    // recomp-common's "--features
     // crt_output=2" (its CRT output: Arcade monitor). Full screen on the
     // mode the screen is on, the board's lines one for one, the frames
     // paced by its refreshes, and the in-game menu in its compact letters
@@ -301,6 +303,22 @@ std::optional<QStringList> turnArguments(const Project &project, int rotate, int
 // `screenLines`, where it has more; nothing where it fits, or with the
 // screen's lines unknown (0).
 QStringList fitArguments(const Project &project, int pictureLines, int screenLines);
+// The row's "crt" for a game of `board` columns and lines at `rate` Hz,
+// drawn across a screen on the mode `screen` at `refresh` Hz (0: unknown),
+// where that mode is one its programs take for an arcade monitor's
+// (recomp-common's ArcadeModeIndex()): the board's lines, or 240 for a
+// board of fewer, on 1920 columns or more, or exactly the board's columns
+// and lines, no further than 5 Hz from its rate. Nothing on any other,
+// where they stay on the screen's mode and draw as they do without it.
+QStringList crtArguments(const Project &project, const QSize &board, double rate, const QSize &screen, double refresh);
+// Whether what is drawn on a mode's pixels as though they were square comes
+// out far too narrow on a screen of glass `screen` (4:3, 16:9; 0 unknown):
+// they stand less than two thirds as wide as high there (a 15 kHz screen's
+// 240 or 288 lines of 720 columns or 1920).
+bool narrowPixels(double screen, const QSize &mode);
+// Whether its programs draw the picture so there: a row without arguments
+// that fill the screen with it ("shape"). Their menu they always do.
+bool squeezed(const Project &project, double screen, const QSize &mode);
 // Every "--features <list>" of a program's arguments as one, at the first
 // one's place, their lists joined with commas in their order: Spelunkomp's
 // programs read the last --features alone (CPS-2 Recomp's and SF3comp's
