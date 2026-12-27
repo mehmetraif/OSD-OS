@@ -45,7 +45,8 @@ StandInRoot {
     monitorInk: monitorFramed
     // The loading screen without the tape's effects.
     loadingEffect: false
-    function dismissScreenSaver() {}
+    property int saversDismissed: 0
+    function dismissScreenSaver() { saversDismissed++ }
 
     // What the views asked of their router: views over the one shown, back,
     // and leaving the module at once (leaveModule).
@@ -85,7 +86,8 @@ StandInRoot {
         property string musicProblem: ""
         signal dataChanged()
         signal locationError(string reason)
-        function start() {}
+        property int starts: 0
+        function start() { starts++ }
         function stop() {}
         function startMusic() {}
         function stopMusic() {}
@@ -670,6 +672,8 @@ StandInRoot {
             scriptsBackend.runs = []
             scriptsBackend.scriptRunning = scriptsBackend.scriptBusy = false
             root.leavingBarred = false
+            root.saversDismissed = 0
+            weatherBackend.starts = 0
             playlistsBackend.kind = "online"
             playlistsBackend.items = [{ id: "v1" }, { id: "v2" }]
             playlistsBackend.lists = []
@@ -2266,6 +2270,36 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             root.hints = root.keyboardHints
+        }
+
+        // With no network, Weather's setup screen looks again by itself,
+        // without going back to LOADING: the weather opens once it has come,
+        // over a screen saver that came up meanwhile, and what else is wrong
+        // shows once it is known. With no place there is nothing to look for.
+        function test_weatherSetupLooksAgainByItself() {
+            var page = open("weather", "Setup.qml", { reason: "network" })
+            var timer = findChild(page, "retryTimer")
+            verify(timer.running && timer.repeat)
+            compare(timer.interval, 60000)
+            timer.interval = 20
+            tryVerify(function() { return weatherBackend.starts >= 2 })
+            compare(root.replaced, [])
+            // Asked, and still nothing: data that has gone, not come.
+            weatherBackend.dataChanged()
+            compare(root.replaced, [])
+            weatherBackend.hasData = true
+            weatherBackend.dataChanged()
+            weatherBackend.dataChanged()
+            compare(root.replaced, ["Weather.qml"])
+            compare(root.saversDismissed, 1)
+
+            weatherBackend.hasData = false
+            root.replaced = []
+            page = open("weather", "Setup.qml", { reason: "network" })
+            weatherBackend.locationError("notfound")
+            verify(!findChild(page, "retryTimer").running)
+            keyClick(Qt.Key_Return)
+            compare(moduleRoot.settingsOpened, ["location"])
         }
 
         // Weather's display: its screens go round in their order, Other

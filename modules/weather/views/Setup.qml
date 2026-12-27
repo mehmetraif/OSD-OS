@@ -33,7 +33,7 @@ FocusScope {
         case "notfound":
             return "Check the place's name in Weather's Location, or in the location file"
         case "network":
-            return "Check your network connection, then try again"
+            return "Check your network connection: it is tried again every minute"
         case "unreadable":
             return "Check the location file's permissions, or type a place in Weather's Location"
         default:
@@ -44,11 +44,35 @@ FocusScope {
     // place is typed (back from it comes back to the module, which looks
     // again).
     readonly property bool retries: reason === "network"
+    property bool leaving: false
     function act() {
         if (retries)
             replaceWith("Weather.qml", {})
         else
             moduleRoot.openSettings("location")
+    }
+    // The network again by itself, every minute, as at start it may come up
+    // after the app: the weather opens once it is in, and until then this
+    // page stays as it is (or says what else is wrong, once it knows).
+    Timer {
+        objectName: "retryTimer"
+        interval: 60 * 1000
+        repeat: true
+        running: setupRoot.retries
+        onTriggered: weatherBackend.start()
+    }
+    Connections {
+        target: weatherBackend
+        function onLocationError(reason) { setupRoot.reason = reason }
+        // Its weather is in: shown at once, a screen saver up over this page
+        // put away, as the weather holds it off.
+        function onDataChanged() {
+            if (!setupRoot.retries || !weatherBackend.hasData || setupRoot.leaving)
+                return
+            setupRoot.leaving = true
+            root.dismissScreenSaver()
+            setupRoot.replaceWith("Weather.qml", {})
+        }
     }
     // The file itself, named for the reasons that are about it.
     readonly property bool namesFile: reason !== "network"
