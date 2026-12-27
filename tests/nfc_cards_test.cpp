@@ -135,6 +135,8 @@ static bool touch(const QString &path) {
 // is written, so a write that fails (a full card) leaves the card as it was,
 // and an old file that can't be removed takes the new one back; a long title
 // is cut to a name every filesystem takes, never in the middle of a letter.
+// And the readers: which of those there is polled, one found again after it
+// was lost, and what is a tap of a card and what a card left lying there.
 class NfcCardsTest : public QObject {
     Q_OBJECT
 
@@ -145,6 +147,31 @@ class NfcCardsTest : public QObject {
     QStringList entries() const {
         return QDir(tags()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     }
+
+    // The backend with a worker whose samples the test says itself.
+    struct Taps {
+        NfcReaderBackend nfc;
+        NfcPollWorker    worker{ std::vector<std::unique_ptr<NfcDriver>>() };
+        QStringList      played;
+
+        explicit Taps(const QString &data) : nfc(data, data, nullptr) {
+            QObject::connect(&worker, &NfcPollWorker::sampled, &nfc, &NfcReaderBackend::onSampled);
+            QObject::connect(&nfc, &NfcReaderBackend::playbackRequested, &nfc,
+                             [this](const QString &path) { played << path; });
+            nfc.m_worker = &worker;
+            nfc.m_pollingEnabled = true;
+            nfc.setModuleActive(true);
+        }
+        ~Taps() { nfc.m_worker = nullptr; }
+        void sample(const QString &uid, int times = 1) {
+            for (int i = 0; i < times; ++i)
+                emit worker.sampled(true, uid, QStringLiteral("Reader"), {});
+        }
+        void lost(int times = 1) {
+            for (int i = 0; i < times; ++i)
+                emit worker.sampled(false, {}, {}, {});
+        }
+    };
 
 private slots:
     void initTestCase() { QVERIFY(m_data.isValid()); }
@@ -342,6 +369,99 @@ private slots:
         QCOMPARE(driver.problem(), problem);
         QCOMPARE(g_logged.size(), 2);
 #endif
+    }
+
+    // A card left on the reader is one tap, whatever the reader misses of it:
+    // a sample without it, or an exchange lost, which ends the connection for
+    // a moment. Its video starts again only once it has been lifted. One not
+    // matched is asked for again as the reader comes back.
+    void aCardLeftOnTheReaderIsOneTap() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Taps taps(data.path());
+        NfcReaderBackend &nfc = taps.nfc;
+        const QString other = QStringLiteral("04:00:11:22");
+        QVERIFY(nfc.writeCardFile(m_uid, QStringLiteral("Dune"), QStringLiteral("/films/dune.mkv"), QString()));
+        QVERIFY(nfc.writeCardFile(other, QStringLiteral("Alien"), QStringLiteral("/films/alien.mkv"), QString()));
+        const QStringList dune{ QStringLiteral("/films/dune.mkv") };
+
+        taps.sample({}, 3);
+        QCOMPARE(taps.played, QStringList());
+        taps.sample(m_uid, 3);
+        QCOMPARE(taps.played, dune);
+        QCOMPARE(nfc.cardState(), QStringLiteral("matched"));
+        // The film over, the card still there, missed once, and once more.
+        nfc.resetAfterPlayback();
+        taps.sample(m_uid);
+        taps.sample({});
+        taps.sample(m_uid);
+        taps.sample({});
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune);
+        // The connection lost, however long it takes to come back.
+        taps.lost(4);
+        QVERIFY(!nfc.readerConnected());
+        taps.sample(m_uid, 2);
+        QVERIFY(nfc.readerConnected());
+        QCOMPARE(taps.played, dune);
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+        // Nor as the module is left and opened again, a sample missed between.
+        nfc.setModuleActive(false);
+        taps.sample({});
+        nfc.setModuleActive(true);
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune);
+        // Lifted, and put back; and another card in its place at once.
+        taps.sample({}, 2);
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune + dune);
+        nfc.resetAfterPlayback();
+        taps.sample(other);
+        QCOMPARE(taps.played, dune + dune + QStringList{ QStringLiteral("/films/alien.mkv") });
+        nfc.resetAfterPlayback();
+
+        // A card with no file: the screen says so, and goes on saying it over
+        // a sample missed and a connection lost.
+        taps.sample({}, 2);
+        const QString unknown = QStringLiteral("04:99:88:77");
+        taps.sample(unknown);
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        taps.sample({});
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        taps.lost();
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+        taps.sample(unknown);
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        QCOMPARE(nfc.cardUid(), unknown);
+        taps.sample({}, 2);
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+    }
+
+    // A tag file edited while the app runs is what the next tap plays; one
+    // removed plays no more.
+    void aTapReadsTheCardsFile() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Taps taps(data.path());
+        NfcReaderBackend &nfc = taps.nfc;
+        QVERIFY(nfc.writeCardFile(m_uid, QStringLiteral("Dune"), QStringLiteral("/films/dune.mkv"), QString()));
+        const auto tap = [&] {
+            taps.played.clear();
+            nfc.resetAfterPlayback();
+            taps.sample({}, 2);
+            taps.sample(m_uid);
+            return taps.played;
+        };
+        QCOMPARE(tap(), QStringList({ QStringLiteral("/films/dune.mkv") }));
+        const QString path = data.path() + QStringLiteral("/nfc_tags/Dune.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write((m_uid + QStringLiteral("\n/films/dune 2.mkv\n")).toUtf8());
+        file.close();
+        QCOMPARE(tap(), QStringList({ QStringLiteral("/films/dune 2.mkv") }));
+        QVERIFY(QFile::remove(path));
+        QCOMPARE(tap(), QStringList());
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
     }
 
     // An NFC reader goes before a smart card slot, which PC/SC names as well:

@@ -32,6 +32,9 @@ static constexpr int kMaxRespawns = 5;
 // because it opens device nodes, and a device that is not a reader should not
 // be reopened twice a second.
 static constexpr qint64 kDetectIntervalMs = 2000;
+// Samples in a row without the card before it counts as lifted (one every half
+// second).
+static constexpr int kLiftedSamples = 2;
 static const char *kTagsDirName = "nfc_tags";
 static const QString kModuleId = QStringLiteral("com.osdos.nfc_reader");
 // Resume points kept, the most recently played, as Local Files keeps them.
@@ -301,8 +304,10 @@ void NfcReaderBackend::stopPolling() {
 }
 
 // The reader as the worker last saw it, and with none what stands in the way
-// of one. Losing it drops the card with it: a card can't still be on a reader
-// that is gone.
+// of one. Losing it takes the card off the screen. Which card it was is kept,
+// as one lost exchange ends the connection, and the reader is found again a
+// moment later with the card still on it: that is no new tap, and must not
+// start its video again. (A card not matched says so again once it is back.)
 void NfcReaderBackend::setReaderConnected(bool connected, const QString &name, const QString &problem) {
     if (connected == m_readerConnected && name == m_readerName && problem == m_readerProblem) return;
     m_readerConnected = connected;
@@ -310,7 +315,8 @@ void NfcReaderBackend::setReaderConnected(bool connected, const QString &name, c
     m_readerProblem = problem;
     emit readerConnectedChanged();
     if (!connected) {
-        m_lastUid.clear();
+        if (m_cardState == QLatin1String("unmatched"))
+            m_lastUid.clear();
         setCardState("none");
     }
 }
@@ -470,7 +476,7 @@ void NfcReaderBackend::writeStubFile(const QString &normalizedUid) {
     }
     file.write((normalizedUid + "\n").toUtf8());
     qDebug("[NfcReader] Created stub tag file: %s", qPrintable(path));
-    // Register as known-unmapped so a lift-and-retap doesn't re-scan/re-write.
+    // Known, with nothing to play yet.
     m_mapping.insert(normalizedUid, MappingEntry{QString(), name, QString(), name + ".txt"});
 }
 
@@ -690,13 +696,22 @@ void NfcReaderBackend::onSampled(bool readerConnected, const QString &uid, const
     setReaderConnected(readerConnected, deviceName, readerConnected ? QString() : problem);
     if (!readerConnected) return;
 
+    if (uid.isEmpty()) {
+        if (m_lastUid.isEmpty() || ++m_missedSamples < kLiftedSamples) return;
+        m_lastUid.clear();
+        // While mpv is up "matched" is still accurate; resetAfterPlayback
+        // handles the return to idle.
+        if (!m_playbackActive) setCardState("none");
+        return;
+    }
+    m_missedSamples = 0;
+    if (uid == m_lastUid) return;
+    m_lastUid = uid;
+
     // Card-write capture is handled ahead of the module-active gate below,
     // because arming happens from another module's screen (e.g. a Plex item
     // detail page) where this module is by definition not active.
     if (m_captureArmed) {
-        if (uid.isEmpty()) { m_lastUid.clear(); return; }
-        if (uid == m_lastUid) return;
-        m_lastUid = uid;
         const QString normalizedUid = normalizeUid(uid);
         // Re-scan first so "already mapped" reflects what is actually on disk
         // rather than a stale in-memory mapping.
@@ -706,28 +721,12 @@ void NfcReaderBackend::onSampled(bool readerConnected, const QString &uid, const
         return;
     }
 
-    // Outside the module, card events must have no effect — but keep tracking
-    // the UID silently so a card already resting on the reader when the module
-    // opens is not treated as a fresh tap; it must be lifted and re-tapped,
-    // same as a card left on the reader after playback ends.
-    if (!m_moduleActive) {
-        m_lastUid = uid;
-        return;
-    }
+    // Outside the module, card events must have no effect — but the UID is kept
+    // track of all the same, so that a card already resting on the reader when
+    // the module opens is not treated as a fresh tap; it must be lifted and
+    // re-tapped, same as a card left on the reader after playback ends.
+    if (!m_moduleActive) return;
 
-    if (uid.isEmpty()) {
-        if (!m_lastUid.isEmpty()) {
-            m_lastUid.clear();
-            // While mpv is up "matched" is still accurate; resetAfterPlayback
-            // handles the return to idle.
-            if (!m_playbackActive) setCardState("none");
-        }
-        return;
-    }
-
-    if (uid == m_lastUid) return;
-
-    m_lastUid = uid;
     QString normalizedUid = normalizeUid(uid);
     qDebug("[NfcReader] Card detected: %s", qPrintable(normalizedUid));
 
@@ -736,14 +735,11 @@ void NfcReaderBackend::onSampled(bool readerConnected, const QString &uid, const
         return;
     }
 
-    auto it = m_mapping.constFind(normalizedUid);
-    if (it == m_mapping.constEnd() || it->path.isEmpty()) {
-        // Unknown or not-yet-mapped card: the user may have just added or
-        // edited a tag file. Re-scan once before deciding. Cheap (tiny dir)
-        // and naturally rate-limited by the uid == m_lastUid early return.
-        scanTagsDir();
-        it = m_mapping.constFind(normalizedUid);
-    }
+    // The user may have just added a tag file, or changed or removed this
+    // card's. Cheap (a tiny folder), and once a tap: one card's samples end at
+    // uid == m_lastUid above.
+    scanTagsDir();
+    const auto it = m_mapping.constFind(normalizedUid);
 
     if (it != m_mapping.constEnd() && !it->path.isEmpty()) {
         // A ref whose scheme belongs to another module is handed off to it rather

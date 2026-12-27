@@ -53,6 +53,7 @@ private:
 
 class NfcReaderBackend : public QObject {
     Q_OBJECT
+    friend class NfcCardsTest;
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool pcscAvailable READ pcscAvailable CONSTANT)
     Q_PROPERTY(bool readerConnected READ readerConnected NOTIFY readerConnectedChanged)
@@ -173,7 +174,11 @@ private:
     QString m_cardState = "none";
     QString m_cardUid;
     QString m_videoTitle;
+    // The card on the reader, kept until it is lifted: missed by that many
+    // samples in a row (kLiftedSamples), as a reader misses one now and then
+    // with the card still on it.
     QString m_lastUid;
+    int m_missedSamples = 0;
     bool m_playbackActive = false;
     bool m_moduleActive = false;
     bool m_captureArmed = false;

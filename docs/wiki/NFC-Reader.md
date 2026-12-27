@@ -138,7 +138,8 @@ Rename the file to the title you want, add the second line, and tap the card aga
 3. When it ends, or you stop it, you are back at **Tap a card to play**.
 
 - Cards play only while the NFC Reader screen is open.
-- A card already resting on the reader does nothing until it is lifted and touched again.
+- A card already resting on the reader does nothing until it is lifted, for a second or so, and touched again.
+- The card's file is read at every tap: a change to it counts from the next one.
 - While a card's video plays, other cards are ignored.
 
 ### Resume
