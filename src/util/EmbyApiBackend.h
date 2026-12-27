@@ -83,7 +83,8 @@ public:
     Q_INVOKABLE virtual void getVideoQualities();
     Q_INVOKABLE void get_resume_playback_options();
     // SIGN IN's value: dynamicOptionsReady("sign_in", [{ id, label }]), the
-    // user signed in as, or [] while no one is.
+    // user signed in as, or [] while no one is, or while the name isn't known:
+    // it is asked for then, and told as it comes.
     Q_INVOKABLE void get_account();
     Q_INVOKABLE void load_server_preferences();
 
@@ -175,6 +176,10 @@ protected:
     // The server's own name, for the header, asked once signed in and kept
     // with the sign-in as it comes.
     void fetchServerName();
+    // The name of the user signed in as, where the sign-in came without it:
+    // kept and told to the settings page.
+    void fetchUserName();
+    void takeUserName(const QByteArray &user);
 
     // Whether Continue Watching (Resume) is asked for videos by name: Emby's
     // returns an empty list (HTTP 200, TotalRecordCount 0) without a

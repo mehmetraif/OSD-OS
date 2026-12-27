@@ -295,9 +295,10 @@ void EmbyApiBackend::check_auth() {
         return;
     }
 
-    QUrl url(m_serverUrl + "/Users/" + m_userId);
+    const QString userId = m_userId;
+    QUrl url(m_serverUrl + "/Users/" + userId);
     auto *reply = serverGet(url);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userId]() {
         reply->deleteLater();
         int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 401) {
@@ -310,6 +311,10 @@ void EmbyApiBackend::check_auth() {
             emit errorOccurred("AUTH CHECK FAILED: " + serverlog::why(reply));
             return;
         }
+        // The name with it, where the sign-in was left without; not of one
+        // signed out of meanwhile.
+        if (m_userName.isEmpty() && userId == m_userId)
+            takeUserName(reply->readAll());
         notifyAuthState();
         tokenChecked();
     });
@@ -1424,6 +1429,28 @@ void EmbyApiBackend::get_account() {
     if (has_auth() && !m_userName.isEmpty())
         options.append(QVariantMap{{"id", m_userName}, {"label", m_userName}});
     emit dynamicOptionsReady("sign_in", options);
+    if (has_auth() && m_userName.isEmpty())
+        fetchUserName();
+}
+
+void EmbyApiBackend::fetchUserName() {
+    const QString userId = m_userId;
+    auto *reply = serverGet(QUrl(m_serverUrl + "/Users/" + userId));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userId]() {
+        reply->deleteLater();
+        // Signed out, or in as another, meanwhile: not that one's name.
+        if (reply->error() == QNetworkReply::NoError && userId == m_userId)
+            takeUserName(reply->readAll());
+    });
+}
+
+void EmbyApiBackend::takeUserName(const QByteArray &user) {
+    const QString name = QJsonDocument::fromJson(user).object()["Name"].toString();
+    if (name.isEmpty())
+        return;
+    m_userName = name;
+    saveAuthState();
+    get_account();
 }
 
 void EmbyApiBackend::onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value) {

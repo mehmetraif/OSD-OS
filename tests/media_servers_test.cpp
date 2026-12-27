@@ -404,6 +404,66 @@ class MediaServersTest : public QObject {
         return lines;
     }
 
+    // A sign-in that came without the user's name (Emby Connect's exchange
+    // gives an id alone, and the request for the name can fail): it is asked
+    // for again as the settings page is opened, and taken from the check made
+    // as the module is.
+    template <typename Backend> void nameAskedForUntilItComes() {
+        QTemporaryDir tmp;
+        Backend backend(tmp.path());
+        Network *network = signIn(backend);
+        QSignalSpy options(&backend, &Backend::dynamicOptionsReady);
+        const auto named = [&options] {
+            QVariantList choices;
+            for (const QList<QVariant> &sent : std::as_const(options)) {
+                if (sent.at(0).toString() == QLatin1String("sign_in"))
+                    choices = sent.at(1).toList();
+            }
+            return choices.isEmpty() ? QString() : choices.first().toMap().value("label").toString();
+        };
+        const QByteArray ann = QJsonDocument(QJsonObject{ { "Name", "Ann" } }).toJson();
+
+        backend.get_account();
+        QCOMPARE(named(), QString());
+        QCOMPARE(network->replies.size(), 1);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/Users/user")));
+        network->last()->drop();
+        QCOMPARE(named(), QString());
+        backend.get_account();
+        QCOMPARE(network->replies.size(), 2);
+        network->last()->complete(ann);
+        QCOMPARE(named(), QStringLiteral("Ann"));
+        // Known now, and kept for the next start.
+        backend.get_account();
+        QCOMPARE(network->replies.size(), 2);
+        Backend again(tmp.path());
+        QCOMPARE(again.get_user_name(), QStringLiteral("Ann"));
+
+        backend.m_userName.clear();
+        backend.check_auth();
+        network->last()->complete(ann);
+        QCOMPARE(backend.get_user_name(), QStringLiteral("Ann"));
+
+        // Signed in as another before it came: not that one's name.
+        backend.m_userName.clear();
+        backend.get_account();
+        Reply *late = network->last();
+        backend.m_userId = QStringLiteral("other");
+        late->complete(ann);
+        QCOMPARE(backend.get_user_name(), QString());
+        // Signed out as the check is on its way: nothing kept again.
+        backend.check_auth();
+        late = network->last();
+        backend.clearAuthState();
+        late->complete(ann);
+        QCOMPARE(backend.get_user_name(), QString());
+        QVERIFY(!QFile::exists(tmp.path() + QLatin1Char('/') + backend.m_authFile));
+        const qsizetype asked = network->replies.size();
+        backend.get_account();
+        QCOMPARE(named(), QString());
+        QCOMPARE(network->replies.size(), asked);
+    }
+
     // A detail, show or season page shows nothing when what it asked the
     // server for doesn't come, so each such load that fails is one line in
     // the log: what was asked for, by the item's id, the server's host, and
@@ -963,6 +1023,9 @@ private slots:
         plex.get_account();
         QCOMPARE(named(plexOptions), QStringLiteral("Kid"));
     }
+
+    void jellyfinNameAskedForUntilItComes() { nameAskedForUntilItComes<JellyfinBackend>(); }
+    void embyNameAskedForUntilItComes() { nameAskedForUntilItComes<EmbyBackend>(); }
 
     // Resume Playback and Video Quality read the same on the three servers:
     // Ask, Always, Never; Direct Play, then 1080p down to 480p. Each choice
