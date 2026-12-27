@@ -390,7 +390,10 @@ private:
     void probeActiveServer(std::function<void(bool found)> done);
 
     // Browse implementation (separated so startup check can wrap it)
-    void load_libraries_impl();
+    void load_libraries_impl(int request);
+    // The libraries asked for last (load_libraries): those of a server left
+    // for another, or asked for before a profile was chosen, are dropped.
+    int m_librariesRequest = 0;
 
     // User activation — single path for all three switch callers
     bool isAccountOwner(const QString &userId) const;

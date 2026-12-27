@@ -1698,15 +1698,26 @@ void PlexBackend::deleteDeviceThenAuth(const QString &token, std::function<void(
 // ---------------------------------------------------------------------------
 
 void PlexBackend::load_libraries() {
-    checkAndRefreshOnStartup([this]() {
-        load_libraries_impl();
+    const int request = ++m_librariesRequest;
+    m_serverAuthRetried = false;
+    m_serverProbeRetried = false;
+    checkAndRefreshOnStartup([this, request]() {
+        load_libraries_impl(request);
     });
 }
 
-void PlexBackend::load_libraries_impl() {
+void PlexBackend::load_libraries_impl(int request) {
+    // A server slow to answer, left for another or its profile for another's,
+    // doesn't put its libraries, nor why they didn't come, in the next one's
+    // place: opened there, a library would be the other server's by its number.
+    const int switches = m_switchRequest;
+    const auto wanted = [this, request, switches] {
+        return request == m_librariesRequest && switches == m_switchRequest;
+    };
+    if (!wanted()) return;
+
     QString uri   = serverUrl();
     QString token = serverToken();
-    const int switches = m_switchRequest;
     if (uri.isEmpty()) { emit errorOccurred("NO SERVER CONFIGURED"); return; }
 
     // The one line that says whether we are about to hand PMS something it can
@@ -1720,8 +1731,9 @@ void PlexBackend::load_libraries_impl() {
     QUrlQuery cwq; cwq.addQueryItem("limit","1");
     cwUrl.setQuery(cwq);
     auto *cwReply = plexGet(cwUrl, token);
-    connect(cwReply, &QNetworkReply::finished, this, [this, cwReply, uri, token, switches]() {
+    connect(cwReply, &QNetworkReply::finished, this, [this, request, wanted, cwReply, uri, token]() {
         cwReply->deleteLater();
+        if (!wanted()) return;
         bool hasCw = false;
         if (cwReply->error() == QNetworkReply::NoError) {
             QJsonArray hubs = QJsonDocument::fromJson(cwReply->readAll())
@@ -1730,17 +1742,15 @@ void PlexBackend::load_libraries_impl() {
         }
 
         auto *secReply = plexGet(QUrl(uri + "/library/sections"), token);
-        connect(secReply, &QNetworkReply::finished, this, [this, secReply, hasCw, switches]() {
+        connect(secReply, &QNetworkReply::finished, this, [this, request, wanted, secReply, hasCw]() {
             secReply->deleteLater();
+            if (!wanted()) return;
             int secStatus = secReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (secReply->error() != QNetworkReply::NoError) {
                 const bool probed = m_serverProbeRetried;
                 m_serverProbeRetried = false;
                 if (secStatus == 498) {
-                    handle498([this]{ load_libraries_impl(); });
-                } else if (secStatus == 401 && switches != m_switchRequest) {
-                    // A profile was chosen since: the switch below would take
-                    // its place. The libraries are asked for again as it opens.
+                    handle498([this, request]{ load_libraries_impl(request); });
                 } else if (secStatus == 401) {
                     // 401 from PMS means this server rejected our token — the plex.tv account
                     // auth is NOT invalidated. Do not delete plex_auth.json.
@@ -1769,7 +1779,7 @@ void PlexBackend::load_libraries_impl() {
                         // No PIN here: if the profile needs one, activateUser emits
                         // userPinRequired and the view prompts.
                         activateUser(uid, QString(),
-                                     [this](const QVariantList &) { load_libraries_impl(); });
+                                     [this, request](const QVariantList &) { load_libraries_impl(request); });
                     } else {
                         m_serverAuthRetried = false;
                         // A JWT-shaped token means plex.tv never issued a server
@@ -1790,9 +1800,10 @@ void PlexBackend::load_libraries_impl() {
                     m_serverProbeRetried = true;
                     const QString failure = serverlog::why(secReply);
                     qWarning("[PlexBackend] server not reached — probing its connections again");
-                    probeActiveServer([this, failure](bool found) {
+                    probeActiveServer([this, request, wanted, failure](bool found) {
+                        if (!wanted()) return;
                         if (found) {
-                            load_libraries_impl();
+                            load_libraries_impl(request);
                             return;
                         }
                         m_serverProbeRetried = false;
@@ -1838,8 +1849,9 @@ void PlexBackend::load_libraries_impl() {
             bool hadCw = hasCw;
             auto *dvrReply = plexGet(QUrl(uri + "/livetv/dvrs"), token);
             connect(dvrReply, &QNetworkReply::finished, this,
-                    [this, dvrReply, items, hadCw]() mutable {
+                    [this, wanted, dvrReply, items, hadCw]() mutable {
                 dvrReply->deleteLater();
+                if (!wanted()) return;
                 bool hasLive = false;
                 if (dvrReply->error() == QNetworkReply::NoError) {
                     QJsonArray dvrs = QJsonDocument::fromJson(dvrReply->readAll())
@@ -3387,7 +3399,8 @@ void PlexBackend::applyCurrentUserSetting() {
     // This runs from the app Settings screen, where the Plex views are not loaded
     // and so cannot prompt.  activateUser parks the user in m_pendingPinUserId and
     // Root.qml drains it on the next module entry, ahead of the auto_sign_in branch.
-    activateUser(userId, QString(), [this](const QVariantList &accessibleServers) {
+    const int libraries = m_librariesRequest;
+    activateUser(userId, QString(), [this, libraries](const QVariantList &accessibleServers) {
         QJsonObject a = loadAuth();
         QString curMid = a["active_server_machine_id"].toString();
         bool curAccessible = false;
@@ -3406,6 +3419,10 @@ void PlexBackend::applyCurrentUserSetting() {
             serverOptions.append(QVariantMap{{"id", sv.toMap()["machineId"]},
                                              {"label", sv.toMap()["name"]}});
         emit dynamicOptionsReady("server_machine_id", serverOptions);
+
+        // Plex opened before the switch was over: the libraries it asked for
+        // are the profile's before.
+        if (m_librariesRequest != libraries) load_libraries();
     });
 }
 

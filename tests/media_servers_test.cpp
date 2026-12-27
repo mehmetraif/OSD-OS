@@ -1172,7 +1172,7 @@ private slots:
         // way to the profiles: Bob, chosen there, is not dropped for the
         // profile whose tokens would be asked for again.
         loaded.clear();
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->complete(plexContainer({}));    // Continue Watching
         Reply *sections = network->last();
         backend.select_user(QStringLiteral("3"));
@@ -2272,7 +2272,7 @@ private slots:
             return list;
         };
 
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();    // Continue Watching
         Reply *sections = network->last();
         QVERIFY(sections->url().path().endsWith(QLatin1String("/library/sections")));
@@ -2304,7 +2304,7 @@ private slots:
         QCOMPARE(errors.count(), 0);
 
         // Nothing answers where plex.tv says it is: said once, the address kept.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         network->last()->drop();
         network->last()->complete(resources({ QJsonObject{ { "uri", "http://gone" }, { "local", true } } }));
@@ -2315,7 +2315,7 @@ private slots:
         QCOMPARE(backend.loadAuth()["active_server_uri"].toString(), QStringLiteral("http://moved"));
 
         // The server's own refusal: nothing probed.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         Reply *refused = network->last();
         refused->fail(500);
@@ -2324,7 +2324,7 @@ private slots:
 
         // Probed once for each failure: the address it found failing too is
         // said, not probed for again without end.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         network->last()->drop();
         network->last()->complete(resources({ QJsonObject{ { "uri", "http://moved" }, { "local", true } } }));
@@ -2334,6 +2334,93 @@ private slots:
         again->drop();                              // the libraries
         QCOMPARE(network->last(), again);
         QCOMPARE(errors.count(), 3);
+    }
+
+    // A slow server's libraries, left for another server's (or the profile
+    // for another's): whichever answer the first was waiting for, its list,
+    // or its failure, never comes in the second's place, nothing more is
+    // asked of it, and it isn't tried again in any of the ways a load is.
+    void plexLibrariesOfAServerLeftAreDropped() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QVERIFY(keyed(backend, QDateTime::currentSecsSinceEpoch() + 5 * 86400));
+        backend.m_deviceVerified = true;    // asked of plex.tv once a session
+        QSignalSpy shown(&backend, &PlexBackend::librariesLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto sections = [](const char *title) {
+            return plexContainer({ { "Directory", QJsonArray{ QJsonObject{
+                { "key", "1" }, { "title", title }, { "type", "movie" } } } } });
+        };
+        // The libraries asked of server a, as far as answer `step`.
+        const auto askA = [&](int step) {
+            backend.setActiveServer(QStringLiteral("http://a"), QStringLiteral("a"));
+            backend.load_libraries();
+            if (step > 0) network->last()->complete(plexContainer({}));    // Continue Watching
+            if (step > 1) network->last()->complete(sections("OF A"));     // /livetv/dvrs left
+            return network->last();
+        };
+        for (int step = 0; step < 3; ++step) {
+            for (const int status : { 200, 401, 498, 500, 0 }) {
+                Reply *a = askA(step);
+                QCOMPARE(a->url().host(), QStringLiteral("a"));
+                shown.clear();
+                backend.setActiveServer(QStringLiteral("http://b"), QStringLiteral("b"));
+                backend.load_libraries();
+                network->last()->complete(plexContainer({}));
+                network->last()->complete(sections("OF B"));
+                network->last()->complete(plexContainer({}));
+                QCOMPARE(titles(shown, 0), QStringList{ QStringLiteral("OF B") });
+                const qsizetype asked = network->replies.size();
+                if (status == 200) a->complete(step == 1 ? sections("OF A") : plexContainer({}));
+                else if (status == 0) a->drop();
+                else a->fail(status);
+                QCOMPARE(shown.count(), 1);
+                QCOMPARE(errors.count(), 0);
+                QCOMPARE(network->replies.size(), asked);
+            }
+        }
+
+        // Left for the profiles, and another chosen there.
+        for (int step = 0; step < 3; ++step) {
+            Reply *a = askA(step);
+            shown.clear();
+            backend.select_user(QStringLiteral("3"));
+            a->fail(401);
+            QCOMPARE(shown.count() + errors.count(), 0);
+            backend.cancel_user_switch();
+        }
+    }
+
+    // The profile changed in Settings, and Plex opened before plex.tv has
+    // answered: the libraries asked for meanwhile are the profile's before,
+    // so they are asked for again once it is the one in use.
+    void plexOpenedDuringASettingsSwitchShowsTheNewProfile() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        PlexBackend backend(tmp.path(), tmp.path(), &core);
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QVERIFY(keyed(backend, QDateTime::currentSecsSinceEpoch() + 5 * 86400));
+        backend.m_deviceVerified = true;
+        const auto switchTo = [&](const char *user, bool opened) {
+            backend.savePlexSetting(QStringLiteral("current_user_id"), QString::fromLatin1(user));
+            backend.applyCurrentUserSetting();
+            Reply *home = network->last();
+            if (opened) backend.load_libraries();
+            home->complete(plexHomeUsers());
+            network->last()->complete(plexSwitched(QStringLiteral("ann")));
+            network->last()->complete(plexServersOf(QStringLiteral("ann")));
+        };
+        switchTo("2", true);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/hubs/continueWatching")));
+        QCOMPARE(network->last()->request().rawHeader("X-Plex-Token"), QByteArray("ann-a"));
+        // From Settings alone, no libraries are asked for.
+        switchTo("3", false);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
     }
 
     // Emby Connect lists a server with its LAN address and the one it has
