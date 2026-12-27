@@ -99,10 +99,26 @@ FocusScope {
         goBack()
     }
 
+    // A transcode of it asked for, the loading screen up while the server is
+    // waited for: onStreamUrlReady starts it where it got to.
+    function requestTranscode() {
+        playbackStarted = false
+        pendingRetryTranscode = true
+        backend.get_playback_url(itemId, mediaSourceId,
+                                 selectedAudioId ? parseInt(selectedAudioId) : -1,
+                                 selectedSubtitleId ? parseInt(selectedSubtitleId) : -1, true)
+    }
+
     // The video that failed, again where it got to (the notice's RETRY), as
     // it was played: direct, or the transcode a failed direct play fell back
-    // to. Reported as playing again from there.
+    // to, a new one, its session over with the stop reported as it failed:
+    // the server is told by its id which transcode to end. Reported as
+    // playing again from there.
     function retryPlayback() {
+        if (isTranscoding) {
+            requestTranscode()
+            return
+        }
         stoppedReported = false
         playbackStarted = false
         doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
@@ -501,6 +517,7 @@ FocusScope {
                 // covers the full timeline from 0, so seek mpv to where we left
                 // off.
                 pendingRetryTranscode = false
+                stoppedReported = false
                 playerRoot.streamUrl = url
                 playerRoot.isTranscoding = playMethod === "Transcode"
                 playerRoot.subtitlesBeside = subtitlesBeside
@@ -630,27 +647,17 @@ FocusScope {
                     captureCarrySubtitle()
                 }
 
-                // The loading screen up while the server is waited for.
-                playbackStarted = false
-                pendingRetryTranscode = true
-                var newAIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
-                var newSIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1
-                backend.get_playback_url(itemId, mediaSourceId, newAIdx, newSIdx, true)
+                requestTranscode()
                 return
             }
             if (reason === "failed") {
                 if (!isTranscoding && !mpvController.playerFailed) {
                     // Direct play failed (e.g. a codec mpv couldn't handle, or a
                     // network drop). Retry transparently with a transcode, resuming
-                    // at the last known position. Mirrors the Plex module. The
-                    // loading screen is up while the server is waited for.
+                    // at the last known position. Mirrors the Plex module.
                     reportStopped(finalPositionMs, finalDurationMs, true)
                     stoppedReported = false
-                    playbackStarted = false
-                    pendingRetryTranscode = true
-                    var aIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
-                    var sIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1
-                    backend.get_playback_url(itemId, mediaSourceId, aIdx, sIdx, true)
+                    requestTranscode()
                     return
                 }
                 // mpv exited with an error, the transcode's too, or mpv itself

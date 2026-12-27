@@ -276,7 +276,8 @@ StandInRoot {
         function resolve_card(ref, mode) { cardAsks++ }
         function resolve_card_queue(ref) { cardAsks++ }
         function expand_queue(items) { queueAsks++ }
-        function request_transcode() { transcodes++ }
+        property string transcodeSession: ""
+        function request_transcode(ratingKey, partKey, sessionId) { transcodes++; transcodeSession = sessionId }
         function build_stream_url(ratingKey, partKey, sessionId) { streamUrlReady("http://plex/" + ratingKey, "token") }
         // The backend's: a transcode where the detail must be transcoded,
         // else direct play.
@@ -478,6 +479,7 @@ StandInRoot {
     component ServerBackend: QtObject {
         property int cancels: 0
         property int asks: 0
+        property bool forced: false
         property int nextAsks: 0
         property int stops: 0
         // The sign-ins asked for: [kind, ...what they were given].
@@ -522,6 +524,7 @@ StandInRoot {
         property var lastAsk: []
         function get_playback_url(itemId, mediaSourceId, audioIndex, subtitleIndex, forceTranscode) {
             asks++
+            forced = !!forceTranscode
             lastAsk = [itemId, mediaSourceId, audioIndex, subtitleIndex, forceTranscode === true]
         }
         function get_access_token() { return "" }
@@ -894,10 +897,24 @@ StandInRoot {
                 mpvController.playbackEnded(0, 0, "failed")
                 verify(noticeOf(player).visible)
                 compare(plexBackend.timelines, stopped)
+                // RETRY: the session reported stopped is over, so a new
+                // transcode is asked for, nothing reported until it plays.
+                var ended = plexBackend.transcodeSession
                 keyClick(Qt.Key_Return)
+                compare(plexBackend.transcodes, 2)
+                verify(plexBackend.transcodeSession !== "" && plexBackend.transcodeSession !== ended)
+                compare(mpvController.loads, 2)
+                compare(plexBackend.timelines, stopped)
+                plexBackend.streamUrlReady("http://plex/transcode/2", "token")
                 compare(mpvController.loads, 3)
+                compare(mpvController.urls[2], "http://plex/transcode/2")
+                compare(mpvController.starts[2], 5)
                 mpvController.playbackEnded(0, 0, "failed")
                 stopped = stopped.concat(stopped)
+                // Given up while the new one comes: stopped was said already.
+                keyClick(Qt.Key_Return)
+                keyClick(Qt.Key_Escape)
+                compare(root.backs, 1)
             }
             compare(plexBackend.timelines, stopped)
             loader.source = ""
@@ -956,8 +973,16 @@ StandInRoot {
             var notice = noticeOf(player)
             compare(notice.reason, "mpv could not play it")
             compare(notice.detail, "[ffmpeg] http: HTTP error 500 Internal Server Error")
+            // RETRY: a new transcode, that session being over, and the server
+            // told which one stopped as it stops in its turn.
             keyClick(Qt.Key_Return)
-            compare(mpvController.urls[2], "http://server/videos/e1/master.m3u8")
+            compare(jellyfinBackend.asks, 2)
+            verify(jellyfinBackend.forced)
+            compare(mpvController.loads, 2)
+            jellyfinBackend.streamUrlReady("http://server/videos/e1/master.m3u8?PlaySessionId=2", "Transcode", false)
+            compare(mpvController.urls[2], "http://server/videos/e1/master.m3u8?PlaySessionId=2")
+            mpvController.playbackEnded(0, 0, "stopped")
+            compare(jellyfinBackend.stops, stops + 2)
         }
 
         // While a video plays, nothing is waited for: an error elsewhere

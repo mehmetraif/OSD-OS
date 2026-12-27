@@ -97,10 +97,25 @@ FocusScope {
     property alias lastKnownPositionMs: session.positionMs
     property alias lastKnownDurationMs: session.durationMs
 
+    // A transcode of it asked for, the loading screen up while the server is
+    // waited for: onStreamUrlReady starts it where it got to.
+    function requestTranscode() {
+        playbackStarted = false
+        pendingRetryTranscode = true
+        plexBackend.request_transcode(ratingKey, partKey, sessionId,
+                                      selectedAudioId, selectedSubtitleId, 0)
+    }
+
     // The video that failed, again where it got to (the notice's RETRY), as
     // it was played: direct, or the transcode a failed direct play fell back
-    // to. Reported as playing again from there.
+    // to, a new one, its session over with the stop reported as it failed.
+    // Reported as playing again from there.
     function retryPlayback() {
+        if (isTranscoding) {
+            sessionId = plexBackend.new_session_id()
+            requestTranscode()
+            return
+        }
         stoppedReported = false
         playbackStarted = false
         doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
@@ -279,6 +294,7 @@ FocusScope {
                 playerRoot.streamUrl = url
                 playerRoot.plexToken = plexToken
                 isTranscoding = true
+                stoppedReported = false
                 doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
                 return
             }
@@ -390,13 +406,8 @@ FocusScope {
             if (reason === "failed") {
                 if (!isTranscoding && !mpvController.playerFailed) {
                     // Direct play failed (e.g. HTTP 500 from PMS on WAN). Retry
-                    // transparently with transcoding at the same resume offset,
-                    // the loading screen up while the server is waited for.
-                    playbackStarted = false
-                    pendingRetryTranscode = true
-                    plexBackend.request_transcode(ratingKey, partKey, sessionId,
-                                                  selectedAudioId, selectedSubtitleId,
-                                                  0)
+                    // transparently with transcoding at the same resume offset.
+                    requestTranscode()
                 } else {
                     // The transcode failed too, or mpv itself did (not
                     // installed, say), which no transcode mends: reported
