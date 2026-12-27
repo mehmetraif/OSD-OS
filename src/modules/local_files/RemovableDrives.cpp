@@ -120,7 +120,7 @@ RemovableDrives::RemovableDrives(QObject *parent) : QObject(parent) {
     connect(poll, &QTimer::timeout, this, &RemovableDrives::rescanInBackground);
     poll->start();
 #endif
-    m_drives = scan(m_mediaRoot);
+    m_drives = scan(m_mediaRoot).drives;
 }
 
 RemovableDrives::~RemovableDrives() {
@@ -140,12 +140,23 @@ bool RemovableDrives::holds(const QString &path) const {
 }
 
 void RemovableDrives::setMediaRoot(const QString &path) {
-    m_mediaRoot = cleanAbsolute(path);
+    const QString root = cleanAbsolute(path);
+    if (root != m_mediaRoot) {
+        m_mediaRoot = root;
+        // Another folder is on other volumes: none of them came or went.
+        m_media = scan(root).media;
+    }
     rescan();
 }
 
-QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
+RemovableDrives::Volumes RemovableDrives::scan(const QString &mediaRoot) {
     QList<Drive> found;
+    QStringList media;
+    // One that holds the media folder, or is in it, whatever mounts it.
+    const auto look = [&media, &mediaRoot](const QString &point) {
+        if (within(mediaRoot, point) || within(point, mediaRoot))
+            media << point;
+    };
 #ifdef Q_OS_LINUX
     QFile f(mountinfoPath());
     if (f.open(QIODevice::ReadOnly)) {
@@ -159,7 +170,10 @@ QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
             if (dash < 6 || dash + 2 >= fields.size())
                 continue;
             const QString point = QDir::cleanPath(unescape(fields.at(4)));
-            if (!fields.at(dash + 2).startsWith("/dev/") || fstab.contains(point))
+            if (!fields.at(dash + 2).startsWith("/dev/"))
+                continue;
+            look(point);
+            if (fstab.contains(point))
                 continue;
             if (point.startsWith(QLatin1String("/media/")) || point.startsWith(QLatin1String("/run/media/")))
                 found.append({ QFileInfo(point).fileName(), point });
@@ -169,8 +183,10 @@ QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
     const QList<QStorageInfo> volumes = QStorageInfo::mountedVolumes();
     for (const QStorageInfo &volume : volumes) {
         const QString point = QDir::cleanPath(volume.rootPath());
-        if (volume.isValid() && volume.isReady() && point.startsWith(QLatin1String("/Volumes/"))
-                && volume.device().startsWith("/dev/"))
+        if (!volume.isValid() || !volume.isReady() || !volume.device().startsWith("/dev/"))
+            continue;
+        look(point);
+        if (point.startsWith(QLatin1String("/Volumes/")))
             found.append({ QFileInfo(point).fileName(), point });
     }
 #elif defined(Q_OS_WIN)
@@ -180,6 +196,7 @@ QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
     for (const QStorageInfo &volume : volumes) {
         if (!volume.isValid() || !volume.isReady())
             continue;
+        look(QDir::cleanPath(volume.rootPath()));
         const QString root = QDir::toNativeSeparators(volume.rootPath()); // "E:\"
         if (::GetDriveTypeW(reinterpret_cast<const wchar_t *>(root.utf16())) != DRIVE_REMOVABLE)
             continue;
@@ -195,8 +212,10 @@ QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
     const QList<QStorageInfo> volumes = QStorageInfo::mountedVolumes();
     for (const QStorageInfo &volume : volumes) {
         const QString point = QDir::cleanPath(volume.rootPath());
-        if (volume.isValid() && volume.isReady() && volume.device().startsWith("/dev/")
-                && (point.startsWith(QLatin1String("/media/")) || point.startsWith(QLatin1String("/mnt/"))))
+        if (!volume.isValid() || !volume.isReady() || !volume.device().startsWith("/dev/"))
+            continue;
+        look(point);
+        if (point.startsWith(QLatin1String("/media/")) || point.startsWith(QLatin1String("/mnt/")))
             found.append({ QFileInfo(point).fileName(), point });
     }
 #endif
@@ -213,7 +232,9 @@ QList<RemovableDrives::Drive> RemovableDrives::scan(const QString &mediaRoot) {
         const int byName = QString::compare(a.name, b.name, Qt::CaseInsensitive);
         return byName != 0 ? byName < 0 : a.path < b.path;
     });
-    return drives;
+    media.removeDuplicates();
+    media.sort();
+    return { drives, media };
 }
 
 void RemovableDrives::rescan() {
@@ -229,8 +250,8 @@ void RemovableDrives::rescanInBackground() {
     if (m_scanning)
         return;
     m_scanning = true;
-    auto *watcher = new QFutureWatcher<QList<Drive>>(this);
-    connect(watcher, &QFutureWatcher<QList<Drive>>::finished, this, [this, watcher, root = m_mediaRoot]() {
+    auto *watcher = new QFutureWatcher<Volumes>(this);
+    connect(watcher, &QFutureWatcher<Volumes>::finished, this, [this, watcher, root = m_mediaRoot]() {
         m_scanning = false;
         watcher->deleteLater();
         // Looked at again for a media folder changed meanwhile (setMediaRoot()).
@@ -240,20 +261,28 @@ void RemovableDrives::rescanInBackground() {
     watcher->setFuture(QtConcurrent::run(&RemovableDrives::scan, m_mediaRoot));
 }
 
-void RemovableDrives::apply(const QList<Drive> &now) {
-    if (now == m_drives)
+void RemovableDrives::apply(const Volumes &now) {
+    if (now.drives == m_drives && now.media == m_media)
         return;
+    const auto points = [](const QList<Drive> &drives, const QStringList &media) {
+        QStringList all = media;
+        for (const Drive &d : drives)
+            all << d.path;
+        return all;
+    };
+    const QStringList before = points(m_drives, m_media), after = points(now.drives, now.media);
     QStringList gone;
-    for (const Drive &d : std::as_const(m_drives)) {
-        if (std::none_of(now.cbegin(), now.cend(), [&d](const Drive &n) { return n.path == d.path; })) {
-            gone << d.path;
-            qInfo("[LocalFiles] drive out: %s", qPrintable(d.path));
+    for (const QString &point : before) {
+        if (!after.contains(point)) {
+            gone << point;
+            qInfo("[LocalFiles] drive out: %s", qPrintable(point));
         }
     }
-    for (const Drive &d : now) {
-        if (std::none_of(m_drives.cbegin(), m_drives.cend(), [&d](const Drive &o) { return o.path == d.path; }))
-            qInfo("[LocalFiles] drive in: %s", qPrintable(d.path));
+    for (const QString &point : after) {
+        if (!before.contains(point))
+            qInfo("[LocalFiles] drive in: %s", qPrintable(point));
     }
-    m_drives = now;
+    m_drives = now.drives;
+    m_media = now.media;
     emit changed(gone);
 }

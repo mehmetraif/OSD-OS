@@ -90,6 +90,7 @@ journalctl -u 'osdos-usb-mount@*'
 ```
 
 - A manual install on Raspberry Pi OS Lite mounts nothing by itself. A drive you mount under `/media` is still listed.
+- With the media folder on a drive, its films show as the drive comes and go as it does, with Local Files open too. The drive itself has no row.
 - A drive's files drop out of Recently Watched and Favorites while it is out, and come back with it.
 
 ## The tree

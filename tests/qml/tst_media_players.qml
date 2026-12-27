@@ -138,6 +138,7 @@ StandInRoot {
         property var folder: []          // /films' entries
         property var positions: ({})     // path → { pos, plPos }
         signal dynamicOptionsReady(string key, var options)
+        signal drivesChanged(var gone)
         // The folder read on the app's thread (entries()), counted, and in
         // the background (requestEntries(), undefined until it is in).
         property int synced: 0
@@ -147,7 +148,7 @@ StandInRoot {
         function mediaRoot() { return "/films" }
         function clearDirectoryCache() {}
         function requestEntries(path) {
-            asked = asked.concat([path])
+            asked.push(path)  // no change told: the tree asks from its bindings
             return pending ? undefined : (path === "/films" ? folder : [])
         }
         // Shuffle Playback and Auto Show Subtitles as the backend reads them
@@ -3185,6 +3186,30 @@ StandInRoot {
             tryVerify(function() { return bar.text.indexOf(":OPEN") > 0 }, 1000)
             verify(bar.text.indexOf(":NAVIGATE") > 0)
             compare(findText(list, "No items found"), null)
+        }
+
+        // The media folder on a drive pulled out as a folder in it is open,
+        // and plugged in again: No items found, back alone in the hints, then
+        // its films, the keys moving in them as before.
+        function test_localFilesMediaFoldersOwnDrive() {
+            var films = [{ name: "More", path: "/films/More", isFolder: true },
+                         { name: "A.mkv", path: "/films/A.mkv", isFolder: false }]
+            localFilesBackend.folder = films
+            var list = open("local_files", "Items.qml", {})
+            var bar = findChild(list, "hintBar")
+            tryVerify(function() { return bar.text.indexOf(":OPEN") > 0 }, 1000)
+            keyClick(Qt.Key_Return)
+            localFilesBackend.folder = []
+            localFilesBackend.drivesChanged(["/films"])
+            verify(findChild(list, "emptyFolder").visible)
+            compare(bar.text, root.hints.back + ":BACK")
+            localFilesBackend.folder = films
+            localFilesBackend.drivesChanged([])
+            verify(!findChild(list, "emptyFolder").visible)
+            verify(bar.text.indexOf(":OPEN") > 0)
+            keyClick(Qt.Key_Down)
+            verify(bar.text.indexOf(":PLAY") > 0)
+            compare(root.backs, 0)
         }
 
         // Local Files: Page Up or Channel + plays the folder's next film,

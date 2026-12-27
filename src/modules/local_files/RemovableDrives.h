@@ -13,6 +13,9 @@ class QTimer;
 // /media/<user> or /run/media/<user>, macOS under /Volumes. Not one the
 // system mounts from /etc/fstab (the image's own OSD-OS partition), nor one
 // holding the media folder or held in it: Local Files shows those already.
+// Those are followed all the same, whatever mounts them (a boot doesn't wait
+// for the image's partition either), so that what Local Files shows of them
+// is read again as they come and go.
 //
 // Read from the mount table, and again whenever it changes: on Linux
 // /proc/self/mountinfo (OSDOS_MOUNTINFO names another file, for tests), which
@@ -36,19 +39,26 @@ public:
     void setMediaRoot(const QString &path);
 
 signals:
-    // They changed; `gone` are the mount points of those taken out.
+    // They changed, or what holds the media folder, or is in it, came or
+    // went; `gone` are the mount points of those taken out.
     void changed(const QStringList &gone);
 
 private:
+    // What is mounted: the drives, none of them the media folder's, and the
+    // mount points of the volumes that hold it or are in it.
+    struct Volumes {
+        QList<Drive> drives;
+        QStringList media;
+    };
     void rescan();
     // rescan() on a worker thread, one at a time (the polled systems).
     void rescanInBackground();
-    void apply(const QList<Drive> &now);
-    // The drives as they are now, none of them the media folder's, on any
-    // thread.
-    static QList<Drive> scan(const QString &mediaRoot);
+    void apply(const Volumes &now);
+    // As they are now, on any thread.
+    static Volumes scan(const QString &mediaRoot);
 
     QList<Drive> m_drives;
+    QStringList m_media;
     QString m_mediaRoot;
     int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;
