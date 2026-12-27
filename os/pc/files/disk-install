@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""OSD/OS on a PC, from the USB stick it runs from onto one of the PC's disks.
+"""OSD/OS on a PC, from the USB stick or the ISO it runs from onto one of the
+PC's disks.
 
 Settings → System → Install to Disk (views/DiskInstall.qml, src/system/
 DiskInstall.cpp) asks this, as root, through osdos-disk.socket, which only
@@ -28,7 +29,12 @@ fit. What belongs to one copy alone is made new on the disk: the partitions'
 ids, which its fstab and GRUB's configuration name so that neither copy ever
 mounts the other's, the machine's id and SSH's host keys. The files the PC
 boots with go on last: a disk left half done doesn't start, and the stick
-still does. A boot entry of its own, OSD/OS, goes into the PC's firmware.
+still does. The disk starts by UEFI, with a boot entry of its own, OSD/OS, in
+the PC's firmware, and on x86_64 by BIOS, through GRUB in its first sectors.
+
+From the ISO (os/pc/iso.sh) the system runs in memory over what is on the disc,
+which is mounted at /run/osdos-iso: it is copied the same way, as it is now, and
+what the stick has on its boot partitions comes from the ISO's folders.
 
 Where it has got to is in /run/osdos-disk/status (STATUS), which the app
 reads:
@@ -46,6 +52,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,11 +66,14 @@ MIB = 1024 ** 2
 ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 BASIC_DATA_TYPE = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
 MS_RESERVED_TYPE = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
+BIOS_BOOT_TYPE = "21686148-6449-6e6f-744e-656564454649"
 ROOT_TYPES = {"x86_64": "4f68bce3-e8cd-4db1-96e7-fbcaf984b709",
               "aarch64": "b921b045-1df0-41c3-af44-4c6f280d3fae"}
 
 ESP_BYTES = 1024 * MIB
 BOOTFS_BYTES = 64 * MIB
+# GRUB for BIOS, where the system has it.
+BIOS_BOOT_BYTES = 1 * MIB
 # Less than this left over for films: no film partition, as disk-layout.
 FILMS_MIN_BYTES = 2 * GIB
 # Free space the system has to have on the disk at the least, for its own
@@ -75,6 +85,14 @@ LARGE_DISK_BYTES = 100 * GIB
 # The one who boots: shim, by the name the firmware looks for on a disk.
 LOADERS = {"x86_64": "\\EFI\\BOOT\\BOOTX64.EFI", "aarch64": "\\EFI\\BOOT\\BOOTAA64.EFI"}
 BOOT_LABEL = "OSD/OS"
+
+# Where the ISO is mounted, in a system that runs from it, and what is on it
+# (os/pc/iso.sh says what for).
+ISO = "/run/osdos-iso"
+# GRUB for BIOS as the image has it (mkosi.finalize), and what puts it on a
+# disk. Not on arm64, where there is no BIOS.
+BIOS_GRUB = "/usr/lib/osdos/bios"
+BIOS_SETUP = "/usr/lib/grub/i386-pc/grub-bios-setup"
 
 ROOT = ""
 
@@ -121,9 +139,15 @@ def mounts(device):
     return [m for part in whole(device) for m in part.get("mountpoints") or [] if m]
 
 
+def from_iso():
+    return os.path.exists(path(ISO + "/osdos/system.squashfs"))
+
+
 def running_disk(devices):
-    """The disk the system runs from, by its / (None where it isn't on one)."""
-    return next((d for d in devices if "/" in mounts(d)), None)
+    """The disk the system runs from, by its / or, from the ISO, by that (a
+    disc, or a stick it was written to); None where it isn't on one."""
+    where = ISO if from_iso() else "/"
+    return next((d for d in devices if where in mounts(d)), None)
 
 
 def disk_id(device):
@@ -157,6 +181,16 @@ def holds(device):
     return ", ".join(names[:3]) if names else "Files"
 
 
+def system_bytes():
+    """What the system takes on a disk. From the ISO, whose files are
+    compressed, the ISO says, and what was written since comes on top."""
+    on_iso = 0
+    if from_iso():
+        with open(path(ISO + "/osdos/system.size")) as f:
+            on_iso = int(f.read())
+    return on_iso + used_bytes("/")
+
+
 def used_bytes(where):
     info = os.statvfs(path(where))
     return (info.f_blocks - info.f_bfree) * info.f_frsize
@@ -170,7 +204,7 @@ def free_bytes(where):
 def needed_bytes():
     """The least a disk has to have: the boot partitions, the system as full
     as it is now, and room for it to work in."""
-    return ESP_BYTES + BOOTFS_BYTES + used_bytes("/") + SPARE_BYTES + 8 * MIB
+    return ESP_BYTES + BOOTFS_BYTES + system_bytes() + SPARE_BYTES + 8 * MIB
 
 
 def why_not(device):
@@ -349,12 +383,17 @@ def lay_out(disk, films_wanted):
         root_gib *= 2
     room = disk["size"] - ESP_BYTES - BOOTFS_BYTES - 8 * MIB
     # Never less than the system needs, whatever share the image gives it.
-    root_bytes = max(root_gib * GIB, used_bytes("/") + SPARE_BYTES)
+    root_bytes = max(root_gib * GIB, system_bytes() + SPARE_BYTES)
     films = films_wanted and root_gib > 0 and room - root_bytes >= FILMS_MIN_BYTES
-    ids = {part: str(uuid.uuid4()) for part in ("esp", "bootfs", "root", "films")}
+    bios = os.path.isdir(path(BIOS_GRUB))
+    ids = {part: str(uuid.uuid4())
+           for part, there in (("esp", True), ("bootfs", True), ("bios", bios), ("root", True), ("films", films))
+           if there}
     script = ["label: gpt",
               f"size={ESP_BYTES // MIB}MiB, type={ESP_TYPE}, uuid={ids['esp']}, name=esp",
               f"size={BOOTFS_BYTES // MIB}MiB, type={BASIC_DATA_TYPE}, uuid={ids['bootfs']}, name=bootfs"]
+    if bios:
+        script.append(f"size={BIOS_BOOT_BYTES // MIB}MiB, type={BIOS_BOOT_TYPE}, uuid={ids['bios']}, name=bios")
     root = f"type={ROOT_TYPES[machine]}, uuid={ids['root']}, name=root"
     script.append(f"size={root_bytes // MIB}MiB, {root}" if films else root)
     if films:
@@ -376,7 +415,7 @@ def lay_out(disk, films_wanted):
     for _ in range(20):
         listed = {(p.get("partuuid") or "").lower(): p["kname"] for p in whole((lsblk(device) or [{}])[0])[1:]}
         parts = {part: "/dev/" + listed[ids[part]] for part in ids if ids[part] in listed}
-        if len(parts) == (4 if films else 3):
+        if len(parts) == len(ids):
             break
         time.sleep(0.5)
     else:
@@ -449,19 +488,46 @@ def make_its_own(target, own, ids, films):
         open(f"{target}/var/lib/osdos/{name}", "w").close()
 
 
-def boot_from(esp, own_root, ids):
-    """GRUB's configuration on the disk: the kernels boot the disk's system."""
-    old = f"root=PARTUUID={own_root}"
+def boot_from(esp, ids):
+    """GRUB's configuration on the disk: the kernels boot the disk's system,
+    not the one its configuration was copied with."""
     new = f"root=PARTUUID={ids['root']}"
-    changed = edit(esp + "/grub/grub.cfg", lambda text: re.sub(re.escape(old), new, text, flags=re.I))
-    if new not in changed or old.lower() in changed.lower():
+    changed = edit(esp + "/grub/grub.cfg",
+                   lambda text: re.sub(r"\broot=PARTUUID=[0-9a-f-]{36}\b", new, text, flags=re.I))
+    if new not in changed:
         raise Failure("GRUB's configuration doesn't name the system as expected")
+    # The ISO's GRUB offers the disk's system first once it finds this there.
+    open(esp + "/grub/osdos-installed", "w").close()
+
+
+def by_uefi():
+    return os.path.isdir(path("/sys/firmware/efi/efivars"))
+
+
+def bios_loader(device, esp):
+    """GRUB for BIOS in the disk's first sectors and its own partition, which
+    reads the same configuration as UEFI's: a PC started by BIOS now starts the
+    disk with it, and one started by UEFI could be turned to it."""
+    if not os.path.isdir(path(BIOS_GRUB)):
+        return
+    folder = esp + "/grub/i386-pc"
+    os.makedirs(folder, exist_ok=True)
+    for name in ("boot.img", "core.img"):
+        shutil.copyfile(f"{path(BIOS_GRUB)}/{name}", f"{folder}/{name}")
+    run(path(BIOS_SETUP), "--directory", folder, device, check=not by_uefi())
+    if not by_uefi():
+        # Some BIOSes start a disk only where its first sector marks a
+        # partition as the one to start; a GPT disk's is the one that stands
+        # for all of it.
+        with open(path(device), "r+b") as disk:
+            disk.seek(446)
+            disk.write(b"\x80")
 
 
 def boot_entry(device):
     """The firmware's boot entry for the disk, first in its order. Without one
     most PCs find the disk's loader by its name all the same."""
-    if not os.path.isdir(path("/sys/firmware/efi/efivars")):
+    if not by_uefi():
         return
     for line in run("efibootmgr", check=False).splitlines():
         entry = re.match(r"Boot([0-9A-Fa-f]{4})\*?\s+(.*)", line)
@@ -490,8 +556,9 @@ def install():
         disk = chosen(str(asked.get("disk", "")), str(asked.get("id", "")))
         device = "/dev/" + disk["name"]
         devices = lsblk()
-        own = own_partitions(devices)
-        if not own.get("/") or "/boot/efi" not in own:
+        iso = path(ISO) if from_iso() else ""
+        own = {} if iso else own_partitions(devices)
+        if not iso and (not own.get("/") or "/boot/efi" not in own):
             raise Failure("The stick's boot partition isn't mounted: start the PC again and try once more")
         # Its drives in Local Files let go of (why_not() has seen that there
         # are no others).
@@ -516,15 +583,15 @@ def install():
         run("mount", "-o", "remount,bind,ro", source)
         mount(parts["root"], target)
 
-        system_bytes = used_bytes("/")
+        system = system_bytes()
         films_bytes = used_bytes(films_from) if films_from else 0
         status.fields["films"] = "none" if not films_bytes else "left"
         copies_films = False
         if films and films_bytes:
             mount(parts["films"], work + "/films")
             copies_films = films_bytes < free_bytes(work + "/films")
-        copy = Copy(status, system_bytes + (films_bytes if copies_films else 0))
-        copy.rsync("Copying OSD/OS and its settings", system_bytes,
+        copy = Copy(status, system + (films_bytes if copies_films else 0))
+        copy.rsync("Copying OSD/OS and its settings", system,
                    "-aHAX", "--numeric-ids", "--exclude=/var/log/journal/*", "--exclude=/var/tmp/*",
                    "--exclude=/tmp/*", "--exclude=/run/*", "--exclude=/lost+found", source + "/", target + "/")
         make_its_own(target, own, ids, films)
@@ -537,13 +604,17 @@ def install():
             say("the films don't fit on the disk, or it has no partition for them: they stay on the stick")
 
         status.write(step="Making the disk start", percent=97)
-        if "/boot/firmware" in own:
+        if iso or "/boot/firmware" in own:
             mount(parts["bootfs"], work + "/bootfs")
             copy.rsync("Making the disk start", 0, "-rt", "--modify-window=2", "--exclude=/osdos-setup.*",
-                       "--exclude=/System Volume Information", path("/boot/firmware") + "/", work + "/bootfs/")
+                       "--exclude=/System Volume Information",
+                       (iso + "/osdos/bootfs" if iso else path("/boot/firmware")) + "/", work + "/bootfs/")
         mount(parts["esp"], work + "/esp")
-        copy.rsync("Making the disk start", 0, "-rt", "--modify-window=2", path("/boot/efi") + "/", work + "/esp/")
-        boot_from(work + "/esp", own["/"], ids)
+        # The stick's partition whole, or the folders it is made of on the ISO.
+        for source in ([iso + "/EFI", iso + "/osdos-pc", iso + "/osdos/grub"] if iso else [path("/boot/efi") + "/"]):
+            copy.rsync("Making the disk start", 0, "-rt", "--modify-window=2", source, work + "/esp/")
+        boot_from(work + "/esp", ids)
+        bios_loader(device, work + "/esp")
         run("sync")
         unmount()
         boot_entry(device)

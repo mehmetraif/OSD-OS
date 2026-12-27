@@ -73,6 +73,19 @@ private slots:
         QCOMPARE(disk.state(), QStringLiteral("idle"));
     }
 
+    // From the ISO, mounted in the run folder, and not once it is on a disk.
+    void live() {
+        QVERIFY(!DiskInstall().live());
+        QVERIFY(QDir().mkpath(m_run.filePath(QStringLiteral("osdos-iso/osdos"))));
+        QFile system(m_run.filePath(QStringLiteral("osdos-iso/osdos/system.squashfs")));
+        QVERIFY(system.open(QIODevice::WriteOnly));
+        system.close();
+        QVERIFY(DiskInstall().live());
+        m_server.close();
+        QVERIFY(!DiskInstall().live());
+        QVERIFY(QDir(m_run.filePath(QStringLiteral("osdos-iso"))).removeRecursively());
+    }
+
     void lists() {
         DiskInstall disk;
         QVERIFY(disk.available());

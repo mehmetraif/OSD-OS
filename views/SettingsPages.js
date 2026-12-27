@@ -716,9 +716,9 @@ function systemRows(items) {
         description: "A newer OSD/OS, downloaded and installed",
         moduleId: ""
     })
-    // INSTALL TO DISK — the PC image run from its USB stick, put on one of the
-    // PC's disks (views/DiskInstall.qml): only there (diskInstall.available),
-    // no row anywhere else.
+    // INSTALL TO DISK — the PC image run from its USB stick or ISO, put on one
+    // of the PC's disks (views/DiskInstall.qml): only there
+    // (diskInstall.available), no row anywhere else.
     var disk = typeof diskInstall !== "undefined" && diskInstall ? diskInstall : null
     if (disk && disk.available)
         items.push({
@@ -727,8 +727,9 @@ function systemRows(items) {
             page: "views/DiskInstall.qml",
             label: "Install to Disk",
             value: disk.state === "running" ? disk.percent + "%" : "",
-            description: "OSD/OS and its settings copied from the USB stick to one of this PC's disks, to start without"
-                         + " the stick: everything on that disk is erased",
+            description: "OSD/OS and its settings copied from the " + (disk.live ? "disc" : "USB stick")
+                         + " to one of this PC's disks, to start without the " + (disk.live ? "disc" : "stick")
+                         + ": everything on that disk is erased",
             moduleId: ""
         })
     // NVIDIA DRIVER — on the PC image, where the screen is on an NVIDIA card

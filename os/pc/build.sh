@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # ──────────────────────────────────────────────────────────────────────────────
-# Builds the OSD/OS image for PCs: Debian 13 (trixie) on a disk image for a USB
-# stick, made with mkosi, plus the stage in os/stage-osdos, as os/build.sh
-# makes the Raspberry Pi's. See os/README.md.
+# Builds the OSD/OS images for PCs: Debian 13 (trixie) on a disk image for a
+# USB stick, made with mkosi, plus the stage in os/stage-osdos, as os/build.sh
+# makes the Raspberry Pi's; and the same system on an ISO (iso.sh), for a
+# virtual machine or a disc. See os/README.md.
 #
 # Usage:
 #   [FIRST_USER_PASS=...] os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz
 #
 # The tarball is the release workflow's. Needs mkosi (25 or later) and what it
 # runs (systemd-repart, apt with Debian's archive keyring, mtools, dosfstools,
-# e2fsprogs, cpio, zstd), sfdisk and xz; as root, or with sudo where
-# unprivileged user namespaces are off. The image lands in $WORK/deploy as
-# OSD-OS-<version>-pc-x86_64.img.xz.
+# e2fsprogs, cpio, zstd), sfdisk and xz, for the ISO squashfs-tools and
+# xorriso, and for x86_64 GRUB's tools and modules for BIOS (grub-common,
+# grub-pc-bin); as root, or with sudo where unprivileged user namespaces are
+# off. The images land in $WORK/deploy as OSD-OS-<version>-pc-x86_64.img.xz
+# and OSD-OS-<version>-pc-x86_64.iso.
 #
 # Settings (environment), as os/build.sh's where they share a name:
 #   FIRST_USER_PASS   password of the user the app runs as; without one the
@@ -29,6 +32,7 @@
 #   OSDOS_PC_CMDLINE  more for the kernel's command line (console=ttyS0 for a
 #                     test in a virtual machine)
 #   OSDOS_PC_COMPRESS 1 (default) or 0: the image as it is, .img, not .img.xz
+#   OSDOS_PC_ISO      1 (default) or 0: the ISO too
 #   WORK              scratch directory (default os/pc/work)
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
@@ -59,6 +63,7 @@ export FIRST_USER_NAME=${FIRST_USER_NAME:-osdos}
 export ENABLE_SSH=${ENABLE_SSH:-0}
 export PUBKEY_ONLY_SSH=${PUBKEY_ONLY_SSH:-0}
 export OSDOS_ROOT_SIZE=${OSDOS_ROOT_SIZE:-16}
+OSDOS_PC_ISO=${OSDOS_PC_ISO:-1}
 OSDOS_LOCK_FIRST_USER=0
 if [ -z "${FIRST_USER_PASS:-}" ]; then
     OSDOS_LOCK_FIRST_USER=1
@@ -132,6 +137,7 @@ mkosi -C "${TREE}" --force \
     --environment=OSDOS_ROOT_SIZE="${OSDOS_ROOT_SIZE}" \
     --environment=OSDOS_ESP_UUID="${ESP_UUID}" \
     --environment=OSDOS_BOOTFS_UUID="${BOOTFS_UUID}" \
+    --environment=OSDOS_PC_ISO="${OSDOS_PC_ISO}" \
     build
 
 IMAGE="${DEPLOY}/OSD-OS-${VERSION}-pc-${ARCH}.img"
@@ -156,6 +162,10 @@ dd if="${IMAGE}" of="${BOOTFS}" bs=1M iflag=skip_bytes,count_bytes \
 fatlabel "${BOOTFS}" bootfs 2> /dev/null || { echo "error: bootfs couldn't be labelled" >&2; exit 1; }
 dd if="${BOOTFS}" of="${IMAGE}" bs=1M oflag=seek_bytes seek=$((START * SECTOR)) conv=notrunc status=none
 rm -f "${BOOTFS}"
+if [ "${OSDOS_PC_ISO}" = "1" ]; then
+    "${HERE}/iso.sh" "${IMAGE}" "${WORK}/out/osdos-pc.squashfs" "$(cat "${WORK}/out/osdos-pc.size")" "${IMAGE%.img}.iso"
+    rm -f "${WORK}/out/osdos-pc.squashfs" "${WORK}/out/osdos-pc.size"
+fi
 if [ "${OSDOS_PC_COMPRESS:-1}" = "1" ]; then
     xz -T0 -6 "${IMAGE}"
     IMAGE="${IMAGE}.xz"

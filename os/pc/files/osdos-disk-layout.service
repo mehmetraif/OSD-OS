@@ -8,6 +8,8 @@ After=systemd-remount-fs.service systemd-udevd.service
 Before=local-fs.target osdos.service shutdown.target
 Conflicts=shutdown.target
 ConditionPathExists=!/var/lib/osdos/disk-layout
+# The ISO's system has no disk of its own (os/pc/iso.sh).
+ConditionPathExists=!/run/osdos-iso
 
 [Service]
 Type=oneshot

@@ -5,19 +5,23 @@
 #include <QVariantList>
 
 // Settings → System → Install to Disk (views/DiskInstall.qml): OSD/OS, run
-// from a USB stick on a PC, put on one of the PC's own disks.
+// from a USB stick or the ISO on a PC, put on one of the PC's own disks.
 //
 // The PC image alone has it (os/pc/files/disk-install), behind
 // osdos-disk.socket, a root helper's as Settings' others are (RootRequest.h),
-// and only while it runs from the stick: installed on a disk, the socket
-// isn't there and the row isn't shown. The helper lists the disks and starts
-// the installation, a service of its own that goes on whatever the app does
-// and writes where it has got to in /run/osdos-disk/status, which is read
+// and only while it runs from the stick or the ISO: installed on a disk, the
+// socket isn't there and the row isn't shown. The helper lists the disks and
+// starts the installation, a service of its own that goes on whatever the app
+// does and writes where it has got to in /run/osdos-disk/status, which is read
 // here twice a second while it runs.
 class DiskInstall : public QObject {
     Q_OBJECT
     // Whether this system can be installed to a disk from here.
     Q_PROPERTY(bool available READ available CONSTANT)
+    // Whether it runs from the ISO (os/pc/iso.sh): in memory, with nothing of
+    // what is set kept, so that installing it is offered as it starts
+    // (views/DiscWelcome.qml).
+    Q_PROPERTY(bool live READ live CONSTANT)
     // "idle"; "listing" (the disks asked for); "ready" (disks, or message
     // why they couldn't be listed); "running" (step, percent); "done" (films
     // says what became of the stick's films); "failed" (message says why).
@@ -36,6 +40,7 @@ public:
     explicit DiskInstall(QObject *parent = nullptr);
 
     bool available() const { return m_available; }
+    bool live() const { return m_live; }
     QString state() const { return m_state; }
     QVariantList disks() const { return m_disks; }
     QString step() const { return m_step; }
@@ -58,6 +63,7 @@ private:
     void setState(const QString &state, const QString &message = QString());
 
     bool m_available = false;
+    bool m_live = false;
     // A request on its way to the helper.
     bool m_asking = false;
     QString m_state = QStringLiteral("idle");

@@ -13,6 +13,10 @@ copies files. Nothing here touches a real disk.
     let go of first, the system copied, and what tells it from the stick's:
     fstab and GRUB's configuration by the new partitions' ids, no machine id
     and no SSH host keys, the stick's own files as they were;
+  - GRUB for BIOS put on the disk where the system has it, and its failing
+    fatal only on a PC that BIOS started;
+  - from the ISO, which the system runs from in memory: the disc or the stick it
+    is on left alone, and what starts the disk taken from the ISO's folders;
   - the films copied where they fit and left on the stick where they don't;
   - a copy that fails or is cut short said to have, with nothing left mounted.
 
@@ -34,6 +38,7 @@ PC = os.path.abspath(sys.argv.pop(1))
 GIB = 1024 ** 3
 ESP = "11111111-1111-4111-8111-111111111111"
 BOOTFS = "22222222-2222-4222-8222-222222222222"
+BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
 ROOT_PART = "33333333-3333-4333-8333-333333333333"
 FILMS = "44444444-4444-4444-8444-444444444444"
 
@@ -95,6 +100,9 @@ if os.path.exists(T + "/rsync-fails"):
 args = sys.argv[1:]
 skip = [re.compile("^" + re.escape(a[10:]).replace(r"\*", "[^/]+") + "$") for a in args if a.startswith("--exclude=")]
 source, target = [a for a in args if not a.startswith("-")]
+# Without a slash at its end, the folder itself and not what is in it.
+if not source.endswith("/"):
+    target = target.rstrip("/") + "/" + os.path.basename(source)
 for folder, folders, files in os.walk(source):
     inside = "/" + os.path.relpath(folder, source) if folder.rstrip("/") != source.rstrip("/") else ""
     folders[:] = [f for f in folders if not any(s.match(f"{inside}/{f}") for s in skip)]
@@ -193,6 +201,17 @@ class DiskInstallTest(unittest.TestCase):
             with open(self.root + name, "w") as f:
                 f.write(text)
         os.makedirs(self.root + "/sys/firmware/efi/efivars")
+        # As on x86_64.
+        os.makedirs(self.root + "/usr/lib/osdos/bios")
+        for name in ("boot.img", "core.img"):
+            with open(f"{self.root}/usr/lib/osdos/bios/{name}", "w") as f:
+                f.write(name)
+        os.makedirs(self.root + "/usr/lib/grub/i386-pc")
+        shutil.copy2(self.t + "/bin/sync", self.root + "/usr/lib/grub/i386-pc/grub-bios-setup")
+        os.makedirs(self.root + "/dev")
+        for name in ("nvme0n1", "sda"):
+            with open(f"{self.root}/dev/{name}", "wb") as f:
+                f.write(b"\xee" * 512)
         self.disks(pc())
 
         loader = importlib.machinery.SourceFileLoader("disk_install", PC + "/files/disk-install")
@@ -328,11 +347,13 @@ class DiskInstallTest(unittest.TestCase):
         lines = self.read("/sfdisk", self.t).splitlines()
         self.assertEqual(lines[0], "label: gpt")
         self.assertEqual([re.search(r"size=(\d+)MiB|$", line).group(1) for line in lines[1:]],
-                         ["1024", "64", "32768", None])
+                         ["1024", "64", "1", "32768", None])
+        self.assertIn("type=" + BIOS_BOOT, lines[3])
         ids = [re.search(r"uuid=([^,]+)", line).group(1) for line in lines[1:]]
-        self.assertEqual(len(set(ids) | {ESP, BOOTFS, ROOT_PART, FILMS}), 8)
+        self.assertEqual(len(set(ids) | {ESP, BOOTFS, ROOT_PART, FILMS}), 9)
+        del ids[2]
 
-        esp, bootfs, system, films = (f"{self.t}/fs/nvme0n1p{n}" for n in (1, 2, 3, 4))
+        esp, bootfs, system, films = (f"{self.t}/fs/nvme0n1p{n}" for n in (1, 2, 4, 5))
         self.assertEqual(self.read("/etc/fstab", system),
                          "# the image's\n"
                          f"PARTUUID={ids[3]}  /media/OSD-OS  exfat  rw,nofail  0  0\n"
@@ -353,6 +374,13 @@ class DiskInstallTest(unittest.TestCase):
         self.assertFalse(os.path.exists(bootfs + "/osdos-setup.json"))
         self.assertEqual(self.read("/Films/A Film.mkv", films), "film")
 
+        # GRUB for BIOS beside UEFI's, which started this PC.
+        self.assertEqual(sorted(os.listdir(esp + "/grub")), ["grub.cfg", "i386-pc", "osdos-installed"])
+        self.assertEqual(sorted(os.listdir(esp + "/grub/i386-pc")), ["boot.img", "core.img"])
+        self.assertEqual(self.asked("grub-bios-setup"),
+                         [f"grub-bios-setup --directory {self.root}/run/osdos-disk/esp/grub/i386-pc /dev/nvme0n1"])
+        self.assertEqual(self.first_sector("nvme0n1"), b"\xee" * 512)
+
         # The entry from before gone, the new one made.
         self.assertIn("efibootmgr --quiet --delete-bootnum --bootnum 0004", self.asked())
         create = self.asked("efibootmgr --quiet --create")
@@ -365,6 +393,90 @@ class DiskInstallTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.root + "/var/lib/osdos/installed-to-disk"))
         self.nothing_mounted()
 
+    def first_sector(self, name):
+        with open(f"{self.root}/dev/{name}", "rb") as f:
+            return f.read()
+
+    def test_no_bios(self):
+        """arm64, which has no BIOS and no GRUB for one."""
+        shutil.rmtree(self.root + "/usr/lib/osdos/bios")
+        shutil.rmtree(self.root + "/usr/lib/grub")
+        self.assertEqual(self.install("nvme0n1")["state"], "done")
+        lines = self.read("/sfdisk", self.t).splitlines()
+        self.assertEqual([re.search(r"name=(.*)", line).group(1) for line in lines[1:]],
+                         ["esp", "bootfs", "root", "OSD-OS"])
+        self.assertEqual(sorted(os.listdir(self.t + "/fs/nvme0n1p1/grub")), ["grub.cfg", "osdos-installed"])
+
+    def test_started_by_bios(self):
+        os.rmdir(self.root + "/sys/firmware/efi/efivars")
+        self.assertEqual(self.install("sda")["state"], "done")
+        self.assertEqual(self.asked("efibootmgr"), [])
+        self.assertEqual(len(self.asked("grub-bios-setup")), 1)
+        # Its first partition entry marked as the one to start, for BIOSes
+        # that ask for one.
+        self.assertEqual(self.first_sector("sda"), b"\xee" * 446 + b"\x80" + b"\xee" * 65)
+        self.nothing_mounted()
+
+    def test_bios_loader_fails(self):
+        with open(self.root + "/usr/lib/grub/i386-pc/grub-bios-setup", "a") as f:
+            f.write("sys.exit(1)\n")
+        # By UEFI the disk starts all the same.
+        self.assertEqual(self.install("sda")["state"], "done")
+        os.rmdir(self.root + "/sys/firmware/efi/efivars")
+        done = self.install("sda")
+        self.assertEqual((done["state"], done["why"]), ("failed", "grub-bios-setup failed"))
+        self.nothing_mounted()
+
+    def iso(self, kind):
+        """The PC started from the ISO, in a disc drive or written to a stick."""
+        disks = pc()
+        if kind == "rom":
+            del disks[0]
+            next(d for d in disks if d["type"] == "rom")["mountpoints"] = ["/run/osdos-iso"]
+        else:
+            disks[0]["children"] = [part("sdb1", fstype="iso9660", label="OSDOS_ISO", mountpoints=["/run/osdos-iso"]),
+                                    part("sdb2", fstype="vfat", label="ESP")]
+        self.disks(disks)
+        shutil.rmtree(self.root + "/boot")
+        shutil.rmtree(self.root + "/media")
+        for name, text in {
+            "/EFI/BOOT/BOOTX64.EFI": "shim",
+            "/osdos-pc/a/vmlinuz": "kernel",
+            "/grub/grub.cfg": "linux /osdos-pc/a/vmlinuz root=fstab ro quiet\n",
+            "/osdos/system.squashfs": "the system",
+            "/osdos/system.size": f"{4 * GIB}\n",
+            "/osdos/grub/grub.cfg": f"linux /osdos-pc/a/vmlinuz root=PARTUUID={ROOT_PART} rw quiet\n",
+            "/osdos/bootfs/README.txt": "bootfs\n",
+        }.items():
+            os.makedirs(os.path.dirname(f"{self.root}/run/osdos-iso{name}"), exist_ok=True)
+            with open(f"{self.root}/run/osdos-iso{name}", "w") as f:
+                f.write(text)
+        # What was written since it started, in memory.
+        self.used = {"/": GIB}
+
+    def test_from_the_iso(self):
+        self.iso("rom")
+        self.assertEqual(sorted(self.listed()), ["nvme0n1", "sda", "sdc", "sdd"])
+        # 4 GB on the ISO and 1 GB since.
+        self.assertEqual(self.listed()["sdc"]["why"], "Too small: OSD/OS needs 9 GB")
+        done = self.install("sda")
+        self.assertEqual((done["state"], done["films"], done["why"]), ("done", "none", ""))
+        lines = self.read("/sfdisk", self.t).splitlines()
+        ids = [re.search(r"uuid=([^,]+)", line).group(1) for line in lines[1:]]
+        esp, bootfs, system = (f"{self.t}/fs/sda{n}" for n in (1, 2, 4))
+        self.assertEqual(self.read("/grub/grub.cfg", esp), f"linux /osdos-pc/a/vmlinuz root=PARTUUID={ids[3]} rw quiet\n")
+        self.assertEqual(sorted(os.listdir(esp)), ["EFI", "grub", "osdos-pc"])
+        self.assertEqual(self.read("/osdos-pc/a/vmlinuz", esp), "kernel")
+        self.assertEqual(self.read("/README.txt", bootfs), "bootfs\n")
+        self.assertIn(f"PARTUUID={ids[0]}  /boot/efi", self.read("/etc/fstab", system))
+        self.assertIn(f"PARTUUID={ids[4]}  /media/OSD-OS", self.read("/etc/fstab", system))
+        self.nothing_mounted()
+
+    def test_from_the_iso_on_a_stick(self):
+        self.iso("stick")
+        self.assertEqual(sorted(self.listed()), ["nvme0n1", "sda", "sdc", "sdd"])
+        self.assertEqual(self.install("nvme0n1")["state"], "done")
+
     def nothing_mounted(self):
         work = self.root + "/run/osdos-disk"
         self.assertEqual([n for n in os.listdir(work) if os.path.islink(f"{work}/{n}")], [])
@@ -372,7 +484,7 @@ class DiskInstallTest(unittest.TestCase):
     def test_films_that_dont_fit(self):
         self.free = 5 * GIB
         self.assertEqual(self.install("sda")["films"], "left")
-        self.assertEqual(os.listdir(self.t + "/fs/sda4"), [])
+        self.assertEqual(os.listdir(self.t + "/fs/sda5"), [])
         # A disk of this size keeps the stick's share for the system.
         self.assertIn("size=16384MiB", self.read("/sfdisk", self.t))
 
@@ -383,9 +495,9 @@ class DiskInstallTest(unittest.TestCase):
         done = self.install("sda")
         self.assertEqual((done["state"], done["films"]), ("done", "left"))
         lines = self.read("/sfdisk", self.t).splitlines()
-        self.assertEqual(len(lines), 4)
-        self.assertNotIn("size=", lines[3])
-        self.assertNotIn("OSD-OS", self.read("/etc/fstab", self.t + "/fs/sda3"))
+        self.assertEqual(len(lines), 5)
+        self.assertNotIn("size=", lines[4])
+        self.assertNotIn("OSD-OS", self.read("/etc/fstab", self.t + "/fs/sda4"))
 
     def test_copy_fails(self):
         open(self.t + "/rsync-fails", "w").close()

@@ -1069,6 +1069,26 @@ Window {
         startViews()
     }
 
+    // --- THE ISO (os/pc/iso.sh) ---
+    // Started from it, OSD/OS asks whether to be put on a disk before
+    // anything opens (views/DiscWelcome.qml), after the boot screen and the
+    // windows above. Not where one is on its way already: the app was started
+    // again meanwhile.
+    property bool discWelcomed: false
+    readonly property bool discWelcome: !discWelcomed && !!diskInstall && diskInstall.live && diskInstall.state === "idle"
+    readonly property bool discWelcoming: discWelcome && !bootActive && !startupHolding
+    function leaveDiscWelcome(install) {
+        if (install) {
+            // Over the main menu, as from Settings: back there leads to it.
+            root._startupNavigated = true
+            appNavStack = [{ source: Qt.resolvedUrl("views/ModuleList.qml"), params: {}, listState: {}, base: [] }]
+            appCurrentParams = {}
+            changeWindow(moduleLoader, Qt.resolvedUrl("views/DiskInstall.qml"), { "navParams": {} }, [])
+        }
+        discWelcomed = true
+        startViews()
+    }
+
     // --- SCREEN SAVER STATE ---
     property bool screenSaverActive: false
 
@@ -1092,7 +1112,7 @@ Window {
     // onLoaded and the boot screen's, so a view doesn't race it. Nothing
     // once appCore is gone, as the app shuts down.
     function startViews() {
-        if (bootActive || startupHolding || !appCore)
+        if (bootActive || startupHolding || discWelcome || !appCore)
             return
         if (moduleLoader.item)
             moduleLoader.item.forceActiveFocus()
@@ -1693,18 +1713,31 @@ Window {
             onLoaded: item.forceActiveFocus()
         }
 
+        // Then, from the ISO, whether to put OSD/OS on a disk.
+        Loader {
+            id: discWelcomeLoader
+            y: root.stageY
+            width: root.sw
+            height: root.sh
+            z: 9300
+            active: root.discWelcoming
+            source: "views/DiscWelcome.qml"
+            onLoaded: item.forceActiveFocus()
+        }
+
         // The screen saver (Components/ScreenSaver.qml), over all of them. The
         // keys are its own while it is up, whatever opens under it, and as
         // it goes it hands them to whoever has them there, the top-most
         // first: the window asking to keep a display output, OSD/OS Setup's
-        // notice, the boot screen, else the views, and through their loader
-        // the question open in one. A key only wakes it.
+        // notice, the boot screen, the ISO's question, else the views, and
+        // through their loader the question open in one. A key only wakes it.
         ScreenSaver {
             id: screenSaverOverlay
             anchors.fill: parent
             z: 9999
             shown: root.screenSaverActive
-            keysTo: [displayKeepLoader.item, setupNoticeLoader.item, bootScreenLoader.item, moduleLoader]
+            keysTo: [displayKeepLoader.item, setupNoticeLoader.item, bootScreenLoader.item, discWelcomeLoader.item,
+                     moduleLoader]
             onWoken: root.dismissScreenSaver()
             // Ctrl+Q quits from here too; under Cabinet Lock it is a key
             // like any other.
