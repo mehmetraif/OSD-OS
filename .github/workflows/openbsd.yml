@@ -101,7 +101,9 @@ jobs:
     name: Recomp programs
     needs: recomp-engines
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    # A program per game, a little over a minute each here: Neogecomp's 155
+    # take some 200 minutes (GitHub ends a job after 360).
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -175,7 +177,9 @@ jobs:
     # The virtual machine's host named, as the other workflows' are:
     # ubuntu-latest moves to a newer Ubuntu under the jobs.
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    # FinalBurn Neo's core and CPS-2 Recomp's 90 programs, where neither is
+    # kept from a run before, take over 180 minutes.
+    timeout-minutes: 350
     outputs:
       release: ${{ steps.release.outputs.release }}
       package: ${{ steps.package.outputs.package }}
