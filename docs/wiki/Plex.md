@@ -258,7 +258,8 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 
 | Problem | What to do |
 |---|---|
-| **Requesting Pin…** stays, or **PIN REQUEST FAILED: …** | The device can't reach plex.tv: check the network, then select (`[ENTER]:TRY AGAIN`) |
+| **Requesting Pin…** stays, or **PIN REQUEST FAILED: …** | plex.tv turned the request down, with its reason: select (`[ENTER]:TRY AGAIN`) in a few minutes |
+| **PLEX.TV CAN'T BE REACHED: …** | The network is down or plex.tv has a fault: check the network, then open the page again. The sign-in is kept |
 | The code was entered but it still says **Waiting…** | The code may have expired. Back out, open Plex again and enter the fresh code |
 | **FAILED TO LOAD ACCOUNT: …** | plex.tv did not return the account's profiles; try again |
 | **Select Server** is empty | Check the server is running and signed in to the same account (or shared with it) |
@@ -266,7 +267,7 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 | **SERVER REJECTED THIS DEVICE. PLEASE TRY AGAIN.** | Try again; if it stays, sign out and in |
 | **LOADING...** for half a minute, then an error such as **LOAD LIBRARY FAILED: …** | The server stopped answering (a NAS asleep, the Wi-Fi dropped); a request is given up after 30 seconds. Wake the server or check the network, then open the list again |
 | **PLEX DID NOT ISSUE A SERVER TOKEN FOR THIS DEVICE…** | Sign out and sign in again |
-| Back on the sign-in screen by itself | The device was removed from your Plex account, or its sign-in couldn't be renewed. Sign in again |
+| Back on the sign-in screen by itself | plex.tv refused to renew the sign-in: the device was most likely removed from your Plex account. Sign in again. A network failure never brings it up, and backing out of it changes nothing of the sign-in there was |
 | A library is missing | Settings → TV / Movie → Plex → Libraries; music and photo libraries are never listed |
 | A video stutters or buffers | On a weak or remote connection, pick a lower **Video Quality**. With a transcode, the server's processor may be the limit: try **Direct Play**. See [Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv) |
 | Certificate errors | Plex's own `*.plex.direct` certificates are accepted. With any other HTTPS address, check the server's certificate |

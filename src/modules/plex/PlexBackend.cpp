@@ -62,6 +62,16 @@ static QString midTail(const QString &mid) {
     return QStringLiteral("…") + mid.right(4);
 }
 
+// Whether plex.tv itself turned a request down: a 4xx, but for the two that
+// ask for another try later (408, 429). No answer, a 5xx or a rate limit says
+// nothing of the sign-in.
+static bool refused(const QNetworkReply *reply) {
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    return status >= 400 && status < 500 && status != 408 && status != 429;
+}
+
+static const QString kPlexTvUnreached = QStringLiteral("PLEX.TV CAN'T BE REACHED: ");
+
 static const QSet<QString> kSupportedLibraryTypes = {"movie", "show", "clip"};
 
 #ifdef Q_OS_MAC
@@ -115,10 +125,10 @@ QJsonObject PlexBackend::loadAuth() const {
     return {};
 }
 
-void PlexBackend::saveAuth(const QJsonObject &auth) const {
+bool PlexBackend::saveAuth(const QJsonObject &auth) const {
     m_authCacheValid = false;
-    writeFileAtomically(m_dataRoot + "/plex_auth.json", QJsonDocument(auth).toJson(QJsonDocument::Indented),
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return writeFileAtomically(m_dataRoot + "/plex_auth.json", QJsonDocument(auth).toJson(QJsonDocument::Indented),
+                               QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
 
 // ---------------------------------------------------------------------------
@@ -212,23 +222,20 @@ QNetworkReply *PlexBackend::plexPostJson(const QUrl &url, const QString &token,
 // JWT key management
 // ---------------------------------------------------------------------------
 
-QByteArray PlexBackend::generateAndSaveKeyPair(const QString &keyId) {
+QByteArray PlexBackend::generateKeyPair(const QString &keyId, QByteArray *pem) {
     EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, nullptr);
     EVP_PKEY_keygen_init(pctx);
     EVP_PKEY *pkey = nullptr;
     EVP_PKEY_keygen(pctx, &pkey);
     EVP_PKEY_CTX_free(pctx);
 
-    // Save private key as PEM
+    // Private key as PEM
     BIO *bio = BIO_new(BIO_s_mem());
     PEM_write_bio_PrivateKey(bio, pkey, nullptr, nullptr, 0, nullptr, nullptr);
     BUF_MEM *bptr = nullptr;
     BIO_get_mem_ptr(bio, &bptr);
-    QByteArray pemData(bptr->data, static_cast<int>(bptr->length));
+    *pem = QByteArray(bptr->data, static_cast<int>(bptr->length));
     BIO_free(bio);
-
-    writeFileAtomically(m_dataRoot + "/plex_key.pem", pemData,
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     // Export 32-byte raw public key for JWK
     size_t pubLen = 32;
@@ -251,10 +258,18 @@ QByteArray PlexBackend::generateAndSaveKeyPair(const QString &keyId) {
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
-EVP_PKEY *PlexBackend::loadPrivateKey() const {
+bool PlexBackend::savePrivateKey(const QByteArray &pem) const {
+    return writeFileAtomically(m_dataRoot + "/plex_key.pem", pem,
+                               QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+QByteArray PlexBackend::loadPrivateKey() const {
     QFile f(m_dataRoot + "/plex_key.pem");
-    if (!f.open(QIODevice::ReadOnly)) return nullptr;
-    QByteArray pem = f.readAll();
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+EVP_PKEY *PlexBackend::readPrivateKey(const QByteArray &pem) {
+    if (pem.isEmpty()) return nullptr;
     BIO *bio = BIO_new_mem_buf(pem.constData(), pem.size());
     EVP_PKEY *pkey = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
     BIO_free(bio);
@@ -329,8 +344,8 @@ QString PlexBackend::jwtUserIdClaim(const QString &jwt) {
 // JWT refresh + startup check
 // ---------------------------------------------------------------------------
 
-void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
-    if (m_refreshInFlight) { callback(false); return; }
+void PlexBackend::refreshJwt(std::function<void(Refresh result)> callback) {
+    if (m_refreshInFlight) { callback(Refresh::Unreached); return; }
     m_refreshInFlight = true;
 
     // Step 1: get nonce
@@ -338,26 +353,28 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
     connect(nonceReply, &QNetworkReply::finished, this, [this, nonceReply, callback]() {
         nonceReply->deleteLater();
         if (nonceReply->error() != QNetworkReply::NoError) {
-            qWarning("[PlexBackend] JWT refresh: nonce request failed");
-            finishRefresh(false, callback);
+            const QString why = serverlog::why(nonceReply);
+            qWarning("[PlexBackend] JWT refresh: nonce request failed: %s", qPrintable(why));
+            // Whatever plex.tv says here, it hasn't been shown the sign-in yet.
+            finishRefresh(Refresh::Unreached, callback, why);
             return;
         }
         QString nonce = QJsonDocument::fromJson(nonceReply->readAll())
                         .object()["nonce"].toString();
         if (nonce.isEmpty()) {
             qWarning("[PlexBackend] JWT refresh: empty nonce");
-            finishRefresh(false, callback);
+            finishRefresh(Refresh::Unreached, callback, QStringLiteral("ANSWER NOT UNDERSTOOD"));
             return;
         }
 
         // Step 2: sign device JWT with nonce
         QJsonObject auth = loadAuth();
         QString kid = auth["jwt_key_id"].toString();
-        EVP_PKEY *pkey = loadPrivateKey();
+        EVP_PKEY *pkey = readPrivateKey(loadPrivateKey());
         if (!pkey || kid.isEmpty()) {
             qWarning("[PlexBackend] JWT refresh: no private key or key ID");
             if (pkey) EVP_PKEY_free(pkey);
-            finishRefresh(false, callback);
+            finishRefresh(Refresh::Refused, callback);
             return;
         }
         QString deviceJwt = buildDeviceJwt(pkey, kid, nonce);
@@ -372,16 +389,16 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
         connect(tokenReply, &QNetworkReply::finished, this, [this, tokenReply, callback]() {
             tokenReply->deleteLater();
             if (tokenReply->error() != QNetworkReply::NoError) {
-                qWarning("[PlexBackend] JWT refresh: token exchange failed: %s",
-                         qPrintable(serverlog::why(tokenReply)));
-                finishRefresh(false, callback);
+                const QString why = serverlog::why(tokenReply);
+                qWarning("[PlexBackend] JWT refresh: token exchange failed: %s", qPrintable(why));
+                finishRefresh(refused(tokenReply) ? Refresh::Refused : Refresh::Unreached, callback, why);
                 return;
             }
             QString newJwt = QJsonDocument::fromJson(tokenReply->readAll())
                              .object()["auth_token"].toString();
             if (newJwt.isEmpty()) {
                 qWarning("[PlexBackend] JWT refresh: empty token in response");
-                finishRefresh(false, callback);
+                finishRefresh(Refresh::Unreached, callback, QStringLiteral("ANSWER NOT UNDERSTOOD"));
                 return;
             }
             qint64 exp = jwtExpClaim(newJwt);
@@ -392,7 +409,7 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
             if (!uid.isEmpty()) a["account_user_id"] = uid;
             saveAuth(a);
             qDebug("[PlexBackend] JWT refreshed, exp=%lld", static_cast<long long>(exp));
-            finishRefresh(true, callback);
+            finishRefresh(Refresh::Renewed, callback);
         });
     });
 }
@@ -435,8 +452,16 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
     };
 
     if (jwtStale()) {
-        // Expired or within 24h — refresh proactively, then verify
-        refreshJwt([proceed](bool) { proceed(); });
+        // Expired or within 24h — refresh proactively, then verify. Not with
+        // plex.tv out of reach: there is nothing to verify with, and the
+        // 401 an expired token gets would be taken for a device removed.
+        // The server's own token may still be good: its answer decides.
+        refreshJwt([proceed, callback](Refresh result) {
+            if (result == Refresh::Unreached)
+                callback();
+            else
+                proceed();
+        });
     } else {
         proceed();
     }
@@ -448,7 +473,9 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
 
     qDebug("[PlexBackend] Migrating legacy token to JWT");
     QString kid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QByteArray jwkBody = generateAndSaveKeyPair(kid);
+    QByteArray key;
+    QByteArray jwkBody = generateKeyPair(kid, &key);
+    savePrivateKey(key);
 
     // Save kid immediately so refreshJwt can find it even if we restart
     QJsonObject auth = loadAuth();
@@ -474,7 +501,7 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
             return;
         }
         qDebug("[PlexBackend] Migration: JWK registered, fetching first JWT");
-        refreshJwt([callback](bool) { callback(); });
+        refreshJwt([callback](Refresh) { callback(); });
     });
 }
 
@@ -488,21 +515,26 @@ void PlexBackend::handle498(std::function<void()> retryOp) {
     // seasons and its extras) both get their answer, not the first alone.
     m_pendingRetries.append(std::move(retryOp));
     if (!m_refreshInFlight)
-        refreshJwt([](bool) {});
+        refreshJwt([](Refresh) {});
 }
 
 // A refresh over, whoever started it: its caller told, then every request
-// kept for it retried with the new token, or, with none, the sign-in given
-// up (authRevoked).
-void PlexBackend::finishRefresh(bool ok, const std::function<void(bool)> &callback) {
+// kept for it retried with the new token. With none, only plex.tv's own
+// refusal gives the sign-in up (authRevoked); a plex.tv out of reach is an
+// error, said to whichever view waits, and the sign-in stays for the next try.
+void PlexBackend::finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why) {
     m_refreshInFlight = false;
-    callback(ok);
+    callback(result);
     const QList<std::function<void()>> retries = m_pendingRetries;
     m_pendingRetries.clear();
     if (retries.isEmpty())
         return;
-    if (!ok) {
+    if (result == Refresh::Refused) {
         emit authRevoked();
+        return;
+    }
+    if (result == Refresh::Unreached) {
+        emit errorOccurred(kPlexTvUnreached + why);
         return;
     }
     for (const auto &retry : retries)
@@ -605,7 +637,7 @@ void PlexBackend::activateUser(const QString &userId, const QString &pin,
     // on a token a week old, refused, and the switch failed every time:
     // refreshed first, then.
     if (jwtStale()) {
-        refreshJwt([this, userId, pin, callback](bool) { activateUserNow(userId, pin, callback); });
+        refreshJwt([this, userId, pin, callback](Refresh) { activateUserNow(userId, pin, callback); });
         return;
     }
     activateUserNow(userId, pin, callback);
@@ -1161,14 +1193,12 @@ void PlexBackend::cancel_stream() {
 // ---------------------------------------------------------------------------
 
 int PlexBackend::start_pin_auth() {
-    // Generate a fresh ED25519 key pair for this registration
-    QString kid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QByteArray body = generateAndSaveKeyPair(kid);
-
-    // Persist the key ID so pollPinTick can find it
-    QJsonObject auth = loadAuth();
-    auth["jwt_key_id"] = kid;
-    saveAuth(auth);
+    // Generate a fresh ED25519 key pair for this registration. Kept aside
+    // until the code is claimed (pollPinTick()): a sign-in there still is
+    // can only be renewed with the key it was made with, and the code may
+    // never come, or never be entered.
+    m_pinKeyId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QByteArray body = generateKeyPair(m_pinKeyId, &m_pinKey);
 
     QUrl url(PLEX_TV + "/api/v2/pins");
     const int request = ++m_pinRequest;
@@ -1178,7 +1208,8 @@ int PlexBackend::start_pin_auth() {
         if (request != m_pinRequest)
             return;    // backed out of the sign-in meanwhile (cancel_pin_auth)
         if (reply->error() != QNetworkReply::NoError) {
-            emit errorOccurred("PIN REQUEST FAILED: " + serverlog::why(reply));
+            emit errorOccurred((refused(reply) ? QStringLiteral("PIN REQUEST FAILED: ") : kPlexTvUnreached)
+                               + serverlog::why(reply));
             return;
         }
         QJsonObject data = QJsonDocument::fromJson(reply->readAll()).object();
@@ -1193,25 +1224,24 @@ int PlexBackend::start_pin_auth() {
 void PlexBackend::pollPinTick() {
     if (m_pendingPinId.isEmpty()) { m_pollTimer->stop(); return; }
 
-    QJsonObject auth = loadAuth();
-    QString kid = auth["jwt_key_id"].toString();
-    EVP_PKEY *pkey = loadPrivateKey();
-
     QUrl url(PLEX_TV + "/api/v2/pins/" + m_pendingPinId);
-    if (pkey && !kid.isEmpty()) {
+    if (EVP_PKEY *pkey = readPrivateKey(m_pinKey)) {
         // JWT flow: sign a device JWT and include it as a query param
-        QString deviceJwt = buildDeviceJwt(pkey, kid);
+        QString deviceJwt = buildDeviceJwt(pkey, m_pinKeyId);
         EVP_PKEY_free(pkey);
         QUrlQuery q;
         q.addQueryItem("deviceJWT", deviceJwt);
         url.setQuery(q);
-    } else {
-        if (pkey) EVP_PKEY_free(pkey);
     }
 
+    const int request = m_pinRequest;
     auto *reply = plexGet(url, {});
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request]() {
         reply->deleteLater();
+        // Backed out of the sign-in meanwhile (cancel_pin_auth), or an
+        // earlier poll has answered.
+        if (request != m_pinRequest || m_pendingPinId.isEmpty())
+            return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 404 || status == 410) {
             // plex.tv forgets a PIN left unclaimed: nothing to poll for any more.
@@ -1226,19 +1256,33 @@ void PlexBackend::pollPinTick() {
         if (token.isEmpty()) return;
         m_pollTimer->stop();
         m_pendingPinId.clear();
+        // Claimed: the key takes the place of the one before, with the
+        // token that goes with it. Where it can't be written (a full disk),
+        // the sign-in before stays whole.
+        if (!savePrivateKey(m_pinKey)) {
+            emit errorOccurred("THE SIGN-IN COULD NOT BE SAVED");
+            return;
+        }
         QJsonObject a = loadAuth();
+        a["jwt_key_id"] = m_pinKeyId;
         a["auth_token"] = token;
         qint64 exp = jwtExpClaim(token);
         if (exp > 0) a["jwt_exp"] = exp;
         QString uid = jwtUserIdClaim(token);
         if (!uid.isEmpty()) a["account_user_id"] = uid;
-        saveAuth(a);
+        if (!saveAuth(a)) {
+            emit errorOccurred("THE SIGN-IN COULD NOT BE SAVED");
+            return;
+        }
+        m_pinKey.clear();
+        m_pinKeyId.clear();
         fetchUsersAndServers(token);
     });
 }
 
-// The sign-in left (back on its screen): the PIN is polled for no longer, and
-// an answer to the PIN asked for, still on its way, is dropped.
+// The sign-in left (back on its screen): the PIN is polled for no longer, an
+// answer still on its way is dropped, and with it the key made for it. A
+// sign-in there was before is as it was.
 void PlexBackend::cancel_pin_auth(int request) {
     // A sign-in screen replaced by another: the one going is destroyed after
     // the new one has asked for its code, and must not take that one with it.
@@ -1247,6 +1291,8 @@ void PlexBackend::cancel_pin_auth(int request) {
     ++m_pinRequest;
     m_pollTimer->stop();
     m_pendingPinId.clear();
+    m_pinKey.clear();
+    m_pinKeyId.clear();
 }
 
 // ---------------------------------------------------------------------------

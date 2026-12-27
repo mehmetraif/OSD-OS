@@ -24,8 +24,9 @@
 // that doesn't skip to the episode), what a Jellyfin server could do is
 // forgotten at sign-out, Plex's PIN is polled for no longer once it expires
 // or the sign-in is left, every request turned away with a 498 while one
-// refresh runs is retried after it, a refused key registration is tried
-// again at the next start, Auto quality caps no transcode, a live channel
+// refresh runs is retried after it, a plex.tv out of reach is said and
+// keeps the sign-in, as a new sign-in left before its code is claimed does,
+// a refused key registration is tried again at the next start, Auto quality caps no transcode, a live channel
 // left while it tuned plays in no one's player, a Plex server that moved is
 // found again at the address it has now, Emby Connect tries a server's
 // address from outside when its LAN address gives no sign-in, Settings'
@@ -149,6 +150,22 @@ class MediaServersTest : public QObject {
         auto *network = new Network(&backend);
         backend.m_nam = network;
         return network;
+    }
+    // A key of its own for the sign-in, as the PIN's gives it one: what the
+    // account's token is renewed with. Its token runs out at `expires`.
+    static bool keyed(PlexBackend &backend, qint64 expires = 0) {
+        QByteArray key;
+        PlexBackend::generateKeyPair(QStringLiteral("kid"), &key);
+        backend.clientId();    // made and stored the first time it is asked for
+        QJsonObject auth = backend.loadAuth();
+        auth["jwt_key_id"] = QStringLiteral("kid");
+        if (expires)
+            auth["jwt_exp"] = expires;
+        return backend.savePrivateKey(key) && backend.saveAuth(auth);
+    }
+    static QByteArray contents(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     }
     // Plex's answer: films by their ratingKeys, each with a part to play.
     static QJsonArray plexFilms(const QStringList &keys) {
@@ -1127,10 +1144,7 @@ private slots:
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
-        backend.generateAndSaveKeyPair(QStringLiteral("kid"));
-        QJsonObject auth = backend.loadAuth();
-        auth["jwt_key_id"] = QStringLiteral("kid");
-        backend.saveAuth(auth);
+        QVERIFY(keyed(backend));
         QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
         backend.load_item_detail(QStringLiteral("1"));
         Reply *detail = network->last();
@@ -1153,10 +1167,135 @@ private slots:
         paths.sort();
         QCOMPARE(paths, QStringList({ QStringLiteral("/library/metadata/1"), QStringLiteral("/library/metadata/1/extras") }));
         QCOMPARE(revoked.count(), 0);
-        // A refresh that fails gives the sign-in up, once.
+        // A refresh plex.tv refuses gives the sign-in up, once.
         network->last()->fail(498);
-        network->last()->fail(500);    // the nonce
+        network->last()->complete(QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson());
+        network->last()->fail(401);
         QCOMPARE(revoked.count(), 1);
+    }
+
+    // plex.tv out of reach as the token is renewed (no network, plex.tv
+    // failing, asking for less) is no word of the sign-in: the view that
+    // waits is told so, nothing of what is stored goes, and the next try
+    // renews it.
+    void plexTvOutOfReachKeepsTheSignIn() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        const QByteArray stored = contents(tmp.path() + QStringLiteral("/plex_auth.json"));
+        const QByteArray key = contents(tmp.path() + QStringLiteral("/plex_key.pem"));
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray nonce = QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson();
+
+        backend.load_item_detail(QStringLiteral("1"));
+        network->last()->fail(498);
+        network->last()->drop();    // the nonce
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.at(0).at(0).toString(), QStringLiteral("PLEX.TV CAN'T BE REACHED: Connection refused"));
+        for (const int status : { 0, 408, 429, 503 }) {
+            errors.clear();
+            backend.load_item_detail(QStringLiteral("1"));
+            network->last()->fail(498);
+            network->last()->complete(nonce);
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/api/v2/auth/token")));
+            if (status)
+                network->last()->fail(status);
+            else
+                network->last()->drop();
+            QCOMPARE(errors.count(), 1);
+            QVERIFY(errors.at(0).at(0).toString().startsWith(QLatin1String("PLEX.TV CAN'T BE REACHED: ")));
+        }
+        QCOMPARE(revoked.count(), 0);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_auth.json")), stored);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_key.pem")), key);
+
+        // Back in reach: renewed, and the page asked for again.
+        backend.load_item_detail(QStringLiteral("1"));
+        network->last()->fail(498);
+        network->last()->complete(nonce);
+        network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/library/metadata/1")));
+        QCOMPARE(backend.accountToken(), QStringLiteral("jwt2"));
+    }
+
+    // A token run out while the device was off, and the module opened with
+    // no network: plex.tv isn't asked whether the device is still one of the
+    // account's with a token it would refuse, and the server is asked on.
+    // Reached, and refusing: the sign-in is given up.
+    void plexOpenedOfflineWithAStaleTokenStaysSignedIn() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend, 1000));
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        int done = 0;
+        backend.checkAndRefreshOnStartup([&done] { ++done; });
+        QCOMPARE(network->replies.size(), 1);
+        network->last()->drop();    // the nonce
+        QCOMPARE(done, 1);
+        QCOMPARE(network->replies.size(), 1);
+        QCOMPARE(revoked.count(), 0);
+
+        backend.checkAndRefreshOnStartup([&done] { ++done; });
+        network->last()->complete(QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson());
+        network->last()->fail(401);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/api/v2/resources")));
+        network->last()->fail(401);
+        QCOMPARE(done, 1);
+        QCOMPARE(revoked.count(), 1);
+    }
+
+    // The key made for a sign-in takes the place of the one before only once
+    // the code is claimed: a code left (backed out of, or plex.tv out of
+    // reach) leaves the sign-in there was whole, able to be renewed.
+    void plexSignInLeftKeepsTheOneBefore() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        const QString keyFile = tmp.path() + QStringLiteral("/plex_key.pem");
+        const QByteArray stored = contents(tmp.path() + QStringLiteral("/plex_auth.json"));
+        const QByteArray key = contents(keyFile);
+        QVERIFY(!key.isEmpty());
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray code = QJsonDocument(QJsonObject{ { "id", 7 }, { "code", "ABCD" } }).toJson();
+        const QByteArray claimed = QJsonDocument(QJsonObject{ { "authToken", "claimed" } }).toJson();
+
+        int request = backend.start_pin_auth();
+        network->last()->drop();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.at(0).at(0).toString(), QStringLiteral("PLEX.TV CAN'T BE REACHED: Connection refused"));
+        backend.cancel_pin_auth(request);
+        // Backed out with the code on the screen, a poll still on its way.
+        request = backend.start_pin_auth();
+        network->last()->complete(code);
+        backend.pollPinTick();
+        Reply *late = network->last();
+        backend.cancel_pin_auth(request);
+        late->complete(claimed);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_auth.json")), stored);
+        QCOMPARE(contents(keyFile), key);
+
+        // Claimed: the poll is signed with the new key, and both files are
+        // the new sign-in's, for their owner alone.
+        backend.start_pin_auth();
+        const QString kid = QJsonDocument::fromJson(network->last()->sent).object()["jwk"].toObject()["kid"].toString();
+        QVERIFY(!kid.isEmpty());
+        network->last()->complete(code);
+        QCOMPARE(contents(keyFile), key);
+        backend.pollPinTick();
+        const QString signedWith = QUrlQuery(network->last()->url()).queryItemValue(QStringLiteral("deviceJWT"));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromBase64(signedWith.section(QLatin1Char('.'), 0, 0).toLatin1(),
+                                                                QByteArray::Base64UrlEncoding))
+                     .object()["kid"].toString(), kid);
+        network->last()->complete(claimed);
+        QCOMPARE(backend.accountToken(), QStringLiteral("claimed"));
+        QCOMPARE(backend.loadAuth().value("jwt_key_id").toString(), kid);
+        QVERIFY(contents(keyFile).contains("PRIVATE KEY") && contents(keyFile) != key);
+        QCOMPARE(QFile::permissions(keyFile) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther),
+                 QFile::Permissions());
     }
 
     // A key registration plex.tv refused (or that never reached it): the key
@@ -2260,10 +2399,7 @@ private slots:
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
-        backend.generateAndSaveKeyPair(QStringLiteral("kid"));
-        QJsonObject auth = backend.loadAuth();
-        auth["jwt_key_id"] = QStringLiteral("kid");
-        backend.saveAuth(auth);
+        QVERIFY(keyed(backend));
         QSignalSpy items(&backend, &PlexBackend::itemsLoaded);
         const QByteArray seasons = plexContainer({ { "Metadata", QJsonArray{
             QJsonObject{ { "ratingKey", "s1" }, { "title", "s1" }, { "type", "season" } },

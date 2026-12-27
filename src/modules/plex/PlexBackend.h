@@ -219,7 +219,7 @@ private:
     friend class MediaServersTest;
     // Auth file I/O
     QJsonObject loadAuth() const;
-    void saveAuth(const QJsonObject &auth) const;
+    bool saveAuth(const QJsonObject &auth) const;
     // plex_auth.json as last read, while the file is as it was then (its
     // time and size): every request asks it for the server and a token, a
     // queue of several hundred seasons several hundred times in one go.
@@ -411,8 +411,10 @@ private:
     void deleteDeviceThenAuth(const QString &token, std::function<void()> finish);
 
     // JWT key management
-    QByteArray  generateAndSaveKeyPair(const QString &keyId);  // returns JWK JSON bytes
-    EVP_PKEY*   loadPrivateKey() const;                        // caller must EVP_PKEY_free
+    static QByteArray generateKeyPair(const QString &keyId, QByteArray *pem);  // returns JWK JSON bytes
+    bool        savePrivateKey(const QByteArray &pem) const;   // plex_key.pem
+    QByteArray  loadPrivateKey() const;                        // plex_key.pem's PEM
+    static EVP_PKEY *readPrivateKey(const QByteArray &pem);    // caller must EVP_PKEY_free
 
     // JWT building + signing
     QString     buildDeviceJwt(EVP_PKEY *key, const QString &keyId,
@@ -423,8 +425,14 @@ private:
     // Auth lifecycle
     void checkAndRefreshOnStartup(std::function<void()> callback);
     void migrateLegacyToken(std::function<void()> callback);
-    void refreshJwt(std::function<void(bool ok)> callback);
-    void finishRefresh(bool ok, const std::function<void(bool)> &callback);
+    // How a refresh of the account's token went. Refused is plex.tv's own
+    // word (the device removed from the account), or no key to ask with:
+    // only signing in again helps. Unreached, no answer of use (no network,
+    // plex.tv failing, one under way already), says nothing of the sign-in.
+    enum class Refresh { Renewed, Refused, Unreached };
+    void refreshJwt(std::function<void(Refresh result)> callback);
+    // why: for Unreached, what the screens say after "can't be reached".
+    void finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why = {});
 
     // 498 retry: the request retried once the token is refreshed
     void handle498(std::function<void()> retryOp);
@@ -446,6 +454,10 @@ private:
     QTimer *m_pollTimer;
     QString m_pendingPinId;
     int     m_pinRequest = 0;    // start_pin_auth's count: an answer to an earlier one is dropped
+    // The sign-in under way's key and its ID: plex_key.pem's and
+    // plex_auth.json's once its code is claimed, and no sooner.
+    QByteArray m_pinKey;
+    QString    m_pinKeyId;
     QString m_clientId;          // cached after first load
     bool    m_refreshInFlight  = false;
     bool    m_deviceVerified   = false; // set after first successful plex.tv check per session
