@@ -2,6 +2,7 @@
 #include "modules/web_player/TmdbCatalog.h"
 #include "modules/web_player/WebPlayerBackend.h"
 #include "modules/youtube/YouTubeBackend.h"
+#include "util/YtDlpLocator.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -29,6 +30,15 @@
 // The channels and playlists typed in Settings, beside the files'.
 class YouTubeTest : public QObject {
     Q_OBJECT
+
+    // What failed in a source cache, longer ago than a failure is let be for
+    // before it is asked for again (kRetryAfterMs).
+    static void failedLongAgo(YouTubeBackend::SourceCache &cache) {
+        const qint64 then = QDateTime::currentMSecsSinceEpoch() - 60000;
+        cache.failedMs = 0;
+        for (YouTubeBackend::Source &source : cache.sources)
+            source.failedMs = source.failedMs > 0 ? then : 0;
+    }
 
 private slots:
     // Netflix's and Prime Video's Catalog Region where none was chosen: the
@@ -324,6 +334,186 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ QStringLiteral("subscriptions") }), 5000);
         QCOMPARE(youtube.listing(QStringLiteral("subscriptions")).toList().size(), ids.size());
         QVERIFY(youtube.problem().isEmpty());
+    }
+
+    // A channel whose feed doesn't come says why, by its name or ID and for
+    // the one it is: opened, as soon as its own feed has failed, not once the
+    // slowest of the others has landed, and no branch's preview does. Opened
+    // again a while later it alone is asked for again, though the others came
+    // and the feed is fresh; a preview asks for nothing. The feed is no
+    // fresher for it.
+    void aChannelThatFailsSaysSo() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile subscriptions(data.path() + QStringLiteral("/youtube_subscriptions.txt"));
+        QVERIFY(subscriptions.open(QIODevice::WriteOnly));
+        subscriptions.write("UCgood\nUCgone\nUCbusy\nUCslow\n");
+        subscriptions.close();
+        // The stand-in: UCgone isn't there, UCbusy's answer is an error,
+        // UCslow's waits until it is let go, and the rest have their feeds.
+        QStringList asked;
+        QStringList gone{ QStringLiteral("UCgone") };
+        QPointer<QTcpSocket> slow;
+        const auto answer = [](QTcpSocket *socket, const QByteArray &status, const QByteArray &body) {
+            socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/atom+xml\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        };
+        const auto feed = [](const QString &id) {
+            return QStringLiteral("<feed xmlns:yt=\"http://www.youtube.com/xml/schemas/2015\""
+                                  " xmlns=\"http://www.w3.org/2005/Atom\"><title>Channel %1</title>"
+                                  "<entry><yt:videoId>v-%1</yt:videoId><title>Video of %1</title></entry></feed>")
+                .arg(id).toUtf8();
+        };
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                static const QRegularExpression channel(QStringLiteral("channel_id=([A-Za-z0-9_-]+)"));
+                const QString id = channel.match(QString::fromLatin1(socket->readAll())).captured(1);
+                if (id.isEmpty())
+                    return;
+                asked << id;
+                if (gone.contains(id))
+                    answer(socket, "404 Not Found", "");
+                else if (id == QLatin1String("UCbusy"))
+                    answer(socket, "500 Internal Server Error", "");
+                else if (id == QLatin1String("UCslow"))
+                    slow = socket;
+                else
+                    answer(socket, "200 OK", feed(id));
+            });
+        });
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        youtube.setFeedUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/feeds/videos.xml").arg(server.serverPort())));
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        const QString goneChannel = QStringLiteral("channel/UCgone");
+        const QString notFound = QStringLiteral("YouTube found no channel UCgone: check its ID in the subscriptions");
+
+        // The refresh's failures in one line of the log.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("2 of 4 channels could not be loaded, the first: ")));
+        QVERIFY(!youtube.listing(goneChannel).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ goneChannel }), 5000);
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(goneChannel, true).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(goneChannel).toList().isEmpty());
+        QCOMPARE(youtube.problem(), notFound);
+        QTRY_VERIFY_WITH_TIMEOUT(slow && youtube.m_channels.pending == 1, 5000);
+        QVERIFY(!youtube.listing(QStringLiteral("subscriptions")).isValid());
+        answer(slow, "200 OK", feed(QStringLiteral("UCslow")));
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ QStringLiteral("subscriptions") }), 5000);
+        QCOMPARE(youtube.listing(QStringLiteral("subscriptions")).toList().size(), 2);
+        QCOMPARE(youtube.listing(QStringLiteral("channel/UCgood")).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(QStringLiteral("channel/UCbusy")).toList().isEmpty());
+        QCOMPARE(youtube.problem(),
+                 QStringLiteral("Could not load the channel UCbusy: YouTube answered with an error (500)"));
+        QCOMPARE(asked.size(), 4);
+
+        failedLongAgo(youtube.m_channels);
+        const qint64 filled = youtube.m_channels.loadedMs;
+        gone.clear();
+        QVERIFY(youtube.listing(goneChannel, true).isValid());
+        QTest::qWait(100);
+        QCOMPARE(asked.size(), 4);
+        ready.clear();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("1 of 4 channels could not be loaded, the first: ")));
+        QVERIFY(!youtube.listing(goneChannel).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ goneChannel }), 5000);
+        QCOMPARE(youtube.listing(goneChannel).toList().size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(youtube.m_channels.pending, 0, 5000);
+        asked.sort();
+        QCOMPARE(asked, QStringList({ QStringLiteral("UCbusy"), QStringLiteral("UCbusy"), QStringLiteral("UCgone"),
+                                      QStringLiteral("UCgone"), QStringLiteral("UCgood"), QStringLiteral("UCslow") }));
+        QCOMPARE(youtube.m_channels.loadedMs, filled);
+
+        // Its videos too old and the network gone: they stay, and it says why
+        // no newer ones came, by its name.
+        server.close();
+        youtube.m_channels.sources[QStringLiteral("UCgood")].fetchedMs -= 60 * 60 * 1000;
+        youtube.m_channels.loadedMs -= 60 * 60 * 1000;
+        failedLongAgo(youtube.m_channels);
+        ready.clear();
+        const QString good = QStringLiteral("channel/UCgood");
+        QVERIFY(!youtube.listing(good).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ good }), 5000);
+        QCOMPARE(youtube.listing(good).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QStringLiteral("Could not load the channel Channel UCgood: check the network"));
+    }
+
+    // A playlist yt-dlp couldn't list says why as soon as its own fetch ends,
+    // the others perhaps still on their way, and opened again a while later
+    // it is asked for again, the others having come or not; a preview isn't.
+    // Without yt-dlp it says so once, and nothing asks round and round.
+    void aPlaylistThatFailsIsAskedForAgain() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        const auto write = [&data](const QString &name, const QByteArray &text) {
+            QFile file(data.path() + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        const auto asked = [&data]() {
+            QFile file(data.path() + QStringLiteral("/bin/asked"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+        };
+        QVERIFY(write(QStringLiteral("youtube_playlists.txt"), "PLslow\nPLbroken\n"));
+        QVERIFY(write(QStringLiteral("bin/yt-dlp"),
+                      "#!/bin/sh\n"
+                      "here=$(dirname \"$0\")\n"
+                      "for last; do :; done\n"
+                      "echo \"$last\" >> \"$here/asked\"\n"
+                      "case \"$last\" in\n"
+                      "  *PLslow) sleep 3 ;;\n"
+                      "  *) [ -e \"$here/good\" ] || { echo 'ERROR: [youtube:tab] PLbroken: The playlist does not exist.' >&2; exit 1; } ;;\n"
+                      "esac\n"
+                      "echo '{\"id\":\"a\",\"title\":\"A\"}'\n"));
+        const QString program = data.path() + QStringLiteral("/bin/yt-dlp");
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        const QString broken = QStringLiteral("playlist/PLbroken");
+        QVERIFY(!youtube.listing(broken).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ broken }), 5000);
+        QCOMPARE(youtube.m_playlists.pending, 1);
+        QVERIFY(youtube.listing(broken).toList().isEmpty());
+        QCOMPARE(youtube.problem(), QStringLiteral("Could not load the playlists: The playlist does not exist."));
+        QTRY_COMPARE_WITH_TIMEOUT(youtube.m_playlists.pending, 0, 10000);
+        QCOMPARE(asked(), 2);
+
+        failedLongAgo(youtube.m_playlists);
+        QVERIFY(write(QStringLiteral("bin/good"), "\n"));
+        QVERIFY(youtube.listing(broken, true).isValid());
+        QTest::qWait(100);
+        QCOMPARE(asked(), 2);
+        ready.clear();
+        QVERIFY(!youtube.listing(broken).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ broken }), 5000);
+        QCOMPARE(youtube.listing(broken).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(asked(), 3);
+
+        const QByteArray path = qgetenv("PATH");
+        const auto back = qScopeGuard([&path] { qputenv("PATH", path); });
+        qputenv("PATH", data.path().toUtf8());
+        QVERIFY(QFile::remove(program));
+        YouTubeBackend without(data.path(), data.path(), nullptr, nullptr);
+        if (!ytdlp::locate(data.path()).isEmpty())
+            QSKIP("yt-dlp is installed here where every PATH finds it");
+        QSignalSpy answered(&without, &YouTubeBackend::listingReady);
+        connect(&without, &YouTubeBackend::listingReady, this, [&without](const QString &folder) {
+            without.listing(folder);
+        });
+        QVERIFY(!without.listing(broken).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(answered.contains(QVariantList{ broken }), 5000);
+        QTest::qWait(200);
+        QCOMPARE(answered.count(QVariantList{ broken }), 1);
+        QVERIFY(without.listing(broken).toList().isEmpty());
+        QVERIFY(without.problem().startsWith(QStringLiteral("Could not load the playlists")));
     }
 
     // The two lists typed in Settings (modules.<id>.subscriptions and
@@ -1131,7 +1321,7 @@ private slots:
         QVERIFY(youtube.listing(QStringLiteral("playlist/PLone")).toList().isEmpty());
         QCOMPARE(youtube.problem(), lists);
         QVERIFY(write(QStringLiteral("bin/good"), QByteArray("\n")));
-        youtube.m_playlists.failedMs = 0;
+        failedLongAgo(youtube.m_playlists);
         QVERIFY(!youtube.listing(QStringLiteral("playlist/PLgood")).isValid());
         QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.loadedMs > 0, 5000);
         QCOMPARE(youtube.problem(), QString());

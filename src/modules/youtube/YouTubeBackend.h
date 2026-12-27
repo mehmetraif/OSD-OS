@@ -203,7 +203,8 @@ private:
         QVariantList videos;           // newest first (a channel), or the playlist's order
         qint64       fetchedMs = 0;    // 0 = never fetched successfully
         bool         ok        = false;
-        QString      problem;          // why its last fetch failed, for the TV; "" otherwise
+        qint64       failedMs  = 0;    // when its last fetch failed; 0 = it didn't
+        QString      problem;          // why it did, or came only in part, for the TV; "" otherwise
     };
 
     // The in-memory session cache of the channels or of the playlists, and
@@ -222,16 +223,23 @@ private:
 
         // Filled for these IDs within kCacheTtlMs.
         bool        fresh(const QStringList &ids, qint64 now) const;
+        // Whether a source is listed as it is, whatever the others do: it
+        // came within kCacheTtlMs, or failed within kRetryAfterMs.
+        bool        settled(const QString &id, qint64 now) const;
         // Takes the IDs as its order and returns those to fetch: all with
         // force, else the ones never fetched or older than kCacheTtlMs.
         QStringList stale(const QStringList &ids, bool force, qint64 now);
         // A source fetched.
         void        store(const QString &id, const QString &title, const QVariantList &videos);
+        // A source's fetch failed: what it had stays (stale beats empty), and
+        // is asked for again after kRetryAfterMs, once it is opened.
+        void        fail(const QString &id, const QString &problem);
         // A source's fetch has landed, however it went: true once it was the
         // refresh's last.
         bool        landed();
         // The refresh is over: whether any source has ever been fetched,
-        // noted as loadedMs or failedMs.
+        // noted as loadedMs (the oldest of what came, as a refresh may be for
+        // one source only) or failedMs.
         bool        finish(qint64 now);
     };
 
@@ -258,12 +266,14 @@ private:
     void         ensureFresh(bool forceRefresh);
     void         spawnNextChannelFetch();
     void         refreshChannel(const QString &channelId);
+    // Why a channel's feed didn't come, by the answer's HTTP status (0: none).
+    QString      channelProblem(const QString &channelId, int status) const;
     void         finishAggregate();
     QVariantList buildFeed() const;
     QVariantList buildChannelList() const;
     QNetworkRequest makeRequest(const QUrl &url) const;
 
-    QVariant     channelListing(const QString &path);
+    QVariant     channelListing(const QString &path, bool preview);
     QVariant     playlistListing(const QString &path, bool preview);
     QVariant     searchListing(const QString &path);
     void         searchPage(const QString &path);
@@ -302,6 +312,7 @@ private:
     WebPlayerBackend *m_browser = nullptr;
 
     SourceCache m_channels;                   // fed by RSS requests
+    QString     m_channelError;               // the refresh's first failure, for the log
     SourceCache m_playlists;                  // fed by yt-dlp processes
     QUrl m_feedUrl{ QStringLiteral("https://www.youtube.com/feeds/videos.xml") };
 

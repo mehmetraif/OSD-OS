@@ -37,6 +37,9 @@ static const char *kPlaylistsFileName     = "youtube_playlists.txt";
 static const char *kSubscriptionsProblem = "Could not load the subscriptions: check the network";
 static const char *kPlaylistsProblem     = "Could not load the playlists: check the network,"
                                            " and that yt-dlp is installed";
+static const char *kChannelProblem       = "Could not load the channel %1: check the network";
+static const char *kNoChannelProblem     = "YouTube found no channel %1: check its ID in the subscriptions";
+static const char *kChannelErrorProblem  = "Could not load the channel %1: YouTube answered with an error (%2)";
 static const char *kPartListProblem      = "Only the first videos of the playlist came: check the network";
 static const char *kSearchProblem        = "Could not search YouTube: check the network,"
                                            " and that yt-dlp is up to date";
@@ -238,12 +241,17 @@ bool YouTubeBackend::SourceCache::fresh(const QStringList &ids, qint64 now) cons
     return loadedMs > 0 && now - loadedMs < kCacheTtlMs && ids == order;
 }
 
+bool YouTubeBackend::SourceCache::settled(const QString &id, qint64 now) const {
+    const Source source = sources.value(id);
+    return (source.ok && now - source.fetchedMs < kCacheTtlMs) || now - source.failedMs < kRetryAfterMs;
+}
+
 QStringList YouTubeBackend::SourceCache::stale(const QStringList &ids, bool force, qint64 now) {
     order = ids;
     QStringList out;
     for (const QString &id : ids) {
         const Source &source = sources[id];
-        if (force || !source.ok || now - source.fetchedMs > kCacheTtlMs)
+        if (force || !source.ok || now - source.fetchedMs >= kCacheTtlMs)
             out << id;
     }
     return out;
@@ -256,6 +264,13 @@ void YouTubeBackend::SourceCache::store(const QString &id, const QString &title,
     source.ok        = true;
     source.problem.clear();
     source.fetchedMs = QDateTime::currentMSecsSinceEpoch();
+    source.failedMs  = 0;
+}
+
+void YouTubeBackend::SourceCache::fail(const QString &id, const QString &problem) {
+    Source &source = sources[id];
+    source.problem  = problem;
+    source.failedMs = QDateTime::currentMSecsSinceEpoch();
 }
 
 bool YouTubeBackend::SourceCache::landed() {
@@ -270,10 +285,15 @@ bool YouTubeBackend::SourceCache::landed() {
 
 bool YouTubeBackend::SourceCache::finish(qint64 now) {
     bool anyOk = false;
-    for (const QString &id : order)
-        anyOk = anyOk || sources.value(id).ok;
+    qint64 oldest = now;
+    for (const QString &id : order) {
+        const Source source = sources.value(id);
+        anyOk = anyOk || source.ok;
+        if (source.ok && source.failedMs == 0)
+            oldest = std::min(oldest, source.fetchedMs);
+    }
     if (anyOk) {
-        loadedMs = now;
+        loadedMs = oldest;
         failedMs = 0;
     } else {
         failedMs = now;
@@ -387,25 +407,28 @@ void YouTubeBackend::refreshChannel(const QString &channelId) {
     QNetworkReply *reply = m_nam.get(makeRequest(rssUrl));
     connect(reply, &QNetworkReply::finished, this, [this, reply, channelId]() {
         reply->deleteLater();
-        if (reply->error() == QNetworkReply::NoError) {
-            QString name;
-            QVariantList videos;
-            if (parseRssFeed(reply->readAll(), channelId, &name, &videos)) {
-                for (QVariant &v : videos) {
-                    QVariantMap m = v.toMap();
-                    m["channelName"] = name;
-                    v = m;
-                }
-                m_channels.store(channelId, name, videos);
-                // The channel opened is answered as its own feed lands, not
-                // once the slowest of the others has.
-                const QString path = QStringLiteral("channel/") + channelId;
-                if (m_channels.waits.removeAll(path) > 0)
-                    answerLater({ path });
+        QString name;
+        QVariantList videos;
+        if (reply->error() == QNetworkReply::NoError
+            && parseRssFeed(reply->readAll(), channelId, &name, &videos)) {
+            for (QVariant &v : videos) {
+                QVariantMap m = v.toMap();
+                m["channelName"] = name;
+                v = m;
             }
+            m_channels.store(channelId, name, videos);
+        } else {
+            m_channels.fail(channelId, channelProblem(
+                channelId, reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()));
+            if (m_channelError.isEmpty())
+                m_channelError = reply->error() == QNetworkReply::NoError
+                    ? QStringLiteral("no feed in the answer for ") + channelId : reply->errorString();
         }
-        // On failure: keep any previously cached videos (stale beats empty);
-        // fetchedMs stays old so the next load retries this channel.
+        // The channel opened is answered as its own feed lands, however that
+        // went, not once the slowest of the others has.
+        const QString path = QStringLiteral("channel/") + channelId;
+        if (m_channels.waits.removeAll(path) > 0)
+            answerLater({ path });
         if (m_channels.landed())
             finishAggregate();
         else
@@ -413,12 +436,30 @@ void YouTubeBackend::refreshChannel(const QString &channelId) {
     });
 }
 
+QString YouTubeBackend::channelProblem(const QString &channelId, int status) const {
+    const QString title = m_channels.sources.value(channelId).title;
+    const QString name = title.isEmpty() ? channelId : title;
+    if (status == 404)
+        return QString::fromLatin1(kNoChannelProblem).arg(name);
+    if (status >= 400)
+        return QString::fromLatin1(kChannelErrorProblem).arg(name).arg(status);
+    return QString::fromLatin1(kChannelProblem).arg(name);
+}
+
 void YouTubeBackend::finishAggregate() {
-    // The tree's waits, answered from the cache once this has returned.
-    if (m_channels.finish(QDateTime::currentMSecsSinceEpoch()))
-        setProblem(QString());
-    else
+    // The tree's waits, answered from the cache once this has returned. Where
+    // any came, a channel opened says what stood in its own way
+    // (channelListing()).
+    if (!m_channels.finish(QDateTime::currentMSecsSinceEpoch()))
         setProblem(QString::fromLatin1(kSubscriptionsProblem));
+    if (!m_channelError.isEmpty()) {
+        const auto failed = std::count_if(m_channels.order.cbegin(), m_channels.order.cend(), [this](const QString &id) {
+            return m_channels.sources.value(id).failedMs > 0;
+        });
+        qWarning("[YouTube] %d of %d channels could not be loaded, the first: %s", int(failed),
+                 int(m_channels.order.size()), qPrintable(m_channelError));
+        m_channelError.clear();
+    }
     answerLater(std::exchange(m_channels.waits, {}));
 }
 
@@ -521,6 +562,8 @@ void YouTubeBackend::ensurePlaylistsFresh(bool forceRefresh) {
     if (ytdlp::locate(m_dataRoot).isEmpty()) {
         // No yt-dlp: nothing can be fetched; report against whatever the
         // cache holds.
+        for (const QString &id : stale)
+            m_playlists.fail(id, QString::fromLatin1(kPlaylistsProblem));
         finishPlaylistAggregate();
         return;
     }
@@ -562,6 +605,9 @@ static QString lastErrorOf(QProcess *proc) {
             said = error;
     if (!said.isEmpty())
         qWarning("[YouTube] yt-dlp: %s", qPrintable(said));
+    else
+        qWarning("[YouTube] yt-dlp ended without saying why (%s, exit code %d)",
+                 qPrintable(proc->errorString()), proc->exitCode());
     if (said.size() <= kMostChars)
         return said;
     return said.left(said.lastIndexOf(QLatin1Char(' '), kMostChars)).left(kMostChars) + QStringLiteral("…");
@@ -646,15 +692,15 @@ void YouTubeBackend::spawnNextPlaylistFetch() {
                 m_playlists.store(playlistId, title, videos);
                 if (!whole)
                     m_playlists.sources[playlistId].problem = problemOf(kPartListProblem, lastErrorOf(proc));
-                // The playlist opened is answered as its own videos land, not
-                // once the slowest of the others has (as a channel is).
-                const QString path = QStringLiteral("playlist/") + playlistId;
-                if (m_playlists.waits.removeAll(path) > 0)
-                    answerLater({ path });
             } else {
-                // Any previously cached videos stay (stale beats empty).
-                m_playlists.sources[playlistId].problem = problemOf(kPlaylistsProblem, lastErrorOf(proc));
+                m_playlists.fail(playlistId, problemOf(kPlaylistsProblem, lastErrorOf(proc)));
             }
+            // The playlist opened is answered as its own fetch ends, however
+            // that went, not once the slowest of the others has (as a channel
+            // is).
+            const QString path = QStringLiteral("playlist/") + playlistId;
+            if (m_playlists.waits.removeAll(path) > 0)
+                answerLater({ path });
 
             if (m_playlists.landed())
                 finishPlaylistAggregate();
@@ -1008,7 +1054,7 @@ QVariant YouTubeBackend::listing(const QString &path, bool preview) {
         return videoEntries(getHistory());
     if (path == QLatin1String("subscriptions") || path == QLatin1String("channels")
         || path.startsWith(QLatin1String("channel/")))
-        return channelListing(path);
+        return channelListing(path, preview);
     if (path == QLatin1String("playlists") || path.startsWith(QLatin1String("playlist/")))
         return playlistListing(path, preview);
     if (path.startsWith(QLatin1String("search/")))
@@ -1016,34 +1062,37 @@ QVariant YouTubeBackend::listing(const QString &path, bool preview) {
     return QVariantList();
 }
 
-QVariant YouTubeBackend::channelListing(const QString &path) {
+QVariant YouTubeBackend::channelListing(const QString &path, bool preview) {
     const QStringList ids = readSubscriptionIds();
     if (ids.isEmpty())
         return QVariantList();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString id = path.startsWith(QLatin1String("channel/")) ? path.section(QLatin1Char('/'), 1) : QString();
+    // A channel whose own feed is fresh is listed as it is, the others
+    // perhaps still being asked for, and so is one whose feed has just
+    // failed, which says why once it is opened.
+    const Source entry = m_channels.sources.value(id);
+    if (!id.isEmpty() && m_channels.settled(id, now)) {
+        if (!preview)
+            setProblem(entry.problem);
+        return videoEntries(entry.videos);
+    }
     if (now - m_channels.failedMs < kRetryAfterMs) {
         setProblem(QString::fromLatin1(kSubscriptionsProblem));
         return QVariantList();
     }
-    // A channel whose own feed is fresh is listed as it is, the others
-    // perhaps still being asked for.
-    if (path.startsWith(QLatin1String("channel/"))) {
-        const Source entry = m_channels.sources.value(path.section(QLatin1Char('/'), 1));
-        if (entry.ok && now - entry.fetchedMs < kCacheTtlMs)
-            return videoEntries(entry.videos);
-    }
-    // Fresh as a whole: a channel whose own feed failed stays empty until the
-    // next load, rather than having the tree ask again and again.
-    if (!m_channels.fresh(ids, now)) {
+    // One whose feed failed a while ago is asked for again as it is opened,
+    // fresh as the rest may be.
+    const bool again = !preview && ids.contains(id) && entry.failedMs > 0;
+    if (!m_channels.fresh(ids, now) || again) {
+        // What failed the last time no longer stands.
+        setProblem(QString());
         if (!m_channels.waits.contains(path))
             m_channels.waits << path;
         ensureFresh(false);
         // The channel opened is asked for next, ahead of those still waiting.
-        if (path.startsWith(QLatin1String("channel/"))) {
-            const QString id = path.section(QLatin1Char('/'), 1);
-            if (m_channels.fetchQueue.removeOne(id))
-                m_channels.fetchQueue.prepend(id);
-        }
+        if (m_channels.fetchQueue.removeOne(id))
+            m_channels.fetchQueue.prepend(id);
         return QVariant();
     }
     if (path == QLatin1String("subscriptions"))
@@ -1057,7 +1106,7 @@ QVariant YouTubeBackend::channelListing(const QString &path) {
         }
         return entries;
     }
-    return videoEntries(m_channels.sources.value(path.section(QLatin1Char('/'), 1)).videos);
+    return videoEntries(entry.videos);
 }
 
 QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
@@ -1081,10 +1130,12 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QString id = path.section(QLatin1Char('/'), 1);
     // A playlist whose own videos are fresh is listed as they are, the
-    // others perhaps still being asked for.
+    // others perhaps still being asked for, and so is one that has just
+    // failed. One that failed a while ago is asked for again as it is opened.
     const Source entry = m_playlists.sources.value(id);
-    if (m_playlists.fresh(ids, now) || (entry.ok && now - entry.fetchedMs < kCacheTtlMs)) {
-        // One that failed where others came, or came only in part, says why.
+    const bool again = !preview && ids.contains(id) && entry.failedMs > 0;
+    if (m_playlists.settled(id, now) || (m_playlists.fresh(ids, now) && !again)) {
+        // One that failed, or came only in part, says why.
         setProblem(entry.problem);
         return videoEntries(entry.videos);
     }

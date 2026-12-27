@@ -124,6 +124,7 @@ EOF
 
 - An edit, in Settings or in the file, shows the next time you open YouTube.
 - Each channel's feed gives its 15 or so newest videos. Feeds are kept for 15 minutes.
+- A channel whose feed doesn't come says why in the help line as it is opened, and is asked for again when it is opened once more, 15 seconds later or more.
 - **Subscriptions** merges every channel's videos, newest first, at most 100. **Channels** has a folder per channel.
 
 ## Playlists
@@ -143,7 +144,7 @@ https://www.youtube.com/watch?v=Eg8tK1LpLS8&list=PLv0jwu7G_DFUoByWSHHoSTlUIxY7Vk
 PL2aBZuCeDwlQTMjNAeDU5wVqqm4KPECIT
 ```
 
-yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. It is read for as long as videos keep coming, and given up once nothing has come for a minute: the videos that came are listed all the same, and the help line says that they are only the first. The list is kept for 15 minutes.
+yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. It is read for as long as videos keep coming, and given up once nothing has come for a minute: the videos that came are listed all the same, and the help line says that they are only the first. The list is kept for 15 minutes. One that couldn't be read says why in the help line, and is asked for again when it is opened once more, 15 seconds later or more.
 
 ## Browsing
 
@@ -354,13 +355,15 @@ The tree's help line names the problem, in yt-dlp's own words where it gave a re
 | **Could not search YouTube:** and a reason | What yt-dlp said last, shortened. `HTTP Error 429: Too Many Requests` passes with time; a reason about the network is the network's; anything odd is usually a yt-dlp too old: update it, as below. |
 | **Could not search YouTube: check the network, and that yt-dlp is up to date.** | yt-dlp gave no reason. Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
 | **Could not load the subscriptions: check the network.** | No channel's feed could be fetched. |
+| **YouTube found no channel …: check its ID in the subscriptions.** | A wrong ID, a comment on the ID's line, a handle URL, or a channel that has gone. Its folder reads as its ID, with no videos. YouTube now and then says so of a channel that is there: open it again a little later. |
+| **Could not load the channel …:** and why | That channel's feed didn't come. `check the network` is a connection that failed or took longer than ten seconds, an error with its number YouTube's. The videos it had before stay listed. |
 | **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search, a reason in its place too. Shown in a playlist's folder, it is about that playlist: `The playlist does not exist` is a wrong ID, or a private playlist without signing in. |
 | **Only the first videos of the playlist came:** and why | The connection dropped, or YouTube stopped answering, part way through the list. It is fetched afresh when opened after 15 minutes. |
 | **Playback failed: Please check that yt-dlp is installed and up to date.** | Run yt-dlp by hand (below). mpv's log is `/tmp/runtime-pi/osdos-mpv.log` on the image ([elsewhere](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#logs-and-temporary-files)). |
 | `No supported JavaScript runtime could be found` | Deno is missing, or not on the `PATH` of the user or service running OSD/OS. [Install it](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-raspberry-pi-os-steamos-and-macos). |
 | `Sign in to confirm you're not a bot` | [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in) with a spare account. If it persists, compare `--force-ipv4` with `--force-ipv6` in the command below: a check on IPv4 only points at the route. |
 | Subscriptions and Channels don't appear. | Check the file's name and place (not `.txt.txt`), and that it has a line that is neither blank nor a comment. |
-| A channel shows as its ID, with no videos. | A wrong ID, a comment on the ID's line, a handle URL, or a channel that has gone. |
+| A channel shows as its ID, with no videos. | Open it: the help line says why (above). |
 | Stutter on a Pi. | Max Resolution 480p (or 720p), Video Codec H.264, Max Frame Rate 30. |
 | Signed out again after signing in. | Install `wtype`, or see [Signing in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in). |
 
