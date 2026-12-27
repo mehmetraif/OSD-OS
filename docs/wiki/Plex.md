@@ -46,6 +46,8 @@ At sign-in OSD/OS tries each server's addresses in this order, 3 seconds each, a
 2. remote addresses (the server's own address on the internet);
 3. relay addresses (Plex's relay service).
 
+A server added or shared since the sign-in is looked for the same way when a profile is chosen, on **Select User** or with **Current User** in Settings, and joins the others once one of its addresses answers.
+
 The address that answers is saved with the sign-in. If the server no longer answers there as its libraries are read (a new IP address, a new router), OSD/OS asks plex.tv for its addresses again and keeps the first that answers.
 
 To use another server:
@@ -252,7 +254,7 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 | File | What it holds |
 |---|---|
 | `plex_key.pem` | A private key made for this device at sign-in. It renews the sign-in without your password |
-| `plex_auth.json` | The account's token, the profiles, the servers found at sign-in and the profile and server in use |
+| `plex_auth.json` | The account's token, the profiles, the servers found at sign-in and since, and the profile and server in use |
 
 **Sign Out** asks plex.tv to forget the device, then deletes both files. Profile PINs and your Plex password are never stored.
 
@@ -264,7 +266,8 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 | **PLEX.TV CAN'T BE REACHED: …** | The network is down or plex.tv has a fault: check the network, then open the page again. The sign-in is kept |
 | The code was entered but it still says **Waiting…** | The code may have expired. Back out, open Plex again and enter the fresh code |
 | **FAILED TO LOAD ACCOUNT: …** | plex.tv did not return the account's profiles; try again |
-| **Select Server** is empty | Check the server is running and signed in to the same account (or shared with it) |
+| **NO SERVERS** on **Select Server** | None was found for the profile: check the server is running and signed in to the same account (or shared with it), then go back and choose the profile again |
+| A server added or shared since the sign-in isn't listed | Choose the profile on **Select User** again (turn **Auto Sign In** off if Plex opens on the libraries): plex.tv is asked for its servers then |
 | **NO SERVER CONFIGURED**, or **LOAD LIBRARIES FAILED: …** | The server is off or out of reach: its saved address and those plex.tv has for it now were tried. Check the server and the network and open Plex again; if it stays, **Settings → TV / Movie → Plex → Sign out**, then sign in again |
 | **SERVER REJECTED THIS DEVICE. PLEASE TRY AGAIN.** | Try again; if it stays, sign out and in |
 | **LOADING...** for half a minute, then an error such as **LOAD LIBRARY FAILED: …** | The server stopped answering (a NAS asleep, the Wi-Fi dropped); a request is given up after 30 seconds. Wake the server or check the network, then open the list again |

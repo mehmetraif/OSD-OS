@@ -267,6 +267,7 @@ StandInRoot {
         signal authSuccess()
         signal usersLoaded(var users)
         signal serversLoaded(var servers)
+        signal serversFound(var servers)
         signal cardItemReady(var detail)
         signal cardQueueReady(var items)
         signal cardError(string message)
@@ -329,7 +330,10 @@ StandInRoot {
         function cancel_pin_auth(request) {}
         function get_active_server_name() { return "Server" }
         function get_active_user_name() { return "User" }
-        function get_switchable_servers() { return [] }
+        property var switchable: []
+        property var serverSelects: []
+        function select_server(machineId) { serverSelects = serverSelects.concat([machineId]) }
+        function get_switchable_servers() { return switchable }
         function load_libraries() {}
         // A live channel: tuned, its tuner let go of, its timeline kept.
         property int tunes: 0
@@ -690,6 +694,8 @@ StandInRoot {
             plexBackend.timelines = []
             plexBackend.trackWrites = []
             plexBackend.detailAsks = []
+            plexBackend.switchable = []
+            plexBackend.serverSelects = []
             plexBackend.childrenAsks = []
             ambientModeBackend.audioStarts = 0
             ambientModeBackend.audioStops = 0
@@ -4495,6 +4501,31 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             plexBackend.inProgressEpisodeLoaded({})
             compare(plexBackend.childrenAsks[plexBackend.childrenAsks.length - 1], "s0")
+        }
+
+        // Select Server with no server to choose says so, and lists those
+        // found later, the cursor staying on its row; so does the main menu,
+        // which offers the switch once there are two.
+        function test_plexServerSelectListsServersFoundLater() {
+            var page = open("plex", "ServerSelect.qml", { servers: [] })
+            var listed = function() { return shownTexts(page).map(function(t) { return t.text }) }
+            var none = function() { return listed().some(function(t) { return t.indexOf("NO SERVERS") === 0 }) }
+            verify(none())
+            var b = { machineId: "b", name: "Beta" }, c = { machineId: "c", name: "Gamma" }
+            plexBackend.serversFound([b, c])
+            verify(!none())
+            verify(listed().indexOf("Beta") >= 0 && listed().indexOf("Gamma") >= 0)
+            keyClick(Qt.Key_Down)
+            plexBackend.serversFound([{ machineId: "a", name: "Alpha" }, b, c])
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.serverSelects, ["c"])
+
+            page = open("plex", "Libraries.qml", {})
+            plexBackend.librariesLoaded([{ key: "1", title: "FILMS" }])
+            verify(!page.canSwitchServer)
+            plexBackend.switchable = [b, c]
+            plexBackend.serversFound([b, c])
+            verify(page.canSwitchServer)
         }
 
         // Plex's item and season pages say what didn't come: the item's

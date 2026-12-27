@@ -31,6 +31,9 @@ FocusScope {
     Connections {
         target: plexBackend
 
+        // A server found since the sign-in: one to switch to.
+        function onServersFound() { browseRoot.showWhose() }
+
         function onLibrariesLoaded(items) {
             browseRoot.errorMsg = ""
             browseRoot.loaded = true

@@ -25,6 +25,16 @@ FocusScope {
             serverSelectRoot.servers = loadedServers
         }
 
+        // More of them than the sign-in found: the cursor stays on its row.
+        function onServersFound(foundServers) {
+            var on = serverSelectRoot.servers[serverList.currentIndex]
+            serverSelectRoot.servers = foundServers
+            serverList.currentIndex = Math.max(0, foundServers.findIndex(function(s) {
+                return on && s.machineId === on.machineId
+            }))
+            serverList.positionViewAtIndex(serverList.currentIndex, ListView.Contain)
+        }
+
         function onAuthSuccess() {
             if (serverSelectRoot.switching) {
                 serverSelectRoot.goBack()
@@ -65,6 +75,12 @@ FocusScope {
         iconSource: moduleRoot.moduleIcon
         title: moduleRoot.moduleName
         subtitle: "Select Server"
+    }
+
+    // No server to choose: said, not a page with nothing on it.
+    PaneMessage {
+        visible: servers.length === 0
+        text: "NO SERVERS\nNone was found for this profile. Back, and choosing the profile again, looks for one once more"
     }
 
     // Body

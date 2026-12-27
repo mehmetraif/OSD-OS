@@ -185,6 +185,8 @@ signals:
     void authSuccess();
     void usersLoaded(const QVariant &users);
     void serversLoaded(const QVariant &servers);
+    // Servers the sign-in hadn't found, kept since: all of the profile's now.
+    void serversFound(const QVariant &servers);
     void logoutComplete();
     void authStateChanged();
     void authRevoked();
@@ -381,6 +383,8 @@ private:
     QHash<QString, int> m_showYears;
 
     // Connection probing
+    void probeServers(const QJsonArray &resources, const QJsonArray &known,
+                      std::function<void(const QJsonArray &found)> done);
     void probeConnections(const QJsonArray &connections,
                           std::function<void(QString)> callback);
     void probeNext(const QList<QString> &uris, int index,
@@ -400,6 +404,7 @@ private:
     static QJsonObject homeUserEntry(const QJsonObject &rawUser);
     QJsonObject cachedUser(const QString &userId) const;
     static QVariantList accessibleServers(const QJsonObject &auth);
+    static void withServers(QJsonObject &auth, const QJsonArray &found);
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);

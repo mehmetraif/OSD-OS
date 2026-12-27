@@ -1270,6 +1270,113 @@ private slots:
     // account's token, whose answer has the owner's tokens; the owner's are,
     // and a token of no use to the server (a JWT) doesn't take the place of
     // the one kept.
+    void plexServersAddedSinceTheSignInAreFound() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy found(&backend, &PlexBackend::serversFound);
+        QSignalSpy options(&backend, &PlexBackend::dynamicOptionsReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto server = [](const char *id, const QString &who, const QStringList &local, const QString &relay) {
+            QJsonArray connections;
+            for (const QString &uri : local)
+                connections.append(QJsonObject{ { "uri", uri }, { "local", true } });
+            if (!relay.isEmpty())
+                connections.append(QJsonObject{ { "uri", relay }, { "relay", true } });
+            return QJsonObject{ { "provides", "server" }, { "clientIdentifier", id }, { "name", id },
+                                { "accessToken", QString(who + '-' + QLatin1String(id)) }, { "connections", connections } };
+        };
+        // The switch up to plex.tv's list of servers.
+        const auto choose = [&](const QString &user, const QString &who) {
+            loaded.clear();
+            found.clear();
+            backend.select_user(user);
+            network->last()->complete(plexHomeUsers());
+            network->last()->complete(plexSwitched(who));
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
+        };
+        const auto ids = [](const QVariant &servers) {
+            QStringList list;
+            for (const QVariant &s : servers.toList()) list << s.toMap().value(QStringLiteral("machineId")).toString();
+            return list;
+        };
+
+        // Shared with the profile since: it is switched to at once, on the
+        // servers known, and the new one is kept once an address answers.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("ann"), { QStringLiteral("http://a") }, {}),
+            server("c", QStringLiteral("ann"), { QStringLiteral("http://c-old"), QStringLiteral("http://c") }, {}) }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "a" }));
+        QCOMPARE(network->last()->url().host(), QStringLiteral("c-old"));
+        network->last()->drop();
+        QCOMPARE(network->last()->url().host(), QStringLiteral("c"));
+        options.clear();
+        network->last()->complete("{}");
+        QCOMPARE(found.count(), 1);
+        QCOMPARE(ids(found.first().first()), QStringList({ "a", "c" }));
+        QCOMPARE(options.count(), 1);
+        QCOMPARE(options.first().first().toString(), QStringLiteral("server_machine_id"));
+        QCOMPARE(options.first().at(1).toList().size(), 2);
+        backend.select_server(QStringLiteral("c"));
+        QCOMPARE(backend.serverUrl(), QStringLiteral("http://c"));
+        QCOMPARE(backend.serverToken(), QStringLiteral("ann-c"));
+
+        // Known now, and not looked for again.
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        const int asked = network->replies.size();
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("c", QStringLiteral("ann"), { QStringLiteral("http://c") }, {}) }).toJson());
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "c" }));
+        QCOMPARE(network->replies.size(), asked);
+
+        // One found for a profile left for another meanwhile, or signed out
+        // of, is kept with nothing.
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("ann"), {}, {}),
+            server("d", QStringLiteral("ann"), { QStringLiteral("http://d") }, {}) }).toJson());
+        Reply *probe = network->last();
+        backend.cancel_user_switch();
+        probe->complete("{}");
+        QCOMPARE(found.count(), 0);
+        QCOMPARE(backend.loadAuth()["servers"].toArray().size(), 3);
+
+        // None known for the profile: the switch waits for the one there is,
+        // through the relay where no address answers.
+        choose(QStringLiteral("3"), QStringLiteral("bob"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("d", QStringLiteral("bob"), { QStringLiteral("http://d") }, QStringLiteral("http://relay")) }).toJson());
+        QCOMPARE(loaded.count(), 0);
+        QCOMPARE(network->last()->url().host(), QStringLiteral("d"));
+        network->last()->drop();
+        QCOMPARE(network->last()->url().host(), QStringLiteral("relay"));
+        network->last()->drop();
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "d" }));
+        QCOMPARE(backend.loadAuth()["active_user_id"].toString(), QStringLiteral("3"));
+        QCOMPARE(errors.count(), 0);
+
+        // An account whose sign-in found none finds them too.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QJsonObject auth = backend.loadAuth();
+        auth["servers"] = QJsonArray();
+        QVERIFY(backend.saveAuth(auth));
+        choose(QStringLiteral("1"), QStringLiteral("owner"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("owner"), { QStringLiteral("http://a") }, {}) }).toJson());
+        network->last()->complete("{}");
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "a" }));
+        choose(QStringLiteral("1"), QStringLiteral("owner"));
+        network->last()->complete("[]");
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(errors.count(), 0);
+    }
+
     void plexTheActiveProfileKeepsItsTokensWhenTheSwitchFails() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());

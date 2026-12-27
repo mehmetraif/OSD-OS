@@ -23,6 +23,8 @@
 #include <QRandomGenerator>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <memory>
+
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
@@ -811,9 +813,11 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
             if (request != m_switchRequest)
                 return;
 
+            QJsonArray resources;
             QJsonObject tokenMap;
             if (resReply->error() == QNetworkReply::NoError) {
-                for (const auto &rv : QJsonDocument::fromJson(resReply->readAll()).array()) {
+                resources = QJsonDocument::fromJson(resReply->readAll()).array();
+                for (const auto &rv : resources) {
                     QJsonObject r = rv.toObject();
                     if (!r["provides"].toString().contains("server")) continue;
                     QString mid = r["clientIdentifier"].toString();
@@ -830,15 +834,12 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
                 return;
             }
 
-            QJsonObject a = loadAuth();
-            a["active_user_id"]    = userId;
-
             if (owner) {
                 // Swap JWT-bearing entries for the legacy switch token so PMS accepts
                 // them, or, with no switch token to be had, for the one kept from the
                 // last switch: it is still good, and all there is to open the server with.
                 const bool switched = !switchToken.isEmpty() && switchToken != masterToken;
-                const QJsonObject kept = a["user_server_tokens"].toObject();
+                const QJsonObject kept = loadAuth()["user_server_tokens"].toObject();
                 for (auto it = tokenMap.begin(); it != tokenMap.end(); ++it) {
                     if (!it.value().toString().startsWith(QLatin1String("eyJ"))) continue;
                     if (switched)
@@ -872,28 +873,60 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
                 return;
             }
 
-            if (owner) {
-                if (!tokenMap.isEmpty())
-                    a["user_server_tokens"] = tokenMap;
-                a["managed_user_tokens"] = QJsonObject{}; // cleared on owner switch
-            } else {
-                // Managed user: store their tokens; leave owner's user_server_tokens intact
-                if (!tokenMap.isEmpty())
-                    a["managed_user_tokens"] = tokenMap;
-                // else: preserve existing managed_user_tokens if fetch failed
-            }
+            // What is kept with the profile the active one, and with the servers
+            // found for it since the sign-in.
+            const auto switchedTo = [userId, owner, tokenMap, this](const QJsonArray &found) {
+                QJsonObject a = loadAuth();
+                a["active_user_id"] = userId;
+                if (owner) {
+                    if (!tokenMap.isEmpty())
+                        a["user_server_tokens"] = tokenMap;
+                    a["managed_user_tokens"] = QJsonObject{}; // cleared on owner switch
+                } else {
+                    // Managed user: store their tokens; leave owner's user_server_tokens intact
+                    if (!tokenMap.isEmpty())
+                        a["managed_user_tokens"] = tokenMap;
+                    // else: preserve existing managed_user_tokens if fetch failed
+                }
+                withServers(a, found);
+                return a;
+            };
 
-            // A managed profile none of whose servers this device knows
-            // would be left on the server active before it, for which it
-            // has no token: nothing it could watch. Not switched to.
+            // The sign-in keeps the servers it finds. One added or shared since,
+            // or that had no address then, is in this answer alone: probed as
+            // at the sign-in and kept with the others. A profile with none
+            // but such waits for it; for any other it goes on behind the
+            // switch, and those who show a server list are told.
+            const QJsonObject a = switchedTo({});
+            const QJsonArray known = a["servers"].toArray();
             const QVariantList accessible = accessibleServers(a);
-            if (!owner && accessible.isEmpty() && !sameUser) {
-                profileNotSwitched(QStringLiteral("COULD NOT SWITCH PROFILE: IT HAS NO SERVER ON THIS DEVICE"));
+            if (!accessible.isEmpty()) {
+                saveAuth(a);
+                callback(accessible);
+                probeServers(resources, known, [this, request](const QJsonArray &found) {
+                    if (found.isEmpty() || request != m_switchRequest) return;
+                    QJsonObject auth = loadAuth();
+                    withServers(auth, found);
+                    saveAuth(auth);
+                    getServers();
+                    emit serversFound(accessibleServers(auth));
+                });
                 return;
             }
-
-            saveAuth(a);
-            callback(accessible);
+            probeServers(resources, known, [this, request, switchedTo, owner, sameUser, callback](const QJsonArray &found) {
+                if (request != m_switchRequest) return;
+                const QJsonObject auth = switchedTo(found);
+                const QVariantList servers = accessibleServers(auth);
+                // A managed profile none of whose servers this device can find
+                // would be left on the server active before it, for which it
+                // has no token: nothing it could watch. Not switched to.
+                if (!owner && servers.isEmpty() && !sameUser) {
+                    profileNotSwitched(QStringLiteral("COULD NOT SWITCH PROFILE: IT HAS NO SERVER ON THIS DEVICE"));
+                    return;
+                }
+                saveAuth(auth);
+                callback(servers);
+            });
         });
     });
 }
@@ -910,6 +943,18 @@ QVariantList PlexBackend::accessibleServers(const QJsonObject &auth) {
             out.append(s.toVariantMap());
     }
     return out;
+}
+
+// auth with the servers found added to those it has.
+void PlexBackend::withServers(QJsonObject &auth, const QJsonArray &found) {
+    QJsonArray servers = auth["servers"].toArray();
+    for (const auto &fv : found) {
+        const bool kept = std::any_of(servers.cbegin(), servers.cend(), [&fv](const QJsonValue &sv) {
+            return sv.toObject()["machineId"] == fv.toObject()["machineId"];
+        });
+        if (!kept) servers.append(fv);
+    }
+    auth["servers"] = servers;
 }
 
 QString PlexBackend::accountToken() const {
@@ -1356,101 +1401,29 @@ void PlexBackend::fetchUsersAndServers(const QString &token) {
             }
             QJsonArray resources = QJsonDocument::fromJson(resReply->readAll()).array();
 
-            // Collect all connections to probe
-            struct ServerInfo {
-                QString clientIdentifier;
-                QString name;
-                QJsonArray connections;
-                QString accessToken;
-            };
-            QList<ServerInfo> pending;
+            // Per-server access tokens for all discovered servers, so
+            // serverToken() can use the right token for each server (critical
+            // for shared/friend servers whose token differs from the account JWT).
+            QJsonObject serverTokens;
             for (const auto &rv : resources) {
-                QJsonObject res = rv.toObject();
+                const QJsonObject res = rv.toObject();
                 if (!res["provides"].toString().contains("server")) continue;
-                pending.append({
-                    res["clientIdentifier"].toString(),
-                    res["name"].toString().toUpper(),
-                    res["connections"].toArray(),
-                    res["accessToken"].toString(token)
-                });
+                const QString accessToken = res["accessToken"].toString(token);
+                if (!accessToken.isEmpty())
+                    serverTokens[res["clientIdentifier"].toString()] = accessToken;
             }
 
-            // Every server probed at once, each its connections in turn; the list
-            // saved and emitted once the last has answered
-            auto *serverList = new QJsonArray();
-            auto *remaining  = new int(pending.size());
-
-            if (pending.isEmpty()) {
+            probeServers(resources, {}, [this, users, serverTokens](const QJsonArray &servers) {
                 QJsonObject auth = loadAuth();
                 auth["users"]   = users;
-                auth["servers"] = QJsonArray{};
+                auth["servers"] = servers;
+                if (!serverTokens.isEmpty())
+                    auth["user_server_tokens"] = serverTokens;
                 saveAuth(auth);
                 QVariantList ul;
                 for (const auto &v : users) ul.append(v.toObject().toVariantMap());
                 emit usersLoaded(ul);
-                delete serverList;
-                delete remaining;
-                return;
-            }
-
-            // Collect per-server access tokens for all discovered servers so
-            // serverToken() can use the right token for each server (critical
-            // for shared/friend servers whose token differs from the account JWT).
-            auto *allServerTokens = new QJsonObject();
-            for (const auto &si : pending) {
-                if (!si.accessToken.isEmpty())
-                    (*allServerTokens)[si.clientIdentifier] = si.accessToken;
-            }
-
-            for (const auto &si : pending) {
-                probeConnections(si.connections, [this, si, serverList, remaining, users, allServerTokens](QString uri) {
-                    if (uri.isEmpty()) {
-                        // No local connection found. Prefer relay (Plex's own proxy,
-                        // works for both API calls and file streaming from WAN).
-                        for (const auto &cv : si.connections) {
-                            QJsonObject c = cv.toObject();
-                            if (c["relay"].toBool()) { uri = c["uri"].toString(); break; }
-                        }
-                        // Owned servers often have no relay entry — fall back to a
-                        // WAN IPv4 direct URL so the server still appears in the list.
-                        // Skip IPv6-encoded plex.direct addresses (ULA range, local-only):
-                        // IPv4 hostnames contain only digits+dashes; IPv6 contain hex letters.
-                        if (uri.isEmpty()) {
-                            for (const auto &cv : si.connections) {
-                                QJsonObject c = cv.toObject();
-                                if (c["relay"].toBool() || c["local"].toBool()) continue;
-                                QString host = QUrl(c["uri"].toString()).host();
-                                QString encoded = host.left(host.indexOf('.'));
-                                bool isIpv6 = std::any_of(encoded.cbegin(), encoded.cend(),
-                                                           [](QChar ch){ return ch.isLetter(); });
-                                if (!isIpv6) { uri = c["uri"].toString(); break; }
-                            }
-                        }
-                    }
-                    if (!uri.isEmpty()) {
-                        QJsonObject s;
-                        s["machineId"] = si.clientIdentifier;
-                        s["name"]      = si.name;
-                        s["uri"]       = uri;
-                        serverList->append(s);
-                    }
-                    (*remaining)--;
-                    if (*remaining == 0) {
-                        QJsonObject auth = loadAuth();
-                        auth["users"]   = users;
-                        auth["servers"] = *serverList;
-                        if (!allServerTokens->isEmpty())
-                            auth["user_server_tokens"] = *allServerTokens;
-                        saveAuth(auth);
-                        QVariantList ul;
-                        for (const auto &v : users) ul.append(v.toObject().toVariantMap());
-                        emit usersLoaded(ul);
-                        delete serverList;
-                        delete remaining;
-                        delete allServerTokens;
-                    }
-                });
-            }
+            });
         });
     });
 }
@@ -1458,6 +1431,60 @@ void PlexBackend::fetchUsersAndServers(const QString &token) {
 // ---------------------------------------------------------------------------
 // Connection probing
 // ---------------------------------------------------------------------------
+
+// Every server of plex.tv's resources not in known, probed at once, each its
+// connections in turn: done gets those there is an address for, as servers[]
+// keeps them, once the last has answered (at once when there is none to probe).
+void PlexBackend::probeServers(const QJsonArray &resources, const QJsonArray &known,
+                               std::function<void(const QJsonArray &found)> done) {
+    QSet<QString> skip;
+    for (const auto &kv : known) skip.insert(kv.toObject()["machineId"].toString());
+
+    QList<QJsonObject> pending;
+    for (const auto &rv : resources) {
+        const QJsonObject res = rv.toObject();
+        if (res["provides"].toString().contains("server")
+            && !skip.contains(res["clientIdentifier"].toString()))
+            pending.append(res);
+    }
+    if (pending.isEmpty()) { done({}); return; }
+
+    auto found = std::make_shared<QJsonArray>();
+    auto remaining = std::make_shared<int>(pending.size());
+    for (const QJsonObject &res : pending) {
+        const QJsonArray connections = res["connections"].toArray();
+        probeConnections(connections, [res, connections, found, remaining, done](QString uri) {
+            if (uri.isEmpty()) {
+                // No local connection found. Prefer relay (Plex's own proxy,
+                // works for both API calls and file streaming from WAN).
+                for (const auto &cv : connections) {
+                    QJsonObject c = cv.toObject();
+                    if (c["relay"].toBool()) { uri = c["uri"].toString(); break; }
+                }
+                // Owned servers often have no relay entry — fall back to a
+                // WAN IPv4 direct URL so the server still appears in the list.
+                // Skip IPv6-encoded plex.direct addresses (ULA range, local-only):
+                // IPv4 hostnames contain only digits+dashes; IPv6 contain hex letters.
+                if (uri.isEmpty()) {
+                    for (const auto &cv : connections) {
+                        QJsonObject c = cv.toObject();
+                        if (c["relay"].toBool() || c["local"].toBool()) continue;
+                        QString host = QUrl(c["uri"].toString()).host();
+                        QString encoded = host.left(host.indexOf('.'));
+                        bool isIpv6 = std::any_of(encoded.cbegin(), encoded.cend(),
+                                                   [](QChar ch){ return ch.isLetter(); });
+                        if (!isIpv6) { uri = c["uri"].toString(); break; }
+                    }
+                }
+            }
+            if (!uri.isEmpty())
+                found->append(QJsonObject{{"machineId", res["clientIdentifier"]},
+                                          {"name", res["name"].toString().toUpper()},
+                                          {"uri", uri}});
+            if (--*remaining == 0) done(*found);
+        });
+    }
+}
 
 void PlexBackend::probeConnections(const QJsonArray &connections,
                                    std::function<void(QString)> callback) {
