@@ -776,24 +776,30 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
         // PIN-protected owner's profile opened on any PIN, and a managed
         // profile was shown while every request stayed the owner's. Refused,
         // then, wherever it would change who watches in a home of several
-        // profiles. The profile already active goes on as before (its tokens
-        // refreshed where they can be), and so does an account of one profile,
-        // which plex.tv has no switch for.
+        // profiles. The profile already active goes on as before, on the
+        // tokens it has, and so does an account of one profile, which plex.tv
+        // has no switch for.
+        const QString token = switchReply->error() == QNetworkReply::NoError
+            ? QJsonDocument::fromJson(switchBody).object()["authToken"].toString() : QString();
         const QJsonObject before = loadAuth();
         const bool sameUser = before["active_user_id"].toString() == userId;
         const bool severalProfiles = before["users"].toArray().size() > 1;
-        if (switchReply->error() != QNetworkReply::NoError && !sameUser && severalProfiles) {
+        const bool failed = switchReply->error() != QNetworkReply::NoError || (!owner && token.isEmpty());
+        if (failed && !sameUser && severalProfiles) {
             qWarning().noquote() << "[PlexAuth] switch failed, profile not changed — status=" << switchStatus
                                  << serverlog::why(switchReply);
             profileNotSwitched();
             return;
         }
 
-        QString switchToken = masterToken;
-        if (switchReply->error() == QNetworkReply::NoError) {
-            QString t = QJsonDocument::fromJson(switchBody).object()["authToken"].toString();
-            if (!t.isEmpty()) switchToken = t;
+        // Its servers aren't asked for on the account's token: that would
+        // bring the owner's tokens, kept as the managed profile's own.
+        if (failed && !owner && severalProfiles) {
+            callback(accessibleServers(before));
+            return;
         }
+
+        const QString switchToken = token.isEmpty() ? masterToken : token;
         qWarning().noquote() << "[PlexAuth] switch status=" << switchStatus
                              << "token=" << tokenShape(switchToken)
                              << "differsFromMaster=" << (switchToken != masterToken);
@@ -828,12 +834,17 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
             a["active_user_id"]    = userId;
 
             if (owner) {
-                // Swap JWT-bearing entries for the legacy switch token so PMS accepts them
-                if (!switchToken.isEmpty() && switchToken != masterToken) {
-                    for (auto it = tokenMap.begin(); it != tokenMap.end(); ++it) {
-                        if (it.value().toString().startsWith(QLatin1String("eyJ")))
-                            tokenMap[it.key()] = switchToken;
-                    }
+                // Swap JWT-bearing entries for the legacy switch token so PMS accepts
+                // them, or, with no switch token to be had, for the one kept from the
+                // last switch: it is still good, and all there is to open the server with.
+                const bool switched = !switchToken.isEmpty() && switchToken != masterToken;
+                const QJsonObject kept = a["user_server_tokens"].toObject();
+                for (auto it = tokenMap.begin(); it != tokenMap.end(); ++it) {
+                    if (!it.value().toString().startsWith(QLatin1String("eyJ"))) continue;
+                    if (switched)
+                        it.value() = switchToken;
+                    else if (kept.contains(it.key()))
+                        it.value() = kept[it.key()];
                 }
             }
 
@@ -872,31 +883,33 @@ void PlexBackend::performUserSwitch(int request, const QString &userId, const QS
                 // else: preserve existing managed_user_tokens if fetch failed
             }
 
-            // Build the accessible server list for this user
-            QJsonArray allServers = a["servers"].toArray();
-            QJsonObject effectiveManaged = a["managed_user_tokens"].toObject();
-            QVariantList accessible;
-            if (!owner) {
-                for (const auto &sv : allServers) {
-                    QJsonObject s = sv.toObject();
-                    if (effectiveManaged.contains(s["machineId"].toString()))
-                        accessible.append(s.toVariantMap());
-                }
-                // A managed profile none of whose servers this device knows
-                // would be left on the server active before it, for which it
-                // has no token: nothing it could watch. Not switched to.
-                if (accessible.isEmpty() && !sameUser) {
-                    profileNotSwitched(QStringLiteral("COULD NOT SWITCH PROFILE: IT HAS NO SERVER ON THIS DEVICE"));
-                    return;
-                }
-            } else {
-                for (const auto &sv : allServers) accessible.append(sv.toObject().toVariantMap());
+            // A managed profile none of whose servers this device knows
+            // would be left on the server active before it, for which it
+            // has no token: nothing it could watch. Not switched to.
+            const QVariantList accessible = accessibleServers(a);
+            if (!owner && accessible.isEmpty() && !sameUser) {
+                profileNotSwitched(QStringLiteral("COULD NOT SWITCH PROFILE: IT HAS NO SERVER ON THIS DEVICE"));
+                return;
             }
 
             saveAuth(a);
             callback(accessible);
         });
     });
+}
+
+// The servers the profile active in auth can use, of those this device knows:
+// all of them for the account's owner, those it has a token for otherwise.
+QVariantList PlexBackend::accessibleServers(const QJsonObject &auth) {
+    const bool owner = auth["active_user_id"] == auth["account_user_id"];
+    const QJsonObject managed = auth["managed_user_tokens"].toObject();
+    QVariantList out;
+    for (const auto &sv : auth["servers"].toArray()) {
+        const QJsonObject s = sv.toObject();
+        if (owner || managed.contains(s["machineId"].toString()))
+            out.append(s.toVariantMap());
+    }
+    return out;
 }
 
 QString PlexBackend::accountToken() const {

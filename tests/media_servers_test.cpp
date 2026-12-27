@@ -1243,6 +1243,63 @@ private slots:
         QCOMPARE(backend.serverToken(), QStringLiteral("owner-token"));
     }
 
+    // The profile already active chosen again (each opening, with Auto Sign
+    // In off) while plex.tv fails the switch alone: the module opens, on the
+    // tokens it has. A managed profile's servers aren't asked for on the
+    // account's token, whose answer has the owner's tokens; the owner's are,
+    // and a token of no use to the server (a JWT) doesn't take the place of
+    // the one kept.
+    void plexTheActiveProfileKeepsItsTokensWhenTheSwitchFails() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto choose = [&](const QString &user) {
+            loaded.clear();
+            backend.select_user(user);
+            network->last()->complete(plexHomeUsers());
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/switch")));
+        };
+
+        for (const bool answered : { false, true }) {
+            QVERIFY(plexHome(backend, QStringLiteral("2")));
+            const QJsonObject before = backend.loadAuth()["managed_user_tokens"].toObject();
+            choose(QStringLiteral("2"));
+            Reply *switching = network->last();
+            if (answered)
+                switching->complete("{}");    // an answer with no token in it
+            else
+                switching->fail(429);
+            QCOMPARE(network->last(), switching);
+            QCOMPARE(loaded.count(), 1);
+            QCOMPARE(loaded.first().first().toList().size(), 2);
+            QCOMPARE(backend.loadAuth()["managed_user_tokens"].toObject(), before);
+            QCOMPARE(backend.serverToken(), QStringLiteral("kept-a"));
+        }
+
+        // The owner: server b's new token, and the one kept for a.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        choose(QStringLiteral("1"));
+        network->last()->fail(429);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "a" }, { "accessToken", "eyJ.account.jwt" } },
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "b" }, { "accessToken", "new-b" } } }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(backend.loadAuth()["user_server_tokens"].toObject(),
+                 QJsonObject({ { "a", "owner-a" }, { "b", "new-b" } }));
+        // Nothing but such a token in the answer: it opens all the same.
+        choose(QStringLiteral("1"));
+        network->last()->fail(429);
+        network->last()->complete(QJsonDocument(QJsonArray{
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "a" }, { "accessToken", "eyJ.account.jwt" } } }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(backend.serverToken(), QStringLiteral("owner-a"));
+        QCOMPARE(errors.count(), 0);
+    }
+
     void plexPinPollingStopsOnceTheCodeExpires() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());

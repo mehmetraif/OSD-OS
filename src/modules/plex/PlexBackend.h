@@ -396,6 +396,7 @@ private:
     bool isAccountOwner(const QString &userId) const;
     static QJsonObject homeUserEntry(const QJsonObject &rawUser);
     QJsonObject cachedUser(const QString &userId) const;
+    static QVariantList accessibleServers(const QJsonObject &auth);
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);

@@ -35,6 +35,7 @@ OSD/OS plays as one Plex Home profile at a time.
 - **Select User** says **Switching to …** while plex.tv is asked, and takes no other choice until it has answered. Back gives the switch up: the profile that was in use stays.
 - **A PIN** is four digits: ▲ ▼ change the digit under the cursor, ◄ ► move between the four, select submits. A keyboard's digit keys work too. A wrong PIN shows **INCORRECT PIN**. Back cancels, while the PIN is checked too. The PIN is never saved.
 - **Managed users** see only the servers shared with them.
+- When plex.tv can't be reached, the profile in use opens as it was; changing to another says **COULD NOT SWITCH PROFILE: PLEX DID NOT ANSWER**.
 - **NFC cards never switch profiles** ([Writing an NFC card](#writing-an-nfc-card)).
 
 ## Servers
