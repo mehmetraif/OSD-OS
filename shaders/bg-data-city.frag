@@ -4,8 +4,8 @@
 // as chance has it. Assembly code runs up and down most of the towers, nodes
 // of light on the rest and here and there between the code; the floor is a
 // board of traces with pulses of light going along them, traffic streaks by,
-// and at some of the crossings the OSD/OS logo pops up ahead in dots of light,
-// or the code writes some words.
+// and every minute or two the OSD/OS logo pops up at a crossing in dots of
+// light, or the code writes some words there.
 //
 // The line of sight goes from one block of the city to the next, and through
 // the tower on it, which lets some of the light through. The city is the same
@@ -299,19 +299,23 @@ void main()
                * exp(-t * 0.10) * (t > first ? 0.25 : 1.0) * 1.4;
     }
 
-    // At some of the crossings, as chance has it, something pops up ahead,
-    // across the street that goes on: the logo in dots of light, or words the
-    // code writes, each letter made of its characters. The eye comes up to it
-    // and turns off to the left or the right, as at every crossing.
+    // Once in twelve streets, a minute and a half, something pops up ahead at
+    // the crossing, on one of the first four as chance has it, so that more
+    // than a minute lies between two of them: the logo in dots of light, or
+    // words the code writes, each letter made of its characters. The three
+    // take turns. The eye comes up to it and turns off to the left or the
+    // right, as at every crossing.
     float shown = 0.0;
-    float picked = grain(vec2(mod(leg, 480.0), 1007.0));
+    float street = mod(leg, 480.0), twelve = floor(street / 12.0);
+    bool here = street - twelve * 12.0 == floor(4.0 * grain(vec2(twelve, 268.0)));
+    float turn = mod(twelve + floor(3.0 * grain(vec2(floor(twelve / 3.0), 275.0))), 3.0);
     float seconds = along * SECONDS;
-    float since = seconds - 1.6 - 1.1 * grain(vec2(mod(leg, 480.0), 91.0));
+    float since = seconds - 1.6 - 1.1 * grain(vec2(street, 91.0));
     float toward = dot(forward, ray.xz);
     // Until the eye has turned away from it.
     float closing = smoothstep(7.15, 6.85, seconds);
-    if (picked < 0.72 && since > 0.0 && closing > 0.0 && toward > 0.02) {
-        bool words = picked < 0.42, curious = picked < 0.21;
+    if (here && since > 0.0 && closing > 0.0 && toward > 0.02) {
+        bool words = turn < 1.5, curious = turn > 0.5;
         // Over the crossing's far side, clear of the towers.
         float t = dot(crossing + forward * (LEG + 1.0) - eye.xz, forward) / toward;
         vec3 hit = eye + ray * t;
