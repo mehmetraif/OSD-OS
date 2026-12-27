@@ -3247,8 +3247,14 @@ StandInRoot {
             var old = recompInfo(4, "Super Street Fighter II Turbo", "Cy",
                                  { lan: true, address: "192.168.1.30", port: 7845, minutes: -1, code: "", version: "2.0.0",
                                    joinable: false, why: "Its CPS-2 Recomp is 2.0.0, yours 2.1.0: the two can't play together" })
-            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["ssf2t", "ssf2t"],
-                                          rows: [recompRow(ann), recompRow(old)] }].concat(arcadeBackend.filterList)
+            var away = recompInfo(5, "Street Fighter III", "Di",
+                                  { lan: true, address: "192.168.1.40", port: 7845, minutes: -1, code: "", engine: "sf3comp",
+                                    core: "SF3comp", tag: "SF3C", version: "3.0.0", yourVersion: "", engineHere: false,
+                                    joinable: false,
+                                    why: "It plays in SF3comp, which isn't installed here: Settings → Arcade → SF3comp" })
+            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["ssf2t", "ssf2t", "ssf2t"],
+                                          rows: [recompRow(ann), recompRow(old), recompRow(away)] }]
+                                       .concat(arcadeBackend.filterList)
             moduleRoot.startFilter = "lan"
             var screen = openScreen()
             compare(screen.roomKind, "recomp")
@@ -3272,6 +3278,14 @@ StandInRoot {
             compare(root.navigations[1].path, "RecompRoom.qml")
             compare(root.navigations[1].params.room, 4)
             verify(root.navigations[1].params.lan)
+            // One in an engine that isn't installed here: what it needs, and
+            // no version of yours.
+            keyClick(Qt.Key_Down)
+            compare(screen.roomLines[2].icons, ["no"])
+            compare(screen.roomLines[6].icons, [])
+            verify(findText(screen, "SF3comp 3.0.0 (not installed here)") !== null)
+            verify(findText(screen, "It plays in SF3comp, which isn't installed here: Settings → Arcade → SF3comp") !== null)
+            compare(findText(screen, ":JOIN"), null)
         }
 
         // A recomp engine's room's page: Join first, its engine by name and
@@ -4158,10 +4172,10 @@ StandInRoot {
             verify(findText(screen, "No one on this network hosts a game you have") !== null)
             // As the backend's word changes and the filters are read again.
             arcadeBackend.lanState = { name: "FinalBurn Neo Not Installed",
-                                       detail: "LAN games play in FinalBurn Neo: Settings → Arcade → FinalBurn Neo" }
+                                       detail: "LAN games play in FinalBurn Neo or a recomp engine: Settings → Arcade" }
             arcadeBackend.gamesChanged()
             verify(findText(screen, "FinalBurn Neo Not Installed") !== null)
-            verify(findText(screen, "LAN games play in FinalBurn Neo") !== null)
+            verify(findText(screen, "LAN games play in FinalBurn Neo or a recomp engine") !== null)
             compare(findText(screen, "No LAN Games"), null)
             keyPress(Qt.Key_Return)
             keyRelease(Qt.Key_Return)

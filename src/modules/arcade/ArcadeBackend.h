@@ -617,7 +617,10 @@ public:
     // another OSD/OS hosts there and announces (recompnet::Announcement), of
     // the folder's games that pass the engine's check, with watch and info
     // as rooms() has them (a game under way is watched, where the project
-    // lets viewers in, and isn't listed where it doesn't).
+    // lets viewers in, and isn't listed where it doesn't). One in an engine
+    // that isn't installed here is listed too, of a set in the folder that
+    // the engine knows: not to be joined, its info saying what it needs
+    // (joinable, why, engineHere).
     // refreshLanRooms() asks again, once
     // at a time, and listens a second: lanRoomsChanged(), and the LAN Games
     // folder and filter listed again (entriesReady(), gamesChanged()) once
@@ -1495,8 +1498,12 @@ private:
     void startWaitingRecomp();
     // The folder's set an engine plays as its game of that id (a program's,
     // "sfa2"), its check passed: the one named (preferred, a host's) where
-    // it is one, else the first; "" for none.
+    // it is one, else the first; "" for none. For an engine that isn't here,
+    // which checks nothing, one it knows by its list.
     QString recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred = QString()) const;
+    // Why a room in an engine that isn't here can't be joined, and where it
+    // is downloaded.
+    QString recompMissing(const RecompEngine &engine) const;
     // A recomp room's row, Online Games' (a match of the engine's lobby) or
     // LAN Games' (room, one another OSD/OS announced); none for one this
     // machine doesn't list.

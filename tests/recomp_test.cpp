@@ -4954,6 +4954,47 @@ private slots:
         QVERIFY(page.value(QStringLiteral("lan")).toBool());
         QVERIFY(page.value(QStringLiteral("joinable")).toBool());
 
+        // Heard by a third without the engine, nor any other that plays on
+        // the network: LAN Games is there for it, the game listed by a set
+        // of its folder the engine knows, what it needs said, and not joined.
+        Setup without(false);
+        writeFile(without.games + QStringLiteral("/tfightj.zip"));
+        ArcadeBackend missing(without.data.path(), without.data.path(), nullptr, nullptr);
+        missing.setLanDiscovery(QStringLiteral("127.0.0.1"), retroarch.localPort());
+        missing.setLanListenTime(300);
+        missing.setLanClaimPort(claimPort);
+        readAll(missing);
+        missing.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+        const auto topOf = [&missing] {
+            return ids(missing.requestEntries(QStringLiteral("top")).toList(), "path");
+        };
+        QVERIFY(!topOf().contains(QStringLiteral("lan")));
+        QSignalSpy entries(&missing, &ArcadeBackend::entriesReady);
+        missing.refreshLanRooms();
+        QTRY_COMPARE_WITH_TIMEOUT(missing.lanRooms().size(), 1, 5000);
+        QVERIFY(topOf().contains(QStringLiteral("lan")));
+        QTRY_VERIFY(std::any_of(entries.cbegin(), entries.cend(), [](const QList<QVariant> &path) {
+            return path.first() == QLatin1String("top");
+        }));
+        const QString needs = QStringLiteral("It plays in CPS-2 Recomp, which isn't installed here: "
+                                             "Settings → Arcade → CPS-2 Recomp");
+        const QVariantMap away = missing.lanRooms().first().toMap();
+        QCOMPARE(away.value(QStringLiteral("set")).toString(), QStringLiteral("tfightj"));
+        QCOMPARE(away.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightj.zip • ") + needs);
+        const QVariantMap info = away.value(QStringLiteral("info")).toMap();
+        QVERIFY(!info.value(QStringLiteral("joinable")).toBool());
+        QVERIFY(!info.value(QStringLiteral("engineHere")).toBool());
+        QCOMPARE(info.value(QStringLiteral("why")).toString(), needs);
+        QVERIFY(info.value(QStringLiteral("yourVersion")).toString().isEmpty());
+        QVERIFY(!missing.joinLanRoom(away.value(QStringLiteral("id")).toInt()));
+        QCOMPARE(missing.lastError(), needs);
+        // Without the game too: not listed.
+        QVERIFY(QFile::remove(without.games + QStringLiteral("/tfightj.zip")));
+        writeFile(without.games + QStringLiteral("/galaga.zip"));
+        readAll(missing);
+        QTRY_VERIFY_WITH_TIMEOUT(missing.lanRooms().isEmpty(), 5000);
+
         // Joined at its host's address and port, without the service.
         qputenv("RECOMP_MODE", "");
         QSignalSpy guestEnded(&joining, &ArcadeBackend::finished);

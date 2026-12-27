@@ -2873,12 +2873,13 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
         return lanRoomEntries();
     }
     // Online Games and LAN Games first, with Online Play and LAN Play on,
-    // and FinalBurn Neo or a recomp engine that plays so.
+    // and FinalBurn Neo or a recomp engine that plays so; LAN Games also
+    // with a game hosted there in one that isn't here.
     QVariantList top;
     const bool fbneo = (m_onlinePlay || m_lanPlay) && fbneoReady();
     if (m_onlinePlay && (fbneo || recompPlaysNet(false)))
         top << folder(QStringLiteral("Online Games"), QStringLiteral("online"));
-    if (m_lanPlay && (fbneo || recompPlaysNet(true)))
+    if (m_lanPlay && (fbneo || recompPlaysNet(true) || !lanRooms().isEmpty()))
         top << folder(QStringLiteral("LAN Games"), QStringLiteral("lan"));
     if (scanning()) {
         // The lists at once; the rest once MAME has said what the sets are.
@@ -5294,14 +5295,15 @@ QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
 
 QString ArcadeBackend::recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred) const {
     const recomp::Catalog &catalog = recompCatalog(engine.project.id);
+    const bool here = recompInstalled(engine.project.id);
     const auto ofGame = [&](const QString &set) {
         const recomp::Game *g = catalog.gameOf(set);
-        return g && g->id == game && m_sets.contains(set) && recompPlays(engine.project.id, set);
+        return g && g->id == game && m_sets.contains(set) && (!here || recompPlays(engine.project.id, set));
     };
     if (!preferred.isEmpty() && ofGame(preferred))
         return preferred;
     QString first;
-    for (auto it = engine.verdicts.cbegin(); it != engine.verdicts.cend(); ++it) {
+    for (auto it = catalog.bySet.cbegin(); it != catalog.bySet.cend(); ++it) {
         if ((first.isEmpty() || it.key() < first) && ofGame(it.key()))
             first = it.key();
     }
@@ -5358,8 +5360,11 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         // the two of the same version alone.
         if (!room.engine.isEmpty()) {
             const RecompEngine *engine = recompOf(room.engine);
-            const QString set = engine && recompInstalled(room.engine) ? recompSetOf(*engine, room.rom, room.game)
-                                                                       : QString();
+            if (engine && !recompInstalled(room.engine)) {
+                m_lastError = recompMissing(*engine);
+                return false;
+            }
+            const QString set = engine ? recompSetOf(*engine, room.rom, room.game) : QString();
             if (!engine || set.isEmpty() || !recompnet::playsOnLan(engine->project)) {
                 m_lastError = QStringLiteral("No game of yours plays it: %1 isn't installed, or doesn't play the set")
                                   .arg(engine ? engine->project.name : room.engine);
@@ -5453,7 +5458,8 @@ QVariantList ArcadeBackend::lanRooms() const {
     const bool lanCoreHere = ready && !libretro::lanCorePath(m_dataRoot).isEmpty();
     for (const libretro::Room &room : m_lan->rooms()) {
         // A recomp engine's game another OSD/OS announced: listed where an
-        // engine here plays it (recompLanRow()), FinalBurn Neo or not.
+        // engine here plays it, or could (recompLanRow()), FinalBurn Neo or
+        // not.
         if (!room.engine.isEmpty()) {
             if (const std::optional<QVariantMap> row = recompLanRow(room))
                 list << *row;
@@ -5572,11 +5578,18 @@ std::optional<QVariantMap> ArcadeBackend::recompMatchRow(const RecompEngine &eng
                         { QStringLiteral("watch"), match.watching }, { QStringLiteral("info"), info } };
 }
 
+QString ArcadeBackend::recompMissing(const RecompEngine &engine) const {
+    return (recompOffered(engine) ? QStringLiteral("It plays in %1, which isn't installed here: Settings → Arcade → %1")
+                                  : QStringLiteral("It plays in %1, which has no release for this machine"))
+        .arg(engine.project.name);
+}
+
 std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &room) const {
     const RecompEngine *engine = recompOf(room.engine);
-    if (!engine || !recompInstalled(room.engine) || !recompnet::playsOnLan(engine->project))
+    if (!engine || !recompnet::playsOnLan(engine->project))
         return std::nullopt;
     const recomp::Project &project = engine->project;
+    const bool here = recompInstalled(project.id);
     // A game of the folder the engine plays, the host's set where it is one;
     // under way, only where the project lets viewers in, which watch it.
     const QString set = recompSetOf(*engine, room.rom, room.game);
@@ -5584,12 +5597,13 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     if (set.isEmpty() || (watch && !(room.watchable && recompnet::canWatch(project, true))))
         return std::nullopt;
     const recomp::Game *game = recompCatalog(project.id).gameOf(set);
-    const QString yours = recompVersion(*engine);
-    const bool same = bareVersion(room.coreVersion) == bareVersion(yours);
+    const QString yours = here ? recompVersion(*engine) : QString();
+    const bool same = here && bareVersion(room.coreVersion) == bareVersion(yours);
     const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
-    const QString why = same ? QString()
-                             : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
-                                   .arg(project.name, room.coreVersion, yours);
+    const QString why = !here  ? recompMissing(*engine)
+                        : same ? QString()
+                               : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
+                                     .arg(project.name, room.coreVersion, yours);
     // What the line under the list says: who hosts it and where, the file,
     // and the versions.
     const QString detail = QStringList{ QStringLiteral("Hosted by %1 at %2 on this network")
@@ -5600,6 +5614,7 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     const QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("recomp") },
                             { QStringLiteral("id"), room.id },
                             { QStringLiteral("engine"), project.id },
+                            { QStringLiteral("engineHere"), here },
                             { QStringLiteral("core"), project.name },
                             { QStringLiteral("tag"), project.tag },
                             { QStringLiteral("title"), titleOf(set) },
@@ -6537,6 +6552,9 @@ void ArcadeBackend::showLanRooms() {
     if (QVariantList shown = lanRoomEntries(); shown != m_lanShown) {
         m_lanShown = std::move(shown);
         emit entriesReady(QStringLiteral("lan"));
+        // The folder itself, there for its rooms alone.
+        if (!fbneoReady() && !recompPlaysNet(true))
+            emit entriesReady(QStringLiteral("top"));
         emit gamesChanged();
     }
 }
@@ -6553,11 +6571,11 @@ QVariantList ArcadeBackend::lanRoomEntries() const {
 }
 
 QVariantMap ArcadeBackend::lanStatus() const {
-    // FinalBurn Neo first: without it, or a recomp engine that plays on the
-    // local network, no game hosted there is one to join.
+    // The engines first: without FinalBurn Neo, or a recomp engine that
+    // plays on the local network, no game hosted there is one to join.
     if (!fbneoReady() && !recompPlaysNet(true))
         return filterSays(QStringLiteral("FinalBurn Neo Not Installed"),
-                          QStringLiteral("LAN games play in FinalBurn Neo: Settings → Arcade → FinalBurn Neo"));
+                          QStringLiteral("LAN games play in FinalBurn Neo or a recomp engine: Settings → Arcade"));
     if (!m_lan->asked())
         return filterSays(QStringLiteral("Asking the Local Network…"),
                           QStringLiteral("A game hosted on this network comes here as soon as it is found"));
