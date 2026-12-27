@@ -3306,6 +3306,23 @@ StandInRoot {
             mpvController.playlistPosChanged(0)
             compare([session.positionMs, session.playlistPos], [30000, 0])
 
+            // Begun at its third video, mpv says 0 while it reads the list,
+            // the playlist's own file: the point and the place stay, and once
+            // it is there the list goes on, and round to its first, as ever.
+            session.begin(90000, 2)
+            mpvController.playlistPosChanged(0)
+            compare([session.positionMs, session.playlistPos], [90000, 2])
+            mpvController.playlistPosChanged(2)
+            compare([session.positionMs, session.playlistPos], [90000, 2])
+            session.mpv.onPositionChanged(95000)
+            mpvController.playlistPosChanged(0)
+            compare([session.positionMs, session.playlistPos], [0, 0])
+            // One whose third video is gone plays from its first after all.
+            session.begin(90000, 2)
+            mpvController.playlistPosChanged(0)
+            session.mpv.onPositionChanged(4000)
+            compare([session.positionMs, session.playlistPos], [4000, 0])
+
             var single = createTemporaryObject(lonelySession, root)
             single.begin(30000)
             mpvController.playlistPosChanged(1)
@@ -3588,7 +3605,9 @@ StandInRoot {
                       settings: { resume_playback: "yes", shuffle_playback: "no" },
                       params: { filePath: "/films/list.m3u", title: "list.m3u" } },
                     { tag: "playlists", module: "playlists", playlist: true, settings: {},
-                      params: { playlistId: "p1" } }]
+                      params: { playlistId: "p1" } },
+                    { tag: "playlists, still reading the list", module: "playlists", playlist: true, reading: true,
+                      settings: {}, params: { playlistId: "p1" } }]
         }
         function test_backBeforeThePictureKeepsTheResumePoint(data) {
             appCore.settings = data.settings
@@ -3604,7 +3623,10 @@ StandInRoot {
             compare(mpvController.starts[0], 90)
             if (data.playlist) {
                 compare(mpvController.playlistStarts[0], 2)
-                mpvController.playlistPosChanged(2)
+                // 0 while mpv reads the list, whose file it is then on.
+                mpvController.playlistPosChanged(0)
+                if (!data.reading)
+                    mpvController.playlistPosChanged(2)
             }
             mpvController.playbackEnded(0, 0, "menu")
             if (data.module === "local_files")
@@ -3637,6 +3659,7 @@ StandInRoot {
             compare(mpvController.loads, 1)
             compare(mpvController.starts[0], 720)
             compare(mpvController.playlistStarts[0], 2)
+            mpvController.playlistPosChanged(0)   // reading the list
             mpvController.playlistPosChanged(2)
             compare(player.lastKnownPositionMs, 720000)
             mpvController.playbackEnded(0, 0, "quit")
