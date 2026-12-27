@@ -55,7 +55,7 @@ Selecting **Media Folder** opens the folder picker, the same tree:
 
 ### The film partition on the OSD/OS image
 
-On its first boot the [OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image) keeps 8 GiB of the card for the system. The rest becomes an exFAT partition labelled **OSD-OS**, which Windows and macOS read:
+On its first boot the [OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image) keeps 16 GiB of the card for the system (8 GiB on a card smaller than 32 GB). The rest becomes an exFAT partition labelled **OSD-OS**, which Windows and macOS read:
 
 1. Quit OSD/OS (Settings → Power → **Power Off**) and take the card out.
 2. Put it in the computer's card reader. It shows up as two drives, **bootfs** and **OSD-OS**. Copy your films into the **Movies** folder on **OSD-OS**.

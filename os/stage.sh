@@ -37,10 +37,10 @@ osdos_prepare_stage() {
         touch "${STAGE}/08-arcade/SKIP"
     fi
     # The film partition, unless OSDOS_ROOT_SIZE=0 leaves the card to the system.
-    case "${OSDOS_ROOT_SIZE:-8}" in
+    case "${OSDOS_ROOT_SIZE:-16}" in
         ''|*[!0-9]*) echo "error: OSDOS_ROOT_SIZE must be a whole number of GiB" >&2; exit 1 ;;
     esac
-    if [ "${OSDOS_ROOT_SIZE:-8}" -eq 0 ]; then
+    if [ "${OSDOS_ROOT_SIZE:-16}" -eq 0 ]; then
         touch "${STAGE}/05-media/SKIP"
     fi
     # pi-gen silently skips a prerun.sh or NN-run.sh that isn't executable, which

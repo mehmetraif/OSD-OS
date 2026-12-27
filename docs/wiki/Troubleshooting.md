@@ -397,7 +397,7 @@ A video on a drive that was pulled out drops out of Recently Watched and Favorit
 
 | What you see | Cause | Fix |
 |---|---|---|
-| No **OSD-OS** drive on the card | The first boot keeps 8 GiB for the system and makes the rest the exFAT **OSD-OS** partition. A card with less than 2 GiB to spare gets none | Use a bigger card |
+| No **OSD-OS** drive on the card | The first boot keeps 16 GiB for the system (8 GiB on a card smaller than 32 GB) and makes the rest the exFAT **OSD-OS** partition. A card with less than 2 GiB to spare gets none | Use a bigger card |
 | No **OSD-OS** drive after a first boot that was cut short | The partition was made but not yet formatted | Switch the Pi on again: the next boot formats it |
 | Windows offers to format a drive | It can't read the system's partition | Always **Cancel**: formatting it erases the system |
 | Films copied on, not in Local Files | Local Files opens the partition's **Movies** folder (`/media/OSD-OS/Movies`), unless its Media Folder names another | Move them into **Movies**, or choose Settings → TV / Movie → Local Files → Media Folder → Default Folder |

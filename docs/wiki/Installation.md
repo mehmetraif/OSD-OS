@@ -42,7 +42,7 @@ The image is Raspberry Pi OS Lite (64-bit) that boots straight into OSD/OS, with
 ### What you need
 
 - A Raspberry Pi 4 or 5 ([Supported hardware](https://github.com/mehmetraif/OSD-OS/wiki/Installation#supported-hardware)).
-- A microSD card. The system keeps 8 GiB, and the rest holds films: about 6 GiB on a 16 GB card, none on an 8 GB card.
+- A microSD card. 32 GB or more is best: the system, with the Arcade engines you download, keeps 16 GiB, and the rest holds films. On a smaller card it keeps 8 GiB, which leaves about 6 GiB for films on a 16 GB card, none on an 8 GB card.
 - A TV. The image starts on HDMI; for a CRT, see [below](https://github.com/mehmetraif/OSD-OS/wiki/Installation#composite-or-scart-from-the-first-boot).
 - A USB keyboard, remote or gamepad. A Bluetooth one pairs later ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#bluetooth)).
 
@@ -211,7 +211,7 @@ cp /Volumes/bootfs/osdos-display-crt-pal.txt /Volumes/bootfs/osdos-display.txt  
 
 Put the card in the Pi, connect the TV and the keyboard, remote or gamepad, and switch it on:
 
-1. **The card is split**, once. The system keeps 8 GiB, and the rest becomes an exFAT partition labelled **OSD-OS**.
+1. **The card is split**, once. The system keeps 16 GiB (8 GiB on a card smaller than 32 GB), and the rest becomes an exFAT partition labelled **OSD-OS**.
 2. **The boot screen** shows a line per service, `[ OK ]` once it has started: `SETTINGS` (only with OSD/OS Setup's file), `WI-FI`, `BLUETOOTH`, `LOCAL NETWORK`, `SSH` (only when built with it) and `ONLINE`. It closes by itself, after a minute at most.
 3. **The main menu** lists **Local Files** and **Playlists**, the modules on by default. Turn the others on in Settings ([Modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules)).
 

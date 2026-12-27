@@ -1,13 +1,16 @@
 #!/bin/bash -e
 
 # The film partition: on the first boot the root partition grows to
-# OSDOS_ROOT_SIZE GiB instead of to the end of the card, and the rest of the
+# OSDOS_ROOT_SIZE GiB (16 unless set: the app, the Arcade's engines, which are
+# some gigabytes themselves, and room to update; 8 on a card smaller than
+# 32 GB) instead of to the end of the card, and the rest of the
 # card becomes a partition of its own in exFAT, labelled OSD-OS (see
 # files/resize_early). Windows and macOS open it too, so films copied into its
 # Movies folder from a computer show up in Local Files, which opens that folder
 # by default. os/build.sh skips this sub-stage with OSDOS_ROOT_SIZE=0.
 
-ROOT_MIB=$(( ${OSDOS_ROOT_SIZE:-8} * 1024 ))
+ROOT_MIB=$(( ${OSDOS_ROOT_SIZE:-16} * 1024 ))
+SMALL_ROOT_MIB=$(( ${OSDOS_ROOT_SIZE:-8} * 1024 ))
 ETC="${ROOTFS_DIR}/etc"
 
 # In place of raspberrypi-sys-mods' own resize_early: a script of the same name
@@ -16,7 +19,7 @@ ETC="${ROOTFS_DIR}/etc"
 # makes the partition its own way, once its system is up (os/pc).
 if [ "${OSDOS_TARGET:-pi}" = "pi" ]; then
 	install -d "${ETC}/initramfs-tools/scripts/local-premount" "${ETC}/initramfs-tools/hooks"
-	sed "s/@ROOT_MIB@/${ROOT_MIB}/" files/resize_early \
+	sed -e "s/@ROOT_MIB@/${ROOT_MIB}/" -e "s/@SMALL_ROOT_MIB@/${SMALL_ROOT_MIB}/" files/resize_early \
 		> "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
 	chmod 755 "${ETC}/initramfs-tools/scripts/local-premount/resize_early"
 	install -m 755 files/osdos-media "${ETC}/initramfs-tools/hooks/osdos-media"

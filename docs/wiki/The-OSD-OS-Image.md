@@ -277,7 +277,7 @@ The card's free space becomes an exFAT partition labelled **OSD-OS**. Films copi
 
 On the first boot of a freshly flashed card, the image's own [`resize_early`](https://github.com/mehmetraif/OSD-OS/blob/main/os/stage-osdos/05-media/files/resize_early) runs in the initramfs:
 
-1. It grows the system partition to `OSDOS_ROOT_SIZE` GiB, 8 by default.
+1. It grows the system partition to 16 GiB, or to 8 GiB on a card smaller than 32 GB. An image built with `OSDOS_ROOT_SIZE` grows it to that many GiB instead.
 2. It makes a third partition from the next 4 MiB boundary to the end of the card, MBR type 0x07.
 3. It formats it with `mkfs.exfat -L OSD-OS`.
 
@@ -286,10 +286,12 @@ With less than **2 GiB** left, or with `OSDOS_ROOT_SIZE=0`, there is no film par
 | Partition | Label | File system | Size | Mounted at |
 |---|---|---|---|---|
 | 1 | `bootfs` | FAT32 | 512 MiB | `/boot/firmware` |
-| 2 | `rootfs` | ext4 | 8 GiB (`OSDOS_ROOT_SIZE`) | `/` |
+| 2 | `rootfs` | ext4 | 16 GiB, or 8 GiB on a card smaller than 32 GB | `/` |
 | 3 | `OSD-OS` | exFAT | the rest of the card | `/media/OSD-OS` |
 
-- A card needs about 10.5 GiB (11.3 GB as cards are sold) for a film partition. A 16 GB card gets about 6 GiB of films, a 32 GB card about 21 GiB.
+- A card needs about 10.5 GiB (11.3 GB as cards are sold) for a film partition. A 16 GB card gets about 6 GiB of films, a 32 GB card about 13 GiB, a 64 GB card about 43 GiB.
+- The system partition also holds the Arcade engines you download, some of them over 1 GB each. Where it is short, OSD/OS keeps their programs packed, a third of their size ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#engines-and-disk-space)).
+- The card is split once, on its first boot. A card flashed with OSD/OS 0.0.60 or earlier keeps its 8 GiB system partition through every update: to get the bigger one, copy your films and [settings](#moving-to-a-new-image) off the card and flash it again.
 - The partition table is MBR: on a disk over 2 TiB the partitions stop at 2 TiB.
 - The disk keeps its identifier, which `root=PARTUUID=` in `cmdline.txt` and `/etc/fstab` name: pi-gen writes a few bytes of boot code into the image's MBR, without which the `parted` in the initramfs would give the disk a new one as it grows the system partition.
 - On a USB disk the system boots from, the film partition is `sda3` instead of `mmcblk0p3`.
@@ -787,7 +789,7 @@ All of them come through the environment:
 | `OSDOS_STREAMING` | `1` | `0` leaves out Chromium, Widevine, cage and wtype, about 400 MB |
 | `OSDOS_YOUTUBE` | `1` | `0` leaves out yt-dlp, Deno and ffmpeg, about 90 MB |
 | `OSDOS_ARCADE` | `1` | `0` leaves out MAME (`mame`, `mame-data`), about 450 MB, RetroArch with FinalBurn Neo, about 230 MB, and the Vulkan driver CPS-2 Recomp's games draw with (`mesa-vulkan-drivers`), about 71 MB |
-| `OSDOS_ROOT_SIZE` | `8` | GiB the system keeps of the card, a whole number. `0`: no film partition |
+| `OSDOS_ROOT_SIZE` | `16`, or `8` on a card smaller than 32 GB | GiB the system keeps of the card, a whole number. `0`: no film partition |
 | `ENABLE_SSH` | `0` | `1` enables SSH |
 | `TARGET_HOSTNAME` | `osdos` | The hostname |
 | `IMG_NAME` | `osdos` | Part of the image's file name |
