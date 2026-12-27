@@ -4,7 +4,8 @@
 // as chance has it. Assembly code runs up and down most of the towers, nodes
 // of light on the rest and here and there between the code; the floor is a
 // board of traces with pulses of light going along them, traffic streaks by,
-// and now and then the OSD/OS logo stands over a street in dots of light.
+// and now and then the OSD/OS logo stands over a street in dots of light, or
+// the code writes some words in the air.
 //
 // The line of sight goes from one block of the city to the next, and through
 // the tower on it, which lets some of the light through. The city is the same
@@ -22,7 +23,9 @@ layout(std140, binding = 0) uniform buf {
     float time;
 };
 // The code on the towers: seven listings side by side, sixty lines long, sharp
-// in red, blurred in green and more so in blue (scripts/make-fx-code.py).
+// in red, blurred in green and more so in blue (scripts/make-fx-code.py). Under
+// them the words the code writes, 53 pixels by 31, one for each character, and
+// from the second listing's place on four lines of what they are written with.
 layout(binding = 1) uniform sampler2D codeMap;
 
 const int BLOCKS = 24;
@@ -39,6 +42,17 @@ const float CORNER = 2.5;
 // A listing's width on a tower, and a line's height.
 const float WIDE = 0.62;
 const float LINE = 0.0845;
+// The picture's size, and the listings' part of its height.
+const vec2 SHEET = vec2(462.0, 576.0);
+const float LISTED = 540.0 / 576.0;
+
+// The code at a place of the picture, as sharp as suits a pixel of the
+// screen's that takes in `taken` of its own.
+float code(vec2 at, float taken)
+{
+    vec3 ink = texture(codeMap, at).rgb;
+    return mix(mix(ink.r, ink.g, smoothstep(0.9, 2.2, taken)), ink.b, smoothstep(2.6, 7.0, taken));
+}
 
 float grain(vec2 p)
 {
@@ -203,9 +217,8 @@ void main()
                     float taken = wide / (WIDE / 66.0) * max(1.0, 0.55 / abs(flank ? ray.x : ray.z));
                     if (nodes < 0.5) {
                         float inside = step(0.0, page.x) * step(page.x, 1.0);
-                        vec3 ink = texture(codeMap, vec2((floor(grain(block + 41.0) * 7.0) + clamp(page.x, 0.0, 1.0)) / 7.0,
-                                                         fract(page.y / 60.0))).rgb;
-                        data = mix(mix(ink.r, ink.g, smoothstep(0.9, 2.2, taken)), ink.b, smoothstep(2.6, 7.0, taken));
+                        data = code(vec2((floor(grain(block + 41.0) * 7.0) + clamp(page.x, 0.0, 1.0)) / 7.0,
+                                         fract(page.y / 60.0) * LISTED), taken);
                         data = inside * data * (1.05 + 0.8 * shine);
                         white = 0.22 + 0.5 * shine;
                     } else {
@@ -319,6 +332,48 @@ void main()
             vec2 beyond = max(abs(on) - vec2(1.0, 0.16), 0.0);
             light += there * clear_ * (vec3(0.07, 0.03, 0.10) * smoothstep(0.36 + soft, 0.36 - soft, r) * step(ink, 0.5) * step(beyond.x + beyond.y, 0.03)
                                        + vec3(0.40, 0.07, 0.24) * exp(-length(beyond) * 9.0));
+        }
+    }
+
+    // The words: on one street in four the code writes them in the air, one
+    // letter after another, a page of it that keeps ahead of the eye while it
+    // does, and that the eye then flies through.
+    float seconds = along * SECONDS;
+    float toward2 = dot(forward, ray.xz);
+    if (mod(leg, 4.0) > 0.5 && mod(leg, 4.0) < 1.5 && toward2 > 0.05) {
+        float t = (3.5 + 9.0 * (1.0 - smoothstep(0.2, 1.7, seconds)) - 3.4 * max(seconds - 5.0, 0.0)) / toward2;
+        // A character of it is as wide and as high as the picture's.
+        const vec2 LETTER = vec2(0.082, 0.123);
+        vec2 on = vec2(dot(ray.xz * t, vec2(forward.y, -forward.x)), (ray.y - pitch) * t + 0.10);
+        vec2 dots = on / LETTER * vec2(1.0, -1.0) + vec2(26.5, 15.5);
+        vec2 which = floor(dots), f = dots - which;
+        if (t > 0.15 && which.x > -3.5 && which.x < 56.5 && which.y > -2.5 && which.y < 33.5) {
+            bool in_ = which.x >= 0.0 && which.x < 53.0 && which.y >= 0.0 && which.y < 31.0;
+            float ink = in_ ? step(0.5, texture(codeMap, (vec2(which.x, 542.0 + which.y) + 0.5) / SHEET).r) : 0.0;
+            // The letter it is in, counted from the first, and how long ago it was written.
+            float letter = floor(which.y / 8.0) * 9.0 + floor(which.x / 6.0);
+            float since = seconds - 1.3 - 0.065 * letter;
+            float written = in_ ? step(0.0, since) : 0.0, now = written * exp(-max(since, 0.0) * 5.0);
+            // The code of the page: every line runs on at its own pace.
+            float own = grain(vec2(which.y, 77.0));
+            float character = mod(which.x + floor(own * 60.0) + floor(time * (1.0 + 5.0 * own)) * step(0.55, own), 66.0);
+            float wide = t * pixel * 0.95;
+            float text = code(vec2((66.0 + (character + f.x) * 6.0) / SHEET.x, (540.0 + (mod(which.y, 4.0) + f.y) * 9.0) / SHEET.y),
+                              wide / (LETTER.x / 6.0));
+            float edge = smoothstep(-3.5, 2.0, which.x) * smoothstep(56.5, 51.0, which.x) * smoothstep(-2.5, 1.5, which.y) * smoothstep(33.5, 29.5, which.y);
+            float there = smoothstep(0.3, 1.3, seconds) * smoothstep(0.15, 1.2, t);
+            float lit = ink * written;
+            // Behind the words the page is a shade over the street.
+            light *= 1.0 - 0.60 * there * edge;
+            light += there * edge * vec3(0.10, 0.22, 0.30) * text * 0.55;
+            vec3 c = mix(vec3(1.0, 0.14, 0.52), vec3(1.0, 0.62, 0.22), clamp(which.y / 30.0, 0.0, 1.0));
+            c = mix(c, vec3(1.0), 0.75 * now);
+            light = mix(light, c * (0.55 + 2.0 * text) * (1.0 + 1.2 * now), there * lit * 0.95);
+            shown = max(shown, there * lit);
+            // The block where the next letter goes.
+            float place2 = floor((seconds - 1.3) / 0.065) + 1.0;
+            if (in_ && letter == place2 && mod(which.x, 6.0) < 5.0 && mod(which.y, 8.0) < 7.0)
+                light = mix(light, vec3(1.6), there * 0.8);
         }
     }
 

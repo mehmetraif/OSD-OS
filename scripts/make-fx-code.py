@@ -7,6 +7,11 @@ of the time ran on, LINES lines long and following on from its own end. The
 instructions are drawn at random from each processor's own, with labels to
 jump to; they do nothing.
 
+Under them, FOOT more rows of pixels: the words the city's code writes in the
+air, a pixel for each of its characters, and beside them the characters it
+writes them with, FILL lines of them with no gaps. Two of the listings print
+the words too.
+
 In red the letters as they are; in green and blue the same blurred, for a
 tower far enough away that a pixel of the screen takes in several of the
 picture's: the shader reads the one that suits the distance.
@@ -23,6 +28,8 @@ import zlib
 
 COLUMNS, WIDTH, LINES = 7, 11, 60   # listings, their characters and lines
 CELL_W, CELL_H = 6, 9               # a character's pixels, with its gaps
+FOOT, FILL = 36, 4                  # the rows under them, and their lines
+WORDS = ["MESS WITH", "THE BEST", "DIE LIKE", "THE REST"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "images", "fx-code.png")
 
@@ -41,6 +48,7 @@ FONT = {
     "$": "040F140E051E04", "#": "0A0A1F0A1F0A0A", ",": "00000000060204", ".": "00000000000606",
     ":": "00060600060600", "(": "02040808080402", ")": "08040202020408", "[": "0E08080808080E",
     "]": "0E02020202020E", "+": "0004041F040400", "-": "0000001F000000", "*": "0004150E150400",
+    "'": "04040800000000",
     " ": "00000000000000",
 }
 
@@ -73,11 +81,20 @@ SETS = [
 ]
 
 
-def listing(rng, registers, instructions):
-    """LINES lines of WIDTH characters at most: routines, each after its label."""
+# What prints the words, on a PC and on a 68000.
+PRINTS = {
+    3: ["PRINT:", "MOV AH,09H", "MOV DX,MSG", "INT 21H", "RET", "", "MSG:", "DB 'MESS '", "DB 'WITH '", "DB 'THE '",
+        "DB 'BEST,'", "DB 'DIE '", "DB 'LIKE '", "DB 'THE '", "DB 'REST$'", ""],
+    6: ["PRINT:", "LEA MSG,A0", "TRAP #15", "RTS", "", "MSG:", "DC.B 'MESS'", "DC.B 'WITH'", "DC.B 'THE'",
+        "DC.B 'BEST'", "DC.B 'DIE'", "DC.B 'LIKE'", "DC.B 'THE'", "DC.B 'REST'", ""],
+}
+
+
+def listing(rng, registers, instructions, first):
+    """LINES lines of WIDTH characters at most: `first`, then routines, each after its label."""
     labels = ["%s%02X" % (rng.choice(["L", "SUB", "LP", "IRQ"]), rng.randrange(256)) for _ in range(9)]
     fitting = [i for i in instructions if len(i.replace("@", registers[-1]).replace("!", "SUB00")) <= WIDTH]
-    lines, count = [], 0
+    lines, count = list(first), 0
     while len(lines) < LINES:
         if count == 0:
             if lines and len(lines) < LINES - 3:
@@ -90,6 +107,33 @@ def listing(rng, registers, instructions):
         lines.append(text)
         count -= 1
     return lines[:LINES]
+
+
+def write(page, x, y, text):
+    """The characters of `text` from a pixel of the page on."""
+    for n, letter in enumerate(text):
+        for row, bits in enumerate(bytes.fromhex(FONT[letter])):
+            for column in range(5):
+                if bits & (16 >> column):
+                    page[y + 1 + row][x + n * CELL_W + column] = 1.0
+
+
+def foot(rng, w):
+    """The words, a pixel a character, and the characters they are written with."""
+    page = [[0.0] * w for _ in range(FOOT)]
+    for at, words in enumerate(WORDS):
+        for n, letter in enumerate(words):
+            for row, bits in enumerate(bytes.fromhex(FONT[letter])):
+                for column in range(5):
+                    if bits & (16 >> column):
+                        page[2 + at * 8 + row][(9 - len(words)) * 3 + n * 6 + column] = 1.0
+    for line in range(FILL):
+        text = ""
+        while len(text) < (COLUMNS - 1) * WIDTH:
+            text += rng.choice(["MOV", "XOR", "JMP", "INT", "ADD", "SHL", "CMP", "LDA", "STA", "JSR", "BNE", "ROL", "LDX", "DJNZ"])
+            text += "".join(rng.choice("0123456789ABCDEF#$") for _ in range(rng.randrange(2, 5)))
+        write(page, WIDTH * CELL_W, line * CELL_H, text[:(COLUMNS - 1) * WIDTH])
+    return page
 
 
 def blurred(page, w, h, across, down):
@@ -117,14 +161,12 @@ def main():
     w, h = COLUMNS * WIDTH * CELL_W, LINES * CELL_H
     page = [[0.0] * w for _ in range(h)]
     for column in range(COLUMNS):
-        for at, text in enumerate(listing(rng, *SETS[column % len(SETS)])):
-            for n, letter in enumerate(text):
-                rows = bytes.fromhex(FONT[letter])
-                for y, bits in enumerate(rows):
-                    for x in range(5):
-                        if bits & (16 >> x):
-                            page[at * CELL_H + 1 + y][(column * WIDTH + n) * CELL_W + x] = 1.0
+        for at, text in enumerate(listing(rng, *SETS[column % len(SETS)], PRINTS.get(column, []))):
+            write(page, column * WIDTH * CELL_W, at * CELL_H, text)
     green, blue = blurred(page, w, h, 3, 3), blurred(page, w, h, 11, 9)
+    under = foot(rng, w)
+    page, h = page + under, h + FOOT
+    green, blue = green + blurred(under, w, FOOT, 3, 3), blue + blurred(under, w, FOOT, 11, 9)
     rows = bytearray()
     for y in range(h):
         rows.append(0)
