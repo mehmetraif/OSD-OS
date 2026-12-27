@@ -20,11 +20,14 @@ class AppCore;
 // thread (and the backend's stall watchdog) for the same reason.
 //
 // Owns one instance of each NfcDriver and hands polling to whichever one finds
-// a device first.
+// a device first, one known to read NFC cards before any other
+// (NfcDriver::readsNfc()).
 class NfcPollWorker : public QObject {
     Q_OBJECT
+    friend class NfcCardsTest;
 public:
     NfcPollWorker();
+    explicit NfcPollWorker(std::vector<std::unique_ptr<NfcDriver>> drivers);
     ~NfcPollWorker() override;
 
 public slots:
@@ -38,6 +41,7 @@ signals:
 
 private:
     void poll();
+    void detect();
 
     std::vector<std::unique_ptr<NfcDriver>> m_drivers;
     NfcDriver *m_active = nullptr;

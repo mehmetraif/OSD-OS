@@ -89,6 +89,9 @@ NfcPollWorker::NfcPollWorker() {
     m_drivers.push_back(std::make_unique<Pn532SerialDriver>());
 }
 
+NfcPollWorker::NfcPollWorker(std::vector<std::unique_ptr<NfcDriver>> drivers)
+    : m_drivers(std::move(drivers)) {}
+
 NfcPollWorker::~NfcPollWorker() {
     for (auto &driver : m_drivers) driver->close();
 }
@@ -102,34 +105,50 @@ void NfcPollWorker::start() {
     timer->start();
 }
 
-void NfcPollWorker::poll() {
-    if (!m_active) {
-        // Rate-limited so a machine with no reader is not opening device nodes
-        // on every tick. Still emits a sample each time, because the backend's
-        // watchdog treats silence as a wedged thread.
-        if (m_sinceDetect.isValid() && m_sinceDetect.elapsed() < kDetectIntervalMs) {
-            emit sampled(false, {}, {}, m_problem);
-            return;
+// A pass over the drivers: the first with a device known to read NFC cards is
+// the one polled, else the first with any (a machine's smart card slot, which
+// another driver's NFC reader goes before, plugged in later too).
+void NfcPollWorker::detect() {
+    m_problem.clear();
+    NfcDriver *found = nullptr;
+    for (auto &driver : m_drivers) {
+        if (driver.get() != m_active && !driver->ensureConnected()) {
+            if (m_problem.isEmpty())
+                m_problem = driver->problem();
+            continue;
         }
-        m_sinceDetect.restart();
-
-        m_problem.clear();
-        for (auto &driver : m_drivers) {
-            if (!driver->ensureConnected()) {
-                if (m_problem.isEmpty())
-                    m_problem = driver->problem();
-                continue;
-            }
-            m_active = driver.get();
-            m_problem.clear();
-            qInfo("[NfcReader] Reader connected via %s: %s",
-                  qPrintable(m_active->id()), qPrintable(m_active->deviceName()));
+        if (driver->readsNfc()) {
+            if (found && found != m_active)
+                found->close();
+            found = driver.get();
             break;
         }
-        if (!m_active) {
-            emit sampled(false, {}, {}, m_problem);
-            return;
-        }
+        if (!found)
+            found = driver.get();
+        else if (driver.get() != m_active)
+            driver->close();
+    }
+    if (found == m_active) return;
+    if (m_active)
+        m_active->close();
+    m_active = found;
+    m_problem.clear();
+    qInfo("[NfcReader] Reader connected via %s: %s",
+          qPrintable(m_active->id()), qPrintable(m_active->deviceName()));
+}
+
+void NfcPollWorker::poll() {
+    // Rate-limited so a machine with no reader is not opening device nodes on
+    // every tick. Still emits a sample each time, because the backend's
+    // watchdog treats silence as a wedged thread.
+    if ((!m_active || !m_active->readsNfc())
+            && !(m_sinceDetect.isValid() && m_sinceDetect.elapsed() < kDetectIntervalMs)) {
+        m_sinceDetect.restart();
+        detect();
+    }
+    if (!m_active) {
+        emit sampled(false, {}, {}, m_problem);
+        return;
     }
 
     bool ok = false;

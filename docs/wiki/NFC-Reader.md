@@ -31,6 +31,7 @@ A PN532 module is recognised by its USB-serial bridge chip:
 - macOS: `/dev/cu.usbserial*`, `/dev/cu.wchusbserial*`, `/dev/cu.SLAB_USBtoUART*` and, last, `/dev/cu.usbmodem*`.
 - Detection is automatic: there is no reader setting.
 - A device with one of these chips that doesn't answer as a PN532 is tried three times, ten seconds apart, and then left alone until it is plugged in again. A PN532 that has been connected is looked for until it is back.
+- A PN532 or a contactless reader goes before a smart card slot (a laptop's, a security key), whichever was plugged in first.
 - Other systems say **Not supported on this platform**.
 
 ## Setting up the reader

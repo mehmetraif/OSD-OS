@@ -1,3 +1,4 @@
+#include "modules/nfc_reader/NfcDriver.h"
 #include "modules/nfc_reader/NfcReaderBackend.h"
 #include "modules/nfc_reader/Pn532SerialDriver.h"
 #include "util/FileNames.h"
@@ -99,6 +100,25 @@ private:
 };
 #endif
 
+// A reader of the test's own: there or not, known as an NFC one or not.
+class StandInDriver : public NfcDriver {
+public:
+    StandInDriver(const QString &name, bool nfc) : m_name(name), m_nfc(nfc) {}
+    bool present = false;
+    bool works = true;     // false: the exchange with it fails
+    bool open = false;
+    int  looks = 0;
+    QString uid;
+    QString id() const override { return QStringLiteral("test"); }
+    bool ensureConnected() override { ++looks; return open = present; }
+    QString deviceName() const override { return open ? m_name : QString(); }
+    bool readsNfc() const override { return m_nfc; }
+    QString pollUid(bool &ok) override { ok = present && works; return ok ? uid : QString(); }
+    void close() override { open = false; }
+
+private:
+    QString m_name;
+    bool m_nfc;
 };
 
 // The log's lines, while a test listens.
@@ -322,6 +342,47 @@ private slots:
         QCOMPARE(driver.problem(), problem);
         QCOMPARE(g_logged.size(), 2);
 #endif
+    }
+
+    // An NFC reader goes before a smart card slot, which PC/SC names as well:
+    // looked for first, and still once the slot is all there is. Lost, the
+    // slot is the reader again.
+    void anNfcReaderGoesBeforeACardSlot() {
+        auto slotDriver = std::make_unique<StandInDriver>(QStringLiteral("Card slot"), false);
+        auto nfcDriver = std::make_unique<StandInDriver>(QStringLiteral("PN532"), true);
+        StandInDriver &slot = *slotDriver, &reader = *nfcDriver;
+        std::vector<std::unique_ptr<NfcDriver>> drivers;
+        drivers.push_back(std::move(slotDriver));
+        drivers.push_back(std::move(nfcDriver));
+        NfcPollWorker worker(std::move(drivers));
+        QStringList names;
+        connect(&worker, &NfcPollWorker::sampled, this,
+                [&names](bool connected, const QString &, const QString &name) { names << (connected ? name : QString()); });
+        const auto polled = [&](bool detecting = true) {
+            if (detecting) worker.m_sinceDetect.invalidate();
+            worker.poll();
+            return names.last();
+        };
+        QCOMPARE(polled(), QString());
+        slot.present = reader.present = true;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QVERIFY(!slot.open);
+        // The slot alone, until the reader is plugged in.
+        reader.present = false;
+        QCOMPARE(polled(), QString());
+        QCOMPARE(polled(), QStringLiteral("Card slot"));
+        const int looks = reader.looks;
+        QCOMPARE(polled(false), QStringLiteral("Card slot"));
+        QCOMPARE(reader.looks, looks);
+        QCOMPARE(polled(), QStringLiteral("Card slot"));
+        QCOMPARE(reader.looks, looks + 1);
+        reader.present = true;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QVERIFY(!slot.open);
+        // Connected to the reader, nothing else is looked for.
+        const int slotLooks = slot.looks;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QCOMPARE(slot.looks, slotLooks);
     }
 
     // A port that doesn't answer is tried three times in all, a while apart,
