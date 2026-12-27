@@ -471,6 +471,7 @@ More in [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation).
 |---|---|
 | **Device Name** | The system's hostname: what a router lists the device under, and what others reach it at, `<name>.local`. LAN Play hosts under it unless Arcade → Online Name says another ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)) |
 | **Model**, **OS**, **Processor**, **Memory** | The board or computer, the operating system, the processor and the memory. The help line adds a Pi's revision and serial number, the versions and the free memory |
+| **Browser** | The version of the browser the web players open in, a moment after the page opens; no line without one. It comes with the system, or with the OSD/OS image: an update of OSD/OS leaves it as it is |
 | **Storage**, **Media Storage** | What is free on the data folder's drive, and on the films' own drive where it is another |
 | **Temperature**, **Up For** | The processor's temperature, and the time since the system started |
 | **Network** | Each connection, Ethernet first, then Wi-Fi: its **IP** address (every one in the help line) or **Not Connected**, and its **MAC** address |

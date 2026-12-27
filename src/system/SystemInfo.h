@@ -51,6 +51,7 @@ public:
         QString system;     // "Debian GNU/Linux 13 (trixie)"
         QString kernel;     // "Linux 6.12.47+rpt-rpi-2712"
         QString version;    // OSD/OS's
+        QString browser;    // "Chromium 148.0.7778.56", "" for none or not asked
         QString cpu;        // "Cortex-A76", "" where it isn't known
         QString arch;       // "arm64"
         int cores = 0;
@@ -79,6 +80,13 @@ public:
     QString message() const { return m_message; }
 
     Q_INVOKABLE void refresh();
+    // The web players' browser's version, of the program setBrowser()'s
+    // function names, asked of it once a run as the page opens (it starts for
+    // that, a second or more on a Pi), its row there once it has answered. It
+    // comes with the system or the image: an update of OSD/OS leaves it as
+    // it is, and an old one is what a service may turn away one day.
+    Q_INVOKABLE void askBrowser();
+    void setBrowser(std::function<QString()> program) { m_browser = std::move(program); }
     // The name typed, made one the network takes (hostnameFor()), set: false
     // when it can't be (the message says why) or can't be asked for now.
     Q_INVOKABLE bool rename(const QString &typed);
@@ -113,6 +121,9 @@ private:
 
     QString m_dataRoot;
     std::function<QString()> m_mediaRoot;
+    std::function<QString()> m_browser;
+    bool m_browserAsked = false;
+    QString m_browserVersion;
     std::optional<Facts> m_fixed;
     QString m_name;
     QVariantList m_rows;
