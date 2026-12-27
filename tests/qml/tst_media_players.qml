@@ -639,7 +639,12 @@ StandInRoot {
         property var unplayable: []
         // A picture among them.
         property bool images: false
+        // The videos' states prepare() finds otherwise, their files looked at.
+        property var foundStates: ({})
         function prepare(id, fromItemId) {
+            items = items.map(function(item) {
+                return foundStates[item.id] ? Object.assign({}, item, { state: foundStates[item.id] }) : item
+            })
             var from = fromItemId === "" || unplayable.indexOf(fromItemId) >= 0 ? -1 : indexOfItem(fromItemId)
             return { file: "/data/" + id + ".m3u", count: 2 - unplayable.length, youtube: false, images: images,
                      startIndex: from, resumeIndex: resumeIndex, resumeMs: resumeMs }
@@ -746,6 +751,7 @@ StandInRoot {
             playlistsBackend.saves = []
             playlistsBackend.unplayable = []
             playlistsBackend.images = false
+            playlistsBackend.foundStates = {}
             youtubeBackend.saved = {}
             youtubeBackend.updating = false
             youtubeBackend.folders = {}
@@ -4339,6 +4345,8 @@ StandInRoot {
                     { tag: "refused", item: { id: "v2", state: "failed", reason: "not allowed" },
                       why: "Its download failed", detail: "The server doesn't let this user download it" },
                     { tag: "file gone", item: { id: "v2", state: "missing" }, why: "Its file is not there" },
+                    { tag: "file gone since", item: { id: "v2", state: "ready" }, found: { v2: "missing" },
+                      why: "Its file is not there" },
                     { tag: "signed out", item: { id: "v2", state: "missing", reason: "signed out" },
                       why: "Its server is signed out" }]
         }
@@ -4346,6 +4354,7 @@ StandInRoot {
             playlistsBackend.kind = "offline"
             playlistsBackend.items = [{ id: "v1", state: "ready" }, data.item]
             playlistsBackend.unplayable = ["v2"]
+            playlistsBackend.foundStates = data.found || {}
             var player = open("playlists", "Player.qml", { playlistId: "p1", fromItemId: "v2" })
             compare(mpvController.loads, 0)
             var notice = noticeOf(player)

@@ -105,6 +105,8 @@ FocusScope {
         }
 
         prepared = playlistsBackend.prepare(playlistId, fromItemId)
+        // Its videos' states with the files as prepare() found them.
+        playlist = playlistsBackend.playlist(playlistId)
         if (prepared.error) {
             showError("Could not play", prepared.error, false)
             return

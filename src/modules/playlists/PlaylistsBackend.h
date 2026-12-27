@@ -8,6 +8,7 @@
 #include <QVariant>
 
 class AppCore;
+class AsyncDirectoryCache;
 class LocalFilesBackend;
 class MediaServer;
 class QProcess;
@@ -53,7 +54,10 @@ public:
     // { id, name, kind, order, items: [{ id, module, key, title, source,
     // state, percent, reason }] }, state being "ready", "queued",
     // "downloading", "failed" or "missing" (a file gone, a server signed out
-    // of); key names the download (downloadProgress).
+    // of); key names the download (downloadProgress). Whether a file is there
+    // is as it was last looked at, and there where it never was: asking has
+    // it looked at off the app's thread, and playlistsChanged comes where
+    // that found otherwise.
     Q_INVOKABLE QVariantMap playlist(const QString &id) const;
     Q_INVOKABLE QString createPlaylist(const QString &name, const QString &kind);
     Q_INVOKABLE void renamePlaylist(const QString &id, const QString &name);
@@ -160,9 +164,27 @@ private:
     QString itemState(const QJsonObject &item, const QString &kind, int *percent,
                       QString *reason) const;
     QString playableUrl(const QJsonObject &item, const QString &kind) const;
+
+    // A file on the disk: there, gone from its folder, or away with its
+    // folder (the drive it is on taken out).
+    enum class Presence { There, Gone, Away };
+    static Presence presenceOf(const QString &path);
+    // As last looked at, for the pages: a disk that sleeps, or a share that
+    // doesn't answer, never holds the app up. Has it looked at again
+    // (lookAtFiles()).
+    Presence fileSeen(const QString &path) const;
+    // As it is, which may wait for the disk: for what is about to play, or to
+    // be fetched.
+    Presence fileNow(const QString &path) const;
+    void lookAtFiles();
+    void filesLookedAt(const QString &folder);
+
+    // A finished download's file, there or not; "" for one that isn't done.
+    QString finishedPath(const QString &key) const;
     // A download's file, once it is done and the file is there; "" otherwise.
-    bool    downloadAway(const QString &key) const;
     QString downloadedPath(const QString &key) const;
+    // A finished download whose folder isn't there: the drive it is on away.
+    bool    downloadAway(const QString &key) const;
     // Every item of every offline list, in the lists' order.
     QList<QJsonObject> offlineItems() const;
     bool referencedOffline(const QString &key) const;
@@ -229,6 +251,13 @@ private:
 
     QList<QJsonObject> m_playlists;
     QHash<QString, QJsonObject> m_downloads;
+    // The files the pages asked about: what was last found of each, those to
+    // look at again, by their folder, and the folders being looked in.
+    mutable QHash<QString, Presence> m_files;
+    mutable QHash<QString, QSet<QString>> m_toLookAt;
+    QSet<QString> m_lookingIn;
+    QTimer *m_lookTimer = nullptr;
+    AsyncDirectoryCache *m_looks = nullptr;
     // What the last prepare() put in each list's m3u, by item id.
     QHash<QString, QStringList> m_prepared;
     // Numbers each prepare()'s m3u.

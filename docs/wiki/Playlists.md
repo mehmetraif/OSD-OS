@@ -60,6 +60,8 @@ Each video's line shows its title and a value:
 | `NOT ALLOWED` | Offline lists | The server doesn't let your user download it |
 | `MISSING` | Both | A Local Files file that is gone. On an online list also a server video while you are signed out |
 
+The files are looked at as the page is open, without holding it up: on a disk that is asleep, or a share that is slow to answer, a video whose file is gone reads as it last did until the disk has answered.
+
 The help line gives a failed download's reason after the title: `the server doesn't let this user download it`, `no yt-dlp`, `signed out`, `can't write to /media/OSD-OS/Movies/Playlists`, `not enough free space: less than 200 MB would be left`, or yt-dlp's own error (`Private video. …`).
 
 Select on a video opens its choices:

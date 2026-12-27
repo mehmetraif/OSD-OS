@@ -271,6 +271,7 @@ A C++ test (`<name>_test.cpp`) is added with `osdos_cpp_test(<name> SOURCES … 
 - **playlists** (`playlists_test.cpp`, Linux only). A playlist's m3u (`PlaylistsBackend::prepare`). Downloads wait for a game: held while one plays, a video put on an offline list stays queued, and the queue goes on once it has ended.
   - Owner-only and whole, `#EXTM3U` then each video's `#EXTINF` and path; played again, a new one, the one before gone.
   - One a full card can't take (a file size limit, which holds for root too) says why and plays nothing, and the one before stays.
+  - A page is answered before its files are looked at: a file gone reads as there until it was, then as missing, told once; asked again, nothing is told while nothing changes; what `prepare()` finds the pages have at once.
   - PLAY FROM HERE on a video that can't play yet, or a list with nothing that can, writes no m3u and leaves the one before, and the places of the videos on it, as the list may be playing from it behind the menus.
   - A server's folder it gave no answer for (Add Videos) is empty and said to have failed (`serverListingFailed()`), and is asked for again a while later; one that came isn't.
   - A playlist of Local Files' own (`.m3u`, `.M3U8`) isn't put on one, since mpv would play it as the videos in it and the places after it would be off.

@@ -580,6 +580,8 @@ The Playlists module (`modules/playlists`, `PlaylistsBackend`) keeps lists of vi
 
 **A playlist's page.** `Playlist.qml` makes its rows again at every `playlistsChanged` (a video moved or taken off, a download begun, done or failed), and puts the cursor back by what its row is, not by its number (`cursorRow()`): a video by its id, so it follows one moved up or down and isn't pushed off it by a line that comes or goes above (RETRY DOWNLOADS); a video taken off leaves it on the one that took its place, the last one's on the new last.
 
+**Files that are gone.** Whether a file is there is what was last found (`fileSeen()`; there, where it was never looked at): asking has it looked at again off the app's thread, a folder at a time (`AsyncDirectoryCache`), so a disk that sleeps or a share that doesn't answer never holds a page up, and `playlistsChanged` comes only where something was found otherwise. `prepare()` and the download queue look at the files as they are (`fileNow()`), and the pages have that too.
+
 **Another module** joins with a key prefix (`keyPrefix`), its entry's id and title (`itemFor`), what plays (`playableUrl`) and, to go on offline lists, a download (`startNext`); another media server joins by implementing `MediaServer` and being handed to the backend in `main.cpp`. Netflix and Prime Video can't: they play in the service's own player.
 
 ## Arcade (MAME and FinalBurn Neo)

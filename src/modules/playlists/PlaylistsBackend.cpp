@@ -1,6 +1,7 @@
 #include "PlaylistsBackend.h"
 
 #include "../../AppCore.h"
+#include "../../util/AsyncDirectoryCache.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/FileNames.h"
@@ -191,7 +192,12 @@ PlaylistsBackend::PlaylistsBackend(const QString &dataRoot, AppCore *appCore, Lo
                                    YouTubeBackend *youtube, const QHash<QString, MediaServer *> &servers,
                                    QObject *parent)
     : QObject(parent), m_dataRoot(dataRoot), m_appCore(appCore), m_localFiles(localFiles),
-      m_youtube(youtube), m_servers(servers), m_retryTimer(new QTimer(this)), m_retryMs(kRetryFirstMs) {
+      m_youtube(youtube), m_servers(servers), m_lookTimer(new QTimer(this)),
+      m_looks(new AsyncDirectoryCache(this)), m_retryTimer(new QTimer(this)), m_retryMs(kRetryFirstMs) {
+    // Once a page has asked about all of its files.
+    m_lookTimer->setSingleShot(true);
+    connect(m_lookTimer, &QTimer::timeout, this, &PlaylistsBackend::lookAtFiles);
+    m_looks->ready = [this](const QString &folder) { filesLookedAt(folder); };
     m_retryTimer->setSingleShot(true);
     connect(m_retryTimer, &QTimer::timeout, this, &PlaylistsBackend::retryFailed);
     load();
@@ -555,8 +561,8 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
     const QString module = item.value(QStringLiteral("module")).toString();
     const QJsonObject source = item.value(QStringLiteral("source")).toObject();
     if (module == kLocalFiles)
-        return QFileInfo::exists(source.value(QStringLiteral("path")).toString()) ? QStringLiteral("ready")
-                                                                                  : QStringLiteral("missing");
+        return fileSeen(source.value(QStringLiteral("path")).toString()) == Presence::There
+                   ? QStringLiteral("ready") : QStringLiteral("missing");
     if (kind != QLatin1String("offline")) {
         const MediaServer *server = m_servers.value(module);
         if (server && !server->signedIn()) {
@@ -570,12 +576,14 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
         *percent = m_active.percent;
         return QStringLiteral("downloading");
     }
-    if (!downloadedPath(key).isEmpty())
-        return QStringLiteral("ready");
-    if (downloadAway(key)) {
-        *reason = QStringLiteral("its folder isn't there: ") + QFileInfo(m_downloads.value(key)
-                      .value(QStringLiteral("path")).toString()).absolutePath();
-        return QStringLiteral("missing");
+    if (const QString path = finishedPath(key); !path.isEmpty()) {
+        const Presence file = fileSeen(path);
+        if (file == Presence::There)
+            return QStringLiteral("ready");
+        if (file == Presence::Away) {
+            *reason = QStringLiteral("its folder isn't there: ") + QFileInfo(path).absolutePath();
+            return QStringLiteral("missing");
+        }
     }
     const QJsonObject download = m_downloads.value(key);
     if (download.value(QStringLiteral("state")).toString() == QLatin1String("failed")) {
@@ -585,12 +593,65 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
     return QStringLiteral("queued");
 }
 
+PlaylistsBackend::Presence PlaylistsBackend::presenceOf(const QString &path) {
+    const QFileInfo file(path);
+    return file.exists() ? Presence::There
+           : QFileInfo::exists(file.absolutePath()) ? Presence::Gone : Presence::Away;
+}
+
+PlaylistsBackend::Presence PlaylistsBackend::fileNow(const QString &path) const {
+    const Presence now = presenceOf(path);
+    m_files.insert(path, now);
+    return now;
+}
+
+PlaylistsBackend::Presence PlaylistsBackend::fileSeen(const QString &path) const {
+    m_toLookAt[QFileInfo(path).absolutePath()].insert(path);
+    m_lookTimer->start();
+    return m_files.value(path, Presence::There);
+}
+
+// The files asked about, a folder at a time off the app's thread, so that a
+// share that doesn't answer holds up its own files alone; a folder still
+// being looked in is looked in again after that.
+void PlaylistsBackend::lookAtFiles() {
+    const QStringList folders = m_toLookAt.keys();
+    for (const QString &folder : folders) {
+        if (m_lookingIn.contains(folder))
+            continue;
+        m_lookingIn.insert(folder);
+        m_looks->fetch(folder, [files = m_toLookAt.take(folder)]() {
+            QVariantList found;
+            for (const QString &path : files)
+                found << QVariant(QVariantList{ path, int(presenceOf(path)) });
+            return found;
+        });
+    }
+}
+
+void PlaylistsBackend::filesLookedAt(const QString &folder) {
+    const QVariantList found = m_looks->fetch(folder, {}).toList();
+    m_looks->forget(folder);
+    m_lookingIn.remove(folder);
+    bool differs = false;
+    for (const QVariant &v : found) {
+        const QString path = v.toList().value(0).toString();
+        const auto now = Presence(v.toList().value(1).toInt());
+        differs = differs || m_files.value(path, Presence::There) != now;
+        m_files.insert(path, now);
+    }
+    if (m_toLookAt.contains(folder))
+        m_lookTimer->start();
+    if (differs)
+        emit playlistsChanged();
+}
+
 QString PlaylistsBackend::playableUrl(const QJsonObject &item, const QString &kind) const {
     const QString module = item.value(QStringLiteral("module")).toString();
     const QJsonObject source = item.value(QStringLiteral("source")).toObject();
     if (module == kLocalFiles) {
         const QString path = source.value(QStringLiteral("path")).toString();
-        return QFileInfo::exists(path) ? path : QString();
+        return fileNow(path) == Presence::There ? path : QString();
     }
     if (kind == QLatin1String("offline"))
         return downloadedPath(item.value(QStringLiteral("key")).toString());
@@ -783,19 +844,20 @@ void PlaylistsBackend::forgetListings() {
 // Downloads
 // ---------------------------------------------------------------------------
 
-QString PlaylistsBackend::downloadedPath(const QString &key) const {
+QString PlaylistsBackend::finishedPath(const QString &key) const {
     const QJsonObject download = m_downloads.value(key);
-    const QString path = download.value(QStringLiteral("path")).toString();
-    return download.value(QStringLiteral("state")).toString() == QLatin1String("done") && QFileInfo::exists(path)
-               ? path : QString();
+    return download.value(QStringLiteral("state")).toString() == QLatin1String("done")
+               ? download.value(QStringLiteral("path")).toString() : QString();
 }
 
-// A finished download whose folder isn't there: the drive it is on away.
+QString PlaylistsBackend::downloadedPath(const QString &key) const {
+    const QString path = finishedPath(key);
+    return !path.isEmpty() && fileNow(path) == Presence::There ? path : QString();
+}
+
 bool PlaylistsBackend::downloadAway(const QString &key) const {
-    const QJsonObject download = m_downloads.value(key);
-    const QString path = download.value(QStringLiteral("path")).toString();
-    return download.value(QStringLiteral("state")).toString() == QLatin1String("done") && !path.isEmpty()
-           && !QFileInfo::exists(path) && !QFileInfo::exists(QFileInfo(path).absolutePath());
+    const QString path = finishedPath(key);
+    return !path.isEmpty() && fileNow(path) == Presence::Away;
 }
 
 QList<QJsonObject> PlaylistsBackend::offlineItems() const {
@@ -1194,6 +1256,7 @@ void PlaylistsBackend::record(bool ok) {
     if (ok) {
         m_downloads.insert(key, QJsonObject{{QStringLiteral("path"), m_active.finalPath},
                                             {QStringLiteral("state"), QStringLiteral("done")}});
+        m_files.insert(m_active.finalPath, Presence::There);
         qDebug("[Playlists] downloaded %s: %s", qPrintable(key), qPrintable(m_active.finalPath));
         // The network is there: the next failure is waited on from the start.
         m_retryMs = kRetryFirstMs;

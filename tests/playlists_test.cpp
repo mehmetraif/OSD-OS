@@ -890,14 +890,68 @@ private slots:
         })").arg(film, data.path() + QStringLiteral("/Gone [gone].mp4")).toUtf8();
         QVERIFY(writeFileAtomically(data.path() + QStringLiteral("/playlists.json"), file));
         PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
-        const QVariantList items = playlists.playlist(QStringLiteral("list")).value(QStringLiteral("items")).toList();
-        QCOMPARE(items.size(), 2);
-        QCOMPARE(items.value(0).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("ready"));
-        QCOMPARE(items.value(1).toMap().value(QStringLiteral("state")).toString(), QStringLiteral("queued"));
+        const auto states = [&playlists] {
+            QStringList out;
+            for (const QVariant &item : playlists.playlist(QStringLiteral("list")).value(QStringLiteral("items")).toList())
+                out << item.toMap().value(QStringLiteral("state")).toString();
+            return out;
+        };
+        QTRY_COMPARE(states(), QStringList({ QStringLiteral("ready"), QStringLiteral("queued") }));
         QCOMPARE(playlists.prepare(QStringLiteral("list")).value(QStringLiteral("count")).toInt(), 1);
         QVERIFY(!playlists.enqueue(QStringLiteral("jellyfin:abc123")));
         QVERIFY(playlists.enqueue(QStringLiteral("jellyfin:gone")));
         QCOMPARE(playlists.m_queue, QStringList({ QStringLiteral("jellyfin:gone") }));
+    }
+
+    // The pages' states of files are looked at off the app's thread: a page
+    // is answered at once, with what was last found (there, where nothing was
+    // looked at yet), and told once, where that has changed. What is to play
+    // is looked at as it is asked for, and the pages have that too.
+    void aPageIsAnsweredBeforeItsFilesAreLookedAt() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString film = data.path() + QStringLiteral("/Film.mkv"),
+                      copy = data.path() + QStringLiteral("/drive/Copy [abc123].mp4");
+        QVERIFY(writeFileAtomically(data.path() + QStringLiteral("/playlists.json"), QStringLiteral(R"({
+            "downloads": { "jellyfin:abc123": { "path": "%2", "state": "done" } },
+            "playlists": [ { "id": "list", "name": "Away", "kind": "offline", "order": "inorder", "items": [
+                { "id": "one", "key": "local:%1", "module": "com.osdos.local_files",
+                  "source": { "path": "%1" }, "title": "Film" },
+                { "id": "two", "key": "jellyfin:abc123", "module": "com.osdos.jellyfin",
+                  "source": { "itemId": "abc123" }, "title": "Copy" } ] } ]
+        })").arg(film, copy).toUtf8()));
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+        const QString id = QStringLiteral("list");
+        QSignalSpy changed(&playlists, &PlaylistsBackend::playlistsChanged);
+        // The states, and how many the list of lists says are on the device.
+        const auto states = [&] {
+            QStringList out;
+            for (const QVariant &item : playlists.playlist(id).value(QStringLiteral("items")).toList())
+                out << item.toMap().value(QStringLiteral("state")).toString();
+            return out << QString::number(playlists.playlists().value(0).toMap().value(QStringLiteral("ready")).toInt());
+        };
+        const QStringList there{ QStringLiteral("ready"), QStringLiteral("ready"), QStringLiteral("2") },
+                          away{ QStringLiteral("missing"), QStringLiteral("missing"), QStringLiteral("0") };
+        QCOMPARE(states(), there);
+        QCOMPARE(changed.count(), 0);
+        // In two folders, so told twice at most.
+        QTRY_VERIFY(changed.count() >= 1 && playlists.m_lookingIn.isEmpty() && playlists.m_toLookAt.isEmpty());
+        QVERIFY(changed.count() <= 2);
+        QCOMPARE(states(), away);
+
+        // Asked again they are looked at again, and nothing is told while
+        // nothing changes.
+        QTRY_VERIFY(playlists.m_lookingIn.isEmpty() && playlists.m_toLookAt.isEmpty());
+        changed.clear();
+        QCOMPARE(states(), away);
+        QTRY_VERIFY(playlists.m_lookingIn.isEmpty() && playlists.m_toLookAt.isEmpty());
+        QCOMPARE(changed.count(), 0);
+
+        QVERIFY(writeFileAtomically(film, "film"));
+        QCOMPARE(playlists.prepare(id).value(QStringLiteral("count")).toInt(), 1);
+        QCOMPARE(states(), QStringList({ QStringLiteral("ready"), QStringLiteral("missing"), QStringLiteral("1") }));
+        QTRY_VERIFY(playlists.m_lookingIn.isEmpty() && playlists.m_toLookAt.isEmpty());
+        QCOMPARE(changed.count(), 0);
     }
 
     // A finished download whose folder is away (its drive not mounted yet,
@@ -925,8 +979,8 @@ private slots:
 
         QVERIFY(QDir().mkpath(drive));
         QVERIFY(writeFileAtomically(film, "film"));
-        item = playlists.playlist(QStringLiteral("list")).value(QStringLiteral("items")).toList().value(0).toMap();
-        QCOMPARE(item.value(QStringLiteral("state")).toString(), QStringLiteral("ready"));
+        QTRY_COMPARE(firstItem(playlists, QStringLiteral("list")).value(QStringLiteral("state")).toString(),
+                     QStringLiteral("ready"));
         QCOMPARE(playlists.m_downloads.value(QStringLiteral("jellyfin:abc123")).value(QStringLiteral("state")).toString(),
                  QStringLiteral("done"));
     }

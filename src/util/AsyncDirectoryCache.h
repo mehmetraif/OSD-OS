@@ -32,6 +32,8 @@ public:
         }
         return {};
     }
+    // Has what was read under the key read anew the next time it is asked for.
+    void forget(const QString &key) { m_cache.remove(key); }
     void clear() {
         ++m_generation;
         m_cache.clear();
