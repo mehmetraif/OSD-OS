@@ -127,6 +127,7 @@ private:
     void geocodeLine(const QString &line,
                      const std::function<void(bool, QString, double, double)> &done);
     void resolveOthers(const QStringList &lines);
+    void refreshOthers();
     void fetchOthers();
     void fetchWeather();
 
@@ -233,6 +234,12 @@ private:
     // Extra places from weather_location.txt, resolved once: {name, lat, lon}.
     QVariantList m_otherPoints;
     int          m_pendingOthers = 0;
+    // The lines they came from, the places found by name so far, by their
+    // lines, and whether the geocoder couldn't be asked for one of them
+    // (refreshOthers()).
+    QStringList  m_otherLines;
+    QHash<QString, QVariantMap> m_otherPlaces;
+    bool         m_otherLinesUnasked = false;
     bool        m_hasData   = false;
     int         m_utcOffset = 0;
 };

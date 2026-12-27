@@ -470,9 +470,8 @@ WeatherBackend::WeatherBackend(const QString &appRoot, const QString &dataRoot,
     m_refresh->setInterval(kRefreshMs);
     connect(m_refresh, &QTimer::timeout, this, [this]() {
         fetchWeather();
-        fetchOthers();
         fetchObservation();
-        fetchOtherObservations();
+        refreshOthers();
     });
     connect(m_music, &BackgroundMpv::stateChanged, this, &WeatherBackend::musicStateChanged);
 }
@@ -562,9 +561,8 @@ void WeatherBackend::start() {
         // fetching the primary here left Other Locations showing whatever units
         // were in force last time the module was open.
         fetchWeather();
-        fetchOthers();
         fetchObservation();
-        fetchOtherObservations();
+        refreshOthers();
         return;
     }
     resolveLocation();
@@ -849,9 +847,13 @@ void WeatherBackend::geocodeLine(const QString &line,
 
 // Extras are resolved once, then fetched together. A failure here is skipped
 // rather than fatal: one unrecognised extra should not take out the whole
-// module, and the primary location is what the rest of the screens need.
+// module, and the primary location is what the rest of the screens need. One
+// skipped because the geocoder couldn't be asked (no network yet as the app
+// starts) is asked for again at the next refresh (refreshOthers()).
 void WeatherBackend::resolveOthers(const QStringList &lines) {
     const quint64 generation = ++m_extraLocationGeneration;
+    m_otherLines = lines;
+    m_otherLinesUnasked = false;
     m_otherPoints.clear();
     m_pendingOthers = 0;
     // The list before's stations and observations, keyed by its indexes:
@@ -878,17 +880,24 @@ void WeatherBackend::resolveOthers(const QStringList &lines) {
                 { "name", label }, { "lat", lat }, { "lon", lon } };
             continue;
         }
+        if (m_otherPlaces.contains(line)) {
+            m_otherPoints[i] = m_otherPlaces.value(line);
+            continue;
+        }
         ++m_pendingOthers;
         geocodeLine(line, [this, line, i, generation](bool ok, QString name, double la, double lo) {
             if (generation != m_extraLocationGeneration) return;
             if (ok) {
-                m_otherPoints[i] = QVariantMap{
-                    { "name", name }, { "lat", la }, { "lon", lo } };
+                const QVariantMap place{ { "name", name }, { "lat", la }, { "lon", lo } };
+                m_otherPlaces.insert(line, place);
+                m_otherPoints[i] = place;
             } else {
                 // One unrecognised extra should not take out the module — skip
                 // it and keep the rest. Its slot stays empty and is dropped below.
                 qWarning("[Weather] skipping other location \"%s\" (%s)",
                          qPrintable(line), qPrintable(name));
+                if (name == QLatin1String("network"))
+                    m_otherLinesUnasked = true;
             }
             if (--m_pendingOthers <= 0) {
                 m_otherPoints.removeIf([](const QVariant &v) { return v.toMap().isEmpty(); });
@@ -904,6 +913,19 @@ void WeatherBackend::resolveOthers(const QStringList &lines) {
         fetchOthers();
         resolveOtherStations();
     }
+}
+
+// The extras at each refresh: their weather, and first, where the geocoder
+// couldn't be asked for one of them, that one's place, those found already
+// kept. Without it, a place not looked up for want of a network as the app
+// started was missing from the table until the app was started again.
+void WeatherBackend::refreshOthers() {
+    if (m_otherLinesUnasked && m_pendingOthers == 0) {
+        resolveOthers(m_otherLines);
+        return;
+    }
+    fetchOthers();
+    fetchOtherObservations();
 }
 
 // ── Weather ──────────────────────────────────────────────────────────────────

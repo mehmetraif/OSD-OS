@@ -26,7 +26,7 @@ Until the file is there, the module says what is missing (see [Troubleshooting](
 - **Each line after it** is another place for the Other Locations screen, which shows as many as fit at once and pages through the rest. **Other Locations** in Settings lists them too, and its places come first.
 - Blank lines are ignored. A line starting with `#` is a comment.
 - **After changing the file, restart OSD/OS.** Places are looked up once per run.
-- An extra place that can't be found is skipped.
+- An extra place that can't be found is skipped. One that couldn't be looked up (no network yet as OSD/OS starts) is looked up again at the next refresh, within 10 minutes while the module is open.
 
 ### A place name
 
@@ -196,7 +196,7 @@ When the module can't start, it says why. Select on that screen opens Settings �
 
 | Problem | What to do |
 |---|---|
-| The wrong town, or a place missing from Other Locations | Add qualifiers (`Portland, ME, USA`), or use coordinates with a label. The log says `skipping other location` for a place not found. |
+| The wrong town, or a place missing from Other Locations | Add qualifiers (`Portland, ME, USA`), or use coordinates with a label. The log says `skipping other location` for a place left out: `(notfound)` for one the geocoder doesn't know, `(network)` for one it couldn't be asked for, which is looked up again at the next refresh. |
 | It stays on **LOADING...** | The forecast didn't arrive: check the network. It tries again every 10 minutes while open. |
 | A change to the location file doesn't show | Restart OSD/OS. |
 | No music | Check the Music setting, the network (the built-in tracks stream), the paths in `weather_music.txt`, and Settings → Sound → Audio Output. The log says `music process exited` or `mpv not found`. |

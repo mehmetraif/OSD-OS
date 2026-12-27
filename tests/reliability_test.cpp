@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QSemaphore>
 #include <QThreadPool>
+#include <QUrlQuery>
 #include <QtTest>
 #include <cstring>
 #ifdef Q_OS_UNIX
@@ -373,6 +374,70 @@ private slots:
         request("/points/41.8800,-87.6300")->complete(points);
         request("gridpoints/LOT")->complete(stations);
         QCOMPARE(backend.m_otherStations.value(1), QStringList({ "KMDW" }));
+    }
+
+    // An Other Place whose lookup didn't reach the geocoder (no network yet
+    // as the app starts) is looked up again at the next refresh, and comes
+    // into the table in its own place. Those found before aren't asked for
+    // again, and once the geocoder has answered for each, none is.
+    void weatherPlaceNotReachedIsLookedUpAgain() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        QVERIFY(core.save_setting("com.osdos.weather", "location", "41.01, 28.98, Istanbul"));
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places",
+                                  QStringList({ "Paris, FR", "Oslo", "35.67, 139.65, Tokyo", "Nowhere" })));
+        WeatherBackend backend(tmp.path(), tmp.path(), &core);
+        delete backend.m_nam;
+        auto *network = new Network(&backend); backend.m_nam = network;
+        const auto lookup = [network](const QString &name) -> Reply * {
+            for (qsizetype i = network->replies.size() - 1; i >= 0; --i) {
+                const QUrl url = network->replies.at(i)->url();
+                if (url.host().startsWith("geocoding-api") && QUrlQuery(url).queryItemValue("name") == name)
+                    return network->replies.at(i);
+            }
+            return nullptr;
+        };
+        const auto lookups = [network] {
+            QStringList names;
+            for (const Reply *reply : network->replies) {
+                if (reply->url().host().startsWith("geocoding-api"))
+                    names << QUrlQuery(reply->url()).queryItemValue("name");
+            }
+            return names;
+        };
+        const auto others = [&backend] {
+            QStringList names;
+            for (const QVariant &point : backend.m_otherPoints)
+                names << point.toMap().value("name").toString();
+            return names;
+        };
+        const auto found = [](const char *name, double lat, double lon) {
+            return QJsonDocument(QJsonObject{ { "results", QJsonArray{ QJsonObject{
+                { "name", name }, { "latitude", lat }, { "longitude", lon }, { "country_code", "FR" } } } } }).toJson();
+        };
+
+        backend.start();
+        QCOMPARE(lookups(), QStringList({ "Paris", "Oslo", "Nowhere" }));
+        lookup("Paris")->fail(QNetworkReply::HostNotFoundError);
+        lookup("Oslo")->complete(found("Oslo", 59.91, 10.75));
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "OSLO", "TOKYO" }));
+
+        // The refresh looks the one not reached up again, and no found one.
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        QCOMPARE(lookups().mid(3), QStringList({ "Paris", "Nowhere" }));
+        lookup("Paris")->fail(QNetworkReply::HostNotFoundError);
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "OSLO", "TOKYO" }));
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        lookup("Paris")->complete(found("Paris", 48.85, 2.35));
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "PARIS", "OSLO", "TOKYO" }));
+        // Every place answered for: nothing more is looked up.
+        const qsizetype asked = lookups().size();
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        QCOMPARE(lookups().size(), asked);
+        QCOMPARE(others(), QStringList({ "PARIS", "OSLO", "TOKYO" }));
     }
 
     // Weather asks again every ten minutes while it is open, and only then:
