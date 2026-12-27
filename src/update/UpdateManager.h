@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <functional>
 
 class QNetworkReply;
 
@@ -76,6 +77,15 @@ private:
     // The hex of a release asset's digest as GitHub gives it ("sha256:<64
     // hex digits>"), in lower case; "" for none or another kind.
     static QString assetDigest(const QString &digest);
+    // Why an update of size bytes, `here` of them downloaded, hasn't the room
+    // it takes to be put in place, with what it needs and what is free; "" when
+    // it has.
+    QString noRoom(const QString &asset, qint64 size, qint64 here) const;
+    // The bytes free for the user on the disk a folder is on; a test's.
+    static std::function<qint64(const QString &folder)> freeSpace;
+    // Whether what staged.json says was downloaded is there, whole, and newer
+    // than the app running.
+    bool stageWhole(const QJsonObject &staged) const;
     void startAssetDownload();
     void finishDownload();
     void applyLinux();

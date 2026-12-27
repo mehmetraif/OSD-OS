@@ -41,6 +41,14 @@ const QString kReleaseCopyUrl = QStringLiteral("https://osdos.tv/release.json");
 const QString kReleaseFilesUrl =
     QStringLiteral("https://github.com/mehmetraif/OSD-OS/releases/download/");
 
+// How many times its download's size an update takes unpacked. A release's
+// tarball comes out at some three and a half times its size (0.0.60's: arm64's
+// 82 MB as 281, x86_64's 67 as 247), beside the release running, while the
+// tarball stays until the new one is in place; an AppImage and a Mac's disk
+// image are copied beside the app they replace.
+constexpr qint64 kTarballUnpackedTimes = 4;
+constexpr qint64 kImageUnpackedTimes = 2;
+
 // Release asset this build looks for. On Linux each arch has a tarball the
 // launcher swaps into /opt (scripts/install.sh's install: a Raspberry Pi's, a
 // PC's), and x86_64 a self-contained AppImage besides (Steam Deck, a desktop),
@@ -346,13 +354,16 @@ void UpdateManager::reconcileStagingDir() {
     // A stage the launcher couldn't put in place: what it wrote of why, said
     // once, the stage's files gone with it (the launcher took the stage's
     // markers already). The update is offered again from a check.
+    // One it had no room for it leaves as it was: kept, and installed without
+    // another download once there is room (handleReleaseInfo()).
     QFile failed(dir.filePath(QStringLiteral("staged.sha256.failed")));
     if (failed.exists()) {
         const QString why = failed.open(QIODevice::ReadOnly)
                                 ? QString::fromUtf8(failed.readLine(512)).trimmed() : QString();
         failed.close();
         failed.remove();
-        clearStagingFiles();
+        if (!stageWhole(readStaged()))
+            clearStagingFiles();
         setState(QStringLiteral("error"), why.isEmpty()
                      ? QStringLiteral("The update could not be put in place.")
                      : QStringLiteral("The update could not be put in place: %1.").arg(why));
@@ -365,27 +376,30 @@ void UpdateManager::reconcileStagingDir() {
         return;
     }
 
-    const QString version = staged.value(QStringLiteral("version")).toString();
-    const QString asset   = staged.value(QStringLiteral("asset")).toString();
-    const qint64 size     = staged.value(QStringLiteral("size")).toVariant().toLongLong();
-    const QFileInfo payload(dir.filePath(asset));
-
-    // Version matching the running app means the update was already applied (or
-    // installed another way); one older, that a newer one has been installed
-    // another way since, and the launcher would put the older back; a size
-    // mismatch means a corrupt stage. The sha is not recomputed here — the RPi
-    // launcher re-verifies it before swapping, and hashing a full tarball on
-    // every boot is wasted Pi CPU.
-    if (version.isEmpty() || asset.isEmpty() || !isNewer(version, currentVersion())
-        || !payload.exists() || payload.size() != size) {
+    if (!stageWhole(staged)) {
         clearStagingFiles();
         return;
     }
 
-    m_latestVersion = version;
-    m_assetName = asset;
+    m_latestVersion = staged.value(QStringLiteral("version")).toString();
+    m_assetName = staged.value(QStringLiteral("asset")).toString();
     emit infoChanged();
     setState(QStringLiteral("readyToApply"));
+}
+
+// Version matching the running app means the update was already applied (or
+// installed another way); one older, that a newer one has been installed
+// another way since, and the launcher would put the older back; a size
+// mismatch means a corrupt stage. The sha is not recomputed here — the RPi
+// launcher re-verifies it before swapping, and hashing a full tarball on
+// every boot is wasted Pi CPU.
+bool UpdateManager::stageWhole(const QJsonObject &staged) const {
+    const QString version = staged.value(QStringLiteral("version")).toString();
+    const QString asset   = staged.value(QStringLiteral("asset")).toString();
+    const qint64 size     = staged.value(QStringLiteral("size")).toVariant().toLongLong();
+    const QFileInfo payload(updatesDir() + QLatin1Char('/') + asset);
+    return !version.isEmpty() && !asset.isEmpty() && isNewer(version, currentVersion())
+        && payload.isFile() && payload.size() == size;
 }
 
 void UpdateManager::checkForUpdates() {
@@ -505,6 +519,15 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     setState(QStringLiteral("error"), installByHand(tag, file));
     return;
 #endif
+    // Downloaded before, and not put in place for want of room: not
+    // downloaded again.
+    const QJsonObject staged = readStaged();
+    if (stageWhole(staged) && staged.value(QStringLiteral("version")).toString() == tag
+        && staged.value(QStringLiteral("asset")).toString() == m_assetName
+        && (m_expectedSha256.isEmpty() || staged.value(QStringLiteral("sha256")).toString() == m_expectedSha256)) {
+        setState(QStringLiteral("readyToApply"));
+        return;
+    }
     setState(QStringLiteral("updateAvailable"));
 }
 
@@ -516,6 +539,29 @@ QString UpdateManager::assetDigest(const QString &digest) {
     return sha256 ? hex : QString();
 }
 
+std::function<qint64(const QString &)> UpdateManager::freeSpace = [](const QString &folder) {
+    return QStorageInfo(folder).bytesAvailable();
+};
+
+QString UpdateManager::noRoom(const QString &asset, qint64 size, qint64 here) const {
+    // The launcher unpacks a tarball beside the release running, which may be
+    // on another disk than the updates folder.
+    const bool tarball = asset.endsWith(QStringLiteral(".tar.gz"));
+    const QString updates = updatesDir();
+    const QString place = tarball ? QCoreApplication::applicationDirPath() : updates;
+    const bool oneDisk = QStorageInfo(place).rootPath() == QStorageInfo(updates).rootPath();
+    const qint64 unpacked = size * (tarball ? kTarballUnpackedTimes : kImageUnpackedTimes);
+    const auto shortOf = [](const QString &folder, qint64 needed) {
+        const qint64 free = freeSpace(folder);
+        if (free < 0 || free >= needed)
+            return QString();
+        return QStringLiteral("Not enough room for the update: it needs %1 MB free, and %2 MB are.")
+            .arg((needed + 999999) / 1000000).arg(free / 1000000);
+    };
+    const QString why = shortOf(place, oneDisk ? unpacked + size - here : unpacked);
+    return why.isEmpty() && !oneDisk ? shortOf(updates, size - here) : why;
+}
+
 void UpdateManager::download() {
     if (m_state != QStringLiteral("updateAvailable"))
         return;
@@ -524,11 +570,11 @@ void UpdateManager::download() {
                  QStringLiteral("Dev build — self-update is disabled."));
         return;
     }
-    // 3x headroom: tarball + extracted .new tree share the same filesystem.
-    if (m_assetSize > 0
-        && QStorageInfo(updatesDir()).bytesAvailable() < 3 * m_assetSize) {
-        setState(QStringLiteral("error"),
-                 QStringLiteral("Not enough free disk space to download the update."));
+    // An update downloaded before, which this one replaces, goes first.
+    clearStagingFiles();
+    const QString why = noRoom(m_assetName, m_assetSize, 0);
+    if (!why.isEmpty()) {
+        setState(QStringLiteral("error"), why);
         return;
     }
 
@@ -697,6 +743,15 @@ void UpdateManager::applyLinux() {
     if (sha256.isEmpty() || asset.isEmpty()) {
         clearStagingFiles();
         setState(QStringLiteral("error"), QStringLiteral("Staged update is invalid — please download again."));
+        return;
+    }
+    // The room may have gone since the download: said here rather than left
+    // to the launcher, which an update in the app doesn't bring up to date:
+    // an older one unpacks what it can, and throws the download away.
+    const qint64 size = staged.value(QStringLiteral("size")).toVariant().toLongLong();
+    const QString why = noRoom(asset, size, size);
+    if (!why.isEmpty()) {
+        setState(QStringLiteral("error"), why);
         return;
     }
     if (!writeFileAtomically(stagedSha256Path(),

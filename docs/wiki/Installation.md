@@ -633,8 +633,8 @@ OSD/OS keeps your settings apart from the app, so reinstalling or updating never
 Settings → System → **Update** checks GitHub for the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest) and installs it. Select does each step:
 
 - **CHECK** offers the latest release only when it is newer than the installed version (**You're up to date** otherwise). Pre-releases are never offered.
-- **DOWNLOAD** fetches the file into the data folder's `updates` folder and checks its SHA-256. It needs three times the file's size free.
-- **INSTALL** asks **Install update?**. Back, or **Discard Update**, leaves the installed version as it is.
+- **DOWNLOAD** fetches the file into the data folder's `updates` folder and checks its SHA-256. Linux's `.tar.gz` needs five times its size free, some 410 MB on a Raspberry Pi, as it is unpacked beside the version there; an AppImage and a Mac's disk image three times. With less, the page says how much it needs and how much is free.
+- **INSTALL** asks **Install update?**. Back, or **Discard Update**, leaves the installed version as it is. Where the room has gone since, the page says so and keeps the download: make room, then **RETRY** offers **INSTALL** again.
 
 | System | The choice | What happens |
 |---|---|---|

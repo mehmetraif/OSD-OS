@@ -626,6 +626,111 @@ private slots:
         QCOMPARE(again.state(), QString("idle"));
     }
 
+    // The room an update takes: its download and four times as much for what
+    // it unpacks to, asked before it downloads and before it is handed to the
+    // launcher, and told in MB. One downloaded that there is no room for
+    // stays, whether the app or the launcher found that out, and is offered to
+    // install again, not to download.
+    void updateAsksForItsRoom() {
+#if defined(Q_OS_LINUX)
+        const QString running = QCoreApplication::applicationVersion();
+        const auto freeSpace = UpdateManager::freeSpace;
+        const QByteArray appImage = qgetenv("APPIMAGE");
+        const auto restore = qScopeGuard([&] {
+            QCoreApplication::setApplicationVersion(running);
+            UpdateManager::freeSpace = freeSpace;
+            if (!appImage.isNull())
+                qputenv("APPIMAGE", appImage);
+        });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+        qunsetenv("APPIMAGE");
+        qint64 free = 0;
+        UpdateManager::freeSpace = [&free](const QString &) { return free; };
+        QTemporaryDir tmp;
+        const QString updates = tmp.path() + "/updates";
+        const QString name = QSysInfo::currentCpuArchitecture() == QLatin1String("arm64")
+                                 ? "OSD-OS-v0.1.0-linux-arm64.tar.gz" : "OSD-OS-v0.1.0-linux-x86_64.tar.gz";
+        const auto release = [&name](qint64 size, const QByteArray &sha256) {
+            return QJsonDocument(QJsonObject{ { "tag_name", "v0.1.0" }, { "assets", QJsonArray{ QJsonObject{
+                { "name", name }, { "browser_download_url", "http://127.0.0.1:9/" + name }, { "size", size },
+                { "digest", QString("sha256:" + sha256) } } } } }).toJson();
+        };
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            manager.handleReleaseInfo(release(82000000, QByteArray(64, 'b')));
+            QCOMPARE(manager.state(), QString("updateAvailable"));
+            free = 409999999;
+            manager.download();
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("Not enough room for the update: it needs 410 MB free, and 409 MB are."));
+            free = 410000000;
+            QCOMPARE(manager.noRoom(name, 82000000, 0), QString());
+            // Downloaded, it takes what it unpacks to alone.
+            free = 328000000;
+            QCOMPARE(manager.noRoom(name, 82000000, 82000000), QString());
+            QVERIFY(!manager.noRoom(name, 82000000, 0).isEmpty());
+            // An AppImage's copy beside the one running.
+            free = 246000000;
+            QCOMPARE(manager.noRoom("OSD-OS-linux-x86_64.AppImage", 82000000, 0), QString());
+            // A disk that doesn't say is taken as it is.
+            free = -1;
+            QCOMPARE(manager.noRoom(name, 82000000, 0), QString());
+        }
+        // Downloaded and whole, the disk filled since.
+        const QByteArray payload(2000000, 'p');
+        const QByteArray sha256 = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+        const auto write = [](const QString &path, const QByteArray &bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(updates + "/" + name, payload));
+        const auto stage = [&](UpdateManager &manager) {
+            manager.m_latestVersion = "v0.1.0";
+            manager.m_assetName = name;
+            return manager.writeStagedMarkers(QString::fromLatin1(sha256));
+        };
+        {
+            UpdateManager manager(tmp.path(), tmp.path());   // sweeps a tarball without its staged.json
+            QVERIFY(!QFile::exists(updates + "/" + name));
+            QVERIFY(write(updates + "/" + name, payload));
+            QVERIFY(stage(manager));
+        }
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(manager.state(), QString("readyToApply"));
+            free = 7000000;
+            manager.applyLinux();
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("Not enough room for the update: it needs 8 MB free, and 7 MB are."));
+            QVERIFY(!QFile::exists(updates + "/staged.sha256"));
+            // The same release found again: ready to install, not to download.
+            manager.handleReleaseInfo(release(payload.size(), sha256));
+            QCOMPARE(manager.state(), QString("readyToApply"));
+            // One made again under its name is another.
+            manager.handleReleaseInfo(release(payload.size(), QByteArray(64, 'b')));
+            QCOMPARE(manager.state(), QString("updateAvailable"));
+        }
+        // The launcher's word for it (scripts/install.sh), which leaves the
+        // download and its staged.json.
+        QVERIFY(write(updates + "/staged.sha256.failed", "not enough room (9 MB needed, 7 MB free)\n"));
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("The update could not be put in place: not enough room (9 MB needed, 7 MB free)."));
+            QVERIFY(QFile::exists(updates + "/" + name));
+            manager.handleReleaseInfo(release(payload.size(), sha256));
+            QCOMPARE(manager.state(), QString("readyToApply"));
+        }
+        UpdateManager again(tmp.path(), tmp.path());
+        QCOMPARE(again.state(), QString("readyToApply"));
+#else
+        QSKIP("The tarball is Linux's");
+#endif
+    }
+
     // Only a newer release is offered: not the release before a prerelease
     // running (which GitHub's "latest" passes over), nor the same one.
     void updateOffersOnlyNewerReleases() {

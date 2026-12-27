@@ -439,7 +439,11 @@ elif [ -f "$UPDATES_DIR/staged.sha256" ] && [ -w "$INSTALL_DIR" ]; then
     if ( cd "$UPDATES_DIR" && sha256sum -c --status staged.sha256 ); then
         STAGED_TARBALL=$(awk '{print $2}' "$UPDATES_DIR/staged.sha256")
         rm -rf "$INSTALL_DIR/.new" "$INSTALL_DIR/.old"
-        mkdir -p "$INSTALL_DIR/.new" "$INSTALL_DIR/.old"
+        # The room it takes unpacked beside the release there, in KB: its size
+        # unpacked, which a gzip file ends with, and a twentieth more for the
+        # disk's own blocks; and what is free.
+        NEEDED_KB=$(tail -c 4 "$UPDATES_DIR/$STAGED_TARBALL" | od -An -tu4 | awk '{ printf "%d", $1 / 1024 * 1.05 }')
+        FREE_KB=$(df -Pk "$INSTALL_DIR" 2> /dev/null | awk 'NR == 2 { print $4 }')
         # Extract fully, then swap top-level dirs (bin, lib, share) via rename —
         # shrinks the power-loss window from the whole extraction to two mv's,
         # and drops files that no longer exist in the new release. The new
@@ -447,8 +451,17 @@ elif [ -f "$UPDATES_DIR/staged.sha256" ] && [ -w "$INSTALL_DIR" ]; then
         # before the stage that would apply them again goes: a Pi switched off
         # at the wall meanwhile starts on the release before, or applies it
         # again, never on a file half written.
-        if tar -xzf "$UPDATES_DIR/$STAGED_TARBALL" --strip-components=3 -C "$INSTALL_DIR/.new" \
-           && [ -x "$INSTALL_DIR/.new/bin/osdos" ]; then
+        if [ "${NEEDED_KB:-0}" -gt "${FREE_KB:-${NEEDED_KB:-0}}" ]; then
+            # No room for it: nothing is unpacked, and the tarball, a good one,
+            # stays with its staged.json, so that the app says why and installs
+            # it without another download once there is room.
+            awk -v needed="$NEEDED_KB" -v free="$FREE_KB" \
+                'BEGIN { printf "not enough room (%d MB needed, %d MB free)\n", needed * 1.024 / 1000 + 1, free * 1.024 / 1000 }' \
+                > "$UPDATES_DIR/staged.sha256.failed"
+            rm -f "$UPDATES_DIR/staged.sha256"
+        elif mkdir -p "$INSTALL_DIR/.new" "$INSTALL_DIR/.old" \
+             && tar -xzf "$UPDATES_DIR/$STAGED_TARBALL" --strip-components=3 -C "$INSTALL_DIR/.new" \
+             && [ -x "$INSTALL_DIR/.new/bin/osdos" ]; then
             sync -f "$INSTALL_DIR" 2> /dev/null || sync
             for d in "$INSTALL_DIR"/.new/*; do
                 name=$(basename "$d")
