@@ -29,7 +29,9 @@
 # (grub-efi-arm64-signed on arm64) and shim-signed update them, copied over the
 # partition's where they differ (Debian does that with grub-install, which the
 # image doesn't use): GRUB first and shim last, as a newer shim may refuse an
-# older GRUB.
+# older GRUB. GRUB for BIOS (x86_64) is the image's own, in the disk's first
+# sectors, and stays: it reads the same grub.cfg, and no update of Debian's
+# asks for it to be put there again.
 #
 # Each file is written beside the one it replaces and renamed over it. A
 # partition that isn't mounted, or isn't laid out as the image's, is left
@@ -200,11 +202,14 @@ kernels() {
 	done <<< "${chosen}"
 
 	# GRUB's configuration: what came before its entries (set timeout=0),
-	# the fallback, the entries.
+	# the fallback, the entries, for the GRUBs they were for before (UEFI's,
+	# and BIOS's where the disk has one).
+	local platforms
+	platforms=$(grep -m1 '^[[:space:]]*if[[:space:]]' "${CFG}") || platforms='if [ "${grub_platform}" == "efi" ]; then'
 	{
 		sed -n '/^[[:space:]]*\(if\|menuentry\)[[:space:]]/q; /^set \(default\|fallback\)=/d; p' "${CFG}"
 		[ "$(wc -l <<< "${chosen}")" -lt 2 ] || echo "set fallback=1"
-		printf 'if [ "${grub_platform}" == "efi" ]; then\n%sfi\n' "${menu}"
+		printf '%s\n%sfi\n' "${platforms}" "${menu}"
 	} > "${CFG}.new" || { rm -f "${CFG}.new"; say "${CFG} couldn't be written"; return 1; }
 	if cmp -s "${CFG}.new" "${CFG}"; then
 		rm -f "${CFG}.new"

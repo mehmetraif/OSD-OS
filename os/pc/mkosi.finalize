@@ -14,3 +14,10 @@ for manager in mmx64.efi mmaa64.efi; do
 		mv -f "${BOOT}/${manager}.signed" "${BOOT}/${manager}"
 	fi
 done
+
+# GRUB for BIOS, as mkosi made it for the image's own disk: disk-install puts
+# the same on a PC's disk (files/disk-install).
+GRUB="${BUILDROOT}/usr/lib/grub/i386-pc"
+if [ -f "${GRUB}/core.img" ]; then
+	install -D -m 644 -t "${BUILDROOT}/usr/lib/osdos/bios" "${GRUB}/boot.img" "${GRUB}/core.img"
+fi

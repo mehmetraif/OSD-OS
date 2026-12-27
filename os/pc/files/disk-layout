@@ -56,7 +56,7 @@ fi
 # Each partition the disk has, in its order on the disk, as a definition of
 # its own type: systemd-repart matches the partitions of a type to its
 # definitions of that type in order, so each is taken for itself. The
-# system's grows; the others (the ESP, bootfs) stay as they are, and bootfs,
+# system's grows; the others (the ESP, bootfs, GRUB's for BIOS) stay, and bootfs,
 # whose type the film partition has too, is never taken for that one, which
 # is made after them all. Their numbers and their number don't matter.
 rm -rf "${DEFS}"
@@ -75,7 +75,9 @@ for part in $(for start in "/sys/block/${DISK_NAME}/${DISK_NAME}"*/start; do
 	n=$((n + 1))
 	conf=$(printf '%s/%02d-%s.conf' "${DEFS}" "${n}" "${name}")
 	if [ "${name}" != "${ROOT_NAME}" ]; then
-		printf '[Partition]\nType=%s\n' "${type}" > "${conf}"
+		# Without a least size, systemd-repart wants 10 MiB of each, more
+		# than GRUB's for BIOS has.
+		printf '[Partition]\nType=%s\nSizeMinBytes=4096\n' "${type}" > "${conf}"
 	elif [ "${FILMS}" = 1 ]; then
 		# The system takes ROOT_GIB before the films take anything: space
 		# goes by weight, up to a partition's most.

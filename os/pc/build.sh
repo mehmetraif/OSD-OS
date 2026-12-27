@@ -75,11 +75,13 @@ mkdir -p "${TREE}" "${DEPLOY}"
 cp -a "${HERE}/mkosi.conf" "${HERE}/mkosi.conf.d" "${HERE}/mkosi.sandbox" \
     "${HERE}/mkosi.repart" "${HERE}/mkosi.postinst" "${HERE}/mkosi.finalize" "${HERE}/files" "${TREE}/"
 chmod +x "${TREE}/mkosi.postinst" "${TREE}/mkosi.finalize"
-# What an architecture's packages are taken from besides (arm64: Debian's
-# backports).
-if [ -d "${HERE}/mkosi.sandbox-${ARCH}" ]; then
-    cp -a "${HERE}/mkosi.sandbox-${ARCH}/." "${TREE}/mkosi.sandbox/"
-fi
+# What an architecture has besides: where its packages are taken from (arm64:
+# Debian's backports), and its partitions (x86_64: GRUB's for BIOS).
+for more in sandbox repart; do
+    if [ -d "${HERE}/mkosi.${more}-${ARCH}" ]; then
+        cp -a "${HERE}/mkosi.${more}-${ARCH}/." "${TREE}/mkosi.${more}/"
+    fi
+done
 
 # The ESP's and bootfs's partition UUIDs, new for each build, which the
 # image's fstab mounts them by (mkosi.postinst).
