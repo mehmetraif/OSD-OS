@@ -76,7 +76,7 @@ The line under the tree describes the entry under the cursor. For a game it read
 
 ### A game's options
 
-Right on a game opens its options; on the Arcade screen, hold select.
+Right on a game opens its options; on the Arcade screen, hold select. Back from what you open there (Game Details, a setting's choices, Add to Playlist) is the options again, the cursor on the line you left.
 
 | Option | What it does |
 |---|---|

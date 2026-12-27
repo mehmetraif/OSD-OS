@@ -1381,6 +1381,9 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.engineChoicesMade, ["sf2=mame"])
+            tryVerify(function() { return findText(screen, "Engine: MAME") !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(screen.activeFocus)
             keyClick(Qt.Key_5)
             compare(moduleRoot.credits, 1)
             verify(findText(screen, "Credit 1") !== null)
@@ -1458,10 +1461,9 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.difficulties["1942"], "Hard")
-            keyPress(Qt.Key_Return)
-            tryVerify(function() { return findText(screen, "Difficulty: Hard") !== null }, 1500)
-            keyRelease(Qt.Key_Return)
-            keyClick(Qt.Key_Up)
+            // The options again, its line saying so, the cursor on it: ▲ is
+            // Monitor's.
+            tryVerify(function() { return findText(screen, "Difficulty: Hard") !== null }, 1000)
             keyClick(Qt.Key_Up)     // Monitor
             keyClick(Qt.Key_Return)
             tryVerify(function() { return findText(screen, "Turned Left", true) !== null }, 1000)
@@ -1469,11 +1471,74 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.monitors["1942"], "Turned Left")
-            keyPress(Qt.Key_Return)
-            tryVerify(function() { return findText(screen, "Vertical Games: Turned Left") !== null }, 1500)
-            keyRelease(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Vertical Games: Turned Left") !== null }, 1000)
+            // Back from the choices, none made, is the options too, and back
+            // from those the list.
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Turned Right", true) !== null }, 1000)
             keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Turned Right", true), null)
+            verify(findText(screen, "Vertical Games: Turned Left") !== null)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Easy", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(arcadeBackend.difficulties["1942"], "Hard")
+            keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Difficulty: Hard"), null)
+            verify(screen.activeFocus)
+            compare(screen.currentSet, "1942")
             compare(root.navigations.length, 0)
+            compare(root.backs, 0)
+        }
+
+        // The engine chosen in a game's options changes what is above its
+        // line (MAME's Difficulty): the cursor stays on it, back from its
+        // choices as they were made. A Host Password typed stays with the
+        // options meanwhile, but goes to no game its engine hosts without
+        // one.
+        function test_screenOptionsKeepTheirLine() {
+            arcadeBackend.fbneoSets = ["sf2"]
+            arcadeBackend.engines = { "sf2": "mame" }
+            arcadeBackend.difficultySettings = { "sf2": ["Normal", "Easy", "Hard"] }
+            arcadeBackend.lanHostable = ["sf2"]
+            var screen = openScreen()
+            keyPress(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Engine: MAME") !== null }, 1500)
+            keyRelease(Qt.Key_Return)
+            verify(findText(screen, "Difficulty: Normal") !== null)
+            // The last two, round from Play: Host Password, then Engine.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            var keys = findChild(screen, "passwordKeys")
+            verify(keys !== null && keys.visible)
+            keyClick("x")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Host Password: Set") !== null }, 1000)
+            // On Host LAN Game: ▲ round Play to Host Password, ▲ Engine.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "FinalBurn Neo", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)     // Auto
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Engine: Auto (FinalBurn Neo)") !== null }, 1000)
+            compare(findText(screen, "Difficulty: Normal"), null)
+            verify(findText(screen, "Host Password: Set") !== null)
+            // The cursor is on Engine still.
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "FinalBurn Neo", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(findText(screen, "Engine: Auto (FinalBurn Neo)") !== null)
+            arcadeBackend.passwordNotes = { "sf2": { taken: false, note: "" } }
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)   // Host LAN Game, round Play
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            verify(root.navigations[0].params.online.lan)
+            compare(moduleRoot.netplayPassword, "")
         }
 
         // FinalBurn Neo's page: RetroArch there, the core not; Download
@@ -2328,6 +2393,11 @@ StandInRoot {
             compare(root.navigations.length, 1)
             compare(root.navigations[0].path, "Details.qml")
             compare(root.navigations[0].params.game, "galaga")
+            // The options stay for back from it, and back from them is the
+            // list, on the game.
+            verify(findText(games, "Game Details", true) !== null)
+            keyClick(Qt.Key_Escape)
+            compare(findText(games, "Game Details", true), null)
             verify(findText(games, "1981") !== null)
         }
 
@@ -5684,8 +5754,9 @@ StandInRoot {
         // Game Details over the list, and back from it, at once or with a
         // window transition on, the change made a moment later (the
         // stand-in's changesDeferred, as WindowChange makes it): once the
-        // page has gone the list has the keys again, and Attract Mode its
-        // turn.
+        // page has gone the game's options it was opened from are there
+        // again, and back from those the list has the keys, and Attract
+        // Mode its turn.
         function test_rootPageBack_data() {
             return [{ tag: "at once", deferred: false }, { tag: "with a transition", deferred: true }]
         }
@@ -5706,6 +5777,18 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             tryCompare(page, "item", null)
             verify(screen.visible)
+            // The options it was opened from, the cursor on its line: again
+            // from there, and back from them is the list.
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            verify(!screen.attractable)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null })
+            verify(page.item.activeFocus)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "item", null)
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Game Details", true), null)
             verify(screen.activeFocus)
             verify(screen.attractable)
             keyClick(Qt.Key_Down)
@@ -5715,7 +5798,8 @@ StandInRoot {
 
         // Game Details without a Web API key: ► opens the RetroAchievements
         // Account page over the list in its place, and back from it is Game
-        // Details again, for the same game; back from that, the list.
+        // Details again, for the same game; back from that, the game's
+        // options, then the list.
         function test_rootDetailsToAccount() {
             arcadeBackend.achievementsData = { sf2: { state: "nokey" } }
             var router = openRoot({ screen: "Arcade" })
@@ -5737,6 +5821,9 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             tryCompare(page, "item", null)
             verify(screen.visible)
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(screen.activeFocus)
             compare(root.backs, 0)
         }
 

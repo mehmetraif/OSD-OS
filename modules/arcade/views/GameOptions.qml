@@ -15,14 +15,17 @@ import Components
 // password goes to the game hosted (Root.qml's netplayPassword), and is
 // forgotten as the options close any other way: never saved, every game
 // hosted asks again. Those that start the game (starts) come first, a line
-// under them. The host acts on its own and on hosting (activated(action):
-// "details", "host", "hostLan", or one of firstChoices'), with set and
-// title; closed() once the options and what was chosen over them have
-// gone, for the host to take the keys back.
+// under them. Whatever is opened from the options leads back to them, the
+// cursor on its line: a setting's choices, chosen from or left, Host
+// Password's keys, and a page over the list (Game Details), which the
+// options stay under (stays). The host acts on its own and on hosting
+// (activated(action): "details", "host", "hostLan", or one of
+// firstChoices'), with set and title; closed() as the options go, for the
+// host to take the keys back.
 //     GameOptions {
 //         id: options
 //         anchors.fill: parent
-//         firstChoices: [{ label: "Game Details", action: "details" }]
+//         firstChoices: [{ label: "Game Details", action: "details", stays: true }]
 //         onActivated: function(action) { … options.set, options.title }
 //         onFavoritesEdited: tree.refresh("favorites")
 //         onClosed: tree.forceActiveFocus()
@@ -61,6 +64,9 @@ Item {
     // action.
     function reopen(action) {
         options.offer(options.entry)
+        cursorTo(action)
+    }
+    function cursorTo(action) {
         for (var i = 0; i < options.choices.length; i++) {
             if (options.choices[i].action === action) {
                 options.choiceIndex = i
@@ -79,15 +85,14 @@ Item {
         return [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice()].filter(Boolean).join("\n")
     }
 
-    // Read again as a setting is kept.
+    // Read again as a setting is kept, the options back by then (reopen()):
+    // the cursor stays on its line, though another engine may have lines of
+    // its own above it (Difficulty, MAME's).
     property int kept: 0
-    function settingKept() {
+    function settingKept(action) {
         kept++
         chosen()
-    }
-    function optionsClosed() {
-        if (!monitor.visible && !difficulty.visible && !engines.visible)
-            closed()
+        cursorTo(action)
     }
 
     EntryOptions {
@@ -105,11 +110,6 @@ Item {
                          ? [{ label: engines.lineFor(gameOptions.set), action: "engine" }] : [])
                         .concat(gameOptions.hostLines(gameOptions.hostPassword !== "")))
         onActivated: function(action) {
-            // Host Password's goes to the game hosted, and is forgotten
-            // whatever else is chosen.
-            var password = gameOptions.hostPassword
-            if (action !== "password")
-                gameOptions.hostPassword = ""
             if (action === "monitor")
                 monitor.offer(gameOptions.set, gameOptions.title)
             else if (action === "difficulty")
@@ -117,18 +117,28 @@ Item {
             else if (action === "engine")
                 engines.offer(gameOptions.set, gameOptions.title)
             else if (action === "password")
-                hostKeys.ask(password)
+                hostKeys.ask(gameOptions.hostPassword)
             else if (action === "noPassword")
                 gameOptions.reopen("noPassword")
             else {
-                if (action === "host" || action === "hostLan")
-                    moduleRoot.netplayPassword = password
+                // Host Password's goes to the game hosted, where what hosts
+                // it takes one, and is forgotten whatever else closes the
+                // options; not by Game Details, which they stay under.
+                if ((action === "host" || action === "hostLan") && gameOptions.passwordTaken())
+                    moduleRoot.netplayPassword = gameOptions.hostPassword
+                if (!options.visible)
+                    gameOptions.hostPassword = ""
                 gameOptions.activated(action)
             }
         }
         onCanceled: gameOptions.hostPassword = ""
         onFavoritesEdited: gameOptions.favoritesEdited()
-        onClosed: gameOptions.optionsClosed()
+        onClosed: gameOptions.closed()
+    }
+    // Whether the engine that hosts the game takes a password: another may
+    // have been chosen since one was typed.
+    function passwordTaken() {
+        return !!arcadeBackend && arcadeBackend.hostPassword(gameOptions.set).taken
     }
     // Hosting the game, online and on the local network, where it can be,
     // and then Host Password, with whether one is typed. A game hosted in a
@@ -178,8 +188,8 @@ Item {
         shortLine: true
         choicesFor: function(game) { return arcadeBackend ? arcadeBackend.monitorChoices(game) : [] }
         keep: function(game, id) { if (arcadeBackend) arcadeBackend.setMonitor(game, id) }
-        onChosen: gameOptions.settingKept()
-        onClosed: gameOptions.closed()
+        onChosen: gameOptions.settingKept("monitor")
+        onClosed: gameOptions.reopen("monitor")
     }
     GameChoice {
         id: difficulty
@@ -187,8 +197,8 @@ Item {
         name: "Difficulty"
         choicesFor: function(game) { return arcadeBackend ? arcadeBackend.difficultyChoices(game) : [] }
         keep: function(game, id) { if (arcadeBackend) arcadeBackend.setDifficulty(game, id) }
-        onChosen: gameOptions.settingKept()
-        onClosed: gameOptions.closed()
+        onChosen: gameOptions.settingKept("difficulty")
+        onClosed: gameOptions.reopen("difficulty")
     }
     GameChoice {
         id: engines
@@ -197,7 +207,7 @@ Item {
         least: 3
         choicesFor: function(game) { return arcadeBackend ? arcadeBackend.engineChoices(game) : [] }
         keep: function(game, id) { if (arcadeBackend) arcadeBackend.setEngine(game, id) }
-        onChosen: gameOptions.settingKept()
-        onClosed: gameOptions.closed()
+        onChosen: gameOptions.settingKept("engine")
+        onClosed: gameOptions.reopen("engine")
     }
 }

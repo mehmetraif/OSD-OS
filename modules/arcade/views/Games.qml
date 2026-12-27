@@ -252,7 +252,7 @@ FocusScope {
     GameOptions {
         id: options
         anchors.fill: parent
-        firstChoices: [{ label: "Game Details", action: "details" }]
+        firstChoices: [{ label: "Game Details", action: "details", stays: true }]
         onActivated: function(action) {
             if (action === "details")
                 gamesRoot.navigateTo("Details.qml", { game: options.set, title: options.title }, {})

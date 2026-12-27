@@ -1417,7 +1417,7 @@ FocusScope {
         y: arcadeScreen.portrait ? root.stageY : 0
         width: parent.width
         height: parent.height
-        firstChoices: [{ label: "Play", action: "play", starts: true }, { label: "Game Details", action: "details" }]
+        firstChoices: [{ label: "Play", action: "play", starts: true }, { label: "Game Details", action: "details", stays: true }]
         revision: arcadeScreen.revision
         onActivated: function(action) {
             if (action === "play")
