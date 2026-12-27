@@ -1876,7 +1876,11 @@ private slots:
         QVERIFY(QDir(tmp.path()).entryList(QDir::Files).isEmpty());
 
         auto *cancelled = ServerDownload::start(request, base, this);
-        QTRY_COMPARE(QFileInfo(part).size(), 1024 * 1024);
+        // The half that comes, but for the last of it, which waits in the
+        // file's buffer (QFile's, 16 KB) until it is closed: how much depends
+        // on the pieces the network brought it in.
+        const qint64 most = 1024 * 1024 - 16 * 1024;
+        QTRY_VERIFY(QFileInfo(part).size() >= most);
         cancelled->cancel();
         holds = false;
         auto *next = ServerDownload::start(request, base, this);
@@ -1884,7 +1888,8 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
         QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
         QVERIFY(contents(target) == film);
-        QCOMPARE(headerOf(requests.last(), "Range"), QByteArray("bytes=1048576-"));
+        const qint64 from = headerOf(requests.last(), "Range").mid(6).split('-').first().toLongLong();
+        QVERIFY2(from >= most && from <= 1024 * 1024, requests.last().constData());
         QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
 
         // Whole, but for its name.
