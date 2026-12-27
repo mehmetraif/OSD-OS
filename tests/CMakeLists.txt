@@ -9,10 +9,10 @@ enable_testing()
 # The app's sources that several tests are built with, each built once as a
 # static library the tests link: none of them is built otherwise for one
 # test than for another (no definition of a test's own reaches them). The
-# app's names from before OSD/OS (LegacyNames); AppCore with the files it
-# reads and writes through; and the sound, the menu music and the other
+# app's names from before OSD/OS (LegacyNames) and the board it runs on;
+# AppCore with the files it reads and writes through; and the sound, the menu music and the other
 # mpvs that play beside it.
-add_library(osdos_test_names STATIC ../src/util/LegacyNames.cpp)
+add_library(osdos_test_names STATIC ../src/util/Board.cpp ../src/util/LegacyNames.cpp)
 target_include_directories(osdos_test_names PUBLIC ../src)
 target_link_libraries(osdos_test_names PUBLIC Qt6::Core)
 add_library(osdos_test_core STATIC
@@ -165,7 +165,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     pkg_check_modules(Libdrm REQUIRED libdrm)
 
     # More of the app's sources that several of them are built with, once:
-    # the board and the requests to the system's root helpers; the video
+    # the requests to the system's root helpers; the video
     # modes, which have no Qt in them (src/modetest: a modeline, and a game's
     # own mode for a monitor's range); what starts a program with the screen
     # (a script, the web player, a game) and finds mpv's and yt-dlp's
@@ -173,7 +173,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(osdos_test_modes STATIC ../src/modetest/ModeLine.cpp ../src/modetest/GameMode.cpp)
     set_target_properties(osdos_test_modes PROPERTIES AUTOMOC OFF)
     target_include_directories(osdos_test_modes PUBLIC ../src)
-    add_library(osdos_test_system STATIC ../src/util/Board.cpp ../src/util/RootRequest.cpp)
+    add_library(osdos_test_system STATIC ../src/util/RootRequest.cpp)
     target_link_libraries(osdos_test_system PUBLIC osdos_test_names Qt6::Network)
     add_library(osdos_test_launch STATIC
         ../src/modules/scripts/ScriptLauncher.cpp
@@ -354,6 +354,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/util/RecompSdl.cpp
         ../src/util/SevenZip.cpp
         ../src/util/TarGz.cpp
+        ../src/util/GzFile.cpp
         ../src/util/ZipFiles.cpp)
     function(osdos_arcade_target target)
         target_include_directories(${target} PRIVATE ../src ${Libdrm_INCLUDE_DIRS})
@@ -790,6 +791,10 @@ osdos_qml_test(overlays_views tst_overlays.qml)
 # stand-in for Main.qml: when a view changes at once and when with its
 # transition, and the cube's turn.
 osdos_qml_test(window_change tst_window_change.qml)
+# What goes on behind the menus (views/Components/BackgroundFx.qml), against a
+# stand-in for Main.qml: how finely it is drawn, on the screen's grid, and the
+# Demo's parts, one after another.
+osdos_qml_test(background_fx tst_background_fx.qml)
 # A module's router (views/Components/ModuleRouter.qml), as a module's
 # Root.qml is one (qml/module_router/), against a stand-in for Main.qml: the
 # way forward and back, the two replaces, a view the Root opens its own way,

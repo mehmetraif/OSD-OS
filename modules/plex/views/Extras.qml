@@ -158,7 +158,7 @@ FocusScope {
                     color: itemList.currentIndex === index ? root.cursorInk : root.primaryColor
                     font.family: root.globalFont
                     font.capitalization: Font.AllUppercase
-                    font.pixelSize: root.sh * 0.0208333 //10
+                    font.pixelSize: root.tinyText //12
                 }
 
                 // Clipped title with marquee scroll when it overflows the row
@@ -169,7 +169,7 @@ FocusScope {
                     elides: false
                     text: modelData.title || ""
                     color: itemList.currentIndex === index ? root.cursorInk : root.primaryColor
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
             }
         }

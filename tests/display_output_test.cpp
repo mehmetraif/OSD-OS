@@ -513,6 +513,16 @@ private slots:
         }
     }
 
+    // How finely the menus' effects are drawn on each: a Pi 4 or older the
+    // least, a Pi 5 or another ARM board more, a PC or a Mac the most.
+    void gpuPowerByFamily() {
+        QCOMPARE(board::gpuPowerOf(board::Family::Pi3, true), 0);
+        QCOMPARE(board::gpuPowerOf(board::Family::Pi4, true), 0);
+        QCOMPARE(board::gpuPowerOf(board::Family::Pi5, true), 1);
+        QCOMPARE(board::gpuPowerOf(board::Family::Other, true), 1);
+        QCOMPARE(board::gpuPowerOf(board::Family::Other, false), 2);
+    }
+
     void presetsOnTheirBoards() {
         qputenv("OSDOS_LAUNCHER_API", "9");
         inForce(QStringLiteral("hdmi"));

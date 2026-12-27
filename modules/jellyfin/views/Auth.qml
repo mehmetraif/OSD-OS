@@ -151,7 +151,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
 
             Rectangle {
@@ -209,7 +209,7 @@ FocusScope {
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
 
         // Error message: within its width whatever is in it (a server's
@@ -227,7 +227,7 @@ FocusScope {
             wrapMode: Text.Wrap
             maximumLineCount: 6
             elide: Text.ElideRight
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
     }
 

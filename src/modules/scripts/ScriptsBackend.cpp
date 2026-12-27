@@ -303,6 +303,7 @@ bool ScriptsBackend::scriptBusy() const { return m_launcher->isBusy(); }
 bool ScriptsBackend::scriptDraining() const { return m_launcher->drainingGroup(); }
 QString ScriptsBackend::consoleOutput() const { return m_launcher->outputText(); }
 QString ScriptsBackend::runningName() const { return m_launcher->runningName(); }
+QString ScriptsBackend::lastEnding() const { return m_launcher->ending(); }
 
 QString ScriptsBackend::modeFor(const QString &basename) {
     ScriptEntry e;

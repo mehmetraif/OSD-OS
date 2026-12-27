@@ -138,7 +138,7 @@ FocusScope {
                             : root.hintBar ? root.sh * 0.0333333 : 0 //16
         width: root.sw * 0.5
         wrapMode: Text.WordWrap
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
     }
 
     // Flat Panel's pages for the list (Settings → Look → Menu Layout): the

@@ -234,16 +234,43 @@ Window {
         "Glow":    { "glow": 0.8 },
         "Flicker": { "flicker": 0.8 }
     })
+    // A background's "smooth", "heavy" (how fine it is drawn: BackgroundFx)
+    // and "look" (which of a shader's looks it is).
     readonly property var backgroundPresets: ({
         "Matrix": { "shader": builtInShader("bg-matrix") },
         "Fire":   { "shader": builtInShader("bg-fire") },
         "Stars":  { "shader": builtInShader("bg-stars") },
         "Snow":   { "shader": builtInShader("bg-snow") },
         "Checkered Flag": { "shader": builtInShader("bg-flag") },
-        "Plasma": { "shader": builtInShader("bg-plasma") }
+        "Plasma": { "shader": builtInShader("bg-plasma") },
+        "Demo":   { "shader": builtInShader("demo-bars"), "parts": demoParts },
+        "Neon Road":     { "shader": builtInShader("bg-road"), "smooth": true },
+        "Honeycomb":     { "shader": builtInShader("bg-honeycomb"), "smooth": true },
+        "Phosphor":      { "shader": builtInShader("bg-phosphor"), "smooth": true },
+        "Glass Cubes":   { "shader": builtInShader("bg-cubes"), "heavy": true },
+        "Stardust":      { "shader": builtInShader("bg-stardust"), "heavy": true },
+        "Aurora":        { "shader": builtInShader("bg-aurora"), "heavy": true },
+        "Clouds Sunset": { "shader": builtInShader("bg-clouds"), "heavy": true, "look": 0 },
+        "Clouds Golden": { "shader": builtInShader("bg-clouds"), "heavy": true, "look": 1 },
+        "Cloud Flight":  { "shader": builtInShader("bg-cloud-flight"), "heavy": true },
+        "Cloud Tower":   { "shader": builtInShader("bg-cloud-tower"), "heavy": true },
+        "Sea Sunset":    { "shader": builtInShader("bg-sea"), "heavy": true, "look": 0 },
+        "Sea Night":     { "shader": builtInShader("bg-sea"), "heavy": true, "look": 1 },
+        "Data City":     { "shader": builtInShader("bg-data-city"), "heavy": true, "code": true }
     })
+    // The Demo's parts, in their order: each one's shader and seconds, 144
+    // together, a whole number of times in fxTime's hour. Each ends in the
+    // picture the next begins with, so nothing is needed between them.
+    readonly property var demoParts: [
+        { "shader": builtInShader("demo-bars"), "span": 16 },
+        { "shader": builtInShader("bg-road"), "smooth": true, "span": 22 },
+        { "shader": builtInShader("demo-logo"), "span": 24 },
+        { "shader": builtInShader("demo-solids"), "heavy": true, "span": 36 },
+        { "shader": builtInShader("bg-cubes"), "heavy": true, "span": 24 },
+        { "shader": builtInShader("bg-stardust"), "heavy": true, "span": 22 }
+    ]
     readonly property var selectorPresets: ["Sparkles", "Welding", "Lightning", "Rainbow", "Snow"]
-    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop"]
+    readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop", "Flames", "Glitch"]
     // Cube Left, Right, Up and Down fixed the way the cube turned; it turns a
     // way of its own each time now, and those names, saved or a theme's, are
     // the cube.
@@ -282,6 +309,10 @@ Window {
     readonly property bool gpu: screen.gpu
     readonly property bool effectsUsable: effectShader !== "" && gpu
     readonly property string backgroundShader: gpu && backgroundEffect.shader ? backgroundEffect.shader : ""
+    // What the GPU has for a background: 0 a Raspberry Pi 4's, 1 a Pi 5's, 2
+    // a PC's or a Mac's (AppCore::effectPower()), and less once it was seen
+    // not to keep up (fxPace).
+    property int fxPower: appCore ? appCore.effectPower() : 0
 
     // --- WHEN THE EFFECTS REST ---
     // A video is never touched by an effect, nor its loading, nor its own
@@ -339,6 +370,34 @@ Window {
         repeat: true
         running: root.fxMoving
         onTriggered: root.fxTime = (root.fxTime + interval / 1000) % 3600
+    }
+    // Another background begins at its beginning: the Demo with its bars.
+    onBackgroundShaderChanged: fxTime = 0
+    // Frames shown while a background moves, counted four seconds at a time.
+    // Under 18 a second twice in a row, the GPU has too much to draw: the
+    // backgrounds are drawn a step coarser until OSD/OS starts again.
+    Timer {
+        id: fxPace
+        property int frames: 0
+        property int slow: 0
+        interval: 4000
+        repeat: true
+        running: root.fxMoving && root.fxPower > 0 && root.active
+                 && (root.backgroundEffect.smooth || root.backgroundEffect.heavy || !!root.backgroundEffect.parts)
+        onRunningChanged: { frames = 0; slow = 0 }
+        onTriggered: {
+            slow = frames > 0 && frames < 18 * interval / 1000 ? slow + 1 : 0
+            frames = 0
+            if (slow < 2)
+                return
+            slow = 0
+            root.fxPower--
+            console.info("[Effect] the background is drawn coarser: this GPU doesn't keep up")
+        }
+    }
+    Connections {
+        target: fxPace.running ? root : null
+        function onFrameSwapped() { fxPace.frames++ }
     }
 
     // --- THE SELECTOR (Settings → Look → Effects → Selector Effect) ---
@@ -418,7 +477,9 @@ Window {
     readonly property var transitionShaders: ({
         "Ripple": builtInShader("ripple"),
         "Wave":   builtInShader("wave"),
-        "Drop":   builtInShader("drop")
+        "Drop":   builtInShader("drop"),
+        "Flames": builtInShader("flames"),
+        "Glitch": builtInShader("glitch")
     })
     function transitionUsable(name) {
         return !(name in transitionShaders) || (transitionShaders[name] !== "" && gpu)
@@ -480,6 +541,10 @@ Window {
             layoutRead.name = menuLayoutOf(appCore.get_setting("", "menu_layout"))
         return layoutRead.name
     }
+    // Settings → Look → Settings in Menu (app.menu_settings), "On" (the
+    // default) or "Off": whether the main menu has Settings among its rows
+    // (ModuleList.qml). Read as the window is made too, for the same reason.
+    property bool settingsInMenu: !appCore || appCore.get_setting("", "menu_settings") !== "Off"
     // The layouts, in the order Settings offers them, and which one is in
     // force: the views go by these flags rather than by the names.
     readonly property var menuLayouts: ["Standard", "Camcorder", "Studio Monitor", "Broadcast", "Flat Panel"]
@@ -600,6 +665,19 @@ Window {
     // One pixel of a 240-line picture, in screen pixels: the unit the
     // pixel-drawn OSD elements (Components/Osd*, PixelIcon) are built on.
     readonly property int px: Math.max(1, Math.floor(sh / 240))
+
+    // The small texts' sizes: a line under a title, a note, and the smallest
+    // there are (a button's name under its number). On a screen of few lines
+    // (a 15 kHz one has 240 or 288) they would be 5 to 8 pixels high, which
+    // can't be read: there they are never under 12 pixels, or the rows'
+    // size where that is less (9 on 240 lines).
+    readonly property real noteText: readable(0.0333333) //16
+    readonly property real smallText: readable(0.0291667) //14
+    readonly property real tinyText: readable(0.025) //12
+    // The help line's: small letters, moving, so larger still there (11 on
+    // 240 lines).
+    readonly property real helpText: Math.max(sh * 0.0375, Math.min(sh * 0.0458333, 12)) //18
+    function readable(share) { return Math.max(sh * share, Math.min(sh * 0.0375, 12)) }
 
     // The area the views lay their content out in: the title bar's logo to
     // the hint bar (74 to 566 across and 57 to 430 down, of 640×480).
@@ -807,9 +885,10 @@ Window {
         case "osd_background":         osdBackground = osdBackgroundOf(value); break
         case "monitor":                monitor = monitorOf(value); break
         case "window_mode":            setWindowed(canWindow && value === "On"); break
-        // Read as the window is made (menuLayout's binding), so not one of
-        // settingKeys: only a change comes here.
+        // Read as the window is made (menuLayout's and settingsInMenu's
+        // bindings), so not among settingKeys: only a change comes here.
         case "menu_layout":            menuLayout = menuLayoutOf(value); break
+        case "menu_settings":          settingsInMenu = value !== "Off"; break
         case "cabinet_lock":
             // At start the lock is only noted: the startup module opens as at
             // any start (openStartupModule()), the lock in force from there.
@@ -1106,7 +1185,10 @@ Window {
             // full screen: its player's view would go, the picture staying
             // over the menus with no one to take it back), nor before the
             // start module has opened. A video behind the menus is no bar.
-            if (!root.cabinetLockOn || root.screenHandedOff || (root.videoActive && !root.videoBehind)
+            // Nor while a script runs in its console: it would run on with
+            // no view of it, and nothing to stop it with.
+            if (!root.cabinetLockOn || root.screenHandedOff || scriptsBackend.scriptBusy
+                    || (root.videoActive && !root.videoBehind)
                     || root.bootActive || root.startupHolding
                     || !root._startupNavigated || appCore.startupModuleEntryPoint() === "")
                 return
@@ -1499,7 +1581,10 @@ Window {
                 onSourceChanged: mpvController.setActiveModule(appCore.moduleIdForSource(source.toString()))
 
                 Keys.onPressed: (event) => {
-                    if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Q && !root.cabinetLocked()) {
+                    // Not a program's Ctrl+Q, typed in it while it has the
+                    // screen: on a console the keys reach the app as well.
+                    if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Q && !root.cabinetLocked()
+                            && !(displayHandoff && displayHandoff.programHasKeys)) {
                         Qt.quit()
                     }
                 }

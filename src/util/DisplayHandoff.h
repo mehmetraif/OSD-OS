@@ -148,11 +148,19 @@ class DisplayHandoff : public QObject {
     // root.screenHandedOff (Main.qml), so that animations rest until it is
     // back, leaving the CPU to the child (LoadingScreen).
     Q_PROPERTY(bool held READ held NOTIFY heldChanged)
+    // True while a program that has uses of its own for every key (a script's,
+    // a game, a browser) has the screen on a console. What is typed in it
+    // reaches the app as well there, both reading the keyboard's own device:
+    // Ctrl+Q is the program's then, not the app's (Main.qml). Not a video's
+    // mpv, which leaves Ctrl+Q to the app, nor on a desktop, where the keys
+    // go to one window alone.
+    Q_PROPERTY(bool programHasKeys READ programHasKeys NOTIFY heldChanged)
 public:
     explicit DisplayHandoff(QObject *parent = nullptr);
     ~DisplayHandoff() override;
 
     bool held() const { return !m_owner.isEmpty(); }
+    bool programHasKeys() const { return held() && isHeadless() && m_owner != QLatin1String("mpv"); }
 
     // True when Qt owns the display directly (EGLFS/DRM) rather than through a
     // compositor, which is the only case that needs a hand-off.

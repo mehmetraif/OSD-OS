@@ -88,6 +88,7 @@ StandInRoot {
             var lan = !!online && !!online.lan
             var password = netplayPassword
             netplayPassword = ""
+            var takesCredits = !online && !arcadeBackend.gameDetails(set).recompEngine
             var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                         : online && online.room !== undefined
                           ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
@@ -97,7 +98,8 @@ StandInRoot {
                         : arcadeBackend.play(set, freePlay ? maxCredits : credits)
             if (!started)
                 return false
-            credits = 0
+            if (takesCredits)
+                credits = 0
             appCore.add_to_list(moduleId, "recent", { name: title || set, path: "game:" + set, isFolder: false }, 30)
             return true
         }
@@ -114,6 +116,9 @@ StandInRoot {
         property bool played: true
         property bool scanning: false
         property bool reading: false
+        // The sets a recomp engine hasn't said yet whether it plays.
+        property var awaited: []
+        function recompAwaited(set) { return awaited.indexOf(set) >= 0 }
         property string problem: ""
         property bool folderReadable: true
         property bool playResult: true
@@ -385,12 +390,13 @@ StandInRoot {
         function canHostLan(set) { return lanHostable.indexOf(set) >= 0 }
         function refreshLanRooms() { lanReads++ }
         // The warning of this machine's link to the network, by the room
-        // asked of (-1 hosting), and Host LAN Game's advice: "" for none.
+        // asked of (-1 hosting), and Host LAN Game's advice for a game: ""
+        // for none, as for one hosted in a recomp engine.
         property string linkWarning: ""
         property var linkAsked: []
         property string advice: ""
         function lanLinkWarning(room) { linkAsked = linkAsked.concat([room]); return linkWarning }
-        function hostAdvice() { return advice }
+        function hostAdvice(set) { return netEngine(set, true) === "fbneo" ? advice : "" }
         // The layout a game hosted plays with: RetroArch's own.
         function onlineLayout(set, hosting, lan) { return lan ? "panel" : "classic" }
         // The engine a game is played in over the network (netEngine()): its
@@ -546,6 +552,8 @@ StandInRoot {
         id: inputManager
         property var players: [{ player: 1, key: "", name: "OSD/OS JAMMA P1", playing: "pad-0600aaaa", connected: true }]
         property string arcadeCoin: "COIN"
+        property bool noBack: false
+        function padHas(key, token) { return !(noBack && token === "back") }
         function controllerPage(key) {
             if (key !== "pad-0600aaaa") return ({ key: key, rows: [] })
             return { key: key, rows: [{ action: "up", inputs: [{ input: "dpup", label: "UP" }] },
@@ -646,6 +654,7 @@ StandInRoot {
             arcadeBackend.played = true
             arcadeBackend.scanning = false
             arcadeBackend.reading = false
+            arcadeBackend.awaited = []
             arcadeBackend.problem = ""
             arcadeBackend.folderReadable = true
             arcadeBackend.playResult = true
@@ -665,6 +674,7 @@ StandInRoot {
             }
             inputManager.players = [{ player: 1, key: "", name: "OSD/OS JAMMA P1", playing: "pad-0600aaaa", connected: true }]
             inputManager.arcadeCoin = "COIN"
+            inputManager.noBack = false
             moduleRoot.screen = "Original"
             root.hintBar = true
             root.helpLine = true
@@ -994,6 +1004,40 @@ StandInRoot {
             compare(root.navigations[0].params.game, "sf2")
         }
 
+        // Nor before the recomp engines have said whether one plays it, on
+        // both screens; then it plays, or once they have taken too long.
+        function test_startupWaitsForEngines() {
+            var screens = [["Games.qml", "Pac-Man (Midway)", "pacman"], ["ArcadeScreen.qml", "Street Fighter II", "sf2"]]
+            for (var i = 0; i < screens.length; ++i) {
+                var entry = { name: screens[i][1], path: "game:" + screens[i][2] }
+                for (var late = 0; late < 2; ++late) {
+                    loader.source = ""
+                    root.navigations = []
+                    arcadeBackend.reading = true
+                    arcadeBackend.awaited = [screens[i][2]]
+                    var view = i === 0 ? open("Games.qml", { startupPlay: entry }) : openScreen({ startupPlay: entry })
+                    var limit = findChild(view, "startupLimit")
+                    verify(limit.interval <= 5000)
+                    limit.interval = late ? 100 : 5000
+                    arcadeBackend.reading = false
+                    // One engine of two done.
+                    arcadeBackend.recompChanged()
+                    wait(late ? 0 : 200)
+                    compare(root.navigations, [])
+                    verify(limit.running)
+                    if (!late) {
+                        arcadeBackend.awaited = []
+                        arcadeBackend.recompChanged()
+                    }
+                    tryVerify(function() { return root.navigations.length === 1 })
+                    compare(root.navigations[0].params.game, screens[i][2])
+                    verify(!limit.running)
+                    arcadeBackend.recompChanged()
+                    compare(root.navigations.length, 1)
+                }
+            }
+        }
+
         // How to come back, then MAME has the screen and every key is kept
         // from the menus until the game ends, then back to the list.
         function test_play() {
@@ -1036,6 +1080,22 @@ StandInRoot {
             tryCompare(arcadeBackend, "leaves", 1, 3000)
             keyRelease(Qt.Key_Back)
             compare(root.backs, 0)
+        }
+
+        // So it does with Start Info Screen off, the game played straight
+        // from the list.
+        function test_remoteBackFromList() {
+            var router = openRoot({ screen: "Arcade", start_info: false })
+            router.playGame({ game: "galaga", title: "Galaga" })
+            tryCompare(arcadeBackend, "running", true, 3000)
+            keyClick(Qt.Key_Back)
+            wait(2200)
+            compare(arcadeBackend.leaves, 0)
+            keyPress(Qt.Key_Back)
+            tryCompare(arcadeBackend, "leaves", 1, 3000)
+            keyRelease(Qt.Key_Back)
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
         }
 
         // Without a controller, Esc.
@@ -1381,12 +1441,16 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.engineChoicesMade, ["sf2=mame"])
+            tryVerify(function() { return findText(screen, "Engine: MAME") !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(screen.activeFocus)
             keyClick(Qt.Key_5)
             compare(moduleRoot.credits, 1)
             verify(findText(screen, "Credit 1") !== null)
             // A game FinalBurn Neo hasn't: no engine to choose.
             keyClick(Qt.Key_Down)
             compare(screen.currentSet, "1942")
+            verify(screen.buysCredits)
             keyPress(Qt.Key_Return)
             tryVerify(function() { return findText(screen, "Add to Favorites") !== null }, 1500)
             keyRelease(Qt.Key_Return)
@@ -1458,10 +1522,9 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.difficulties["1942"], "Hard")
-            keyPress(Qt.Key_Return)
-            tryVerify(function() { return findText(screen, "Difficulty: Hard") !== null }, 1500)
-            keyRelease(Qt.Key_Return)
-            keyClick(Qt.Key_Up)
+            // The options again, its line saying so, the cursor on it: ▲ is
+            // Monitor's.
+            tryVerify(function() { return findText(screen, "Difficulty: Hard") !== null }, 1000)
             keyClick(Qt.Key_Up)     // Monitor
             keyClick(Qt.Key_Return)
             tryVerify(function() { return findText(screen, "Turned Left", true) !== null }, 1000)
@@ -1469,11 +1532,74 @@ StandInRoot {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.monitors["1942"], "Turned Left")
-            keyPress(Qt.Key_Return)
-            tryVerify(function() { return findText(screen, "Vertical Games: Turned Left") !== null }, 1500)
-            keyRelease(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Vertical Games: Turned Left") !== null }, 1000)
+            // Back from the choices, none made, is the options too, and back
+            // from those the list.
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Turned Right", true) !== null }, 1000)
             keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Turned Right", true), null)
+            verify(findText(screen, "Vertical Games: Turned Left") !== null)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Easy", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(arcadeBackend.difficulties["1942"], "Hard")
+            keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Difficulty: Hard"), null)
+            verify(screen.activeFocus)
+            compare(screen.currentSet, "1942")
             compare(root.navigations.length, 0)
+            compare(root.backs, 0)
+        }
+
+        // The engine chosen in a game's options changes what is above its
+        // line (MAME's Difficulty): the cursor stays on it, back from its
+        // choices as they were made. A Host Password typed stays with the
+        // options meanwhile, but goes to no game its engine hosts without
+        // one.
+        function test_screenOptionsKeepTheirLine() {
+            arcadeBackend.fbneoSets = ["sf2"]
+            arcadeBackend.engines = { "sf2": "mame" }
+            arcadeBackend.difficultySettings = { "sf2": ["Normal", "Easy", "Hard"] }
+            arcadeBackend.lanHostable = ["sf2"]
+            var screen = openScreen()
+            keyPress(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Engine: MAME") !== null }, 1500)
+            keyRelease(Qt.Key_Return)
+            verify(findText(screen, "Difficulty: Normal") !== null)
+            // The last two, round from Play: Host Password, then Engine.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            var keys = findChild(screen, "passwordKeys")
+            verify(keys !== null && keys.visible)
+            keyClick("x")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Host Password: Set") !== null }, 1000)
+            // On Host LAN Game: ▲ round Play to Host Password, ▲ Engine.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "FinalBurn Neo", true) !== null }, 1000)
+            keyClick(Qt.Key_Up)     // Auto
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "Engine: Auto (FinalBurn Neo)") !== null }, 1000)
+            compare(findText(screen, "Difficulty: Normal"), null)
+            verify(findText(screen, "Host Password: Set") !== null)
+            // The cursor is on Engine still.
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(screen, "FinalBurn Neo", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(findText(screen, "Engine: Auto (FinalBurn Neo)") !== null)
+            arcadeBackend.passwordNotes = { "sf2": { taken: false, note: "" } }
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)   // Host LAN Game, round Play
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            verify(root.navigations[0].params.online.lan)
+            compare(moduleRoot.netplayPassword, "")
         }
 
         // FinalBurn Neo's page: RetroArch there, the core not; Download
@@ -1641,6 +1767,7 @@ StandInRoot {
             arcadeBackend.recompMessage = "The new version is in place, but user could not be moved into it: the"
                                           + " folder before, with it, is kept as /data/arcade/cps2recomp.old"
             arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { notice: true })
+            tryVerify(function() { return findText(page, arcadeBackend.recompMessage) !== null }, 1000)
             page.currentIndex = page.keys.indexOf("download")
             tryVerify(function() { return findText(page, "Note") !== null }, 1000)
             verify(findText(page, "Failed") === null)
@@ -1649,6 +1776,14 @@ StandInRoot {
             arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.2.0", version: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
             tryVerify(function() { return findText(page, "Update to 2.2.0") !== null }, 1000)
+            // An update that failed: why, on the row the page opens on too.
+            arcadeBackend.recompMessage = "No room on the disk: it needs 3.3 GB free, and 1.2 GB are"
+            arcadeBackend.recompChanged()
+            tryVerify(function() { return page.valueOf("download") === "Failed" }, 1000)
+            compare(page.descriptionOf("recomp"), "Not updated: " + arcadeBackend.recompMessage)
+            compare(page.descriptionOf("download"), arcadeBackend.recompMessage)
+            arcadeBackend.recompMessage = ""
+            arcadeBackend.recompChanged()
             // Each line's label and value short enough for Camcorder.
             for (var i = 0; i < page.keys.length; ++i)
                 verify(page.labelOf(page.keys[i]).length + page.valueOf(page.keys[i]).length <= 26, page.keys[i])
@@ -1889,6 +2024,13 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Trying Again Soon") !== null }, 1000)
             arcadeBackend.picturesProgress = { active: false, result: "3 Not Downloaded" }
             tryVerify(function() { return findText(page, "3 Not Downloaded") !== null }, 1000)
+            // The disk full: what to do about it in the help line, and
+            // select looks again.
+            arcadeBackend.picturesProgress = { active: false, result: "Disk Full", noRoom: true }
+            tryVerify(function() { return findText(page, "Disk Full", true) !== null }, 1000)
+            verify(page.descriptionOf("download").indexOf("The games folder's disk has less than 50 MB free") === 0)
+            compare(page.offOf("download"), "")
+            arcadeBackend.picturesProgress = { active: false, result: "3 Not Downloaded" }
             arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: false, key: "refused",
                                           writable: true }
             arcadeBackend.gamesChanged()
@@ -2328,6 +2470,11 @@ StandInRoot {
             compare(root.navigations.length, 1)
             compare(root.navigations[0].path, "Details.qml")
             compare(root.navigations[0].params.game, "galaga")
+            // The options stay for back from it, and back from them is the
+            // list, on the game.
+            verify(findText(games, "Game Details", true) !== null)
+            keyClick(Qt.Key_Escape)
+            compare(findText(games, "Game Details", true), null)
             verify(findText(games, "1981") !== null)
         }
 
@@ -3145,8 +3292,14 @@ StandInRoot {
             var old = recompInfo(4, "Super Street Fighter II Turbo", "Cy",
                                  { lan: true, address: "192.168.1.30", port: 7845, minutes: -1, code: "", version: "2.0.0",
                                    joinable: false, why: "Its CPS-2 Recomp is 2.0.0, yours 2.1.0: the two can't play together" })
-            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["ssf2t", "ssf2t"],
-                                          rows: [recompRow(ann), recompRow(old)] }].concat(arcadeBackend.filterList)
+            var away = recompInfo(5, "Street Fighter III", "Di",
+                                  { lan: true, address: "192.168.1.40", port: 7845, minutes: -1, code: "", engine: "sf3comp",
+                                    core: "SF3comp", tag: "SF3C", version: "3.0.0", yourVersion: "", engineHere: false,
+                                    joinable: false,
+                                    why: "It plays in SF3comp, which isn't installed here: Settings → Arcade → SF3comp" })
+            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["ssf2t", "ssf2t", "ssf2t"],
+                                          rows: [recompRow(ann), recompRow(old), recompRow(away)] }]
+                                       .concat(arcadeBackend.filterList)
             moduleRoot.startFilter = "lan"
             var screen = openScreen()
             compare(screen.roomKind, "recomp")
@@ -3170,6 +3323,14 @@ StandInRoot {
             compare(root.navigations[1].path, "RecompRoom.qml")
             compare(root.navigations[1].params.room, 4)
             verify(root.navigations[1].params.lan)
+            // One in an engine that isn't installed here: what it needs, and
+            // no version of yours.
+            keyClick(Qt.Key_Down)
+            compare(screen.roomLines[2].icons, ["no"])
+            compare(screen.roomLines[6].icons, [])
+            verify(findText(screen, "SF3comp 3.0.0 (not installed here)") !== null)
+            verify(findText(screen, "It plays in SF3comp, which isn't installed here: Settings → Arcade → SF3comp") !== null)
+            compare(findText(screen, ":JOIN"), null)
         }
 
         // A recomp engine's room's page: Join first, its engine by name and
@@ -4056,10 +4217,10 @@ StandInRoot {
             verify(findText(screen, "No one on this network hosts a game you have") !== null)
             // As the backend's word changes and the filters are read again.
             arcadeBackend.lanState = { name: "FinalBurn Neo Not Installed",
-                                       detail: "LAN games play in FinalBurn Neo: Settings → Arcade → FinalBurn Neo" }
+                                       detail: "LAN games play in FinalBurn Neo or a recomp engine: Settings → Arcade" }
             arcadeBackend.gamesChanged()
             verify(findText(screen, "FinalBurn Neo Not Installed") !== null)
-            verify(findText(screen, "LAN games play in FinalBurn Neo") !== null)
+            verify(findText(screen, "LAN games play in FinalBurn Neo or a recomp engine") !== null)
             compare(findText(screen, "No LAN Games"), null)
             keyPress(Qt.Key_Return)
             keyRelease(Qt.Key_Return)
@@ -4448,6 +4609,22 @@ StandInRoot {
             play = open("Play.qml", { game: "sf2", title: "Street Fighter II", online: { hosting: true, lan: true } })
             compare(findText(play, "Hosting on this network: others join from LAN Games").text,
                     "Hosting on this network: others join from LAN Games")
+            loader.source = ""
+
+            // A game hosted in a recomp engine: the warning alone, on both.
+            arcadeBackend.linkWarning = warning
+            arcadeBackend.advice = advice
+            arcadeBackend.engines = { "sf2": "cps2recomp", "pacman": "cps2recomp" }
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II", online: { hosting: true, lan: true } })
+            verify(findText(play, "Hosting on this network in CPS-2 Recomp: others join from LAN Games\n" + warning, true) !== null)
+            loader.source = ""
+            games = open("Games.qml")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host LAN Game") !== null }, 1000)
+            compare(findChild(games, "choiceNote").text, warning)
         }
 
         // Select plays the game as it is let go; held, it opens the game's
@@ -5105,6 +5282,30 @@ StandInRoot {
             compare(screen.filterId, "genres/Fighting")
         }
 
+        // Games that come into the list as MAME answers for them: the cursor
+        // stays on its game, the list there meanwhile.
+        function test_screenListGrows() {
+            var screen = openScreen()
+            compare(screen.filterId, "all")
+            keyClick(Qt.Key_Down)
+            var set = screen.currentSet
+            var all = arcadeBackend.filterList
+            arcadeBackend.scanning = true
+            verify(findText(screen, "Reading the games") !== null)
+            // Changed in place, as the backend's lists are: read again as
+            // it says so, not before.
+            for (var i = 0; i < all.length; ++i) {
+                if (all[i].id === "all")
+                    all[i].sets = ["pacman", "xmen6p"].concat(all[i].sets)
+            }
+            arcadeBackend.gamesChanged()
+            compare(screen.filterId, "all")
+            compare(screen.currentSet, set)
+            compare(screen.selected, 3)
+            arcadeBackend.scanning = false
+            compare(screen.currentSet, set)
+        }
+
         // One whose games are still to come (RetroAchievements' list being
         // read) is waited for once MAME has answered too, and opens on its
         // first game as they come; come without it, it gives way.
@@ -5258,10 +5459,66 @@ StandInRoot {
             verify(findText(play, "or Esc on a keyboard") !== null)
             verify(findText(play, "A tap opens the game's menu") === null)
             verify(findText(play, data.name + ": insert a coin in the game") !== null)
+            // A pad with no Back: its Start alone.
+            loader.source = ""
+            arcadeBackend.recompWay = "hold"
+            inputManager.noBack = true
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            verify(findText(play, "Hold START for five seconds") !== null)
+            verify(findText(play, "Esc on a keyboard is the game's menu") !== null)
+            inputManager.noBack = false
             arcadeBackend.recompWay = "hold"
             arcadeBackend.engines = {}
             moduleRoot.credits = 0
             inputManager.arcadeCoin = "COIN"
+        }
+
+        // The Arcade screen on a recomp engine's game, which takes no
+        // credits: none shown over its picture, COIN neither offered nor
+        // buying one, on Free Play too; those bought on another game are
+        // there on the next that takes them.
+        function test_screenRecompCredits() {
+            arcadeBackend.engines = { "1942": "sf3comp" }
+            var screen = openScreen()
+            compare(screen.currentSet, "sf2")
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 1)
+            verify(findText(screen, "[5]:COIN") !== null)
+            keyClick(Qt.Key_Down)
+            compare(screen.currentSet, "1942")
+            verify(!screen.showsCredits)
+            compare(findText(screen, "Credit "), null)
+            compare(findText(screen, "[5]:COIN"), null)
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 1)
+            moduleRoot.freePlay = true
+            compare(findText(screen, "Free Play"), null)
+            moduleRoot.freePlay = false
+            keyClick(Qt.Key_Up)
+            verify(findText(screen, "Credit 1") !== null)
+        }
+        // Played from the list, a recomp engine's game, and a room, leave the
+        // credits bought for the next game that takes them.
+        function test_rootCreditsKept() {
+            var router = openRoot({ screen: "Arcade", start_info: false })
+            var plays = function(set, online) {
+                arcadeBackend.running = false
+                verify(router.startGame(set, set, online))
+                return router.credits
+            }
+            router.addCredit()
+            router.addCredit()
+            arcadeBackend.engines = { "1942": "sf3comp" }
+            compare(plays("1942"), 2)
+            compare(plays("sf2", { room: 1 }), 2)
+            compare(plays("sf2", { hosting: true, lan: true }), 2)
+            arcadeBackend.playResult = false
+            verify(!router.startGame("sf2", "sf2"))
+            compare(router.credits, 2)
+            arcadeBackend.playResult = true
+            compare(plays("sf2"), 0)
+            compare(arcadeBackend.credited, [2, 2, 2])
+            arcadeBackend.running = false
         }
 
         // A game whose set its engine needs unpacked first (a .7z in
@@ -5684,8 +5941,9 @@ StandInRoot {
         // Game Details over the list, and back from it, at once or with a
         // window transition on, the change made a moment later (the
         // stand-in's changesDeferred, as WindowChange makes it): once the
-        // page has gone the list has the keys again, and Attract Mode its
-        // turn.
+        // page has gone the game's options it was opened from are there
+        // again, and back from those the list has the keys, and Attract
+        // Mode its turn.
         function test_rootPageBack_data() {
             return [{ tag: "at once", deferred: false }, { tag: "with a transition", deferred: true }]
         }
@@ -5706,6 +5964,18 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             tryCompare(page, "item", null)
             verify(screen.visible)
+            // The options it was opened from, the cursor on its line: again
+            // from there, and back from them is the list.
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            verify(!screen.attractable)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null })
+            verify(page.item.activeFocus)
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "item", null)
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            compare(findText(screen, "Game Details", true), null)
             verify(screen.activeFocus)
             verify(screen.attractable)
             keyClick(Qt.Key_Down)
@@ -5715,7 +5985,8 @@ StandInRoot {
 
         // Game Details without a Web API key: ► opens the RetroAchievements
         // Account page over the list in its place, and back from it is Game
-        // Details again, for the same game; back from that, the list.
+        // Details again, for the same game; back from that, the game's
+        // options, then the list.
         function test_rootDetailsToAccount() {
             arcadeBackend.achievementsData = { sf2: { state: "nokey" } }
             var router = openRoot({ screen: "Arcade" })
@@ -5737,6 +6008,9 @@ StandInRoot {
             keyClick(Qt.Key_Escape)
             tryCompare(page, "item", null)
             verify(screen.visible)
+            tryVerify(function() { return findText(screen, "Game Details", true) !== null }, 1000)
+            keyClick(Qt.Key_Escape)
+            verify(screen.activeFocus)
             compare(root.backs, 0)
         }
 
@@ -6140,6 +6414,15 @@ StandInRoot {
             verify(screen.typing)
             keyClick(Qt.Key_G)
             compare(arcadeBackend.searchWords, "STRG")
+            // A filter more meanwhile (an engine's sets checked): typing goes on.
+            arcadeBackend.filterList = [arcadeBackend.filterList[0], { id: "engine", name: "Engine", sets: ["sf2"] }]
+                                       .concat(arcadeBackend.filterList.slice(1))
+            arcadeBackend.gamesChanged()
+            compare(screen.filterId, "search")
+            verify(screen.typing)
+            arcadeBackend.filterList = arcadeBackend.filterList.filter(function(f) { return f.id !== "engine" })
+            arcadeBackend.gamesChanged()
+            verify(screen.typing)
             keyClick(Qt.Key_Escape)
             verify(!screen.typing)
             compare(arcadeBackend.searchWords, "STRG")

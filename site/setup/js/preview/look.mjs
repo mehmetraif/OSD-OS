@@ -42,6 +42,16 @@ function lighterOf(a, b) {
     return luma(a) >= luma(b) ? a : b;
 }
 
+// The Demo's part there is at `time`, and the seconds into it
+// (views/Components/Demo.js's at()).
+export function partAt(parts, time) {
+    let clock = time % parts.reduce((sum, part) => sum + part.span, 0);
+    let index = 0;
+    while (clock >= parts[index].span)
+        clock -= parts[index++].span;
+    return { index, clock };
+}
+
 export function lookOf(looks, settings) {
     const app = settings.app;
     const theme = looks.themes[app.osd_theme] || {};
@@ -58,8 +68,7 @@ export function lookOf(looks, settings) {
 
     const screenEffect = effectOf(app.screen_effect, themeEffects.screen, looks.screen);
     const textEffect = effectOf(app.text_effect, themeEffects.text, looks.text);
-    const backgrounds = Object.fromEntries(Object.entries(looks.background).map(([n, shader]) => [n, { shader }]));
-    const background = effectOf(app.background_effect, themeEffects.background, backgrounds);
+    const background = effectOf(app.background_effect, themeEffects.background, looks.background);
 
     const osdBackground = app.osd_background === "Window" || app.osd_background === "Off" ? app.osd_background : "Full";
     const osdFrame = app.osd_frame === "Off" || app.osd_frame === "Shadow" ? app.osd_frame : "On";
@@ -100,7 +109,10 @@ export function lookOf(looks, settings) {
         skin,
         screen: knobs(screenEffect, SCREEN_KNOBS),
         text: knobs(textEffect, TEXT_KNOBS),
+        // The background effect: its shader, "" for none, and which picture
+        // of it (`look`) or its parts, one after another (the Demo's).
         background: typeof background.shader === "string" ? background.shader : "",
+        backgroundFx: background,
         selector: nameOf(app.selector_effect, themeEffects.selector, looks.selector),
         transition: nameOf(cubeOf(app.transition), cubeOf(themeEffects.transition), looks.transition),
         osdBackground, osdFrame,
@@ -108,6 +120,9 @@ export function lookOf(looks, settings) {
         helpLine: on(app.help_line),
         statusIcons,
         menu: modules.map(m => ({ id: m.id, name: m.name, group: m.group })),
+        // Settings → Look → Settings in Menu; with no module on it is there
+        // all the same (ModuleList.qml's settingsShown).
+        settingsInMenu: app.menu_settings === undefined || on(app.menu_settings) || !modules.length,
         // Settings → Look → Menu Layout.
         menuLayout: ["Camcorder", "Studio Monitor", "Broadcast", "Flat Panel"].includes(app.menu_layout)
             ? app.menu_layout : "Standard",

@@ -138,7 +138,7 @@ Settings → TV / Movie → Emby. Everything but Enabled and Scaling shows only 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
 | Enabled | ON, OFF | OFF | Shows Emby on the main menu | `enabled` |
-| Sign In | the user signed in as, or SIGNED OUT | | Opens Emby: its sign-in while signed out, else its libraries | |
+| Sign In | the user signed in as (SIGNED IN until the server has given the name), or SIGNED OUT | | Opens Emby: its sign-in while signed out, else its libraries | |
 | Libraries | each library, ON or OFF | all ON | Which libraries the home screen lists | `libraries` |
 | Video Quality | Direct Play, 1080p, 720p, 576p, 480p | Direct Play | Direct Play, or a transcode capped at that size (576p a PAL CRT's, 480p an NTSC CRT's) | `video_quality` |
 | Resume Playback | Ask, Always, Never | Ask | Whether a video with a resume point asks, carries on, or starts from the beginning | `resume_playback` |

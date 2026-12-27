@@ -112,7 +112,7 @@ The page shows **PLAY ►** (**RSUM ►** with a resume point), the name, year, 
 
 - Select on PLAY plays. Back cancels the loading screen.
 - ► on PLAY puts the video on a playlist ([below](#putting-a-video-on-a-playlist)); the hint bar shows `[►]:PLAYLIST`.
-- The tracks start as your Jellyfin user's language preferences and subtitle mode say.
+- The tracks start as your Jellyfin user's language preferences and subtitle mode say. An audio track or subtitles you change lead over the preference on the pages opened after it, until you sign out or restart. A title without the preferred language changes nothing: the next one that has it opens on it again.
 
 ## Playing
 
@@ -140,7 +140,7 @@ Resume points are the server's, shared with every Jellyfin app.
 
 ### Autoplay Next Episode
 
-With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one of the series, across seasons, with the same audio and subtitle languages. With no next episode, the player returns to the page.
+With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one of the series, across seasons, with the same audio and subtitle languages. An episode without one of them plays its first audio track, or no subtitles, and the one after it has them again. It starts from its beginning, even with a resume point of its own, which stays if you leave before its picture comes. With no next episode, the player returns to the page.
 
 ### Tracks during playback
 

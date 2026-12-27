@@ -22,7 +22,7 @@ The Scripts module lists the `.sh` files in a folder and runs the one you choose
 
 - Scripts are the files ending in `.sh` (in any case) directly in the folder, sorted by name.
 - The folder is read each time the list opens. **Rescan Scripts** in Settings reads it at once.
-- An executable script runs directly, so its `#!` line is honoured. One that isn't runs with `/bin/sh`, which is not bash: `chmod +x` a bash script.
+- An executable script runs directly, so its `#!` line is honoured. One that isn't, or has no `#!` line, runs with `/bin/sh`, which is not bash: `chmod +x` a bash script and give it `#!/bin/bash`.
 
 ## The list
 
@@ -65,8 +65,8 @@ Each script's settings are in a text file of the same name with `.txt` in place 
 
 OSD/OS stays on the screen and shows the script's output and errors as they come.
 
-- The status line says **RUNNING…**, then **EXIT 0** (or another exit code), **STOPPED** or **FAILED TO START**. A script OSD/OS refused to start says **COULD NOT START:** and why.
-- The output keeps the last 500 lines (64 KB at most). ▲ ▼ scroll.
+- The status line says **RUNNING…**, then **EXIT 0** (or another exit code), **KILLED BY SIGNAL 11** (or another signal: it crashed, or something ended it), **STOPPED** or **FAILED TO START**. A script OSD/OS refused to start says **COULD NOT START:** and why.
+- The output keeps the last 500 lines (64 KB at most). ▲ ▼ scroll. A long output is brought up to date twice a second, a short one ten times.
 - **Back while it runs stops it** and everything it started. The view stays, so you can read the end. Back again leaves.
 
 ### Takeover
@@ -76,7 +76,8 @@ The script gets the whole screen until it exits. For a program with a picture of
 - **On a Linux system without a desktop** (the OSD/OS image, Raspberry Pi OS Lite), OSD/OS hands the display over. The program must draw straight to it (KMS/DRM), as mpv with `--vo=drm` or RetroArch do.
 - **On a desktop, macOS or SteamOS**, the program's window covers OSD/OS's.
 - **There is no stop key.** Quit the program its own way, and OSD/OS comes back.
-- **Exit code 0** returns to where you started it. Any other ending stays on the takeover screen, with the exit code and the script's output.
+- **Ctrl+Q** on a keyboard is the program's own while it has the screen: OSD/OS doesn't quit.
+- **Exit code 0** returns to where you started it. Any other ending stays on the takeover screen, with the exit code or the signal, and the script's output.
 - `wait` in the `.txt` sets when OSD/OS takes the screen back.
 - If the display can't be handed over, the script runs without the screen: **DISPLAY COULD NOT BE HANDED OVER — RAN WITHOUT IT**. Back then stops the script.
 - A process that hasn't started within five seconds counts as failed to start.
@@ -111,6 +112,7 @@ A script with `favorite = yes` (or marked with ► in the list) gets its own row
 
 - At start, OSD/OS opens Scripts and runs the script without asking, even with `confirm = yes`.
 - If the script no longer exists, the Scripts list opens instead.
+- Once it is over, back opens the main menu. Under [Cabinet Lock](https://github.com/mehmetraif/OSD-OS/wiki/Settings#cabinet-lock), which has no way there, it opens the Scripts list.
 - A favourite chosen with **Play at Startup** ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings)) comes before Start On.
 - The setting stores the script's file name, not its path.
 
@@ -289,9 +291,9 @@ Settings → System → **Scripts**. The keys sit under `modules.com.osdos.scrip
 | Message or symptom | What to do |
 |---|---|
 | **No scripts found** | The files must end in `.sh` and sit directly in the scripts folder (check Scripts Folder), readable by the user OSD/OS runs as. |
-| **COULD NOT START: …** | The reason follows: **File no longer exists**, **Not a regular file**, **File is not readable**, **Not executable and /bin/sh is missing**, **Another script is still running** (a takeover's processes are still exiting), or **The screen is in use**. |
+| **COULD NOT START: …** | The reason follows: **File no longer exists**, **Not a regular file**, **File is not readable**, **It needs /bin/sh, which is missing**, **Another script is still running** (a takeover's processes are still exiting), or **The screen is in use**. |
 | **FAILED TO START** | A `#!` line names a program that isn't installed, or the script has Windows line ends. `sed -i 's/\r$//' script.sh` removes them. |
-| A bash script fails with `/bin/sh` errors (`[[: not found`, `Syntax error`) | It isn't executable. `chmod +x` it, with `#!/bin/bash` as its first line. |
+| A bash script fails with `/bin/sh` errors (`[[: not found`, `Syntax error`) | It isn't executable, or has no `#!` line. `chmod +x` it, with `#!/bin/bash` as its first line. |
 | A takeover leaves a black screen, or OSD/OS doesn't come back | Something the script started is still running: quit it, or over SSH find it with `ps -ef` and end it. `wait = child` returns as soon as the script exits. |
 | A takeover program shows nothing on a Pi without a desktop | It must draw to the display itself (KMS/DRM). A program that needs a desktop can run inside a kiosk compositor such as `cage`. |
 | Typed keys don't reach a takeover program | Set `tty = yes` and add [the udev rule](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#tty--yes-and-its-udev-rule). |

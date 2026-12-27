@@ -31,9 +31,13 @@ FocusScope {
     Connections {
         target: plexBackend
 
+        // A server found since the sign-in: one to switch to.
+        function onServersFound() { browseRoot.showWhose() }
+
         function onLibrariesLoaded(items) {
             browseRoot.errorMsg = ""
             browseRoot.loaded = true
+            browseRoot.showWhose()
             browseRoot.libraries = items
             if (items.length > 0) {
                 // Back on the row left, by its key: CONTINUE WATCHING comes
@@ -72,10 +76,16 @@ FocusScope {
         }
     }
 
+    // Whose libraries they are: said again as they come, a profile changed in
+    // Settings just before becoming the one in use only then.
+    function showWhose() {
+        serverName = plexBackend.get_active_server_name()
+        userName = plexBackend.get_active_user_name()
+        switchableServers = plexBackend.get_switchable_servers()
+    }
+
     Component.onCompleted: {
-        browseRoot.serverName = plexBackend.get_active_server_name()
-        browseRoot.userName = plexBackend.get_active_user_name()
-        browseRoot.switchableServers = plexBackend.get_switchable_servers()
+        showWhose()
         plexBackend.load_libraries()
     }
 

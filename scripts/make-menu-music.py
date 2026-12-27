@@ -381,6 +381,71 @@ def winter():
     return t, dict(echo=0.35, echo_beats=1.0, lowpass=6500, gain=0.45)
 
 
+def acid(bright):
+    # A saw through a filter that closes on every note: its overtones, each
+    # gone the sooner the higher it is, and one of them ringing.
+    def voice(phase, t):
+        cut = 1.5 + bright * math.exp(-t * 11)
+        total = 0.0
+        for k in range(1, 13):
+            level = 1.0 / k / (1.0 + (k / cut) ** 4)
+            level *= 1.0 + 1.6 * math.exp(-(k - cut) ** 2)
+            total += level * math.sin(2 * math.pi * phase * k)
+        return total
+    return voice
+
+
+def cyberspace():
+    # A night drive through the wires, in E minor: a rolling acid bass that
+    # opens up as it goes, a four-to-the-floor beat, stabs off the beat and a
+    # cold lead over the second half.
+    t = Tune(132, 16, seed=31)
+    roots = ["E2", "E2", "C2", "D2"] * 4
+    line = [0, 0, 12, 0, 0, 10, 0, 12, 0, 0, 7, 0, 3, 0, 10, 12]
+    for bar, root in enumerate(roots):
+        bright = 2.0 + 7.0 * (0.5 - 0.5 * math.cos(2 * math.pi * bar / 16))
+        for k, up in enumerate(line):
+            # Bar 8 and bar 16 end on a run of their own.
+            if bar % 8 == 7 and k >= 12:
+                up = [12, 10, 7, 3][k - 12]
+            f = freq(root) * 2 ** (up / 12)
+            t.note(bar * 4 + k * 0.25, 0.2, f, acid(bright + (3.0 if k % 4 == 2 else 0.0)), 0.19 if k % 4 else 0.15,
+                   decay=0.09, sustain=0.55, release=0.03)
+    pads = [["E3", "G3", "B3", "F#4"], ["E3", "G3", "B3", "D4"], ["C3", "E3", "G3", "B3"], ["D3", "F#3", "A3", "E4"]] * 4
+    chords(t, 0, pads, 4, saw, 0.017, attack=0.5, decay=0.3, sustain=0.8, release=0.5)
+    # The stabs: a chord cut short, off the beat.
+    for bar in range(16):
+        for beat in (0.75, 1.5, 2.75) if bar % 2 == 0 else (0.75, 2.25, 3.0, 3.5):
+            for note in pads[bar][:3]:
+                t.note(bar * 4 + beat, 0.12, freq(note) * 2, pulse(0.25), 0.032, decay=0.06, sustain=0.3, release=0.08)
+    t.melody(32, pulse(0.5), 0.06, [
+        ("B4", 3), ("E5", 1), ("F#5", 2), ("G5", 2),
+        ("F#5", 3), ("D5", 1), ("B4", 4),
+        ("G5", 3), ("F#5", 1), ("E5", 2), ("G5", 2),
+        ("A5", 2), ("F#5", 2), ("D5", 4),
+        ("B5", 3), ("A5", 1), ("G5", 2), ("F#5", 2),
+        ("G5", 2), ("F#5", 2), ("E5", 2), ("D5", 2),
+        ("E5", 3), ("D5", 1), ("C5", 2), ("E5", 2),
+        ("D5", 2), ("F#5", 2), ("A5", 2), ("D6", 2)], vibrato=0.006, decay=0.1, sustain=0.65)
+    # A blip of data now and then, high up.
+    blips = random.Random(9)
+    for k in range(256):
+        if blips.random() < 0.20:
+            t.note(k * 0.25, 0.08, blips.choice(["E6", "G6", "B6", "D7", "E7"]), pulse(0.125), 0.016,
+                   decay=0.03, sustain=0.2, release=0.03)
+    for beat in range(64):
+        if beat not in (30, 31, 63):
+            t.kick(beat, 0.55)
+        if beat % 2 == 1:
+            t.snare(beat, 0.17)
+        t.hat(beat + 0.5, 0.055, 0.07)
+        for k in (0.25, 0.75):
+            t.hat(beat + k, 0.022)
+    for k in range(8):
+        t.snare(30 + k * 0.25, 0.04 + 0.018 * k)
+    return t, dict(echo=0.25, echo_beats=0.75, lowpass=8000, gain=0.45)
+
+
 # --- A tracker's module: an XM, as FastTracker 2 wrote one ---
 
 # XM's notes: 1 is C-0, 97 lets the note go. A note plays its sample at 8363
@@ -585,7 +650,8 @@ def template():
 
 
 TUNES = {"trinitron": trinitron, "late-show": late_show, "matrix": matrix,
-         "inferno": inferno, "arcade": arcade, "winter": winter}
+         "inferno": inferno, "arcade": arcade, "winter": winter,
+         "cyberspace": cyberspace}
 MODULES = {"demoscene": demoscene}
 MIDI = {"template": template}
 

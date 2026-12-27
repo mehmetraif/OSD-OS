@@ -132,8 +132,10 @@ jobs:
           ref=$(sed -n 's/^PI_GEN_REF=\${PI_GEN_REF:-\([0-9a-f]*\)}$/\1/p' os/build.sh)
           test -n "$ref"
           files="https://raw.githubusercontent.com/RPi-Distro/pi-gen/${ref}/stage0/00-configure-apt/files"
-          curl -fsSL -o /usr/share/keyrings/raspberrypi-archive-keyring.pgp "${files}/raspberrypi-archive-keyring.pgp"
-          curl -fsSL "${files}/raspi.sources" | sed 's/RELEASE/trixie/g' > /etc/apt/sources.list.d/raspi.sources
+          # (a server that is busy for a moment is asked again)
+          fetch=(curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300)
+          "${fetch[@]}" -o /usr/share/keyrings/raspberrypi-archive-keyring.pgp "${files}/raspberrypi-archive-keyring.pgp"
+          "${fetch[@]}" "${files}/raspi.sources" | sed 's/RELEASE/trixie/g' > /etc/apt/sources.list.d/raspi.sources
           apt-get update
           apt-get dist-upgrade -y
       - name: Install dependencies

@@ -31,7 +31,8 @@ namespace {
 // over a real NFC reader when both are plugged in.
 //
 // This is a ranking, not a filter: an unrecognised reader is still used when
-// it's the only one present. "PICC" catches the contactless slot in the
+// it's the only one present, a PN532's serial port included (readsNfc()).
+// "PICC" catches the contactless slot in the
 // dual-interface naming convention (e.g. "... CL Reader PICC 00 00").
 const char *const kContactlessHints[] = {
     "ACR122", "ACR12", "ACR13", "ACS",     "SCL3711", "SCM Micro",
@@ -46,6 +47,8 @@ bool looksContactless(const QString &name) {
 }
 
 } // namespace
+
+bool PcscDriver::readsNfc() const { return looksContactless(m_readerName); }
 
 QString PcscDriver::findReader() {
     if (!m_context) {
@@ -202,6 +205,7 @@ QString PcscDriver::pollUid(bool &ok) {
 PcscDriver::~PcscDriver() = default;
 void PcscDriver::close() { m_readerName.clear(); }
 bool PcscDriver::ensureConnected() { return false; }
+bool PcscDriver::readsNfc() const { return false; }
 QString PcscDriver::pollUid(bool &ok) { ok = false; return {}; }
 
 #endif // NFC_PCSC_AVAILABLE

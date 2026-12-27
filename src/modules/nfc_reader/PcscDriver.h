@@ -21,6 +21,9 @@ public:
     QString id() const override { return QStringLiteral("pcsc"); }
     bool ensureConnected() override;
     QString deviceName() const override { return m_readerName; }
+    // Whether the reader's name says it is a contactless one. Another may be
+    // too, under a name not known here, so it is used where there is no other.
+    bool readsNfc() const override;
     QString pollUid(bool &ok) override;
     void close() override;
 

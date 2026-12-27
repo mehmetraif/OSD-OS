@@ -39,6 +39,9 @@ StandInRoot {
         property var calls: []
         function record(call) { calls = calls.concat([call]) }
         function refresh() { record("refresh") }
+        // The browser's version, asked for as the page opens.
+        property int browserAsked: 0
+        function askBrowser() { browserAsked++ }
         function rename(typed) { record("rename " + typed); return true }
         function clearMessage() { record("clearMessage"); message = "" }
     }

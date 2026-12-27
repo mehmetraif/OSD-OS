@@ -10,7 +10,7 @@
 // the settings. The landing page shows it too (js/live.mjs), without its tabs
 // and its line (options.controls false), driven by key() as a remote would,
 // and held still (hold()) for a visitor who asked for less motion.
-import { lookOf, rgbOf, bytesOf, ARCADE, SCREEN_KNOBS, TEXT_KNOBS } from "./look.mjs";
+import { lookOf, partAt, rgbOf, bytesOf, ARCADE, SCREEN_KNOBS, TEXT_KNOBS } from "./look.mjs";
 import { el } from "../dom.mjs";
 import { Assets } from "./assets.mjs";
 import { SelectorFx, FRAME } from "./selector.mjs";
@@ -21,9 +21,11 @@ import { OrbLook } from "./orb.mjs";
 
 const TICK = FRAME * 1000;
 // The window changes (WindowChange.qml): how long each takes, and how it eases.
-const DURATIONS = { Cube: 650, Wave: 900, Drop: 1000 };
+const DURATIONS = { Cube: 650, Wave: 900, Drop: 1000, Flames: 1500, Glitch: 700 };
 const EASINGS = {
     Wave: t => t,
+    Flames: t => t,
+    Glitch: t => t,
     Drop: t => 1 - (1 - t) * (1 - t),
     other: t => t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t),
 };
@@ -358,7 +360,7 @@ export class Preview {
             return;
         const kind = this.look.transition;
         if (kind && this.renderer && !this.lost) {
-            const usable = !["Ripple", "Wave", "Drop"].includes(kind)
+            const usable = !(kind in this.looks.transitionShaders)
                 || this.renderer.shader(this.looks.transitionShaders[kind]);
             const r = this.renderer;
             r.bindTarget(r.targets.last);
@@ -577,7 +579,18 @@ export class Preview {
         r.bindTarget(T.face);
         r.clear([0, 0, 0, 0]);
         r.copy(r.textures.ground, T.face);
-        const bg = look.background && r.shader(look.background);
+        // The background effect, or the Demo's part there is now, with the
+        // picture the clouds and the seas are made of once it is in.
+        const parts = look.backgroundFx.parts;
+        const part = parts ? partAt(parts, this.fxTime) : null;
+        const effect = part ? parts[part.index] : look.backgroundFx;
+        const bg = look.background && r.shader(effect.shader);
+        const noise = bg && bg.uniforms.has("noiseMap") ? this.assets.image("shaders/fx-noise.png") : null;
+        if (noise && !r.textures.fxNoise)
+            r.upload("fxNoise", noise, 0, 0, r.gl.LINEAR, r.gl.REPEAT);
+        const code = bg && bg.uniforms.has("codeMap") ? this.assets.image("shaders/fx-code.png") : null;
+        if (code && !r.textures.fxCode)
+            r.upload("fxCode", code, 0, 0, r.gl.LINEAR);
         // The background effect in `area` of the face, in two colours, drawn
         // through `target` (T's by its name), at its art pixels.
         const background = (name, area, fxInk, fxPaper) => {
@@ -587,7 +600,10 @@ export class Preview {
             r.bindTarget(T[name]);
             r.clear([0, 0, 0, 0]);
             r.draw(bg, T[name], { blend: false, uniforms: { size: [cols, rows], origin: [Math.round(area.x / PX), Math.round(area.y / PX)],
-                                                             time: this.fxTime, ink: fxInk, paper: fxPaper } });
+                                                             stage: [SW / PX, SH / PX], time: this.fxTime, ink: fxInk, paper: fxPaper,
+                                                             look: effect.look || 0, clock: part ? part.clock : this.fxTime,
+                                                             span: effect.span || 0 },
+                                          textures: { noiseMap: r.textures.fxNoise, codeMap: r.textures.fxCode } });
             r.copy(T[name].texture, T.face, [area.x, area.y, cols * PX, rows * PX]);
         };
         if (bg)

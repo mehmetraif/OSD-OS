@@ -353,7 +353,7 @@ FocusScope {
                 text: (bluetoothManager && bluetoothManager.details) || "…"
                 color: root.primaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
                 wrapMode: Text.WrapAnywhere
                 lineHeight: 1.2
             }

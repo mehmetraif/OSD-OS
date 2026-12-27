@@ -433,9 +433,10 @@ FocusScope {
     readonly property var achievementCount: (revision, achievementsRevision,
                                              gameBox && arcadeBackend ? arcadeBackend.achievementCount(currentSet) : ({}))
     // Where the credits are shown: on a game played here, in MAME or
-    // FinalBurn Neo, not on a room (a game over the network takes none) nor
-    // over Search's keys. COIN buys one there, but on Free Play.
-    readonly property bool showsCredits: isGame && !onRoom && filterId !== "search"
+    // FinalBurn Neo, not in a recomp engine, whose program has its own coins,
+    // on a room (a game over the network takes none) nor over Search's keys.
+    // COIN buys one there, but on Free Play.
+    readonly property bool showsCredits: isGame && !onRoom && filterId !== "search" && !details.recompEngine
     readonly property bool buysCredits: showsCredits && !moduleRoot.freePlay
     readonly property string creditLine: moduleRoot.freePlay ? "Free Play" : "Credit " + moduleRoot.credits
     // The column's ground, the scheme's background as solid as Settings →
@@ -552,9 +553,11 @@ FocusScope {
         // Where it is: its filter, and its row on the wheel.
         var keptFilter = filterId
         var keptRow = selectedRow
+        reloading = true
         filters = arcadeBackend.filters()
         var at = indexOfFilter(wanted)
         filterIndex = Math.max(0, at)
+        reloading = false
         // One with no games once MAME has answered gives way to the one
         // shown, which a favourite added later doesn't take the list from;
         // not one whose games are still to come (RetroAchievements' list).
@@ -738,7 +741,10 @@ FocusScope {
         cycle(direction)
     }
     // Leaving Search any other way, its keys hand the screen its keys back.
-    onFilterIdChanged: if (filterId !== "search" && typing) leaveKeys(false)
+    // The filters being read again: the one shown isn't left for the moment
+    // between the new list and its place in it.
+    property bool reloading: false
+    onFilterIdChanged: if (!reloading && filterId !== "search" && typing) leaveKeys(false)
     function openDetails(set, title) {
         navigateTo("Details.qml", { game: set, title: title }, {})
     }
@@ -850,17 +856,35 @@ FocusScope {
 
     // The startup favourite, played as if chosen in Favorites, as the view
     // opens. Waits here while the folder is read (ArcadeBackend reads it as
-    // the module opens).
+    // the module opens), and until the recomp engines have said whether one
+    // of them plays it, which its engine and how to come back from it go by:
+    // for them a few seconds at most.
     property var startupEntry: null
-    function playAtStartup(entry) {
-        if (arcadeBackend.reading) {
-            startupEntry = entry
+    Timer {
+        id: startupLimit
+        objectName: "startupLimit"
+        interval: 5000
+        onTriggered: arcadeScreen.playWaiting(true)
+    }
+    function playWaiting(late) {
+        var entry = startupEntry
+        if (!entry || arcadeBackend.reading)
             return
-        }
+        startupEntry = null
+        playAtStartup(entry, late)
+    }
+    function playAtStartup(entry, late) {
         var path = String(entry.path || "")
         if (path.indexOf("game:") !== 0)
             return
         var set = path.substring(5)
+        if (arcadeBackend.reading || (!late && arcadeBackend.recompAwaited(set))) {
+            startupEntry = entry
+            if (!arcadeBackend.reading)
+                startupLimit.start()
+            return
+        }
+        startupLimit.stop()
         var game = arcadeBackend.gameDetails(set)
         if (!game.set || game.unknown)
             return
@@ -886,13 +910,8 @@ FocusScope {
     Connections {
         target: arcadeBackend
         function onGamesChanged() { arcadeScreen.reload() }
-        function onReadingChanged() {
-            var entry = arcadeScreen.startupEntry
-            if (entry && !arcadeBackend.reading) {
-                arcadeScreen.startupEntry = null
-                arcadeScreen.playAtStartup(entry)
-            }
-        }
+        function onReadingChanged() { arcadeScreen.playWaiting(false) }
+        function onRecompChanged() { arcadeScreen.playWaiting(false) }
         // A game played from the screen itself (Start Info Screen off): its
         // play time, Recently Played, a snapshot taken in it and its high
         // scores, as the screen opening again would read them.
@@ -1417,7 +1436,7 @@ FocusScope {
         y: arcadeScreen.portrait ? root.stageY : 0
         width: parent.width
         height: parent.height
-        firstChoices: [{ label: "Play", action: "play", starts: true }, { label: "Game Details", action: "details" }]
+        firstChoices: [{ label: "Play", action: "play", starts: true }, { label: "Game Details", action: "details", stays: true }]
         revision: arcadeScreen.revision
         onActivated: function(action) {
             if (action === "play")

@@ -25,6 +25,8 @@
 #include <QFutureWatcher>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <tuple>
+#include <utility>
 
 // Library CollectionTypes the module knows how to browse + play. Anything else
 // (music, books, photos, mixed/empty, etc.) is hidden from both the browse list
@@ -293,9 +295,10 @@ void EmbyApiBackend::check_auth() {
         return;
     }
 
-    QUrl url(m_serverUrl + "/Users/" + m_userId);
+    const QString userId = m_userId;
+    QUrl url(m_serverUrl + "/Users/" + userId);
     auto *reply = serverGet(url);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userId]() {
         reply->deleteLater();
         int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 401) {
@@ -308,6 +311,10 @@ void EmbyApiBackend::check_auth() {
             emit errorOccurred("AUTH CHECK FAILED: " + serverlog::why(reply));
             return;
         }
+        // The name with it, where the sign-in was left without; not of one
+        // signed out of meanwhile.
+        if (m_userName.isEmpty() && userId == m_userId)
+            takeUserName(reply->readAll());
         notifyAuthState();
         tokenChecked();
     });
@@ -622,12 +629,15 @@ void EmbyApiBackend::load_item_detail(const QString &itemId) {
     q.addQueryItem("fields", "MediaSources,MediaStreams,Overview,Genres,UserData");
     url.setQuery(q);
 
-    // The detail page shows nothing of an item that didn't come, so the log
-    // says which and why (serverlog), a load that failed or an answer that
-    // is something else (a proxy's sign-in page): the page drops that one.
+    // The detail page says that its item didn't come, the log which and from
+    // where (serverlog), a load that failed or an answer that is something
+    // else (a proxy's sign-in page).
+    const int request = ++m_detailRequest;
     auto *reply = serverGet(url);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, itemId]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, itemId, request]() {
         reply->deleteLater();
+        // Another item asked for since: this one was left.
+        if (request != m_detailRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
             serverlog::loadFailed(m_tag, "item " + itemId, reply);
             emit errorOccurred("LOAD ITEM DETAIL FAILED: " + serverlog::why(reply));
@@ -1419,6 +1429,28 @@ void EmbyApiBackend::get_account() {
     if (has_auth() && !m_userName.isEmpty())
         options.append(QVariantMap{{"id", m_userName}, {"label", m_userName}});
     emit dynamicOptionsReady("sign_in", options);
+    if (has_auth() && m_userName.isEmpty())
+        fetchUserName();
+}
+
+void EmbyApiBackend::fetchUserName() {
+    const QString userId = m_userId;
+    auto *reply = serverGet(QUrl(m_serverUrl + "/Users/" + userId));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, userId]() {
+        reply->deleteLater();
+        // Signed out, or in as another, meanwhile: not that one's name.
+        if (reply->error() == QNetworkReply::NoError && userId == m_userId)
+            takeUserName(reply->readAll());
+    });
+}
+
+void EmbyApiBackend::takeUserName(const QByteArray &user) {
+    const QString name = QJsonDocument::fromJson(user).object()["Name"].toString();
+    if (name.isEmpty())
+        return;
+    m_userName = name;
+    saveAuthState();
+    get_account();
 }
 
 void EmbyApiBackend::onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value) {
@@ -1445,12 +1477,22 @@ int EmbyApiBackend::get_last_sub_lang_idx() const {
     return m_lastSubLangIdx;
 }
 
-void EmbyApiBackend::set_last_track_langs(const QString &audioLang, const QString &subLang,
-                                          int audioLangIdx, int subLangIdx) {
-    m_lastAudioLang = audioLang;
-    m_lastSubLang = subLang;
-    m_lastAudioLangIdx = audioLangIdx;
-    m_lastSubLangIdx = subLangIdx;
+// A stream's language, and its place among the streams of that language (an
+// English main track and an English commentary): -1 without either.
+static std::pair<QString, int> languageOf(const QVariantList &streams, int index) {
+    const QString lang = streams.value(index).toMap()["language"].toString();
+    int place = -1;
+    for (int i = 0; !lang.isEmpty() && i <= index; ++i)
+        if (streams[i].toMap()["language"].toString() == lang) ++place;
+    return { lang, place };
+}
+
+void EmbyApiBackend::remember_audio(const QVariantList &streams, int index) {
+    std::tie(m_lastAudioLang, m_lastAudioLangIdx) = languageOf(streams, index);
+}
+
+void EmbyApiBackend::remember_subtitle(const QVariantList &streams, int index) {
+    std::tie(m_lastSubLang, m_lastSubLangIdx) = languageOf(streams, index);
 }
 
 void EmbyApiBackend::load_server_preferences() {

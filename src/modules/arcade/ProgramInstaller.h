@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 namespace recomp {
@@ -14,7 +16,9 @@ struct Project;
 // it is over. The last of the work, off the GUI thread, gives m_watcher ""
 // once all of it is in place, else why not, and after "" what the user
 // should know of it, where there is something; one that fails is logged, and
-// what it brought goes (removeParts()). What was installed stays as it was.
+// what it brought goes (removeParts()), but for the part of a file the next
+// download can go on with (util/PartialDownload.h). What was installed stays
+// as it was.
 class Installer : public QObject {
     Q_OBJECT
 public:
@@ -93,9 +97,32 @@ public:
         // recomp engine's portable.txt, which keeps its settings and saves
         // in that folder.
         QStringList touch;
-        // The most the archive may be (0: 512 MB).
+        // The most the archive may be (0: 512 MB), and what comes out of it
+        // (0: 3 GB).
         qint64 archiveMaxBytes = 0;
+        qint64 unpackedMaxBytes = 0;
+        // Its programs, each a game's of tens of megabytes, all but
+        // `program`, are kept packed where the disk is short
+        // (recomp::packedPath()): a .tar.gz's alone.
+        bool packs = false;
+        // How many times its archive's bytes the disk must have free as the
+        // download starts, the version before staying till the new one is
+        // whole: the archive, and what comes out of it where some of that
+        // is known (a recomp engine's).
+        double room = 1.0;
     };
+    // How the last download failed: the server never answered (no network);
+    // it did, and the download was cut short or refused; or in a way that
+    // another try won't change by itself (no room on the disk, a file not
+    // the one expected, one that couldn't be unpacked or put in place).
+    enum class Failure { Unreached, CutShort, Lasting };
+    Failure failure() const { return m_failure; }
+    // The bytes free for the user on the disk a folder is on; a test's.
+    static std::function<qint64(const QString &folder)> freeSpace;
+    // The disk is short with less than this free: a game's program is then
+    // kept packed. A Raspberry Pi's system has 8 GiB in all, with some 3 GB
+    // for the engines, whose programs take 1 to 3 GB each unpacked.
+    static constexpr qint64 kRoomyBytes = qint64(8) * 1000 * 1000 * 1000;
     // libretro's RetroArch and mamedev's MAME, for a 64-bit Windows.
     static Source retroarch(const QString &dataRoot);
     static Source mame(const QString &dataRoot);
@@ -111,19 +138,32 @@ public:
     // What a download stopped by the app closing or a power cut left beside
     // target (its archive and the folder it was being unpacked in, hundreds
     // of megabytes): removed while none of it downloads, as the app starts.
-    static void removeLeftovers(const QString &target);
+    // The part of an archive the next download can go on with stays, of the
+    // one at `keep` alone.
+    static void removeLeftovers(const QString &target, const QUrl &keep = QUrl());
 
     explicit ProgramInstaller(QObject *parent = nullptr);
+    ~ProgramInstaller() override;
 
-    // Downloads and unpacks it; finished() follows. A download cut short
-    // leaves what was there.
+    // Downloads and unpacks it, going on with an archive a download before
+    // was cut short of; finished() follows. One cut short leaves the version
+    // that was there.
     void start(const Source &source);
+    // The version in place stays while one of its games plays: a download
+    // comes in and unpacks beside it all the same, and goes into place once
+    // release() is called. False where it is going into place at this very
+    // moment: the game is not to start.
+    bool hold();
+    void release();
 
 private:
+    // Asked by the thread that unpacks, as it is about to go into place.
+    struct Place;
     void fetchArchive(const QUrl &url);
     void unpack();
     QString what() const override { return m_source.name; }
-    // Hundreds of megabytes on the disk.
+    // Hundreds of megabytes on the disk, but for what the next download can
+    // go on with.
     void removeParts() override;
     // The archive as it downloads, and the folder it is unpacked in, both
     // beside the folder it ends up as: <target>.7z.part (.tar.gz.part,
@@ -132,4 +172,6 @@ private:
     QString unpackFolder() const;
 
     Source m_source;
+    Failure m_failure = Failure::Unreached;
+    const std::shared_ptr<Place> m_place;
 };

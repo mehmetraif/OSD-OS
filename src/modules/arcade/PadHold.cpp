@@ -1,9 +1,13 @@
 #include "PadHold.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QSocketNotifier>
 #include <QTimer>
 #include <algorithm>
+#include <iterator>
+#include <tuple>
 #include <utility>
 #ifdef Q_OS_LINUX
 #include <cerrno>
@@ -13,13 +17,22 @@
 #include <unistd.h>
 #endif
 
-PadHold::PadHold(QObject *parent) : QObject(parent), m_timer(new QTimer(this)) {
-    m_timer->setSingleShot(true);
-    connect(m_timer, &QTimer::timeout, this, [this] {
-        if (!m_watching || m_fired)
-            return;
-        m_fired = true;
-        emit held();
+namespace {
+// How often, and how many times after a change, the pads' nodes are looked
+// for again.
+constexpr int kRescanMs = 500;
+constexpr int kRescans = 10;
+} // namespace
+
+PadHold::PadHold(QObject *parent)
+    : QObject(parent), m_rescan(new QTimer(this)), m_folder(QStringLiteral("/dev/input")) {
+    m_rescan->setInterval(kRescanMs);
+    connect(m_rescan, &QTimer::timeout, this, [this] {
+        scan();
+        // (for as long as the folder is away: the kernel takes it with the
+        // last device)
+        if (QFileInfo::exists(m_folder) && --m_rescansLeft <= 0)
+            m_rescan->stop();
     });
 }
 
@@ -101,23 +114,35 @@ std::pair<int, int> PadHold::exitKeys(const QList<int> &keys, const QString &gui
                 else if (key == QLatin1String("start"))
                     start = numbered.at(n);
             }
-            if (back >= 0 && start >= 0)
+            // (a Back the mapping leaves out, by the kernel's name for it)
+            if (back < 0 && start >= 0 && start != kSelect && keys.contains(kSelect))
+                back = kSelect;
+            if (start >= 0)
                 return { back, start };
         }
     }
-    if (keys.contains(kSelect) && keys.contains(kStart))
-        return { kSelect, kStart };
+    if (keys.contains(kStart))
+        return { keys.contains(kSelect) ? kSelect : -1, kStart };
     return { -1, -1 };
 }
 
-void PadHold::addNode(int fd, bool own, int back, int start) {
+void PadHold::addNode(const QString &path, int fd, bool own, int back, int start) {
     Node *node = new Node;
+    node->path = path;
     node->fd = fd;
     node->own = own;
     node->back = back;
     node->start = start;
     node->notifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
     connect(node->notifier, &QSocketNotifier::activated, this, [this, node] { read(node); });
+    node->timer = new QTimer(this);
+    node->timer->setSingleShot(true);
+    connect(node->timer, &QTimer::timeout, this, [this] {
+        if (!m_watching || m_fired)
+            return;
+        m_fired = true;
+        emit held();
+    });
     m_nodes.append(node);
 }
 
@@ -126,64 +151,122 @@ void PadHold::adoptForTest(int fd, int backCode, int startCode) {
     // Read as a node is, what is there and no more.
     ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
 #endif
-    addNode(fd, false, backCode, startCode);
+    addNode(QString(), fd, false, backCode, startCode);
 }
 
-void PadHold::start(const QStringList &mappings) {
+void PadHold::setFolderForTest(const QString &folder, int backCode, int startCode) {
+    m_folder = folder;
+    m_testKeys = { backCode, startCode };
+}
+
+int PadHold::holdMs(const Node *node) const {
+    if (m_testMs > 0)
+        return m_testMs;
+    return m_hung ? kHungMs : node->back < 0 ? kAloneMs : kHoldMs;
+}
+
+void PadHold::start(const QStringList &mappings, bool hung) {
     stop();
     m_watching = true;
     m_fired = false;
+    m_hung = hung;
+    m_mappings = mappings;
 #ifdef Q_OS_LINUX
-    const QDir dir(QStringLiteral("/dev/input"));
+    scan();
+    m_watcher = new QFileSystemWatcher(this);
+    m_watcher->addPath(m_folder);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
+        m_rescansLeft = kRescans;
+        m_rescan->start();
+    });
+    if (!m_nodes.isEmpty())
+        qInfo("[Arcade] Coin and Start held %d s on any of %d pads ends the game%s",
+              (m_hung ? kHungMs : kHoldMs) / 1000, int(m_nodes.size()), m_hung ? " where it no longer answers" : "");
+#endif
+}
+
+void PadHold::scan() {
+#ifdef Q_OS_LINUX
+    if (!m_watching)
+        return;
+    const QDir dir(m_folder);
+    // (the folder made anew is watched anew)
+    if (m_watcher && dir.exists() && m_watcher->directories().isEmpty())
+        m_watcher->addPath(m_folder);
     const QStringList entries = dir.entryList({ QStringLiteral("event*") }, QDir::System);
     for (const QString &entry : entries) {
-        const int fd = ::open(QFile::encodeName(dir.filePath(entry)).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        const QString path = dir.filePath(entry);
+        if (std::any_of(m_nodes.cbegin(), m_nodes.cend(), [&path](const Node *n) { return n->path == path; }))
+            continue;
+        const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
-        constexpr int kBitsPerLong = 8 * sizeof(unsigned long);
-        unsigned long bits[(KEY_MAX + kBitsPerLong) / kBitsPerLong] = {};
-        struct input_id id = {};
-        if (::ioctl(fd, EVIOCGID, &id) < 0 || ::ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0) {
-            ::close(fd);
-            continue;
-        }
-        QList<int> keys;
-        bool pad = false;
-        for (int k = 0; k <= KEY_MAX; ++k) {
-            if ((bits[k / kBitsPerLong] >> (k % kBitsPerLong)) & 1UL) {
-                keys << k;
-                // A joystick's or a gamepad's buttons.
-                pad = pad || (k >= BTN_JOYSTICK && k < BTN_DIGI);
+        auto [back, start] = m_testKeys;
+        if (start < 0) {
+            constexpr int kBitsPerLong = 8 * sizeof(unsigned long);
+            unsigned long bits[(KEY_MAX + kBitsPerLong) / kBitsPerLong] = {};
+            struct input_id id = {};
+            if (::ioctl(fd, EVIOCGID, &id) < 0 || ::ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) < 0) {
+                ::close(fd);
+                continue;
             }
+            QList<int> keys;
+            bool pad = false;
+            for (int k = 0; k <= KEY_MAX; ++k) {
+                if ((bits[k / kBitsPerLong] >> (k % kBitsPerLong)) & 1UL) {
+                    keys << k;
+                    // A joystick's or a gamepad's buttons.
+                    pad = pad || (k >= BTN_JOYSTICK && k < BTN_DIGI);
+                }
+            }
+            if (pad)
+                std::tie(back, start) = exitKeys(keys, guidOf(id.bustype, id.vendor, id.product, id.version), m_mappings);
         }
-        const auto [back, start] = pad ? exitKeys(keys, guidOf(id.bustype, id.vendor, id.product, id.version), mappings)
-                                       : std::pair<int, int>{ -1, -1 };
-        if (back < 0 || start < 0) {
+        if (start < 0 || (back < 0 && m_hung)) {
             ::close(fd);
             continue;
         }
-        addNode(fd, true, back, start);
+        addNode(path, fd, true, back, start);
     }
-    if (!m_nodes.isEmpty())
-        qInfo("[Arcade] Recomp engine: Coin and Start held %d s on any of %d pads ends the game",
-              m_holdMs / 1000, int(m_nodes.size()));
-#else
-    Q_UNUSED(mappings)
 #endif
 }
 
 void PadHold::stop() {
     m_watching = false;
-    m_timer->stop();
-    for (Node *node : std::as_const(m_nodes)) {
-        delete node->notifier;
+    m_rescan->stop();
+    delete std::exchange(m_watcher, nullptr);
+    while (!m_nodes.isEmpty())
+        drop(m_nodes.last());
+}
+
+void PadHold::drop(Node *node) {
+    m_nodes.removeOne(node);
+    // (its own slot may be the one running)
+    node->notifier->setEnabled(false);
+    node->notifier->deleteLater();
+    node->timer->stop();
+    node->timer->deleteLater();
 #ifdef Q_OS_LINUX
-        if (node->own)
-            ::close(node->fd);
+    if (node->own)
+        ::close(node->fd);
 #endif
-        delete node;
-    }
-    m_nodes.clear();
+    delete node;
+}
+
+void PadHold::readState(Node *node) {
+#ifdef Q_OS_LINUX
+    constexpr int kBitsPerLong = 8 * sizeof(unsigned long);
+    unsigned long bits[(KEY_MAX + kBitsPerLong) / kBitsPerLong] = {};
+    if (::ioctl(node->fd, EVIOCGKEY(sizeof(bits)), bits) < 0)
+        std::fill(std::begin(bits), std::end(bits), 0UL);
+    const auto down = [&bits](int code) {
+        return code >= 0 && ((bits[code / kBitsPerLong] >> (code % kBitsPerLong)) & 1UL);
+    };
+    node->backDown = down(node->back);
+    node->startDown = down(node->start);
+#else
+    Q_UNUSED(node)
+#endif
 }
 
 void PadHold::read(Node *node) {
@@ -194,29 +277,38 @@ void PadHold::read(Node *node) {
         if (n != ssize_t(sizeof ev)) {
             if (n < 0 && errno == EINTR)
                 continue;
-            // Gone (unplugged, the test's pipe closed): no longer read.
-            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK))
-                node->notifier->setEnabled(false);
+            // Gone (unplugged, asleep, the test's pipe closed): no longer
+            // read, and found again as it comes back.
+            if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+                drop(node);
+                return;
+            }
             break;
         }
-        if (ev.type != EV_KEY)
-            continue;
-        if (ev.code == node->back)
+        // The kernel's queue ran over: what came up to the next report is of
+        // no use, and what is held is asked anew.
+        if (ev.type == EV_SYN && ev.code == SYN_DROPPED) {
+            node->dropped = true;
+        } else if (node->dropped) {
+            if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+                node->dropped = false;
+                readState(node);
+            }
+        } else if (ev.type == EV_KEY && ev.code == node->back) {
             node->backDown = ev.value != 0;
-        else if (ev.code == node->start)
+        } else if (ev.type == EV_KEY && ev.code == node->start) {
             node->startDown = ev.value != 0;
+        }
     }
-    update();
+    update(node);
 #else
     Q_UNUSED(node)
 #endif
 }
 
-void PadHold::update() {
-    const bool both = std::any_of(m_nodes.cbegin(), m_nodes.cend(),
-                                  [](const Node *n) { return n->backDown && n->startDown; });
-    if (!both)
-        m_timer->stop();
-    else if (!m_timer->isActive() && m_watching && !m_fired)
-        m_timer->start(m_holdMs);
+void PadHold::update(Node *node) {
+    if (!node->startDown || (node->back >= 0 && !node->backDown))
+        node->timer->stop();
+    else if (!node->timer->isActive() && m_watching && !m_fired)
+        node->timer->start(holdMs(node));
 }

@@ -3,6 +3,7 @@
 **Getting started**
 - [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)
 - [Using OSD/OS](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS)
+- [Cheat sheet](https://github.com/mehmetraif/OSD-OS/wiki/Cheat-Sheet)
 - [Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls)
 - [Features](https://github.com/mehmetraif/OSD-OS/wiki/Features)
 

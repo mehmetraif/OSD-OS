@@ -139,6 +139,22 @@ jobs:
               retroarch_commit=$RETROARCH_COMMIT
             fi
           fi
+          # The SHA-256 of that version's Windows build, which the app checks
+          # its download against. libretro publishes none, so it is that of
+          # the file as its build server has it now, a whole 7z. A RetroArch
+          # raised without one fails the job, as MAME does below.
+          retroarch_sha256=$RETROARCH_WIN_SHA256
+          if [ "$retroarch" != "$RETROARCH_VERSION" ]; then
+            archive=$RUNNER_TEMP/RetroArch.7z
+            if ! curl -fsSL --retry 3 --speed-limit 1000 --speed-time 60 -o "$archive" \
+                "https://buildbot.libretro.com/stable/${retroarch}/windows/x86_64/RetroArch.7z" \
+                || [ "$(head -c 4 "$archive" | od -An -tx1 | tr -d ' ')" != 377abcaf ]; then
+              echo "::error::RetroArch ${retroarch}'s Windows build could not be downloaded to take its SHA-256" >&2
+              exit 1
+            fi
+            retroarch_sha256=$(sha256sum "$archive" | cut -d' ' -f1)
+            rm -f "$archive"
+          fi
           # mamedev's 64-bit Windows build of a version, as the app asks for
           # it (ProgramInstaller::mameWindowsFile()): mameNNNNb_64bit.exe up
           # to 0.280, mameNNNNb_x64.exe from 0.281.
@@ -190,6 +206,7 @@ jobs:
           {
             echo "retroarch=$retroarch"
             echo "retroarch_commit=$retroarch_commit"
+            echo "retroarch_sha256=$retroarch_sha256"
             echo "mame=$mame"
             echo "mame_sha256=$mame_sha256"
             echo "old_commit=$FBNEO_COMMIT"
@@ -212,8 +229,9 @@ jobs:
       # sets made again from the tag's games/*/game.cfg and dat/*.dat
       # (scripts/make-recomp-sets.py, on a checkout of those files alone:
       # Neogecomp's DAT names the files its game.cfg doesn't),
-      # and the protocol its service lists matches by (netplay.protocol,
-      # from the tag's netplay.h).
+      # the protocol its service lists matches by (netplay.protocol, from
+      # the tag's netplay.h), and how big its download is (size, its page's
+      # words: the Linux x86_64 archive's).
       # A release that can't be taken leaves its project as it was, the rest
       # are raised, and the run fails at its end (recomp_failed). Then the
       # SDL 3 OSD/OS brings for their games on a console: their programs take
@@ -412,9 +430,29 @@ jobs:
                 protocol_line=" Its service lists matches by protocol ${protocol} now, ${protocol_old} before (netplay.protocol in ${projects})."
               fi
             fi
-            # Taken: engines.env, the list of sets, the protocol, and the
-            # credits' links to the tag.
+            # Taken: engines.env, the list of sets, the protocol, the size,
+            # and the credits' links to the tag.
             sed -i "${edits[@]}" scripts/engines.env
+            # Its download's size as its page says it, "some 700 MB" or "some
+            # 1.1 GB"; as it was, with a warning, where GitHub doesn't say.
+            bytes=$(gh api "repos/${repo}/releases/tags/${tag}" \
+                      --jq ".assets[] | select(.name == \"${archive}-linux-x86_64.tar.gz\") | .size" || true)
+            if [[ "$bytes" =~ ^[0-9]+$ ]]; then
+              size=$(awk -v b="$bytes" 'BEGIN {
+                       if (b >= 995000000) printf "some %.1f GB", b / 1e9
+                       else printf "some %d MB", int(b / 1e7 + 0.5) * 10 }')
+              awk -v id="$id" -v s="$size" '
+                index($0, "\"id\": \"" id "\"") { row = 1 }
+                row && /"size": *"[^"]*"/ { sub(/"size": *"[^"]*"/, "\"size\": \"" s "\""); row = 0 }
+                { print }' "$projects" > "$RUNNER_TEMP/projects.json"
+              if [ "$(jq -r --arg id "$id" '.projects[] | select(.id == $id) | .size' "$RUNNER_TEMP/projects.json")" = "$size" ]; then
+                mv "$RUNNER_TEMP/projects.json" "$projects"
+              else
+                echo "::warning::${name}'s size could not be set to \"${size}\" in ${projects}"
+              fi
+            else
+              echo "::warning::GitHub gave no size of ${archive}-linux-x86_64.tar.gz: check ${name}'s size in ${projects} by hand"
+            fi
             if [ -n "$protocol" ] && [ "$protocol" != "$protocol_old" ]; then
               awk -v id="$id" -v p="$protocol" '
                 index($0, "\"id\": \"" id "\"") { row = 1 }
@@ -492,6 +530,7 @@ jobs:
         env:
           RETROARCH: ${{ steps.newest.outputs.retroarch }}
           RETROARCH_AT: ${{ steps.newest.outputs.retroarch_commit }}
+          RETROARCH_SHA256: ${{ steps.newest.outputs.retroarch_sha256 }}
           MAME: ${{ steps.newest.outputs.mame }}
           MAME_SHA256: ${{ steps.newest.outputs.mame_sha256 }}
           COMMIT: ${{ steps.newest.outputs.commit }}
@@ -501,6 +540,7 @@ jobs:
           sed -i -e "s/^RETROARCH_VERSION=.*/RETROARCH_VERSION=${RETROARCH}/" \
                  -e "s/^RETROARCH_COMMIT=.*/RETROARCH_COMMIT=${RETROARCH_AT}/" \
                  -e "s/^\\(# RetroArch's commit at that version's tag (v\\)[0-9.]*)/\\1${RETROARCH})/" \
+                 -e "s/^RETROARCH_WIN_SHA256=.*/RETROARCH_WIN_SHA256=${RETROARCH_SHA256}/" \
                  -e "s/^MAME_VERSION=.*/MAME_VERSION=${MAME}/" \
                  -e "s/^MAME_WIN_SHA256=.*/MAME_WIN_SHA256=${MAME_SHA256}/" \
                  -e "s/^FBNEO_COMMIT=.*/FBNEO_COMMIT=${COMMIT}/" \
@@ -650,7 +690,9 @@ jobs:
           if [ "$RETROARCH" != "$RETROARCH_BEFORE" ]; then
             body="${body}
 
-          RetroArch rises from ${RETROARCH_BEFORE}: scripts/retroarch-fixes.patch and scripts/retroarch-stats.patch (applied after it) are made against ${RETROARCH_BEFORE}'s commit and must be made again for ${RETROARCH} before this is merged. Until then the Linux arm64 RetroArch's build (retroarch.yml) stops where a patch does not apply. Upstream's later versions carry some of the fixes already; the bind of the network gamepad to 127.0.0.1 and Show Stats' machine state (osdos_system_show) are OSD/OS's own and have to stay."
+          RetroArch rises from ${RETROARCH_BEFORE}: scripts/retroarch-fixes.patch and scripts/retroarch-stats.patch (applied after it) are made against ${RETROARCH_BEFORE}'s commit and must be made again for ${RETROARCH} before this is merged. Until then the Linux arm64 RetroArch's build (retroarch.yml) stops where a patch does not apply. Upstream's later versions carry some of the fixes already; the bind of the network gamepad to 127.0.0.1 and Show Stats' machine state (osdos_system_show) are OSD/OS's own and have to stay.
+
+          The SHA-256 of its Windows download (RETROARCH_WIN_SHA256) is that of the file libretro's build server had on this run, as libretro publishes none."
           fi
           if [ "$DEBIAN_FAILED" = true ]; then
             body+="

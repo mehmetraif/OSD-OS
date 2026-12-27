@@ -42,6 +42,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTimeZone>
 #include <QTimer>
 #include <QUdpSocket>
@@ -92,6 +93,10 @@ constexpr int kDeviceError = 4;
 constexpr int kNoSuchSystem = 5;
 constexpr int kInvalidConfig = 6;
 
+// The last line of a game's notice whose set lacks files, where no other
+// engine plays it.
+const QString kCheckRoms = QStringLiteral("\nSettings → Arcade → Check ROMs finds every game that lacks files");
+
 // Settings → Arcade → Relay Server's choices, by RetroArch's names.
 const QHash<QString, QString> kRelays = {
     { QStringLiteral("New York"), QStringLiteral("nyc") },
@@ -123,12 +128,25 @@ constexpr int kNetplayWatchFor = 60000;
 // catver.ini, the games' genres, as progettosnaps publishes it with each MAME:
 // downloaded into <data>/arcade when neither folder has one (it may not be
 // handed out with OSD/OS, so it comes to each machine from its author's own
-// place). Some megabytes; an hour before one that failed is tried again.
+// place). Some megabytes; an hour before a server that hasn't it is asked
+// again (sooner where the network failed: m_genresAgain).
 const QUrl kGenresUrl(QStringLiteral(
     "https://raw.githubusercontent.com/AntoPISA/MAME_SupportFiles/main/catver.ini/catver.ini"));
 constexpr int kGenresTimeoutMs = 60000;
 constexpr qint64 kGenresMaxBytes = 16 * 1024 * 1024;
-constexpr qint64 kGenresRetrySeconds = 3600;
+constexpr int kGenresRetrySeconds = 3600;
+
+// MAME's download for this machine, or a test's archive (setMameArchive()).
+ProgramInstaller::Source mameSource(const QString &dataRoot, const QUrl &archive, const QString &sha256) {
+    ProgramInstaller::Source source = ProgramInstaller::mame(dataRoot);
+    if (!archive.isEmpty()) {
+        source.archive = archive;
+        source.available = true;
+    }
+    if (!sha256.isEmpty())
+        source.sha256 = sha256;
+    return source;
+}
 
 // Folders beside the games that aren't games: the BIOS sets' (on MAME's
 // rompath too), the samples' (its samplepath) and the games' pictures, the
@@ -374,6 +392,12 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     // The filters may hold other games: RetroAchievements' and Playable
     // Online's made again when next asked for, before the screen asks.
     connect(this, &ArcadeBackend::gamesChanged, this, [this] { m_madeSets.clear(); });
+    // Another game may need MAME, or none any more: an engine chosen for
+    // one, a recomp engine's check of the folder done.
+    connect(this, &ArcadeBackend::gamesChanged, this, [this] {
+        if (m_listed && !m_reading)
+            tellProblem();
+    });
     m_launcher = new ScriptLauncher(m_appRoot, m_dataRoot, handoff, this);
     m_romCheck = new RomCheck(this);
     connect(m_romCheck, &RomCheck::progressChanged, this, &ArcadeBackend::romCheckChanged);
@@ -392,6 +416,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         QString notice;
         bool refused = false;
         m_netplayWatch->stop();
+        m_padHold->stop();
         stopCoins();
         if (m_playingEngine == QLatin1String("fbneo") || m_playingEngine == QLatin1String("tadrecomp")) {
             const libretro::Run run = libretro::readLog(retroarchHome() + QStringLiteral("/last.log"),
@@ -416,7 +441,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             refused = reason == QLatin1String("failed_to_start")
                       || (reason == QLatin1String("failed") && (alone || (!m_launcher->lastRunCrashed() && !run.started)));
         } else if (const RecompEngine *engine = recompOf(m_playingEngine)) {
-            m_padHold->stop();
+            engine->installer->release();
             // Hosted on the local network: announced no more, from now on
             // answered for by no one.
             m_lan->stopAnnouncing();
@@ -479,15 +504,18 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     });
     // A recomp game's way back: Coin and Start held, which asks its program
     // to close, as its menu's Quit does (SIGTERM, which its SDL turns into
-    // a quit).
+    // a quit). In MAME and RetroArch the two end a game by themselves, and
+    // held on they end one that no longer answers.
     m_padHold = new PadHold(this);
     connect(m_padHold, &PadHold::held, this, [this] {
-        const RecompEngine *engine = recompOf(m_playingEngine);
-        if (!engine || !m_launcher->isRunning())
+        if (m_playing.isEmpty() || !m_launcher->isRunning())
             return;
         qInfo("[Arcade] Coin and Start held: ending %s in %s", qPrintable(m_playing),
-              qPrintable(engine->project.name));
-        m_recompLeaving = true;
+              qPrintable(engineName(m_playingEngine)));
+        if (recompOf(m_playingEngine))
+            m_recompLeaving = true;
+        else
+            m_leaving = true;
         m_launcher->requestStop();
     });
     // A recomp game hosted on the local network: announced as under way once
@@ -530,13 +558,14 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         emit fbneoChanged();
     });
     // What downloads stopped by the app closing left, before any starts.
-    ProgramInstaller::removeLeftovers(ProgramInstaller::retroarch(m_dataRoot).target);
-    ProgramInstaller::removeLeftovers(ProgramInstaller::mame(m_dataRoot).target);
+    for (const ProgramInstaller::Source &source : { ProgramInstaller::retroarch(m_dataRoot), ProgramInstaller::mame(m_dataRoot) })
+        ProgramInstaller::removeLeftovers(source.target, source.archive);
     m_retroarchInstaller = new ProgramInstaller(this);
     connect(m_retroarchInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::fbneoProgressChanged);
     connect(m_retroarchInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
         forgetPrograms();
-        m_retroarchMessage = message;
+        m_retroarchMessage = raiseEnded(m_retroarchRaise, ok, *m_retroarchInstaller, QStringLiteral("RetroArch"),
+                                        ProgramInstaller::retroarch(m_dataRoot).version, message);
         // The games read again with RetroArch there: FinalBurn Neo's play
         // now, and its version is asked as they are listed.
         if (ok)
@@ -547,7 +576,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     connect(m_mameInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::mameProgressChanged);
     connect(m_mameInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
         forgetPrograms();
-        m_mameMessage = message;
+        m_mameMessage = raiseEnded(m_mameRaise, ok, *m_mameInstaller, QStringLiteral("MAME"),
+                                   ProgramInstaller::mame(m_dataRoot).version, message);
         // The games read again with MAME there, which is asked about every
         // set, as it is another MAME: the sets the batch stopped for the
         // download had still to ask the one before about go with it, or
@@ -561,6 +591,16 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         }
         resumeMame();
         emit mameChanged();
+    });
+    m_genresAgain = new QTimer(this);
+    m_genresAgain->setSingleShot(true);
+    connect(m_genresAgain, &QTimer::timeout, this, &ArcadeBackend::downloadGenres);
+    m_raiseRetry = new QTimer(this);
+    m_raiseRetry->setSingleShot(true);
+    connect(m_raiseRetry, &QTimer::timeout, this, &ArcadeBackend::raiseRecomps);
+    connect(m_raiseRetry, &QTimer::timeout, this, [this] {
+        m_retroarchRaise.waits = m_mameRaise.waits = false;
+        raiseOwnDownloads();
     });
     // The recomp engines, their projects as the app lists them, each
     // release for this machine as its project names it.
@@ -580,7 +620,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             // (OSDOS_LOBBY_URL).
             engine->service = legacy::env(QByteArray(project.pins.toLatin1() + "_ONLINE_URL").constData(),
                                           project.online);
-            ProgramInstaller::removeLeftovers(recomp::installFolder(project, m_dataRoot));
+            const ProgramInstaller::Source source = ProgramInstaller::recomp(project, m_dataRoot, recompSystem());
+            ProgramInstaller::removeLeftovers(source.target, source.archive);
+            recomp::removeUnpacked(recompFolder(*engine));
             engine->installer = new ProgramInstaller(this);
             connect(engine->installer, &ProgramInstaller::progressChanged, this, &ArcadeBackend::recompProgressChanged);
             connect(engine->installer, &ProgramInstaller::finished, this,
@@ -591,10 +633,13 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 // why, not the engine's row (nor an error on its games), and
                 // it is tried again at the next chance (raiseRecomps()).
                 if (std::exchange(engine->raising, false) && !ok) {
-                    ++engine->raiseFailures;
                     qWarning("[Arcade] %s not raised to %s: %s", qPrintable(engine->project.name),
                              qPrintable(engine->project.version), qPrintable(message));
-                    engine->message.clear();
+                    // Given up on, its row says why it is still the version
+                    // before.
+                    const bool over = raiseGivenUp(engine->raiseFailures, *engine->installer);
+                    engine->message = over ? QStringLiteral("Not updated to %1: %2").arg(engine->project.version, message)
+                                           : QString();
                     engine->notice = false;
                 } else {
                     engine->message = message;
@@ -603,6 +648,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 // In use at once: the games read again, their sets checked
                 // for it.
                 if (ok) {
+                    m_raiseRetryMs = m_raiseRetryFirstMs;
                     const QString folder = recompFolder(*engine);
                     qInfo("[Arcade] %s %s installed in %s", qPrintable(engine->project.name),
                           qPrintable(recomp::installedVersion(engine->project, folder, recompSystem())),
@@ -681,6 +727,11 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         const QString k = QLatin1String(key);
         applySetting(k, m_appCore ? m_appCore->get_setting(kModuleId, k) : QVariant());
     }
+    // Game's Own Mode saved as the toggle it was (0.0.60's) is saved again as
+    // the choice it became.
+    if (m_appCore && m_appCore->get_setting(kModuleId, QStringLiteral("own_video_mode")).typeId() == QMetaType::Bool)
+        m_appCore->save_setting(kModuleId, QStringLiteral("own_video_mode"),
+                                m_ownMode == OwnModes::On ? QStringLiteral("On") : QStringLiteral("Auto"));
     // A Start Filter saved under one of catver.ini's own genres (0.0.9's:
     // Fighter, Driving) is saved again as the genre it became, and one saved
     // under a company's other name (Nintendo of America) as the company.
@@ -734,6 +785,9 @@ ArcadeBackend::~ArcadeBackend() {
     // would keep them from the next machine until its own game ended: both
     // datagrams at once, as no event loop runs on for the second.
     m_lan->releaseClaimed(true);
+    // The engines' programs being packed: the one under way finished, no more.
+    if (m_packing)
+        m_packing->store(false);
     // The pictures' records as they stand (m_pictureSaves waits for them).
     m_pictures->flushRecords();
     // The read keeps nothing of this object's: it may finish on its own.
@@ -824,8 +878,12 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("screen_shape")) {
         // Auto (or nothing saved) goes by the screen (screenShape()).
         const QString shape = value.toString();
+        const QString before = m_screenShape;
         m_screenShape = shape == QLatin1String("4:3") || shape == QLatin1String("16:9")
                                 || shape == QLatin1String("Square Pixels") ? shape : QString();
+        // Auto's engine may be another for it (recompDraws()).
+        if (m_screenShape != before)
+            emit gamesChanged();
     } else if (key == QLatin1String("integer_scale")) {
         // Off unless it says On or Auto: unset too.
         const QString scale = value.toString();
@@ -900,8 +958,17 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("mame_vsync")) {
         m_mameVsync = value.toString();
     } else if (key == QLatin1String("own_video_mode")) {
-        // Off unless it says on: unset too.
-        m_ownMode = isOn(value, false);
+        // Auto unless it says otherwise: unset too, and the Off of the
+        // toggle it was before (false), which was its default.
+        const QString own = value.toString();
+        const OwnModes before = m_ownMode;
+        m_ownMode = value.typeId() == QMetaType::Bool ? (value.toBool() ? OwnModes::On : OwnModes::Auto)
+                    : own.compare(QLatin1String("On"), Qt::CaseInsensitive) == 0  ? OwnModes::On
+                    : own.compare(QLatin1String("Off"), Qt::CaseInsensitive) == 0 ? OwnModes::Off
+                                                                                  : OwnModes::Auto;
+        // Auto's engine may be another for it (recompDraws()).
+        if (m_ownMode != before)
+            emit gamesChanged();
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
@@ -1009,6 +1076,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
         m_programs.recompVersions.clear();
+        m_programs.recompHas.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
             // (FreeBSD's and OpenBSD's, and Linux arm64's of SF3comp), else a
@@ -1218,7 +1286,7 @@ ArcadeBackend::Read ArcadeBackend::read(const QString &folder, const QString &ho
         read.fbneoRead = true;
         read.fbneoFrom = fbneoFrom;
         if (!dat.isEmpty()) {
-            read.fbneoMachines = libretro::readDat(dat);
+            read.fbneoMachines = libretro::readDat(dat, &read.fbneoBios);
             qInfo("[Arcade] %lld of FinalBurn Neo's games from %s", static_cast<long long>(read.fbneoMachines.size()),
                   qPrintable(dat));
         }
@@ -1305,12 +1373,15 @@ void ArcadeBackend::onRead() {
     if (read.fbneoRead) {
         m_fbneoFrom = read.fbneoFrom;
         m_fbneoMachines = std::move(read.fbneoMachines);
+        m_fbneoBios = std::move(read.fbneoBios);
         // The games MAME doesn't know that it has, and the filters made of
         // the games it plays, made again.
         invalidate();
     }
     m_pictures->takeRead(std::move(read.pictures));
     m_reading = false;
+    // The recomp engines' sets checked as they are now.
+    startRecompChecks();
     // Games and no catver.ini for their genres: one downloaded.
     if (m_genresFrom.isEmpty() && !m_sets.isEmpty())
         downloadGenres();
@@ -1343,8 +1414,6 @@ void ArcadeBackend::onRead() {
         emit scanningChanged();
     // The folders shown list the folder as it is now.
     emitShown();
-    // The recomp engines' sets checked as they are now.
-    startRecompChecks();
     const QList<std::function<void()>> waiting = std::exchange(m_afterRead, {});
     for (const std::function<void()> &fn : waiting)
         fn();
@@ -1368,14 +1437,41 @@ void ArcadeBackend::checkProblem() {
     // stand in the way of.
     const QFileInfo folder(m_gamesFolder);
     m_folderReadable = folder.isDir() && folder.isReadable() && folder.isExecutable();
+    tellProblem();
+}
+
+void ArcadeBackend::tellProblem() {
     if (!m_folderReadable)
         setProblem(QStringLiteral("The games folder can't be read: ") + m_gamesFolder);
-    else if (mamePath().isEmpty())
+    else if (mameMissed())
         setProblem(QStringLiteral("MAME is not installed"));
     else if (m_scanFailed)
         setProblem(QStringLiteral("MAME could not list the games"));
     else
         setProblem(QString());
+}
+
+bool ArcadeBackend::mameMissed() const {
+    if (!mamePath().isEmpty())
+        return false;
+    const QStringList &games = index().games;
+    if (games.isEmpty())
+        return true;
+    QSet<QString> parents;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (!recompInstalled(id))
+            continue;
+        for (const QString &set : games) {
+            const recomp::Game *game = recompCatalog(id).gameOf(set);
+            if (game && (recompPlays(id, set) || recompAwaited(set)))
+                parents.insert(game->parent);
+        }
+    }
+    return std::any_of(games.cbegin(), games.cend(), [this, &parents](const QString &set) {
+        return engineOf(set) == QLatin1String("mame") && !recompAwaited(set)
+               && (!parents.contains(set) || m_engines.contains(set));
+    });
 }
 
 void ArcadeBackend::refresh() {
@@ -1463,6 +1559,8 @@ void ArcadeBackend::readAgain() {
 void ArcadeBackend::rescan() {
     // Read in full, whatever a look at the folder's names would say.
     markChanged();
+    // The list of genres too, at once.
+    m_genresAgain->stop();
     // Every game's pictures too, once the games have been read again
     // (emitShown()): a look under way starts anew then.
     m_pictures->lookAgain();
@@ -1495,6 +1593,7 @@ void ArcadeBackend::forget() {
     m_unsavedAfresh = true;
     m_unknown.clear();
     m_build.clear();
+    m_held = true;
     invalidate();
 }
 
@@ -1556,18 +1655,20 @@ void ArcadeBackend::startScan() {
         return;
     QStringList ask;
     for (auto it = m_sets.cbegin(); it != m_sets.cend(); ++it) {
-        const QString &set = it.key();
-        // Not one MAME couldn't open by its name: it is under Not Recognized
-        // whatever MAME says.
-        if (mame::isShortName(set) && !m_misnamed.contains(set) && !m_machines.contains(set)
-            && !m_unknown.contains(set))
-            ask << set;
+        if (unanswered(it.key()))
+            ask << it.key();
     }
     if (ask.isEmpty())
         return;
     ask.sort();
     qInfo("[Arcade] Asking MAME about %lld games", static_cast<long long>(ask.size()));
     m_toAsk = ask;
+    // The games it has answered for before stay listed, those asked about
+    // coming in as it answers (index()); with none there is no list yet.
+    invalidate();
+    const QStringList &games = index().games;
+    m_held = std::none_of(games.cbegin(), games.cend(),
+                          [this](const QString &set) { return m_machines.contains(set) || m_unknown.contains(set); });
     // Not beside a game started while the folder was read, nor MAME's
     // download: once it has ended (scanNext()).
     scanNext();
@@ -1606,6 +1707,10 @@ void ArcadeBackend::scanNext() {
 }
 
 void ArcadeBackend::pauseScan() {
+    // The engines' programs being packed too (makeRecompRoom()): what isn't
+    // yet, once the game has ended.
+    if (m_packing)
+        m_packing->store(false);
     if (!m_scan)
         return;
     // Not a failure: what it listed in full is kept, nothing is taken for a
@@ -1623,6 +1728,7 @@ void ArcadeBackend::pauseScan() {
     }
     m_asked.clear();
     m_toAsk = again + m_toAsk;
+    invalidate();
     // It had listed every set it was asked about, and only had to exit.
     // A check's part stays held: what stopped the asking (a game, MAME's
     // download) is about to start, and goes on with it should it not.
@@ -1634,10 +1740,10 @@ void ArcadeBackend::takeMachines() {
     const QList<mame::Machine> machines = m_reader.take();
     for (const mame::Machine &machine : machines) {
         // Only what was asked: the devices the games are made of come too.
+        // They are listed once their batch is done with (index()).
         if (m_asked.contains(machine.name)) {
             m_machines.insert(machine.name, machine);
             m_unsaved.append(machine);   // for the next save (saveCache())
-            invalidate();
         }
     }
 }
@@ -1679,7 +1785,11 @@ void ArcadeBackend::onScanFinished(const ProcessEnd &end) {
     QProcess *scan = std::exchange(m_scan, nullptr);
     scan->disconnect(this);
     scan->deleteLater();
+    m_asked.clear();
     if (!m_toAsk.isEmpty()) {
+        // The games answered for come into the list shown.
+        if (!m_held)
+            emitShown();
         // Not beside a game, which would share the machine with it: the rest
         // once it has ended (scanNext()).
         scanNext();
@@ -1698,8 +1808,12 @@ void ArcadeBackend::onScanFinished(const ProcessEnd &end) {
 void ArcadeBackend::finishScan() {
     // Every set answered for: what MAME said before is said again or no
     // longer so.
-    if (!m_scanFailed)
+    if (!m_scanFailed) {
         m_unknownBefore.clear();
+        m_held = false;
+    }
+    // Those it never answered for are listed by their names.
+    invalidate();
     saveCache();
     checkProblem();
     emit scanningChanged();
@@ -1723,7 +1837,16 @@ bool ArcadeBackend::isUnrecognized(const QString &set) const {
     // engine knows.
     if (isTadMod(set))
         return false;
-    return !mame::isShortName(set) || m_misnamed.contains(set) || (mameLacks(set) && !fbneoHas(set) && !tadHas(set));
+    // A set only a recomp engine knows is a game too, once its check found
+    // it whole.
+    return !mame::isShortName(set) || m_misnamed.contains(set)
+           || (mameLacks(set) && !fbneoHas(set) && !tadHas(set) && recompFor(set).isEmpty());
+}
+
+bool ArcadeBackend::unanswered(const QString &set) const {
+    // Not one MAME couldn't open by its name: it is under Not Recognized
+    // whatever MAME says.
+    return mame::isShortName(set) && !m_misnamed.contains(set) && !m_machines.contains(set) && !m_unknown.contains(set);
 }
 
 bool ArcadeBackend::mameLacks(const QString &set) const {
@@ -1738,10 +1861,10 @@ bool ArcadeBackend::isGame(const QString &set) const {
     if (!m_sets.contains(set) || isUnrecognized(set))
         return false;
     // One MAME wasn't asked about (there is none) and FinalBurn Neo hasn't is
-    // listed by its name.
+    // listed by its name, but a BIOS set by FinalBurn Neo's list.
     const mame::Machine *machine = machineOf(set);
     if (!machine)
-        return true;
+        return !m_fbneoBios.contains(set);
     // Hide Bootlegs: the makers' own releases alone, whichever of
     // MAME and FinalBurn Neo's list describes the set.
     if (!machine->isGame() || (m_hideBootlegs && mame::isBootlegOrHack(*machine)))
@@ -1833,7 +1956,12 @@ mame::Machine ArcadeBackend::tadModMachine(const QString &set) const {
 
 QString ArcadeBackend::descriptionOf(const QString &set) const {
     const mame::Machine *machine = machineOf(set);
-    return machine && !machine->description.isEmpty() ? machine->description : set;
+    if (machine && !machine->description.isEmpty())
+        return machine->description;
+    // One neither MAME nor FinalBurn Neo knows, as its recomp engine names it.
+    const QString engine = mameLacks(set) ? recompFor(set) : QString();
+    const recomp::Game *game = engine.isEmpty() ? nullptr : recompCatalog(engine).gameOf(set);
+    return game && !game->name.isEmpty() ? game->name : set;
 }
 
 QString ArcadeBackend::sortKey(const QString &set) const {
@@ -1850,8 +1978,15 @@ const ArcadeBackend::Index &ArcadeBackend::index() const {
     Index index;
     QList<std::pair<QString, QString>> byName;   // the name sorted by, the set
     byName.reserve(m_sets.size());
+    const bool asking = m_scan || !m_toAsk.isEmpty();
+    const QSet<QString> batch(m_asked.cbegin(), m_asked.cend());
     for (auto it = m_sets.cbegin(); it != m_sets.cend(); ++it) {
         const QString &set = it.key();
+        // Neither a game nor one not recognized until MAME has said, and
+        // told the views so (emitShown()): the list doesn't move under the
+        // cursor as the answer comes in.
+        if (asking && (batch.contains(set) || unanswered(set)))
+            continue;
         if (isUnrecognized(set))
             index.unknown << set;
         else if (isGame(set))
@@ -1995,7 +2130,7 @@ QStringList ArcadeBackend::filterSets(const QString &filter) const {
     if (isRoomFilter(filter))
         return roomSets(filterRooms(filter));
     // The rest once MAME has said what the sets are.
-    if (scanning())
+    if (listHeld())
         return QStringList();
     // Search's own row, then the games found.
     if (filter == QLatin1String("search"))
@@ -2028,9 +2163,9 @@ QVariantList ArcadeBackend::filterRooms(const QString &filter) const {
 QVariantList ArcadeBackend::filters() {
     QVariantList list;
     // The games read, and some among the sets: All Games first. While MAME
-    // is asked, or with none, only what has a game on it already, and with
-    // nothing the screen says why there are no games.
-    const bool haveGames = !scanning() && !index().games.isEmpty();
+    // is asked about them all, or with none, only what has a game on it
+    // already, and with nothing the screen says why there are no games.
+    const bool haveGames = !listHeld() && !index().games.isEmpty();
     if (haveGames)
         list << filter(QStringLiteral("all"), QStringLiteral("All Games"), index().games.size());
     // Favorites and Recently Played, while Menu Filters shows them, with or
@@ -2074,7 +2209,7 @@ QVariantList ArcadeBackend::filters() {
         if (const qsizetype count = filterSets(id).size(); count > 0)
             list << filter(id, name, count);
     }
-    if (scanning())
+    if (listHeld())
         return list;
     list << placeFilters();
     // Not Recognized while Menu Filters shows it, and in All Games' place
@@ -2196,6 +2331,15 @@ QVariantMap ArcadeBackend::gameDetails(const QString &set) {
     for (const auto &engine : m_recomps) {
         if (const recomp::Verdict *verdict = recompVerdict(engine->project.id, set); verdict && !verdict->ok)
             problems << engine->project.name + QStringLiteral(": ") + verdict->problem;
+        // One the version installed has no program for, which the version
+        // this OSD/OS plays with brings (raiseRecomps()).
+        else if (const QString here = recompSourceVersion(*engine);
+                 verdict && !recompPlays(engine->project.id, set) && !here.isEmpty())
+            problems << (here != engine->project.version
+                             ? QStringLiteral("%1: version %2 here hasn't this game, %3 has: Settings → Arcade → %1")
+                                   .arg(engine->project.name, here, engine->project.version)
+                             : QStringLiteral("%1: its program for this game is missing: download it again in"
+                                              " Settings → Arcade → %1").arg(engine->project.name));
     }
     if (!problems.isEmpty())
         details.insert(QStringLiteral("recomp"), problems.join(QStringLiteral(" • ")));
@@ -2372,6 +2516,9 @@ void ArcadeBackend::resumeMame() {
     if (!m_scan && !m_toAsk.isEmpty())
         scanNext();
     resumeRomCheck();
+    // An engine's download that waited for the game, which may never have
+    // started.
+    QTimer::singleShot(0, this, &ArcadeBackend::startWaitingRecomp);
 }
 
 void ArcadeBackend::romCheckDone(const romcheck::Results &results) {
@@ -2438,6 +2585,16 @@ int ArcadeBackend::mameRoms(const QString &set) const {
 int ArcadeBackend::fbneoRoms(const QString &set) const {
     const romcheck::State *state = romStateOf(set);
     return state && !m_roms.fbneo.isEmpty() && m_roms.fbneo == m_fbneoFrom ? state->fbneo : 0;
+}
+
+bool ArcadeBackend::mameWorks(const QString &set) const {
+    const auto machine = m_machines.constFind(set);
+    return machine == m_machines.constEnd() || machine->status != QLatin1String("preliminary");
+}
+
+bool ArcadeBackend::fbneoWorks(const QString &set) const {
+    const auto machine = m_fbneoMachines.constFind(set);
+    return machine == m_fbneoMachines.constEnd() || machine->status != QLatin1String("preliminary");
 }
 
 bool ArcadeBackend::romsIncomplete(const QString &set) const {
@@ -2603,6 +2760,16 @@ void ArcadeBackend::menuFilterOptions() {
         for (const auto &[kind, label] : kKinds) {
             const QString k = QLatin1String(kind);
             const QList<std::pair<QString, QString>> sorted = index().sorted.value(k);
+            // No genres for the want of catver.ini: why, in their place.
+            if (sorted.isEmpty() && k == QLatin1String("genres") && m_genresFrom.isEmpty()
+                && (m_genresReply || !m_genresMessage.isEmpty())) {
+                options << QVariantMap{ { QStringLiteral("label"), QLatin1String(label) }, { QStringLiteral("note"), true },
+                                        { QStringLiteral("value"), m_genresReply ? QStringLiteral("Downloading")
+                                                                                 : QStringLiteral("Not Downloaded") },
+                                        { QStringLiteral("help"), m_genresReply
+                                              ? QStringLiteral("The list of genres is being downloaded: they are here once it is")
+                                              : m_genresMessage } };
+            }
             if (sorted.isEmpty())
                 continue;
             options << heading(QLatin1String(label));
@@ -2758,14 +2925,15 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
         return lanRoomEntries();
     }
     // Online Games and LAN Games first, with Online Play and LAN Play on,
-    // and FinalBurn Neo or a recomp engine that plays so.
+    // and FinalBurn Neo or a recomp engine that plays so; LAN Games also
+    // with a game hosted there in one that isn't here.
     QVariantList top;
     const bool fbneo = (m_onlinePlay || m_lanPlay) && fbneoReady();
     if (m_onlinePlay && (fbneo || recompPlaysNet(false)))
         top << folder(QStringLiteral("Online Games"), QStringLiteral("online"));
-    if (m_lanPlay && (fbneo || recompPlaysNet(true)))
+    if (m_lanPlay && (fbneo || recompPlaysNet(true) || !lanRooms().isEmpty()))
         top << folder(QStringLiteral("LAN Games"), QStringLiteral("lan"));
-    if (scanning()) {
+    if (listHeld()) {
         // The lists at once; the rest once MAME has said what the sets are.
         if (path == QLatin1String("top"))
             return top << folder(QStringLiteral("Recently Played"), QStringLiteral("recent"))
@@ -3119,7 +3287,8 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     // mode's lines in place of the menu's, and is preloaded with what makes
     // its SDL keep the mode it finds; where it isn't, MAME starts with the
     // arguments above, as without the setting.
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, QStringLiteral("MAME"))) {
+    if (const std::optional<modetest::ModeLine> mode = m_ownMode == OwnModes::On ? ownMode(name, QStringLiteral("MAME"))
+                                                                                 : std::nullopt) {
         QStringList own = args.mid(0, screenAt);
         own << mame::ownModeArguments(m_machines.value(name), mode->vdisplay, screenShape(), m_fitScreen, m_video);
         own << args.mid(screenAt + screen.size());
@@ -3149,6 +3318,7 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     m_playingEngine = QStringLiteral("mame");
     m_playClock.start();
     m_gameSystem->started(false);
+    m_padHold->start(controllers::padMappings(), true);
     if (!m_played) {
         m_played = true;
         emit playedChanged();
@@ -3256,18 +3426,21 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
     return listed;
 }
 
-std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
-                                                         const std::optional<mame::Machine> &figures, int across) const {
-    if (!m_ownMode)
-        return std::nullopt;
+mame::OwnMode ArcadeBackend::ownModeOf(const QString &set, const mame::Machine &figures, int across) const {
     mame::OwnMode own;
     own.why = ownModeUnavailable();
     if (own.why.isEmpty())
-        own = mame::ownModeFor(figures ? *figures : ownModeFigures(set), m_monitor, !monitorFor(set).isEmpty(), across);
+        own = mame::ownModeFor(figures, m_monitor, !monitorFor(set).isEmpty(), across);
     if (own.mode && m_board == board::Family::Other && own.mode->clockMHz < kPcLeastClockMHz) {
         own.mode.reset();
         own.why = QStringLiteral("a PC's graphics card makes no picture with so few columns");
     }
+    return own;
+}
+
+std::optional<modetest::ModeLine> ArcadeBackend::ownMode(const QString &set, const QString &engine,
+                                                         const std::optional<mame::Machine> &figures, int across) const {
+    const mame::OwnMode own = ownModeOf(set, figures ? *figures : ownModeFigures(set), across);
     // One line for each game started, whichever way it went.
     if (own.mode)
         qInfo("[Arcade] Game's own mode for %s in %s: %s asked for, from %s", qPrintable(set), qPrintable(engine),
@@ -3316,13 +3489,22 @@ void ArcadeBackend::relayServerOptions() {
 }
 
 void ArcadeBackend::setScreen(bool tube, const QSize &size, double refresh) {
+    const bool other = m_tube != tube || m_screenSize != size;
     m_tube = tube;
     m_screenSize = size;
     m_screenRefresh = refresh;
+    // Auto's engine may be another on it (recompDraws()).
+    if (other)
+        emit gamesChanged();
 }
 
 QString ArcadeBackend::screenShape() const {
     return mame::screenShapeFor(m_screenShape, m_tube, m_screenSize);
+}
+
+double ArcadeBackend::screenGlass() const {
+    const QString glass = screenShape();
+    return glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
 }
 
 QString ArcadeBackend::screenMonitor() const {
@@ -3378,6 +3560,76 @@ std::optional<QStringList> ArcadeBackend::recompTurn(const QString &engine, cons
                                                                                   : 0);
 }
 
+ArcadeBackend::RecompPicture ArcadeBackend::recompPicture(const recomp::Game &game, const QString &set,
+                                                         const std::optional<QStringList> &turn) const {
+    // The game's turn as its list says it, else as MAME knows it: a
+    // vertical game on a monitor as it is stands up on the screen, its
+    // picture as many lines tall as the board's are wide, which its
+    // programs fit to a screen of fewer lines where they don't do so
+    // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
+    // show its middle alone).
+    RecompPicture picture;
+    picture.figures = ownModeFigures(set);
+    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
+    const bool turnKnown = game.rotate || picture.figures.width > 0;
+    picture.figures.width = game.width;
+    picture.figures.height = game.height;
+    picture.figures.refresh = game.refresh;
+    if (game.rotate)
+        picture.figures.rotate = game.rotate;
+    picture.figures.screens = 1;
+    picture.standing = picture.figures.rotate % 180 != 0 && turn && turn->isEmpty();
+    picture.across = turnKnown && !picture.standing;
+    return picture;
+}
+
+std::pair<mame::Machine, int> ArcadeBackend::recompOwnFigures(const RecompPicture &picture, double glass) {
+    if (!picture.standing)
+        return { picture.figures, mame::kOwnModeWidth };
+    mame::Machine upright = picture.figures;
+    upright.rotate = 0;
+    return { upright, mame::squareColumns(upright.height, glass > 0 ? glass : 4.0 / 3.0) };
+}
+
+bool ArcadeBackend::recompDraws(const QString &engine, const QString &set) const {
+    const recomp::Project *project = recompProject(engine);
+    const recomp::Game *game = recompCatalog(engine).gameOf(set);
+    const std::optional<QStringList> turn = recompTurn(engine, set);
+    if (!project || !game || !turn)
+        return false;
+    const double glass = screenGlass();
+    if (!recomp::squeezed(*project, glass, m_screenSize))
+        return true;
+    // Its picture its own shape there all the same: told of the arcade
+    // monitor, or on the game's own mode (startRecomp()).
+    const RecompPicture picture = recompPicture(*game, set, turn);
+    if (!recompCrt(*project, *game, picture).isEmpty())
+        return true;
+    if (!recompWantsOwnMode(*project, *game, picture))
+        return false;
+    const auto [figures, across] = recompOwnFigures(picture, glass);
+    return ownModeOf(set, figures, across).mode.has_value();
+}
+
+QStringList ArcadeBackend::recompCrt(const recomp::Project &project, const recomp::Game &game,
+                                     const RecompPicture &picture) const {
+    if (!picture.across || recompsdl::consoleEnvironment(libretro::packageLibraryFolder()).isEmpty())
+        return {};
+    return recomp::crtArguments(project, QSize(game.width, game.height), game.refresh, m_screenSize, m_screenRefresh);
+}
+
+bool ArcadeBackend::recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game,
+                                       const RecompPicture &picture) const {
+    if (m_ownMode != OwnModes::Auto)
+        return m_ownMode == OwnModes::On;
+    // Its menu squeezed, or its picture, and the mode's to mend: told of the
+    // arcade monitor there, or stood up on pixels that are square.
+    const double glass = screenGlass();
+    return recomp::narrowPixels(glass, m_screenSize) && (project.menu || recomp::squeezed(project, glass, m_screenSize))
+           && (picture.standing || (picture.across && !project.crt.isEmpty()))
+           && recompCrt(project, game, picture).isEmpty();
+}
+
 QString ArcadeBackend::engineOf(const QString &set) const {
     return engineFor(set, fbneoReady(), !mamePath().isEmpty());
 }
@@ -3405,7 +3657,7 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
         if (chosen != QLatin1String("tadrecomp")) {
             for (const auto &engine : m_recomps) {
                 const QString &id = engine->project.id;
-                if (recompPlays(id, set) && recompTurn(id, set))
+                if (recompPlays(id, set) && recompDraws(id, set))
                     return id;
             }
         }
@@ -3416,14 +3668,20 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
         // On Auto, one whose programs can't stand the game's picture up on
         // its monitor as it is turned (recompTurn(): a game across on a
         // monitor that stays turned, a vertical one turned a way they don't
-        // turn it) is passed over while MAME or FinalBurn Neo, which turn
-        // every picture, can play it.
+        // turn it), or would draw it far too narrow on the screen's mode
+        // (recompDraws()), is passed over while MAME or FinalBurn Neo, which
+        // turn and shape every picture, can play it (not where the emulator
+        // itself says the game doesn't work). So is one whose programs
+        // are OSD/OS's package's own (a Raspberry Pi's SF3comp, FreeBSD's and
+        // OpenBSD's): they run the board's code in interpreters, at a
+        // fraction of a release's speed, and are there to be chosen.
         const bool emulatorPlays = emulator == QLatin1String("fbneo")
-                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1
-                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1;
+                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1 && fbneoWorks(set)
+                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1 && mameWorks(set);
         for (const auto &engine : m_recomps) {
             const QString &id = engine->project.id;
-            if (recompPlays(id, set) && (!emulatorPlays || recompTurn(id, set)))
+            if (recompPlays(id, set)
+                && (!emulatorPlays || (!programs().recompPackaged.contains(id) && recompDraws(id, set))))
                 return id;
         }
     }
@@ -3442,18 +3700,23 @@ QString ArcadeBackend::emulatorFor(const QString &set, const QString &chosen, bo
     // missing of FinalBurn Neo's.
     if (chosen == QLatin1String("mame"))
         return QStringLiteral("mame");
+    if (!fbneo)
+        return QStringLiteral("mame");
+    if (chosen == QLatin1String("fbneo") || !haveMame)
+        return QStringLiteral("fbneo");
     // Auto, where Check ROMs found files missing for one engine and none
-    // for the other: the other, whatever would have it otherwise.
-    const int mameFiles = haveMame ? mameRoms(set) : 0;
-    const int fbneoFiles = fbneo ? fbneoRoms(set) : 0;
-    if (fbneo && (chosen == QLatin1String("fbneo") || fbneoWanted() || !haveMame)) {
-        if (chosen != QLatin1String("fbneo") && haveMame && fbneoFiles == -1 && mameFiles == 1)
-            return QStringLiteral("mame");
+    // for the other, or where the game doesn't work in one by its own word
+    // and does in the other, which wasn't found to lack files: the other,
+    // whatever would have it otherwise.
+    const int mameFiles = mameRoms(set);
+    const int fbneoFiles = fbneoRoms(set);
+    const bool mameWell = mameWorks(set);
+    const bool fbneoWell = fbneoWorks(set);
+    if ((fbneoFiles == -1 && mameFiles == 1) || (!fbneoWell && mameWell && mameFiles != -1))
+        return QStringLiteral("mame");
+    if ((mameFiles == -1 && fbneoFiles == 1) || (!mameWell && fbneoWell && fbneoFiles != -1))
         return QStringLiteral("fbneo");
-    }
-    if (fbneo && mameFiles == -1 && fbneoFiles == 1)
-        return QStringLiteral("fbneo");
-    return QStringLiteral("mame");
+    return fbneoWanted() ? QStringLiteral("fbneo") : QStringLiteral("mame");
 }
 
 QList<std::pair<QString, QString>> ArcadeBackend::engineLists() const {
@@ -3853,7 +4116,10 @@ bool ArcadeBackend::manyButtons(const QString &set) const {
         }
         m_fiveButtonSets = sets;
     }
-    return m_fiveButtonSets->contains(set);
+    if (m_fiveButtonSets->contains(set))
+        return true;
+    const mame::Machine *machine = machineOf(set);
+    return machine && !machine->cloneOf.isEmpty() && m_fiveButtonSets->contains(machine->cloneOf);
 }
 
 int ArcadeBackend::hostPorts(const QString &set, int *most) const {
@@ -3925,19 +4191,34 @@ QString ArcadeBackend::engineName(const QString &engine) const {
 QString ArcadeBackend::recompReady(const QString &name, const RecompEngine &engine) {
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(name);
-    if (!game || !recompInstalled(project.id)) {
-        m_lastError = QStringLiteral("%1 is not installed: Settings → Arcade → %1").arg(project.name);
+    // Not over its programs being taken away. While a newer version
+    // downloads, the one here plays on (ProgramInstaller::hold()).
+    if (engine.removing) {
+        m_lastError = QStringLiteral("%1 is being removed").arg(project.name);
         return QString();
     }
-    // Not over its programs being replaced or taken away.
-    if (engine.installer->running() || engine.removing) {
-        m_lastError = QStringLiteral("%1 is still downloading").arg(project.name);
+    if (!game || !recompInstalled(project.id)) {
+        m_lastError = (engine.installer->running() ? QStringLiteral("%1 is still downloading")
+                                                   : QStringLiteral("%1 is not installed: Settings → Arcade → %1"))
+                          .arg(project.name);
         return QString();
     }
     const QString program = recompProgram(engine, game->id);
-    if (!QFileInfo(program).isFile()) {
+    if (!recomp::hasProgram(program)) {
+        const QString version = recompSourceVersion(engine);
+        // A game of a version newer than the one installed: that one is on
+        // its way, or it is what the engine's page downloads.
         m_lastError = programs().recompPackaged.contains(project.id)
                           ? QStringLiteral("OSD/OS's package has no program of %1 for %2").arg(project.name, game->id)
+                      : engine.waiting
+                          ? QStringLiteral("%1 %2 plays this game: its download is waiting to start")
+                                .arg(project.name, project.version)
+                      : engine.installer->running()
+                          ? QStringLiteral("%1 %2 plays this game: it is still downloading")
+                                .arg(project.name, project.version)
+                      : !version.isEmpty() && version != project.version
+                          ? QStringLiteral("%1 %2 plays this game, %3 is installed: Settings → Arcade → %1 updates it")
+                                .arg(project.name, project.version, version)
                           : QStringLiteral("%1 has no program for %2: download it again in Settings → Arcade → %1")
                                 .arg(project.name, game->id);
         return QString();
@@ -4024,6 +4305,28 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
                                 const QString &setPath, const RecompNet &net) {
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(name);
+    // A newer version that is downloading goes into place once the game has
+    // ended.
+    if (!engine.installer->hold()) {
+        m_lastError = QStringLiteral("%1 is being updated: ready in a moment").arg(project.name);
+        resumeMame();
+        return false;
+    }
+    auto letGo = qScopeGuard([&engine] { engine.installer->release(); });
+    // Nor is its program packed and taken away as it starts: the packing
+    // stops, the one under way (a few seconds at most) finished first.
+    if (m_packing) {
+        m_packing->store(false);
+        m_packed.waitForFinished();
+    }
+    // Its program unpacked first, where the disk is short and it is kept
+    // packed: some 30 MB, a fraction of a second.
+    if (const QString why = recomp::readyProgram(program); !why.isEmpty()) {
+        m_lastError = QStringLiteral("%1's program could not be unpacked: %2").arg(project.name, why);
+        qWarning("[Arcade] %s", qPrintable(m_lastError));
+        resumeMame();
+        return false;
+    }
     const QString rom = QDir::toNativeSeparators(setPath);
     // What it keeps between games in the folder its launcher keeps for the
     // game, made first: the programs make none.
@@ -4056,8 +4359,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // glass, black at its sides (recomp::shapeArguments()). Over the
     // network, how it is played after the rest (recompnet::arguments()):
     // the name it goes by there, a code, an address.
-    const QString glass = screenShape();
-    const double screen = glass.isEmpty() ? 0 : glass == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
+    const double screen = screenGlass();
     // A monitor on its side (Settings → Screen → Rotation, Vertical Games):
     // a vertical game's picture as its board sends it, or turned half
     // round, where its programs can (recompTurn()), lying along the
@@ -4071,22 +4373,9 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     double shown = game->rotate ? (game->rotate % 180 ? 3.0 / 4.0 : 4.0 / 3.0) : gameAspect(name);
     if (!turned.isEmpty())
         shown = 1.0 / shown;
-    // The game's turn as its list says it, else as MAME knows it: a
-    // vertical game on a monitor as it is stands up on the screen, its
-    // picture as many lines tall as the board's are wide, which its
-    // programs fit to a screen of fewer lines where they don't do so
-    // themselves (recomp::fitArguments(): Spelunkomp's Whole pixels would
-    // show its middle alone).
-    mame::Machine figures = ownModeFigures(name);
-    // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
-    const bool turnKnown = game->rotate || figures.width > 0;
-    figures.width = game->width;
-    figures.height = game->height;
-    figures.refresh = game->refresh;
-    if (game->rotate)
-        figures.rotate = game->rotate;
-    figures.screens = 1;
-    const bool standing = figures.rotate % 180 != 0 && turn && turn->isEmpty();
+    const RecompPicture picture = recompPicture(*game, name, turn);
+    const mame::Machine &figures = picture.figures;
+    const bool standing = picture.standing;
     const int pictureLines = standing ? game->width : game->height;
     // On a Linux console with no display server, OSD/OS's own SDL 3 with
     // KMS/DRM (recompsdl::consoleEnvironment(), below); on a Pi's, what its
@@ -4096,10 +4385,16 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     const QStringList start = QStringList{ project.romOption, rom } + recomp::dataArguments(project, data)
                               + QStringList{ QStringLiteral("--fullscreen") }
                               + (pi && !console.isEmpty() ? project.piConsole : QStringList());
+    // Told of the arcade monitor where the screen's own mode is one its
+    // programs take for one's (JAMMA 240p super's 1920 x 240), as on Game's
+    // Own Mode, below, and for a game that may be told of it there: on the
+    // mode's columns taken for square its menu would be a sixth as wide as
+    // it should, and so would Neogecomp's and Spelunkomp's picture.
+    const QStringList crt = recompCrt(project, *game, picture);
     // (one --features of them all: Spelunkomp's programs read the last alone)
     const QStringList args = recomp::joinFeatures(
         start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
-        + recomp::fitArguments(project, pictureLines, m_screenSize.height()) + turned + net.args);
+        + recomp::fitArguments(project, pictureLines, m_screenSize.height()) + crt + turned + net.args);
 
     ScriptEntry entry;
     entry.path = program;
@@ -4167,20 +4462,17 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // where its programs show the board's picture as it is, on its side;
     // nor is a game whose turn none of the lists knows (CPS-2 Recomp's
     // list has none: Dimahoo's is MAME's), which may be such a game.
-    const int across = standing ? mame::squareColumns(game->height, screen > 0 ? screen : 4.0 / 3.0)
-                                : mame::kOwnModeWidth;
-    mame::Machine upright = figures;
-    if (standing)
-        upright.rotate = 0;
+    const auto [upright, across] = recompOwnFigures(picture, screen);
     // (none for a picture its programs don't turn for the monitor)
-    if (const std::optional<modetest::ModeLine> mode = turn ? ownMode(name, project.name, upright, across)
-                                                            : std::nullopt) {
+    if (const std::optional<modetest::ModeLine> mode = turn && recompWantsOwnMode(project, *game, picture)
+                                                           ? ownMode(name, project.name, upright, across)
+                                                           : std::nullopt) {
         entry.mode = mode;
         // (the picture's shape in the mode's pixels: a board's lines across
         // a screen's columns)
         entry.modeArgv = recomp::joinFeatures(
             start + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay), m_fitScreen)
-            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (standing || !turnKnown ? QStringList() : project.crt)
+            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (picture.across ? project.crt : QStringList())
             + turned + net.args);
         entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
     }
@@ -4198,6 +4490,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
         resumeMame();
         return false;
     }
+    letGo.dismiss();
     m_playing = name;
     m_playingEngine = project.id;
     m_playingNetplay = libretro::Launch::Netplay::None;
@@ -4219,21 +4512,45 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     return true;
 }
 
+QString ArcadeBackend::otherEngines(const QString &engine) const {
+    if (m_playingNetplay != libretro::Launch::Netplay::None || m_playingRecompNet)
+        return QString();
+    QStringList names;
+    for (const QVariant &choice : engineChoices(m_playing)) {
+        const QString id = choice.toMap().value(QStringLiteral("id")).toString();
+        const bool plays = id == QLatin1String("mame")
+                               ? !mamePath().isEmpty() && !mameLacks(m_playing) && mameWorks(m_playing) && mameRoms(m_playing) != -1
+                           : id == QLatin1String("fbneo") ? fbneoPlays(m_playing) && fbneoWorks(m_playing) && fbneoRoms(m_playing) != -1
+                                                          : id != QLatin1String("auto");
+        if (plays && id != engine)
+            names << engineName(id);
+    }
+    return names.isEmpty() ? QString()
+                           : QStringLiteral("\nChoose %1 for the game in its options").arg(names.join(QStringLiteral(" or ")));
+}
+
 QString ArcadeBackend::recompNotice(const RecompEngine &engine, int exitCode, const QString &reason) const {
     const QString &name = engine.project.name;
     if (reason == QLatin1String("ok"))
         return QString();
-    if (reason == QLatin1String("failed_to_start"))
-        return QStringLiteral("%1's program did not start").arg(name);
     if (reason == QLatin1String("stopped"))
         return QStringLiteral("The game was stopped");
+    // What to do next: another engine that plays it, else its programs
+    // downloaded again.
+    const QString other = otherEngines(engine.project.id);
+    const QString next = !other.isEmpty() ? other
+                         : recompDownloadable(engine) && !programs().recompPackaged.contains(engine.project.id)
+                             ? QStringLiteral("\nDownload it again in Settings → Arcade → %1").arg(name)
+                             : QString();
+    if (reason == QLatin1String("failed_to_start"))
+        return QStringLiteral("%1's program did not start").arg(name) + next;
     if (m_launcher->lastRunCrashed())
-        return QStringLiteral("%1 closed unexpectedly (signal %2)").arg(name).arg(exitCode);
+        return QStringLiteral("%1 closed unexpectedly (signal %2)").arg(name).arg(exitCode) + next;
     const recomp::Game *game = recompCatalog(engine.project.id).gameOf(m_playing);
     const QString line = recomp::lastError(m_launcher->outputText(), game ? game->name : QString());
     if (line.isEmpty())
-        return QStringLiteral("%1 closed with error %2").arg(name).arg(exitCode);
-    return QStringLiteral("%1 stopped: %2").arg(name, line);
+        return QStringLiteral("%1 closed with error %2").arg(name).arg(exitCode) + next;
+    return QStringLiteral("%1 stopped: %2").arg(name, line) + other;
 }
 
 bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,
@@ -4666,7 +4983,8 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     // shape in the mode's pixels, no mode asked for of its own) and
     // preloaded with what makes its KMS context keep the mode it finds;
     // where it isn't, with the arguments above, as without the setting.
-    if (const std::optional<modetest::ModeLine> mode = ownMode(name, engineName)) {
+    if (const std::optional<modetest::ModeLine> mode = m_ownMode == OwnModes::On ? ownMode(name, engineName)
+                                                                                 : std::nullopt) {
         const double tube = shape == QLatin1String("16:9") ? 16.0 / 9.0 : 4.0 / 3.0;
         const QString ownConfig = home + QStringLiteral("/own-mode.cfg");
         const QString text = libretro::ownModeConfigText(
@@ -4706,6 +5024,7 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     m_playingPassword = !launch.password.isEmpty();
     m_playClock.start();
     m_gameSystem->started(netplay != libretro::Launch::Netplay::None);
+    m_padHold->start(controllers::padMappings(), true);
     stopCoins();
     if (launch.coinPort != 0) {
         m_coins = coins;
@@ -5028,14 +5347,15 @@ QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
 
 QString ArcadeBackend::recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred) const {
     const recomp::Catalog &catalog = recompCatalog(engine.project.id);
+    const bool here = recompInstalled(engine.project.id);
     const auto ofGame = [&](const QString &set) {
         const recomp::Game *g = catalog.gameOf(set);
-        return g && g->id == game && m_sets.contains(set) && recompPlays(engine.project.id, set);
+        return g && g->id == game && m_sets.contains(set) && (!here || recompPlays(engine.project.id, set));
     };
     if (!preferred.isEmpty() && ofGame(preferred))
         return preferred;
     QString first;
-    for (auto it = engine.verdicts.cbegin(); it != engine.verdicts.cend(); ++it) {
+    for (auto it = catalog.bySet.cbegin(); it != catalog.bySet.cend(); ++it) {
         if ((first.isEmpty() || it.key() < first) && ofGame(it.key()))
             first = it.key();
     }
@@ -5064,9 +5384,9 @@ bool ArcadeBackend::canHostLan(const QString &set) const {
     return netplayRefusal(set, lanCore ? libretro::Core::Lan : libretro::Core::FbNeo, true).isEmpty();
 }
 
-QString ArcadeBackend::hostAdvice() const {
+QString ArcadeBackend::hostAdvice(const QString &set) const {
     // The interfaces only where the advice may hang on them.
-    if (!m_lanFollow)
+    if (!m_lanFollow || (!set.isEmpty() && netRecomp(set, true)))
         return QString();
     const bool wifi = m_board != board::Family::Pi4 && (m_overWifi ? *m_overWifi : LanRooms::overWifi());
     return libretro::hostAdvice(m_lanFollow, m_board, wifi);
@@ -5092,8 +5412,11 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         // the two of the same version alone.
         if (!room.engine.isEmpty()) {
             const RecompEngine *engine = recompOf(room.engine);
-            const QString set = engine && recompInstalled(room.engine) ? recompSetOf(*engine, room.rom, room.game)
-                                                                       : QString();
+            if (engine && !recompInstalled(room.engine)) {
+                m_lastError = recompMissing(*engine);
+                return false;
+            }
+            const QString set = engine ? recompSetOf(*engine, room.rom, room.game) : QString();
             if (!engine || set.isEmpty() || !recompnet::playsOnLan(engine->project)) {
                 m_lastError = QStringLiteral("No game of yours plays it: %1 isn't installed, or doesn't play the set")
                                   .arg(engine ? engine->project.name : room.engine);
@@ -5187,7 +5510,8 @@ QVariantList ArcadeBackend::lanRooms() const {
     const bool lanCoreHere = ready && !libretro::lanCorePath(m_dataRoot).isEmpty();
     for (const libretro::Room &room : m_lan->rooms()) {
         // A recomp engine's game another OSD/OS announced: listed where an
-        // engine here plays it (recompLanRow()), FinalBurn Neo or not.
+        // engine here plays it, or could (recompLanRow()), FinalBurn Neo or
+        // not.
         if (!room.engine.isEmpty()) {
             if (const std::optional<QVariantMap> row = recompLanRow(room))
                 list << *row;
@@ -5306,11 +5630,18 @@ std::optional<QVariantMap> ArcadeBackend::recompMatchRow(const RecompEngine &eng
                         { QStringLiteral("watch"), match.watching }, { QStringLiteral("info"), info } };
 }
 
+QString ArcadeBackend::recompMissing(const RecompEngine &engine) const {
+    return (recompOffered(engine) ? QStringLiteral("It plays in %1, which isn't installed here: Settings → Arcade → %1")
+                                  : QStringLiteral("It plays in %1, which has no release for this machine"))
+        .arg(engine.project.name);
+}
+
 std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &room) const {
     const RecompEngine *engine = recompOf(room.engine);
-    if (!engine || !recompInstalled(room.engine) || !recompnet::playsOnLan(engine->project))
+    if (!engine || !recompnet::playsOnLan(engine->project))
         return std::nullopt;
     const recomp::Project &project = engine->project;
+    const bool here = recompInstalled(project.id);
     // A game of the folder the engine plays, the host's set where it is one;
     // under way, only where the project lets viewers in, which watch it.
     const QString set = recompSetOf(*engine, room.rom, room.game);
@@ -5318,12 +5649,13 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     if (set.isEmpty() || (watch && !(room.watchable && recompnet::canWatch(project, true))))
         return std::nullopt;
     const recomp::Game *game = recompCatalog(project.id).gameOf(set);
-    const QString yours = recompVersion(*engine);
-    const bool same = bareVersion(room.coreVersion) == bareVersion(yours);
+    const QString yours = here ? recompVersion(*engine) : QString();
+    const bool same = here && bareVersion(room.coreVersion) == bareVersion(yours);
     const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
-    const QString why = same ? QString()
-                             : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
-                                   .arg(project.name, room.coreVersion, yours);
+    const QString why = !here  ? recompMissing(*engine)
+                        : same ? QString()
+                               : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
+                                     .arg(project.name, room.coreVersion, yours);
     // What the line under the list says: who hosts it and where, the file,
     // and the versions.
     const QString detail = QStringList{ QStringLiteral("Hosted by %1 at %2 on this network")
@@ -5334,6 +5666,7 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     const QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("recomp") },
                             { QStringLiteral("id"), room.id },
                             { QStringLiteral("engine"), project.id },
+                            { QStringLiteral("engineHere"), here },
                             { QStringLiteral("core"), project.name },
                             { QStringLiteral("tag"), project.tag },
                             { QStringLiteral("title"), titleOf(set) },
@@ -5862,9 +6195,14 @@ bool ArcadeBackend::joinCode(const QString &engineId, const QString &code) {
 }
 
 void ArcadeBackend::downloadGenres() {
-    if (m_genresReply || !m_genresUrl.isValid()
-        || (m_genresRetry.isValid() && m_genresRetry > QDateTime::currentDateTimeUtc()))
+    // One put in either folder since is what the genres are read from.
+    if (m_genresReply || !m_genresUrl.isValid() || m_genresAgain->isActive() || !m_genresFrom.isEmpty() || m_sets.isEmpty())
         return;
+    // Not beside a game, which the folder read again would hold up.
+    if (running()) {
+        m_genresAgain->start(m_genresAgainMs);
+        return;
+    }
     if (!m_nam)
         m_nam = new QNetworkAccessManager(this);
     qInfo("[Arcade] No catver.ini for the games' genres: downloading progettosnaps' into %s", qPrintable(m_home));
@@ -5874,12 +6212,27 @@ void ArcadeBackend::downloadGenres() {
         QNetworkReply *reply = std::exchange(m_genresReply, nullptr);
         reply->deleteLater();
         const bool big = tooBig(reply, kGenresMaxBytes);
-        const QByteArray data = reply->error() == QNetworkReply::NoError && !big ? reply->readAll() : QByteArray();
+        const bool failed = reply->error() != QNetworkReply::NoError;
+        const QByteArray data = !failed && !big ? reply->readAll() : QByteArray();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // No answer, or one cut short.
+        if (failed && !big && (status == 0 || status == 200)) {
+            qWarning("[Arcade] catver.ini couldn't be downloaded (%s): tried again in %d s", qPrintable(reply->errorString()),
+                     m_genresAgainMs / 1000);
+            m_genresMessage = QStringLiteral("The list of genres could not be downloaded: check the network"
+                                             " • It is tried again by itself in a while");
+            m_genresAgain->start(m_genresAgainMs);
+            m_genresAgainMs = std::min(m_genresAgainMs * 2, kRaiseRetryMostMs);
+            return;
+        }
         // catver.ini by its section of genres, else not taken.
         if (!data.contains("[Category]")) {
             qWarning("[Arcade] catver.ini couldn't be downloaded (%s): no genres for now",
-                     qPrintable(big ? QStringLiteral("too big") : reply->errorString()));
-            m_genresRetry = QDateTime::currentDateTimeUtc().addSecs(kGenresRetrySeconds);
+                     qPrintable(big ? QStringLiteral("too big") : failed ? reply->errorString()
+                                                                        : QStringLiteral("another file in its place")));
+            m_genresMessage = QStringLiteral("The list of genres could not be downloaded: %1 did not give it"
+                                             " • It is tried again by itself in an hour").arg(m_genresUrl.host());
+            m_genresAgain->start(kGenresRetrySeconds * 1000);
             return;
         }
         // Megabytes, written to the card off the GUI thread (as the pictures
@@ -5890,9 +6243,11 @@ void ArcadeBackend::downloadGenres() {
         }).then(this, [this](bool written) {
             if (!written) {
                 qWarning("[Arcade] catver.ini couldn't be written: no genres for now");
-                m_genresRetry = QDateTime::currentDateTimeUtc().addSecs(kGenresRetrySeconds);
+                m_genresMessage = QStringLiteral("The list of genres could not be saved: the disk may be full");
+                m_genresAgain->start(kGenresRetrySeconds * 1000);
                 return;
             }
+            m_genresMessage.clear();
             readAgain();
         });
     });
@@ -5909,29 +6264,106 @@ void ArcadeBackend::raiseOwnDownloads() {
         const QVersionNumber version = QVersionNumber::fromString(have.section(QLatin1Char(' '), 0, 0));
         return !version.isNull() && version < QVersionNumber::fromString(want);
     };
+    const auto due = [](const Raise &raise, const ProgramInstaller *installer) {
+        return !raise.done && !raise.waits && raise.failures < kRecompRaiseTries && !installer->running();
+    };
     const ProgramInstaller::Source retroarch = ProgramInstaller::retroarch(m_dataRoot);
-    if (!m_retroarchRaised && retroarch.available && !m_retroarchVersion.isEmpty()
+    if (due(m_retroarchRaise, m_retroarchInstaller) && retroarch.available && !m_retroarchVersion.isEmpty()
         && retroarchPath() == libretro::downloadedRetroArch(m_dataRoot) && older(m_retroarchVersion, retroarch.version)) {
-        m_retroarchRaised = true;
         qInfo("[Arcade] RetroArch %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_retroarchVersion), qPrintable(retroarch.version));
+        m_retroarchRaise.raising = true;
         downloadRetroArch();
+        m_retroarchRaise.raising = m_retroarchInstaller->running();
     }
     // MAME's version as the MAME there said it (games.json's of another,
     // replaced since, is not this one's).
-    const ProgramInstaller::Source mame = ProgramInstaller::mame(m_dataRoot);
-    if (!m_mameRaised && mame.available && !m_build.isEmpty()
-        && mamePath() == mame::downloadedMame(m_dataRoot) && m_identity == mameIdentity() && older(m_build, mame.version)) {
-        m_mameRaised = true;
+    const ProgramInstaller::Source mame = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
+    if (due(m_mameRaise, m_mameInstaller) && mame.available && !m_build.isEmpty()
+        && (mamePath() == mame::downloadedMame(m_dataRoot) || !m_mameArchive.isEmpty())
+        && m_identity == mameIdentity() && older(m_build, mame.version)) {
         qInfo("[Arcade] MAME %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_build), qPrintable(mame.version));
+        m_mameRaise.raising = true;
         downloadMame();
+        m_mameRaise.raising = m_mameInstaller->running();
     }
 }
 
-// How many times a run an engine's raise may fail before it is left till the
-// next run.
-static constexpr int kRecompRaiseTries = 3;
+bool ArcadeBackend::raiseGivenUp(int &failures, const ProgramInstaller &installer) {
+    const ProgramInstaller::Failure failure = installer.failure();
+    if (failure == ProgramInstaller::Failure::Lasting)
+        failures = kRecompRaiseTries;
+    else if (failure == ProgramInstaller::Failure::CutShort)
+        ++failures;
+    if (failures >= kRecompRaiseTries)
+        return true;
+    if (!m_raiseRetry->isActive()) {
+        m_raiseRetry->start(m_raiseRetryMs);
+        m_raiseRetryMs = std::min(m_raiseRetryMs * 2, kRaiseRetryMostMs);
+    }
+    return false;
+}
+
+QString ArcadeBackend::raiseEnded(Raise &raise, bool ok, const ProgramInstaller &installer, const QString &name,
+                                  const QString &version, const QString &message) {
+    const bool raising = std::exchange(raise.raising, false);
+    raise.done = raise.done || (raising && ok);
+    if (!raising || ok)
+        return message;
+    qWarning("[Arcade] %s not raised to %s: %s", qPrintable(name), qPrintable(version), qPrintable(message));
+    const QString why = QStringLiteral("Not updated to %1: %2").arg(version, message);
+    raise.waits = !raiseGivenUp(raise.failures, installer);
+    return raise.waits ? why + QStringLiteral(" • It is tried again by itself in a while") : why;
+}
+
+bool ArcadeBackend::makeRecompRoom() {
+    if (m_packing)
+        return true;
+    // Whole programs of a version before (0.0.60's kept none packed), or of
+    // a disk that had more room then.
+    if (m_packFailed || running() || !recomp::packs(recompSystem()))
+        return false;
+    const qint64 free = ProgramInstaller::freeSpace(m_dataRoot);
+    if (free < 0 || free >= ProgramInstaller::kRoomyBytes)
+        return false;
+    QStringList whole;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (recompInstalled(id) && !programs().recompPackaged.contains(id) && !engine->installer->running()
+            && !engine->removing)
+            whole << recomp::unpackedPrograms(recompFolder(*engine), engine->project.launcher);
+    }
+    if (whole.isEmpty())
+        return false;
+    qInfo("[Arcade] The disk is short (%lld MB free): the recomp engines' %d programs are packed",
+          static_cast<long long>(free / 1000000), int(whole.size()));
+    m_packing = std::make_shared<std::atomic_bool>(true);
+    m_packed = QtConcurrent::run([whole, go = m_packing] {
+        QThread::currentThread()->setPriority(QThread::LowPriority);
+        QString why;
+        for (const QString &program : whole) {
+            if (!go->load() || !why.isEmpty())
+                break;
+            why = recomp::packProgram(program);
+        }
+        QThread::currentThread()->setPriority(QThread::NormalPriority);
+        return why;
+    });
+    whenDone(m_packed, [this](const QString &why) {
+        m_packing.reset();
+        if (!why.isEmpty()) {
+            m_packFailed = true;
+            qWarning("[Arcade] The recomp engines' programs stay whole: %s", qPrintable(why));
+        }
+        // The download asked for starts, and says so if there is too little
+        // room.
+        startWaitingRecomp();
+        raiseRecomps();
+    });
+    emit recompChanged();
+    return true;
+}
 
 void ArcadeBackend::raiseRecomps() {
     // An update raised the versions this OSD/OS plays with; what it
@@ -5942,6 +6374,9 @@ void ArcadeBackend::raiseRecomps() {
     // chance: the image starts the network only once the app is up, so a
     // cold boot's first try fails.
     if (running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
+        return;
+    // Where the disk is short, room first: it comes back here.
+    if (makeRecompRoom())
         return;
     for (const auto &engine : m_recomps) {
         const recomp::Project &project = engine->project;
@@ -6224,6 +6659,9 @@ void ArcadeBackend::showLanRooms() {
     if (QVariantList shown = lanRoomEntries(); shown != m_lanShown) {
         m_lanShown = std::move(shown);
         emit entriesReady(QStringLiteral("lan"));
+        // The folder itself, there for its rooms alone.
+        if (!fbneoReady() && !recompPlaysNet(true))
+            emit entriesReady(QStringLiteral("top"));
         emit gamesChanged();
     }
 }
@@ -6240,11 +6678,11 @@ QVariantList ArcadeBackend::lanRoomEntries() const {
 }
 
 QVariantMap ArcadeBackend::lanStatus() const {
-    // FinalBurn Neo first: without it, or a recomp engine that plays on the
-    // local network, no game hosted there is one to join.
+    // The engines first: without FinalBurn Neo, or a recomp engine that
+    // plays on the local network, no game hosted there is one to join.
     if (!fbneoReady() && !recompPlaysNet(true))
         return filterSays(QStringLiteral("FinalBurn Neo Not Installed"),
-                          QStringLiteral("LAN games play in FinalBurn Neo: Settings → Arcade → FinalBurn Neo"));
+                          QStringLiteral("LAN games play in FinalBurn Neo or a recomp engine: Settings → Arcade"));
     if (!m_lan->asked())
         return filterSays(QStringLiteral("Asking the Local Network…"),
                           QStringLiteral("A game hosted on this network comes here as soon as it is found"));
@@ -6468,8 +6906,10 @@ void ArcadeBackend::watchNetplay() {
 QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const libretro::Run &run) const {
     if (reason == QLatin1String("ok"))
         return QString();
+    // What to do next, where another engine plays it.
+    const QString other = otherEngines(m_playingEngine);
     if (reason == QLatin1String("failed_to_start"))
-        return QStringLiteral("RetroArch did not start");
+        return QStringLiteral("RetroArch did not start") + other;
     // Over the network, the game RetroArch couldn't set up and went on with
     // alone: why, in its words.
     if (m_playingNetplay != libretro::Launch::Netplay::None && !run.netplayFailure.isEmpty()) {
@@ -6493,27 +6933,27 @@ QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const li
     if (reason == QLatin1String("stopped"))
         return QStringLiteral("The game was stopped");
     if (m_launcher->lastRunCrashed())
-        return QStringLiteral("RetroArch closed unexpectedly (signal %1)").arg(exitCode);
+        return QStringLiteral("RetroArch closed unexpectedly (signal %1)").arg(exitCode) + other;
     if (!run.missing.isEmpty()) {
         QString files = run.missing.mid(0, 3).join(QStringLiteral(", "));
         if (run.missing.size() > 3)
             files += QStringLiteral(" and %1 more").arg(run.missing.size() - 3);
         // No other engine to play it in: one MAME doesn't know, one played
         // online, or with no MAME.
-        if (fbneoOnly(m_playing) || m_playingNetplay != libretro::Launch::Netplay::None || mamePath().isEmpty())
+        if (other.isEmpty())
             return QStringLiteral("Missing %1: the set may be for another version of FinalBurn Neo\n"
                                   "Or a BIOS set it needs isn't in the games folder").arg(files);
-        return QStringLiteral("Missing %1: FinalBurn Neo's sets aren't always MAME's\n"
-                              "Choose MAME for the game in its options").arg(files);
+        return QStringLiteral("Missing %1: FinalBurn Neo's sets aren't always MAME's").arg(files) + other;
     }
     if (!run.started && exitCode == 0 && m_playingCore == libretro::Core::Tad)
-        return run.coreError.isEmpty() ? QStringLiteral("TAD reComp could not start the game")
-                                       : QStringLiteral("TAD reComp could not start the game: ") + run.coreError;
+        return (run.coreError.isEmpty() ? QStringLiteral("TAD reComp could not start the game")
+                                        : QStringLiteral("TAD reComp could not start the game: ") + run.coreError) + other;
     if (!run.started && exitCode == 0)
-        return QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version");
+        return QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version")
+               + (other.isEmpty() ? kCheckRoms : other);
     if (!run.error.isEmpty())
-        return QStringLiteral("RetroArch stopped: ") + run.error;
-    return QStringLiteral("RetroArch closed with error %1").arg(exitCode);
+        return QStringLiteral("RetroArch stopped: ") + run.error + other;
+    return QStringLiteral("RetroArch closed with error %1").arg(exitCode) + other;
 }
 
 QVariantMap ArcadeBackend::fbneoInfo() const {
@@ -6626,16 +7066,13 @@ QVariantMap ArcadeBackend::mameInfo() const {
              { QStringLiteral("pluginsFolder"), plugins } };
 }
 
+
 void ArcadeBackend::downloadMame() {
     // Not beside a game, which may be playing in the MAME to be replaced.
     if (m_mameInstaller->running() || m_launcher->isBusy())
         return;
     m_mameMessage.clear();
-    ProgramInstaller::Source source = ProgramInstaller::mame(m_dataRoot);
-    if (!m_mameArchive.isEmpty()) {
-        source.archive = m_mameArchive;
-        source.available = true;
-    }
+    const ProgramInstaller::Source source = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
     // Nor beside a batch MAME is asked about, which would be running from
     // the folder the download puts its MAME in: stopped, as for a game
     // starting, and asked again should the download fail. A download that
@@ -6749,6 +7186,9 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
     const QString version = recompSourceVersion(*engine);
     const qsizetype failed = std::count_if(engine->verdicts.cbegin(), engine->verdicts.cend(),
                                            [](const recomp::Verdict &v) { return !v.ok; });
+    // Those it plays: not one the version installed has no program for.
+    const qsizetype played = std::count_if(engine->verdicts.keyBegin(), engine->verdicts.keyEnd(),
+                                           [this, &id](const QString &set) { return recompPlays(id, set); });
 #ifdef OSDOS_MINIZIP
     const bool unpacks = true;
 #else
@@ -6773,11 +7213,12 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("pinned"), project.version },
              { QStringLiteral("canDownload"), !packaged && recompDownloadable(*engine) && unpacks },
              { QStringLiteral("archive"), recomp::archiveName(project, system) },
-             { QStringLiteral("games"), installed ? int(engine->verdicts.size() - failed) : 0 },
+             { QStringLiteral("games"), int(played) },
              { QStringLiteral("failed"), installed ? int(failed) : 0 },
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
              { QStringLiteral("waiting"), engine->waiting },
+             { QStringLiteral("makingRoom"), engine->waiting && m_packing },
              { QStringLiteral("waitingFor"), engine->waiting && recompDownloading()
                                                  ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
@@ -6796,11 +7237,15 @@ const ArcadeBackend::RecompEngine *ArcadeBackend::recompDownloading() const {
 }
 
 void ArcadeBackend::startWaitingRecomp() {
+    // Not beside a game, whose sound and picture hundreds of megabytes to
+    // download and unpack would disturb: once it has ended.
+    if (running())
+        return;
     for (const auto &engine : m_recomps) {
         if (!std::exchange(engine->waiting, false))
             continue;
         downloadRecomp(engine->project.id);
-        if (engine->installer->running())
+        if (engine->installer->running() || engine->waiting)
             return;
         // Not started (a game of its own playing): a raise is tried again
         // at the next chance.
@@ -6819,10 +7264,11 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
     engine->message.clear();
     engine->removeFailed = false;
     // One engine's download at a time: each needs room for its archive, its
-    // files unpacked and the version before at once (some 1.5 GB for CPS-2
-    // Recomp on a Pi), and two at once could fail where each alone passes.
-    // This one waits, and starts as the one under way ends.
-    if (recompDownloading()) {
+    // files unpacked and the version before at once, and two at once could
+    // fail where each alone passes. This one waits, and starts as the one
+    // under way ends; or as the programs here are packed, where the disk is
+    // short (makeRecompRoom()).
+    if (recompDownloading() || makeRecompRoom()) {
         engine->waiting = true;
         emit recompChanged();
         return;
@@ -6845,8 +7291,13 @@ void ArcadeBackend::removeRecomp(const QString &id) {
     engine->message.clear();
     engine->removeFailed = false;
     emit recompChanged();
-    // Hundreds of megabytes of files: off the app's thread.
+    // Hundreds of megabytes of files: off the app's thread. None of them
+    // being packed meanwhile.
+    if (m_packing)
+        m_packing->store(false);
     const QString folder = recompFolder(*engine);
+    // What came of a download of it cut short goes too.
+    ProgramInstaller::removeLeftovers(recomp::installFolder(engine->project, m_dataRoot));
     auto *watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder, id] {
         watcher->deleteLater();
@@ -6868,7 +7319,10 @@ void ArcadeBackend::removeRecomp(const QString &id) {
         emit gamesChanged();
         emit recompChanged();
     });
-    watcher->setFuture(QtConcurrent::run([folder] { return QDir(folder).removeRecursively(); }));
+    watcher->setFuture(QtConcurrent::run([folder, packed = m_packed]() mutable {
+        packed.waitForFinished();
+        return QDir(folder).removeRecursively();
+    }));
 }
 
 const recomp::Catalog &ArcadeBackend::recompCatalog(const QString &id) const {
@@ -6896,7 +7350,28 @@ const recomp::Verdict *ArcadeBackend::recompVerdict(const QString &id, const QSt
 
 bool ArcadeBackend::recompPlays(const QString &id, const QString &set) const {
     const recomp::Verdict *verdict = recompVerdict(id, set);
-    return verdict && verdict->ok;
+    if (!verdict || !verdict->ok)
+        return false;
+    const recomp::Game *game = recompCatalog(id).gameOf(set);
+    return game && recompHas(*recompOf(id), game->id);
+}
+
+bool ArcadeBackend::recompHas(const RecompEngine &engine, const QString &game) const {
+    const QString program = recompProgram(engine, game);
+    QHash<QString, bool> &known = programs().recompHas;
+    const auto it = known.constFind(program);
+    return it != known.cend() ? *it : *known.insert(program, recomp::hasProgram(program));
+}
+
+bool ArcadeBackend::recompAwaited(const QString &set) const {
+    const QString chosen = m_engines.value(set).toString();
+    if (chosen == QLatin1String("mame") || chosen == QLatin1String("fbneo"))
+        return false;
+    return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, &set](const auto &engine) {
+        const QString &id = engine->project.id;
+        return (engine->checking || !engine->verdictsLoaded) && !engine->verdicts.contains(set) && recompInstalled(id)
+               && recompCatalog(id).gameOf(set);
+    });
 }
 
 QString ArcadeBackend::recompFor(const QString &set) const {
@@ -7202,8 +7677,10 @@ QString ArcadeBackend::noticeFor(int exitCode, const QString &reason) const {
     switch (exitCode) {
     case kMissingFiles: {
         const mame::Missing missing = mame::missingFiles(output);
+        const QString other = otherEngines(QStringLiteral("mame"));
+        const QString next = other.isEmpty() ? kCheckRoms : other;
         if (missing.files.isEmpty())
-            return QStringLiteral("Files the game needs are missing");
+            return QStringLiteral("Files the game needs are missing") + next;
         QString files = missing.files.mid(0, 3).join(QStringLiteral(", "));
         if (missing.files.size() > 3)
             files += QStringLiteral(" and %1 more").arg(missing.files.size() - 3);
@@ -7215,8 +7692,8 @@ QString ArcadeBackend::noticeFor(int exitCode, const QString &reason) const {
                      : m_folders.contains(set) ? m_sets.value(set) + QLatin1Char('/')
                                                : m_sets.value(set));
         }
-        return sets.isEmpty() ? QStringLiteral("Missing %1").arg(files)
-                              : QStringLiteral("Missing %1, looked for in %2").arg(files, sets.join(QStringLiteral(", ")));
+        return (sets.isEmpty() ? QStringLiteral("Missing %1").arg(files)
+                               : QStringLiteral("Missing %1, looked for in %2").arg(files, sets.join(QStringLiteral(", ")))) + next;
     }
     case kNoSuchSystem:
         return QStringLiteral("MAME has no game called ") + m_playing;

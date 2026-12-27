@@ -259,6 +259,114 @@ private slots:
         QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
     }
 
+    // A console's keys reach the app as well as the program that has the
+    // screen: Ctrl+Q is a script's or a game's own there, and still the
+    // app's over a video's mpv, on a desktop, and once the screen is back.
+    void aProgramHasItsKeysOnAConsole() {
+        DisplayHandoff handoff;
+        QVERIFY(!handoff.programHasKeys());
+        QCOMPARE(handoff.acquire(QStringLiteral("scripts")), 0);
+        QVERIFY(!handoff.programHasKeys());
+        handoff.releaseNow(QStringLiteral("scripts"));
+
+        qunsetenv("DISPLAY");
+        const auto desktop = qScopeGuard([] { qputenv("DISPLAY", ":99"); });
+        handoff.setModeSetter([](const modetest::ModeLine &, QString *) { return true; });
+        for (const QString &owner : { QStringLiteral("scripts"), QStringLiteral("arcade") }) {
+            QCOMPARE(handoff.acquire(owner), 0);
+            QVERIFY(handoff.programHasKeys());
+            handoff.releaseNow(owner);
+            QVERIFY(!handoff.programHasKeys());
+        }
+        QCOMPARE(handoff.acquire(QStringLiteral("mpv")), 0);
+        QVERIFY(handoff.held());
+        QVERIFY(!handoff.programHasKeys());
+        handoff.releaseNow(QStringLiteral("mpv"));
+    }
+
+    // How a script ended, as its view says it: the exit code, the signal
+    // that ended one that crashed or was killed, not an "EXIT 9"; and an
+    // executable text without a #! line runs, by /bin/sh, as it does typed
+    // in a shell, rather than fail to start.
+    void howAScriptEnded_data() {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<QString>("reason");
+        QTest::addColumn<QString>("ending");
+        QTest::addColumn<QString>("output");
+        QTest::newRow("done") << QByteArray("#!/bin/sh\necho hello\n") << "ok" << "EXIT 0" << "hello";
+        QTest::newRow("exit code") << QByteArray("#!/bin/sh\nexit 9\n") << "failed" << "EXIT 9" << "";
+        QTest::newRow("signal") << QByteArray("#!/bin/sh\nkill -9 $$\n") << "failed" << "KILLED BY SIGNAL 9" << "";
+        QTest::newRow("no #! line") << QByteArray("# Says hello.\necho \"hello from $0\" | sed 's,/.*/,,'\n")
+                                    << "ok" << "EXIT 0" << "hello from ends.sh";
+        QTest::newRow("empty") << QByteArray() << "ok" << "EXIT 0" << "";
+        QTest::newRow("no such interpreter") << QByteArray("#!/no/such/program\n") << "failed_to_start" << "FAILED TO START"
+                                             << "[OSD/OS] Failed to start";
+    }
+    void howAScriptEnded() {
+        QFETCH(QByteArray, text);
+        QFETCH(QString, reason);
+        QFETCH(QString, ending);
+        QFETCH(QString, output);
+        const QString path = m_dir.filePath(QStringLiteral("ends.sh"));
+        QFile::remove(path);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(text);
+        file.close();
+        QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
+        ScriptEntry e;
+        e.basename = QStringLiteral("ends.sh");
+        e.path = path;
+        ScriptLauncher launcher(m_dir.path(), m_dir.path(), nullptr);
+        QCOMPARE(launcher.ending(), QString());
+        QSignalSpy finished(&launcher, &ScriptLauncher::finished);
+        QString error;
+        QVERIFY2(launcher.start(e, &error), qPrintable(error));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QCOMPARE(finished.first().at(1).toString(), reason);
+        QCOMPARE(launcher.ending(), ending);
+        const QString said = launcher.outputText().trimmed();
+        QCOMPARE(output.isEmpty() ? said : said.left(output.size()), output);
+    }
+
+    // The lines of the run before go as the next one starts, and whoever
+    // shows them is told: this one may say nothing for as long as it lasts.
+    // A long output is told of less often than a short one, each time laid
+    // out whole.
+    void aRunStartsWithNoOutput() {
+        const auto script = [this](const char *name, const QByteArray &text) {
+            QFile file(m_dir.filePath(QLatin1String(name)));
+            if (!file.open(QIODevice::WriteOnly))
+                qFatal("no script");
+            file.write(text);
+            file.close();
+            ScriptEntry e;
+            e.basename = QLatin1String(name);
+            e.path = file.fileName();
+            return e;
+        };
+        ScriptLauncher launcher(m_dir.path(), m_dir.path(), nullptr);
+        QSignalSpy finished(&launcher, &ScriptLauncher::finished);
+        QString shown;
+        int times = 0;
+        connect(&launcher, &ScriptLauncher::outputChanged, this, [&] {
+            shown = launcher.outputText();
+            ++times;
+        });
+        // Something every 20 ms for a second and a half, 16 KB of it first.
+        QVERIFY(launcher.start(script("chatty.sh", "head -c 16000 /dev/zero | tr '\\0' x | fold -w 79; echo\n"
+                                                   "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25\n"
+                                                   "do echo line $i; sleep 0.06; done\n"), nullptr));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(shown.endsWith(QLatin1String("line 25")));
+        QVERIFY2(times <= 8, qPrintable(QString::number(times)));
+
+        QVERIFY(launcher.start(script("quiet.sh", "sleep 0.5\n"), nullptr));
+        QCOMPARE(shown, QString());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
+        QCOMPARE(shown, QString());
+    }
+
     // A launcher script that starts its program in the background and exits:
     // the screen is held until the program ends too, the group polled four
     // times a second at first, and once a second when it has outlived

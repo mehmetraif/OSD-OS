@@ -3,6 +3,7 @@
 #include "modules/playlists/ServerDownload.h"
 #include <QStorageInfo>
 #include "modules/weather/WeatherBackend.h"
+#include "range_server.h"
 #include "update/QmlWarmUp.h"
 #include "update/UpdateManager.h"
 #include "util/AtomicFile.h"
@@ -24,6 +25,7 @@
 #include <QDir>
 #include <QSemaphore>
 #include <QThreadPool>
+#include <QUrlQuery>
 #include <QtTest>
 #include <cstring>
 #ifdef Q_OS_UNIX
@@ -78,6 +80,13 @@ public slots:
 class ReliabilityTest : public QObject {
     Q_OBJECT
     static QByteArray contents(const QString &path) { QFile file(path); file.open(QIODevice::ReadOnly); return file.readAll(); }
+    // A request's header, as a server reads it.
+    static QByteArray headerOf(const QByteArray &request, const QByteArray &name) {
+        for (const QByteArray &line : request.split('\n'))
+            if (line.toLower().startsWith(name.toLower() + ':'))
+                return line.mid(name.size() + 1).trimmed();
+        return {};
+    }
 private slots:
     void staleGeocodesCannotTouchReplacementList() {
         QTemporaryDir tmp;
@@ -375,6 +384,70 @@ private slots:
         QCOMPARE(backend.m_otherStations.value(1), QStringList({ "KMDW" }));
     }
 
+    // An Other Place whose lookup didn't reach the geocoder (no network yet
+    // as the app starts) is looked up again at the next refresh, and comes
+    // into the table in its own place. Those found before aren't asked for
+    // again, and once the geocoder has answered for each, none is.
+    void weatherPlaceNotReachedIsLookedUpAgain() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        QVERIFY(core.save_setting("com.osdos.weather", "location", "41.01, 28.98, Istanbul"));
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places",
+                                  QStringList({ "Paris, FR", "Oslo", "35.67, 139.65, Tokyo", "Nowhere" })));
+        WeatherBackend backend(tmp.path(), tmp.path(), &core);
+        delete backend.m_nam;
+        auto *network = new Network(&backend); backend.m_nam = network;
+        const auto lookup = [network](const QString &name) -> Reply * {
+            for (qsizetype i = network->replies.size() - 1; i >= 0; --i) {
+                const QUrl url = network->replies.at(i)->url();
+                if (url.host().startsWith("geocoding-api") && QUrlQuery(url).queryItemValue("name") == name)
+                    return network->replies.at(i);
+            }
+            return nullptr;
+        };
+        const auto lookups = [network] {
+            QStringList names;
+            for (const Reply *reply : network->replies) {
+                if (reply->url().host().startsWith("geocoding-api"))
+                    names << QUrlQuery(reply->url()).queryItemValue("name");
+            }
+            return names;
+        };
+        const auto others = [&backend] {
+            QStringList names;
+            for (const QVariant &point : backend.m_otherPoints)
+                names << point.toMap().value("name").toString();
+            return names;
+        };
+        const auto found = [](const char *name, double lat, double lon) {
+            return QJsonDocument(QJsonObject{ { "results", QJsonArray{ QJsonObject{
+                { "name", name }, { "latitude", lat }, { "longitude", lon }, { "country_code", "FR" } } } } }).toJson();
+        };
+
+        backend.start();
+        QCOMPARE(lookups(), QStringList({ "Paris", "Oslo", "Nowhere" }));
+        lookup("Paris")->fail(QNetworkReply::HostNotFoundError);
+        lookup("Oslo")->complete(found("Oslo", 59.91, 10.75));
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "OSLO", "TOKYO" }));
+
+        // The refresh looks the one not reached up again, and no found one.
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        QCOMPARE(lookups().mid(3), QStringList({ "Paris", "Nowhere" }));
+        lookup("Paris")->fail(QNetworkReply::HostNotFoundError);
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "OSLO", "TOKYO" }));
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        lookup("Paris")->complete(found("Paris", 48.85, 2.35));
+        lookup("Nowhere")->complete("{\"results\":[]}");
+        QCOMPARE(others(), QStringList({ "PARIS", "OSLO", "TOKYO" }));
+        // Every place answered for: nothing more is looked up.
+        const qsizetype asked = lookups().size();
+        QVERIFY(QMetaObject::invokeMethod(backend.m_refresh, "timeout"));
+        QCOMPARE(lookups().size(), asked);
+        QCOMPARE(others(), QStringList({ "PARIS", "OSLO", "TOKYO" }));
+    }
+
     // Weather asks again every ten minutes while it is open, and only then:
     // a Location or an Other Place changed in Settings, the module closed,
     // is looked up and fetched once and starts no refresh, and neither does
@@ -515,6 +588,94 @@ private slots:
         QVERIFY(!backend.hasData());
     }
 
+    // What Open-Meteo has no value for comes as a null, and is "--", never a
+    // 0 that passes for a reading; a place the sun doesn't rise or set in
+    // that day comes with midnights, and has NONE. A place is looked for
+    // among every one of its name, and as the Other Places change, what the
+    // new list's stations observe lands on no row of the old one's.
+    void weatherWithoutAValue() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        QVERIFY(core.save_setting("com.osdos.weather", "location", "Springfield, MA"));
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places", QStringList({ "60.0, 10.0, Oslo" })));
+        WeatherBackend backend(tmp.path(), tmp.path(), &core);
+        delete backend.m_nam;
+        auto *network = new Network(&backend);
+        backend.m_nam = network;
+        const auto request = [network](const QString &part) -> Reply * {
+            for (qsizetype i = network->replies.size() - 1; i >= 0; --i) {
+                if (network->replies.at(i)->url().toString().contains(part))
+                    return network->replies.at(i);
+            }
+            return nullptr;
+        };
+        backend.resolveLocation();
+        QVERIFY(request("name=Springfield"));
+        QVERIFY(request("name=Springfield")->url().toString().contains("count=100"));
+        const auto springfield = [](const char *state, double lat, double lon) {
+            return QJsonObject{ { "name", "Springfield" }, { "admin1", state }, { "latitude", lat }, { "longitude", lon } };
+        };
+        const QByteArray places = QJsonDocument(QJsonObject{ { "results", QJsonArray{
+            springfield("Missouri", 37.2, -93.3), springfield("Massachusetts", 42.1, -72.6) } } }).toJson();
+        request("name=Springfield")->complete(places);
+        const QJsonValue none(QJsonValue::Null);
+        const QJsonObject daily{
+            { "time", QJsonArray{ "2026-06-21", "2026-06-22", "2026-06-23" } },
+            { "temperature_2m_min", QJsonArray{ 0, none, -4 } }, { "temperature_2m_max", QJsonArray{ none, 3, 0 } },
+            { "weather_code", QJsonArray{ 0, none, 3 } },
+            // The first with a midnight sun, as the service says it.
+            { "sunrise", QJsonArray{ "2026-06-21T00:00", "2026-06-22T00:00", none } },
+            { "sunset", QJsonArray{ "2026-06-22T00:00", "2026-06-22T23:41", none } } };
+        QVERIFY(request("latitude=42.1000&"));
+        request("latitude=42.1000&")->complete(QJsonDocument(QJsonObject{
+            { "current", QJsonObject{ { "temperature_2m", 0 }, { "relative_humidity_2m", none }, { "dew_point_2m", none },
+                                      { "wind_speed_10m", 5 }, { "wind_direction_10m", none }, { "weather_code", none },
+                                      { "is_day", 1 } } },
+            { "daily", daily } }).toJson());
+        const QVariantMap now = backend.current();
+        QCOMPARE(now.value("temperature").toString(), QString("0°"));
+        QCOMPARE(now.value("condition").toString(), QString("UNKNOWN"));
+        QCOMPARE(now.value("iconName").toString(), QString());
+        for (const char *key : { "humidity", "dewPoint", "pressure", "visibility" })
+            QCOMPARE(now.value(QLatin1String(key)).toString(), QString("--"));
+        QCOMPARE(now.value("wind").toString(), QString("5"));
+        QStringList days;
+        for (const QVariant &day : backend.forecast())
+            days << day.toMap().value("lo").toString() + '/' + day.toMap().value("hi").toString() + ' '
+                        + day.toMap().value("condition").toString();
+        QCOMPARE(days, QStringList({ "0/-- SUNNY", "--/3 UNKNOWN", "-4/0 CLOUDY" }));
+        QStringList sun;
+        for (const QVariant &day : backend.almanac().value("days").toList())
+            sun << day.toMap().value("sunrise").toString() + '-' + day.toMap().value("sunset").toString();
+        QCOMPARE(sun, QStringList({ "NONE-NONE", "00:00-23:41" }));
+
+        // Oslo's row, its temperature not known.
+        QVERIFY(request("latitude=60.0000&"));
+        request("latitude=60.0000&")->complete(R"({"current":{"temperature_2m":null,"weather_code":3,"is_day":1}})");
+        const auto row = [&backend] {
+            const QVariantMap place = backend.otherLocations().value(0).toMap();
+            return place.value("name").toString() + ' ' + place.value("temp").toString();
+        };
+        QCOMPARE(row(), QString("OSLO --"));
+        // Boston in its place: until its weather is in, Oslo's row stays as
+        // it is, whatever Boston's station says.
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places", QStringList({ "42.36, -71.06, Boston" })));
+        backend.onSettingChanged("com.osdos.weather", "other_places", QVariant());
+        request("name=Springfield")->complete(places);
+        QVERIFY(request("/points/42.3600,-71.0600"));
+        request("/points/42.3600,-71.0600")->complete(QJsonDocument(QJsonObject{ { "properties", QJsonObject{
+            { "observationStations", "https://api.weather.gov/gridpoints/BOX/1,1/stations" } } } }).toJson());
+        request("gridpoints/BOX")->complete(QJsonDocument(QJsonObject{ { "features", QJsonArray{ QJsonObject{
+            { "geometry", QJsonObject{ { "coordinates", QJsonArray{ -71.01, 42.36 } } } },
+            { "properties", QJsonObject{ { "stationIdentifier", "KBOS" } } } } } } }).toJson());
+        request("stations/KBOS")->complete(QJsonDocument(QJsonObject{ { "properties", QJsonObject{
+            { "timestamp", QDateTime::currentDateTimeUtc().toString(Qt::ISODate) },
+            { "temperature", QJsonObject{ { "value", 21 } } } } } }).toJson());
+        QCOMPARE(row(), QString("OSLO --"));
+        request("latitude=42.3600&")->complete(R"({"current":{"temperature_2m":15,"weather_code":3,"is_day":1}})");
+        QCOMPARE(row(), QString("BOSTON 21"));
+    }
+
     void markerFailureDoesNotArmUpdate() {
         QTemporaryDir tmp;
         UpdateManager manager(tmp.path(), tmp.path());
@@ -552,6 +713,114 @@ private slots:
         QVERIFY(!QFile::exists(updates + "/OSD-OS-v9.9.9-linux-arm64.tar.gz"));
         UpdateManager again(tmp.path(), tmp.path());
         QCOMPARE(again.state(), QString("idle"));
+    }
+
+    // The room an update takes: its download and four times as much for what
+    // it unpacks to, asked before it downloads and before it is handed to the
+    // launcher, and told in MB. One downloaded that there is no room for
+    // stays, whether the app or the launcher found that out, and is offered to
+    // install again, not to download.
+    void updateAsksForItsRoom() {
+#if defined(Q_OS_LINUX)
+        const QString running = QCoreApplication::applicationVersion();
+        const auto freeSpace = UpdateManager::freeSpace;
+        const QByteArray appImage = qgetenv("APPIMAGE");
+        const auto restore = qScopeGuard([&] {
+            QCoreApplication::setApplicationVersion(running);
+            UpdateManager::freeSpace = freeSpace;
+            if (!appImage.isNull())
+                qputenv("APPIMAGE", appImage);
+        });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+        qunsetenv("APPIMAGE");
+        qint64 free = 0;
+        UpdateManager::freeSpace = [&free](const QString &) { return free; };
+        // On the disk the app is on, as its data folder is on a Pi: on another
+        // (a container's /tmp), each is asked for its own part alone.
+        QTemporaryDir tmp(QCoreApplication::applicationDirPath() + "/room-XXXXXX");
+        QVERIFY(tmp.isValid());
+        const QString updates = tmp.path() + "/updates";
+        const QString name = QSysInfo::currentCpuArchitecture() == QLatin1String("arm64")
+                                 ? "OSD-OS-v0.1.0-linux-arm64.tar.gz" : "OSD-OS-v0.1.0-linux-x86_64.tar.gz";
+        const auto release = [&name](qint64 size, const QByteArray &sha256) {
+            return QJsonDocument(QJsonObject{ { "tag_name", "v0.1.0" }, { "assets", QJsonArray{ QJsonObject{
+                { "name", name }, { "browser_download_url", "http://127.0.0.1:9/" + name }, { "size", size },
+                { "digest", QString("sha256:" + sha256) } } } } }).toJson();
+        };
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            manager.handleReleaseInfo(release(82000000, QByteArray(64, 'b')));
+            QCOMPARE(manager.state(), QString("updateAvailable"));
+            free = 409999999;
+            manager.download();
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("Not enough room for the update: it needs 410 MB free, and 409 MB are."));
+            free = 410000000;
+            QCOMPARE(manager.noRoom(name, 82000000, 0), QString());
+            // Downloaded, it takes what it unpacks to alone.
+            free = 328000000;
+            QCOMPARE(manager.noRoom(name, 82000000, 82000000), QString());
+            QVERIFY(!manager.noRoom(name, 82000000, 0).isEmpty());
+            // An AppImage's copy beside the one running.
+            free = 246000000;
+            QCOMPARE(manager.noRoom("OSD-OS-linux-x86_64.AppImage", 82000000, 0), QString());
+            // A disk that doesn't say is taken as it is.
+            free = -1;
+            QCOMPARE(manager.noRoom(name, 82000000, 0), QString());
+        }
+        // Downloaded and whole, the disk filled since.
+        const QByteArray payload(2000000, 'p');
+        const QByteArray sha256 = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+        const auto write = [](const QString &path, const QByteArray &bytes) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(write(updates + "/" + name, payload));
+        const auto stage = [&](UpdateManager &manager) {
+            manager.m_latestVersion = "v0.1.0";
+            manager.m_assetName = name;
+            return manager.writeStagedMarkers(QString::fromLatin1(sha256));
+        };
+        {
+            UpdateManager manager(tmp.path(), tmp.path());   // sweeps a tarball without its staged.json
+            QVERIFY(!QFile::exists(updates + "/" + name));
+            QVERIFY(write(updates + "/" + name, payload));
+            QVERIFY(stage(manager));
+        }
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(manager.state(), QString("readyToApply"));
+            free = 7000000;
+            manager.applyLinux();
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("Not enough room for the update: it needs 8 MB free, and 7 MB are."));
+            QVERIFY(!QFile::exists(updates + "/staged.sha256"));
+            // The same release found again: ready to install, not to download.
+            manager.handleReleaseInfo(release(payload.size(), sha256));
+            QCOMPARE(manager.state(), QString("readyToApply"));
+            // One made again under its name is another.
+            manager.handleReleaseInfo(release(payload.size(), QByteArray(64, 'b')));
+            QCOMPARE(manager.state(), QString("updateAvailable"));
+        }
+        // The launcher's word for it (scripts/install.sh), which leaves the
+        // download and its staged.json.
+        QVERIFY(write(updates + "/staged.sha256.failed", "not enough room (9 MB needed, 7 MB free)\n"));
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(),
+                     QString("The update could not be put in place: not enough room (9 MB needed, 7 MB free)."));
+            QVERIFY(QFile::exists(updates + "/" + name));
+            manager.handleReleaseInfo(release(payload.size(), sha256));
+            QCOMPARE(manager.state(), QString("readyToApply"));
+        }
+        UpdateManager again(tmp.path(), tmp.path());
+        QCOMPARE(again.state(), QString("readyToApply"));
+#else
+        QSKIP("The tarball is Linux's");
+#endif
     }
 
     // Only a newer release is offered: not the release before a prerelease
@@ -1152,6 +1421,94 @@ private slots:
         QCOMPARE(manager.state(), QString("updateAvailable"));
     }
 
+    // An update's download cut short goes on from where it was, by the same
+    // app and by one started again, with the whole checked at the end; what
+    // came of one for another release, or can't be gone on with, goes as the
+    // app starts, and one that isn't the file GitHub has goes at once.
+    void updateDownloadGoesOn() {
+        const QString running = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([&running] { QCoreApplication::setApplicationVersion(running); });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+        QTemporaryDir tmp;
+        const QString updates = tmp.path() + "/updates";
+        RangeServer server;
+        for (int i = 0; server.body.size() < 1024 * 1024; ++i)
+            server.body += QByteArray::number(i) + '\n';
+        const qint64 half = server.body.size() / 2;
+        const QByteArray rest = "bytes=" + QByteArray::number(half) + '-';
+        const QString name = "OSD-OS-v0.1.0-linux-arm64.tar.gz";
+        const QString part = updates + "/" + name + ".part";
+        const auto offered = [&](UpdateManager &manager, const QByteArray &sha256) {
+            manager.m_latestVersion = "v0.1.0";
+            manager.m_assetName = name;
+            manager.m_assetUrl = server.url("/releases/download/v0.1.0/" + name).toString();
+            manager.m_assetSize = server.body.size();
+            manager.m_expectedSha256 = QString::fromLatin1(sha256);
+            manager.m_state = "updateAvailable";
+            manager.download();
+        };
+        const QByteArray sha256 = QCryptographicHash::hash(server.body, QCryptographicHash::Sha256).toHex();
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+            QVERIFY2(manager.errorMessage().endsWith(" The next try goes on from 50%."), qPrintable(manager.errorMessage()));
+            QCOMPARE(QFileInfo(part).size(), half);
+            // Another's: gone once this one downloads, and as the app starts.
+            QFile other(updates + "/OSD-OS-v0.0.8-linux-arm64.tar.gz.part");
+            QVERIFY(other.open(QIODevice::WriteOnly) && other.write("half") == 4);
+        }
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList({ name + ".part", name + ".part.from" }));
+            server.breaksOff = -1;
+            server.asked.clear();
+            QList<qreal> progress;
+            connect(&manager, &UpdateManager::progressChanged, this, [&] { progress << manager.downloadProgress(); });
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("readyToApply"));
+            QCOMPARE(server.asked, QList<QByteArray>{ rest });
+            QVERIFY(progress.size() >= 2 && progress.at(1) >= 0.5);
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList({ name, "staged.json" }));
+            QFile whole(updates + "/" + name);
+            QVERIFY(whole.open(QIODevice::ReadOnly));
+            QCOMPARE(whole.readAll(), server.body);
+            QCOMPARE(manager.readStaged().value("sha256").toString(), QString::fromLatin1(sha256));
+        }
+        {
+            // What came is not of the release's file: from the start the next
+            // time, not on from there.
+            UpdateManager manager(tmp.path(), tmp.path());
+            server.breaksOff = half;
+            offered(manager, QByteArray(64, 'b'));
+            QTRY_COMPARE(manager.state(), QString("error"));
+            server.breaksOff = -1;
+            offered(manager, QByteArray(64, 'b'));
+            QTRY_COMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(), QString("Downloaded file failed verification — please try again."));
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList());
+            // A server that can't go on is asked for the whole.
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+            server.breaksOff = -1;
+            server.asked.clear();
+            server.ranges = RangeServer::Ranges::Refused;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("readyToApply"));
+            QCOMPARE(server.asked, (QList<QByteArray>{ rest, "" }));
+            manager.discardStagedUpdate();
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+        }
+        // The app is that release by now: nothing to go on with.
+        QCoreApplication::setApplicationVersion("v0.1.0");
+        UpdateManager manager(tmp.path(), tmp.path());
+        QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList());
+    }
+
     // The log the Windows build keeps in the data folder (util/LogFile): what
     // was logged before the folder was known, then the rest, each line on
     // disk as it comes; the run before's kept beside it.
@@ -1372,6 +1729,184 @@ private slots:
             // No part file left beside it.
             QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{"movie.mp4"});
         }
+    }
+
+    // A server's download cut short carries on from its part file. The
+    // stand-in server sends some of a film and drops the connection; asked
+    // again, it is asked for the rest of that same copy, from what the part
+    // file's note says is on the card (what is past it, as a power cut may
+    // leave, isn't trusted), and the film is whole, byte for byte. A server
+    // that sends the whole file again, that has another copy by now (as it
+    // should say, or in a 206 all the same), or that has no such rest (416)
+    // has it all sent from the start, and one that names its copies by
+    // nothing leaves no part file to carry on from.
+    void serverDownloadCarriesOn_data() {
+        QTest::addColumn<QByteArray>("names");      // the server's headers, the first time
+        QTest::addColumn<QByteArray>("ifRange");    // what the second request asks by
+        QTest::addColumn<QByteArray>("answer");     // its status line and headers, to a range
+        QTest::addColumn<bool>("rest");             // what it sends is the rest of the first copy
+        const QByteArray etag("ETag: \"one\"\r\n"), weak("ETag: W/\"one\"\r\n"),
+            modified("Last-Modified: Wed, 21 Oct 2026 07:28:00 GMT\r\n");
+        const QByteArray date("Wed, 21 Oct 2026 07:28:00 GMT");
+        QTest::newRow("etag") << etag + modified << QByteArray("\"one\"") << "206 Partial Content\r\n" + etag << true;
+        QTest::newRow("last-modified") << modified << date << "206 Partial Content\r\n" + modified << true;
+        QTest::newRow("weak etag") << weak << QByteArray() << "206 Partial Content\r\n" + weak << true;
+        QTest::newRow("no ranges") << etag << QByteArray("\"one\"") << "200 OK\r\n" + etag << false;
+        QTest::newRow("another copy") << etag << QByteArray("\"one\"") << QByteArray("200 OK\r\nETag: \"two\"\r\n")
+                                      << false;
+        QTest::newRow("another copy's rest") << etag << QByteArray("\"one\"")
+                                             << QByteArray("206 Partial Content\r\nETag: \"two\"\r\n") << false;
+        QTest::newRow("weak etag gone") << weak << QByteArray() << QByteArray("206 Partial Content\r\n") << false;
+        QTest::newRow("no such rest") << etag << QByteArray("\"one\"") << QByteArray("416 Range Not Satisfiable\r\n")
+                                      << false;
+        QTest::newRow("nothing to name it by") << QByteArray() << QByteArray() << QByteArray() << false;
+    }
+    void serverDownloadCarriesOn() {
+        QFETCH(QByteArray, names);
+        QFETCH(QByteArray, ifRange);
+        QFETCH(QByteArray, answer);
+        QFETCH(bool, rest);
+        QTemporaryDir tmp;
+        const QString base = tmp.path() + "/movie", target = base + ".mp4", part = base + ".part";
+        QVERIFY(writeFileAtomically(target, "previous-good-file"));
+        // Every byte in its place shows; the copy there is by the second
+        // request is another one, unless it is the rest of the first.
+        const auto film = [](int copy) {
+            QByteArray data(3 * 1024 * 1024, 0);
+            for (qsizetype i = 0; i < data.size(); ++i)
+                data[i] = char((i * 7 + i / 251 + copy) & 0xff);
+            return data;
+        };
+        const QByteArray first = film(0), second = rest ? first : film(1);
+        QList<QByteArray> requests;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                const QByteArray request = socket->readAll();
+                requests << request;
+                const QByteArray common = "Content-Type: video/mp4\r\nConnection: close\r\n";
+                const QByteArray whole = QByteArray::number(first.size());
+                if (requests.size() == 1) {
+                    socket->write("HTTP/1.1 200 OK\r\n" + common + names + "Content-Length: " + whole + "\r\n\r\n"
+                                  + first.left(first.size() / 2));
+                    socket->flush();
+                    // Some of it there, then gone.
+                    QTimer::singleShot(200, socket, &QTcpSocket::disconnectFromHost);
+                    return;
+                }
+                const qint64 from = headerOf(request, "Range").mid(6).split('-').first().toLongLong();
+                if (from == 0) {
+                    socket->write("HTTP/1.1 200 OK\r\n" + common + "ETag: \"two\"\r\nContent-Length: " + whole + "\r\n\r\n"
+                                  + second);
+                } else if (answer.startsWith("206")) {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Range: bytes " + QByteArray::number(from) + '-'
+                                  + QByteArray::number(first.size() - 1) + '/' + whole + "\r\nContent-Length: "
+                                  + QByteArray::number(first.size() - from) + "\r\n\r\n" + second.mid(from));
+                } else if (answer.startsWith("200")) {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Length: " + whole + "\r\n\r\n" + second);
+                } else {
+                    socket->write("HTTP/1.1 " + answer + common + "Content-Length: 0\r\n\r\n");
+                }
+                socket->disconnectFromHost();
+            });
+        });
+        const QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/file").arg(server.serverPort())));
+        auto *cut = ServerDownload::start(request, base, this);
+        QSignalSpy failed(cut, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 10000);
+        QVERIFY(!failed.first().at(0).toBool());
+        QVERIFY(failed.first().at(3).toBool());    // may pass
+        QCOMPARE(contents(target), QByteArray("previous-good-file"));
+        QCOMPARE(QFile::exists(part), !names.isEmpty());
+        QCOMPARE(QFile::exists(part + ".json"), !names.isEmpty());
+        const qint64 had = QFileInfo(part).size();
+        if (!names.isEmpty()) {
+            QVERIFY(had > 0 && had <= first.size() / 2);
+            QCOMPARE(contents(part), first.left(had));
+            QFile more(part);
+            QVERIFY(more.open(QIODevice::Append) && more.write(QByteArray(5000, 0)) == 5000);
+        }
+
+        auto *again = ServerDownload::start(request, base, this);
+        QSignalSpy finished(again, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        QCOMPARE(finished.first().at(1).toString(), target);
+        QVERIFY(contents(target) == second);
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+        QCOMPARE(headerOf(requests.at(1), "Range"),
+                 names.isEmpty() ? QByteArray() : "bytes=" + QByteArray::number(had) + '-');
+        QCOMPARE(headerOf(requests.at(1), "If-Range"), ifRange);
+        const bool asked = answer.startsWith("416") || (answer.startsWith("206") && !rest);
+        QCOMPARE(requests.size(), asked ? 3 : 2);
+        if (asked)
+            QVERIFY(headerOf(requests.at(2), "Range").isEmpty());
+    }
+
+    // A download given up while it runs: cancelled, its part file stays,
+    // and the next of the same film, started before the first has let go of
+    // it, waits and carries on; discarded, nothing stays. One that came
+    // whole but for its name takes it, the server not asked.
+    void serverDownloadGivenUp() {
+        QTemporaryDir tmp;
+        const QString base = tmp.path() + "/movie", target = base + ".mp4", part = base + ".part";
+        const QByteArray film = QByteArray(1024 * 1024, 'a') + QByteArray(1024 * 1024, 'b');
+        QList<QByteArray> requests;
+        bool holds = true;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket]() {
+                requests << socket->readAll();
+                const qint64 from = headerOf(requests.last(), "Range").mid(6).split('-').first().toLongLong();
+                socket->write((from ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + QByteArray::number(from) + '-'
+                                          + QByteArray::number(film.size() - 1) + '/' + QByteArray::number(film.size()) + "\r\n"
+                                    : QByteArray("HTTP/1.1 200 OK\r\n"))
+                              + "Content-Type: video/mp4\r\nETag: \"one\"\r\nContent-Length: "
+                              + QByteArray::number(film.size() - from) + "\r\n\r\n"
+                              + (holds ? film.mid(from, 1024 * 1024) : film.mid(from)));
+            });
+        });
+        const QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1/file").arg(server.serverPort())));
+        auto *discarded = ServerDownload::start(request, base, this);
+        QTRY_VERIFY(QFileInfo(part).size() > 0);
+        discarded->discard();
+        QTRY_VERIFY(QDir(tmp.path()).entryList(QDir::Files).isEmpty());
+        QTest::qWait(100);
+        QVERIFY(QDir(tmp.path()).entryList(QDir::Files).isEmpty());
+
+        auto *cancelled = ServerDownload::start(request, base, this);
+        // The half that comes, but for the last of it, which waits in the
+        // file's buffer (QFile's, 16 KB) until it is closed: how much depends
+        // on the pieces the network brought it in.
+        const qint64 most = 1024 * 1024 - 16 * 1024;
+        QTRY_VERIFY(QFileInfo(part).size() >= most);
+        cancelled->cancel();
+        holds = false;
+        auto *next = ServerDownload::start(request, base, this);
+        QSignalSpy finished(next, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        QVERIFY(contents(target) == film);
+        const qint64 from = headerOf(requests.last(), "Range").mid(6).split('-').first().toLongLong();
+        QVERIFY2(from >= most && from <= 1024 * 1024, requests.last().constData());
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+
+        // Whole, but for its name.
+        const qsizetype asked = requests.size();
+        QVERIFY(QFile::rename(target, part));
+        QVERIFY(writeFileAtomically(part + ".json",
+                                    "{\"size\":2097152,\"synced\":2097152,\"extension\":\"mp4\",\"etag\":\"\\\"one\\\"\"}"));
+        auto *whole = ServerDownload::start(request, base, this);
+        QSignalSpy named(whole, &ServerDownload::finished);
+        QTRY_COMPARE_WITH_TIMEOUT(named.count(), 1, 10000);
+        QVERIFY(named.first().at(0).toBool());
+        QVERIFY(contents(target) == film);
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files), QStringList{ "movie.mp4" });
+        QCOMPARE(requests.size(), asked);
     }
 
     // Audio Output's note without a USB sound card to play through: nothing

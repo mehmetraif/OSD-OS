@@ -19,8 +19,7 @@ FocusScope {
 
     signal goBack()
 
-    property string finishReason: ""
-    property int    finishExitCode: 0
+    property string ending: ""   // how it ended, "" until it has
     property string startError: ""
     // Set when the launcher refused the hand-off (the display state could not be
     // saved, so it could not have been restored) and ran the script anyway.
@@ -30,7 +29,7 @@ FocusScope {
     // on the processes it left behind before the display is ours again, and the
     // user must not be able to leave this view during that window.
     readonly property bool busy: scriptsBackend.scriptBusy
-    readonly property bool done: finishReason !== "" || startError !== ""
+    readonly property bool done: ending !== "" || startError !== ""
 
     focus: true
 
@@ -57,8 +56,7 @@ FocusScope {
     Connections {
         target: scriptsBackend
         function onScriptFinished(exitCode, reason) {
-            takeoverRoot.finishExitCode = exitCode
-            takeoverRoot.finishReason = reason
+            takeoverRoot.ending = scriptsBackend.lastEnding()
             // A clean run returns to the list the way playback does. Anything else
             // holds the view so the reason and any captured output stay readable —
             // on a Pi this is the user's only window into what went wrong.
@@ -121,15 +119,12 @@ FocusScope {
             if (takeoverRoot.startError !== "") return "COULD NOT START: " + takeoverRoot.startError
             if (scriptsBackend.scriptDraining)  return "WAITING FOR PROCESSES THIS SCRIPT LEFT RUNNING…"
             if (scriptsBackend.scriptRunning)   return "RUNNING — THIS SCRIPT HAS THE SCREEN"
-            if (takeoverRoot.finishReason === "stopped")         return "STOPPED"
-            if (takeoverRoot.finishReason === "failed_to_start") return "FAILED TO START"
-            if (takeoverRoot.finishReason !== "")                return "EXIT " + takeoverRoot.finishExitCode
-            return "HANDING OFF…"
+            return takeoverRoot.ending || "HANDING OFF…"
         }
         color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
         // A long error cut short at the window's edge, not run off the screen.
         width: root.sw * 0.75 //480
         elide: Text.ElideRight
@@ -147,7 +142,7 @@ FocusScope {
         color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
-        font.pixelSize: root.sh * 0.0291667 //14
+        font.pixelSize: root.smallText //14
     }
 
     // Output is captured unless the script was given a real terminal, in which
@@ -190,7 +185,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
     }
@@ -234,7 +229,7 @@ FocusScope {
                 color: "#919191"
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
             }
             Text {
                 width: parent.width

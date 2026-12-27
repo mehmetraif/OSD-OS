@@ -41,6 +41,14 @@ const QString kReleaseCopyUrl = QStringLiteral("https://osdos.tv/release.json");
 const QString kReleaseFilesUrl =
     QStringLiteral("https://github.com/mehmetraif/OSD-OS/releases/download/");
 
+// How many times its download's size an update takes unpacked. A release's
+// tarball comes out at some three and a half times its size (0.0.60's: arm64's
+// 82 MB as 281, x86_64's 67 as 247), beside the release running, while the
+// tarball stays until the new one is in place; an AppImage and a Mac's disk
+// image are copied beside the app they replace.
+constexpr qint64 kTarballUnpackedTimes = 4;
+constexpr qint64 kImageUnpackedTimes = 2;
+
 // Release asset this build looks for. On Linux each arch has a tarball the
 // launcher swaps into /opt (scripts/install.sh's install: a Raspberry Pi's, a
 // PC's), and x86_64 a self-contained AppImage besides (Steam Deck, a desktop),
@@ -334,25 +342,36 @@ void UpdateManager::evaluateApplyCapability() {
 #endif
 }
 
-// Startup pass over DATA_ROOT/updates: drop half-finished downloads, and restore
+// Startup pass over DATA_ROOT/updates: drop half-finished downloads that can't be
+// gone on with, or are of a release no newer than this one, and restore
 // readyToApply if a verified staged update is still pending from a previous run.
 void UpdateManager::reconcileStagingDir() {
     QDir dir(updatesDir());
     dir.mkpath(QStringLiteral("."));
-    const QStringList parts = dir.entryList({QStringLiteral("*.part")}, QDir::Files);
-    for (const QString &p : parts)
-        dir.remove(p);
+    const QStringList parts = dir.entryList({QStringLiteral("*.part"), QStringLiteral("*.part.from")}, QDir::Files);
+    for (const QString &p : parts) {
+        QString part = dir.filePath(p);
+        if (part.endsWith(QStringLiteral(".from")))
+            part.chop(5);
+        // ".../releases/download/v0.1.0/<asset>"
+        const QString release = partial::noted(part).url.path().section(QLatin1Char('/'), -2, -2);
+        if (release.isEmpty() || !isNewer(release, currentVersion()))
+            partial::remove(part);
+    }
 
     // A stage the launcher couldn't put in place: what it wrote of why, said
     // once, the stage's files gone with it (the launcher took the stage's
     // markers already). The update is offered again from a check.
+    // One it had no room for it leaves as it was: kept, and installed without
+    // another download once there is room (handleReleaseInfo()).
     QFile failed(dir.filePath(QStringLiteral("staged.sha256.failed")));
     if (failed.exists()) {
         const QString why = failed.open(QIODevice::ReadOnly)
                                 ? QString::fromUtf8(failed.readLine(512)).trimmed() : QString();
         failed.close();
         failed.remove();
-        clearStagingFiles();
+        if (!stageWhole(readStaged()))
+            clearStagingFiles();
         setState(QStringLiteral("error"), why.isEmpty()
                      ? QStringLiteral("The update could not be put in place.")
                      : QStringLiteral("The update could not be put in place: %1.").arg(why));
@@ -365,27 +384,30 @@ void UpdateManager::reconcileStagingDir() {
         return;
     }
 
-    const QString version = staged.value(QStringLiteral("version")).toString();
-    const QString asset   = staged.value(QStringLiteral("asset")).toString();
-    const qint64 size     = staged.value(QStringLiteral("size")).toVariant().toLongLong();
-    const QFileInfo payload(dir.filePath(asset));
-
-    // Version matching the running app means the update was already applied (or
-    // installed another way); one older, that a newer one has been installed
-    // another way since, and the launcher would put the older back; a size
-    // mismatch means a corrupt stage. The sha is not recomputed here — the RPi
-    // launcher re-verifies it before swapping, and hashing a full tarball on
-    // every boot is wasted Pi CPU.
-    if (version.isEmpty() || asset.isEmpty() || !isNewer(version, currentVersion())
-        || !payload.exists() || payload.size() != size) {
+    if (!stageWhole(staged)) {
         clearStagingFiles();
         return;
     }
 
-    m_latestVersion = version;
-    m_assetName = asset;
+    m_latestVersion = staged.value(QStringLiteral("version")).toString();
+    m_assetName = staged.value(QStringLiteral("asset")).toString();
     emit infoChanged();
     setState(QStringLiteral("readyToApply"));
+}
+
+// Version matching the running app means the update was already applied (or
+// installed another way); one older, that a newer one has been installed
+// another way since, and the launcher would put the older back; a size
+// mismatch means a corrupt stage. The sha is not recomputed here — the RPi
+// launcher re-verifies it before swapping, and hashing a full tarball on
+// every boot is wasted Pi CPU.
+bool UpdateManager::stageWhole(const QJsonObject &staged) const {
+    const QString version = staged.value(QStringLiteral("version")).toString();
+    const QString asset   = staged.value(QStringLiteral("asset")).toString();
+    const qint64 size     = staged.value(QStringLiteral("size")).toVariant().toLongLong();
+    const QFileInfo payload(updatesDir() + QLatin1Char('/') + asset);
+    return !version.isEmpty() && !asset.isEmpty() && isNewer(version, currentVersion())
+        && payload.isFile() && payload.size() == size;
 }
 
 void UpdateManager::checkForUpdates() {
@@ -505,6 +527,15 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     setState(QStringLiteral("error"), installByHand(tag, file));
     return;
 #endif
+    // Downloaded before, and not put in place for want of room: not
+    // downloaded again.
+    const QJsonObject staged = readStaged();
+    if (stageWhole(staged) && staged.value(QStringLiteral("version")).toString() == tag
+        && staged.value(QStringLiteral("asset")).toString() == m_assetName
+        && (m_expectedSha256.isEmpty() || staged.value(QStringLiteral("sha256")).toString() == m_expectedSha256)) {
+        setState(QStringLiteral("readyToApply"));
+        return;
+    }
     setState(QStringLiteral("updateAvailable"));
 }
 
@@ -516,6 +547,40 @@ QString UpdateManager::assetDigest(const QString &digest) {
     return sha256 ? hex : QString();
 }
 
+// The SHA-256 of a file, in hex; empty when it can't be read.
+static QString sha256Of(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&f))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+std::function<qint64(const QString &)> UpdateManager::freeSpace = [](const QString &folder) {
+    return QStorageInfo(folder).bytesAvailable();
+};
+
+QString UpdateManager::noRoom(const QString &asset, qint64 size, qint64 here) const {
+    // The launcher unpacks a tarball beside the release running, which may be
+    // on another disk than the updates folder.
+    const bool tarball = asset.endsWith(QStringLiteral(".tar.gz"));
+    const QString updates = updatesDir();
+    const QString place = tarball ? QCoreApplication::applicationDirPath() : updates;
+    const bool oneDisk = QStorageInfo(place).rootPath() == QStorageInfo(updates).rootPath();
+    const qint64 unpacked = size * (tarball ? kTarballUnpackedTimes : kImageUnpackedTimes);
+    const auto shortOf = [](const QString &folder, qint64 needed) {
+        const qint64 free = freeSpace(folder);
+        if (free < 0 || free >= needed)
+            return QString();
+        return QStringLiteral("Not enough room for the update: it needs %1 MB free, and %2 MB are.")
+            .arg((needed + 999999) / 1000000).arg(free / 1000000);
+    };
+    const QString why = shortOf(place, oneDisk ? unpacked + size - here : unpacked);
+    return why.isEmpty() && !oneDisk ? shortOf(updates, size - here) : why;
+}
+
 void UpdateManager::download() {
     if (m_state != QStringLiteral("updateAvailable"))
         return;
@@ -524,44 +589,71 @@ void UpdateManager::download() {
                  QStringLiteral("Dev build — self-update is disabled."));
         return;
     }
-    // 3x headroom: tarball + extracted .new tree share the same filesystem.
-    if (m_assetSize > 0
-        && QStorageInfo(updatesDir()).bytesAvailable() < 3 * m_assetSize) {
-        setState(QStringLiteral("error"),
-                 QStringLiteral("Not enough free disk space to download the update."));
+    // An update downloaded before, which this one replaces, goes first, and
+    // so does what came of another's.
+    clearStagingFiles();
+    const QString part = updatesDir() + QStringLiteral("/") + m_assetName + QStringLiteral(".part");
+    const QDir dir(updatesDir());
+    for (const QString &p : dir.entryList({QStringLiteral("*.part")}, QDir::Files)) {
+        if (dir.filePath(p) != part)
+            partial::remove(dir.filePath(p));
+    }
+    const QUrl url(m_assetUrl);
+    const QString why = noRoom(m_assetName, m_assetSize, partial::kept(part, url) ? QFileInfo(part).size() : 0);
+    if (!why.isEmpty()) {
+        setState(QStringLiteral("error"), why);
         return;
     }
+    startAssetDownload();
+}
 
+// The asset downloaded into its .part, what a download cut short left of it
+// gone on with.
+void UpdateManager::startAssetDownload() {
+    const QUrl url(m_assetUrl);
     m_downloadFile.setFileName(updatesDir() + QStringLiteral("/") + m_assetName
                                + QStringLiteral(".part"));
-    if (!m_downloadFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QNetworkRequest request = githubRequest(url);
+    m_downloadedBefore = partial::ask(&request, m_downloadFile.fileName());
+    if (!m_downloadFile.open(m_downloadedBefore > 0 ? QIODevice::OpenMode(QIODevice::ReadWrite)
+                                                    : QIODevice::WriteOnly | QIODevice::Truncate)) {
         setState(QStringLiteral("error"), QStringLiteral("Could not write to the updates folder."));
         return;
     }
-    m_hash.reset();
     m_downloadProgress = 0.0;
     m_downloadError.clear();
     m_downloadCancelled = false;
-    m_downloadedBytes = 0;
+    m_downloadAnswer = partial::Answer::Other;
     emit progressChanged();
     setState(QStringLiteral("downloading"));
 
-    m_downloadReply = m_nam.get(githubRequest(QUrl(m_assetUrl)));
+    m_downloadReply = m_nam.get(request);
+    connect(m_downloadReply, &QNetworkReply::metaDataChanged, this, [this, url]() {
+        const int status = m_downloadReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (m_downloadAnswer != partial::Answer::Other || (status >= 300 && status < 400))
+            return;
+        qint64 size = 0;
+        m_downloadAnswer = partial::answered(m_downloadReply, &m_downloadFile, url, m_downloadedBefore, &size);
+        if (m_downloadAnswer == partial::Answer::Whole)
+            m_downloadedBefore = 0;
+        else if (m_downloadAnswer == partial::Answer::StartOver && status == 206)
+            m_downloadReply->abort();
+    });
     connect(m_downloadReply, &QNetworkReply::readyRead, this, [this]() {
         const QByteArray chunk = m_downloadReply->readAll();
+        // A server's error is no part of the file.
+        if (m_downloadAnswer != partial::Answer::Whole && m_downloadAnswer != partial::Answer::Rest)
+            return;
         // A chunk the card couldn't take (full) ends the download as a
         // failure of its own, not as the cancel the abort looks like.
         if (m_downloadFile.write(chunk) != chunk.size()) {
             m_downloadError = QStringLiteral("Could not write to the updates folder.");
             m_downloadReply->abort();
-            return;
         }
-        m_downloadedBytes += chunk.size();
-        m_hash.addData(chunk);
     });
     connect(m_downloadReply, &QNetworkReply::downloadProgress, this,
             [this](qint64 received, qint64 total) {
-        m_downloadProgress = total > 0 ? qreal(received) / qreal(total) : 0.0;
+        m_downloadProgress = total > 0 ? qreal(m_downloadedBefore + received) / qreal(m_downloadedBefore + total) : 0.0;
         emit progressChanged();
     });
     connect(m_downloadReply, &QNetworkReply::finished, this, &UpdateManager::finishDownload);
@@ -570,7 +662,7 @@ void UpdateManager::download() {
 void UpdateManager::cancelDownload() {
     if (m_downloadReply) {
         m_downloadCancelled = true;
-        m_downloadReply->abort();   // finishDownload cleans up and restores state
+        m_downloadReply->abort();   // finishDownload restores the state
     }
 }
 
@@ -578,35 +670,68 @@ void UpdateManager::finishDownload() {
     QNetworkReply *reply = m_downloadReply;
     m_downloadReply = nullptr;
     reply->deleteLater();
+    // The last of it written, or not (the card full), before it closes.
+    const bool written = !m_downloadFile.isOpen() || m_downloadFile.flush();
     m_downloadFile.close();
+    const QString part = m_downloadFile.fileName();
 
-    auto fail = [this](const QString &msg) {
-        m_downloadFile.remove();
+    // What came of it stays where the next try can go on from there.
+    auto fail = [this, &part](const QString &msg, bool keep) {
+        if (keep)
+            partial::sweep(part);
+        else
+            partial::remove(part);
+        const qint64 size = partial::noted(part).size;
         // A user cancel is not an error — return to the offer.
         if (msg.isEmpty())
             setState(QStringLiteral("updateAvailable"));
         else
-            setState(QStringLiteral("error"), msg);
+            setState(QStringLiteral("error"), size > 0
+                     ? QStringLiteral("%1 The next try goes on from %2%.").arg(msg).arg(QFileInfo(part).size() * 100 / size)
+                     : msg);
     };
 
     if (!m_downloadError.isEmpty())
-        return fail(std::exchange(m_downloadError, QString()));
+        return fail(std::exchange(m_downloadError, QString()), false);
     // Cancelled by the user, not by the transfer's own timeout, which ends
     // a download the network dropped with the same error.
     if (std::exchange(m_downloadCancelled, false))
-        return fail(QString());
+        return fail(QString(), true);
+    // The server has nothing to go on with: from the start.
+    if (m_downloadAnswer == partial::Answer::StartOver) {
+        partial::remove(part);
+        startAssetDownload();
+        return;
+    }
     if (reply->error() == QNetworkReply::OperationCanceledError)
-        return fail(QStringLiteral("Download stalled: the network stopped answering."));
-    if (reply->error() != QNetworkReply::NoError)
-        return fail(QStringLiteral("Download failed: %1").arg(reply->errorString()));
-    // What reached the disk is what was hashed, or the hash says nothing
-    // about the file.
-    if (m_downloadFile.size() != m_downloadedBytes)
-        return fail(QStringLiteral("Could not write to the updates folder."));
-    if (m_assetSize > 0 && m_downloadFile.size() != m_assetSize)
-        return fail(QStringLiteral("Download incomplete — please try again."));
+        return fail(QStringLiteral("Download stalled: the network stopped answering."), true);
+    if (reply->error() != QNetworkReply::NoError) {
+        partial::settle(part, reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
+        return fail(QStringLiteral("Download failed: %1.").arg(reply->errorString()), true);
+    }
+    if (!written)
+        return fail(QStringLiteral("Could not write to the updates folder."), false);
+    if (m_assetSize > 0 && QFileInfo(part).size() != m_assetSize)
+        return fail(QStringLiteral("Download incomplete — please try again."), true);
 
-    const QString sha256 = QString::fromLatin1(m_hash.result().toHex());
+    // Whole: read back off the GUI thread, the card's own bytes, what a
+    // download before this one left with them.
+    partial::forget(part);
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher]() {
+        watcher->deleteLater();
+        finishVerification(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(&sha256Of, part));
+}
+
+void UpdateManager::finishVerification(const QString &sha256) {
+    const auto fail = [this](const QString &msg) {
+        m_downloadFile.remove();
+        setState(QStringLiteral("error"), msg);
+    };
+    if (sha256.isEmpty())
+        return fail(QStringLiteral("Could not read the downloaded update."));
     if (!m_expectedSha256.isEmpty() && sha256 != m_expectedSha256)
         return fail(QStringLiteral("Downloaded file failed verification — please try again."));
 
@@ -699,6 +824,15 @@ void UpdateManager::applyLinux() {
         setState(QStringLiteral("error"), QStringLiteral("Staged update is invalid — please download again."));
         return;
     }
+    // The room may have gone since the download: said here rather than left
+    // to the launcher, which an update in the app doesn't bring up to date:
+    // an older one unpacks what it can, and throws the download away.
+    const qint64 size = staged.value(QStringLiteral("size")).toVariant().toLongLong();
+    const QString why = noRoom(asset, size, size);
+    if (!why.isEmpty()) {
+        setState(QStringLiteral("error"), why);
+        return;
+    }
     if (!writeFileAtomically(stagedSha256Path(),
                             QStringLiteral("%1  %2\n").arg(sha256, asset).toUtf8())) {
         setState(QStringLiteral("error"), QStringLiteral("Could not write to the updates folder."));
@@ -709,17 +843,6 @@ void UpdateManager::applyLinux() {
         QTimer::singleShot(0, qApp, []() { QCoreApplication::exit(exitcode::kUpdateRestart); });
     else
         QTimer::singleShot(0, qApp, &QCoreApplication::quit);
-}
-
-// The SHA-256 of a file, in hex; empty when it can't be read.
-static QString sha256Of(const QString &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&f))
-        return {};
-    return QString::fromLatin1(hash.result().toHex());
 }
 
 // A file copied whole into a new one with these permissions, and on the disk

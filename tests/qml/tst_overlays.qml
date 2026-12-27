@@ -1154,8 +1154,9 @@ StandInRoot {
                 property int canceled: 0
                 signal prepared(string why)
                 function prepare() { return ready }
+                property int launches: 0
                 function cancelPrepare() { canceled++ }
-                function launch(url) { return false }
+                function launch(url) { launches++; return false }
                 function lastError() { return "<b>/opt/osdos/web-player.sh</b> could not be started" }
             }
             WebPlayerLaunch {
@@ -1241,7 +1242,7 @@ StandInRoot {
 
     // Widevine, downloaded as Netflix first opens on a PC: the page says how
     // far it is, opens the service once it is there, says why it couldn't be
-    // downloaded, and gives up on it with back.
+    // downloaded and opens it without on SELECT, and gives up on it with back.
     TestCase {
         name: "WebPlayerPreparing"
         when: windowShown
@@ -1271,6 +1272,20 @@ StandInRoot {
             compare(held.page.message, "Widevine could not be downloaded: www.google.com answered 404")
             keyClick(Qt.Key_Escape)
             compare(held.backs, 1)
+            compare(held.browser.launches, 0)
+        }
+        // The service opened all the same, with SELECT: not asked to be
+        // downloaded again first.
+        function test_openedAnyway() {
+            var held = preparing()
+            held.browser.prepared("www.google.com stopped answering")
+            keyClick(Qt.Key_Return)
+            compare(held.browser.launches, 1)
+            verify(!held.page.downloadFailed)
+            verify(held.page.message.indexOf("web-player.sh") >= 0)
+            // Its own error offers BACK alone.
+            keyClick(Qt.Key_Return)
+            compare(held.browser.launches, 1)
         }
         function test_givenUpOn() {
             var held = preparing()

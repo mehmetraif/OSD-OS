@@ -50,24 +50,30 @@ Item {
             }
             Column {
                 anchors.centerIn: parent
+                // Each made smaller where it would cross the cell's frame.
                 Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: grid.cellWidth - root.sh * 0.0166667 //8
+                    horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.PlainText
                     text: modelData.label
                     color: cell.on ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
-                    font.pixelSize: modelData.label.length > 1 ? root.sh * 0.0291667 : root.sh * 0.0375 //14, 18
+                    font.pixelSize: modelData.label.length > 1 ? root.smallText : root.sh * 0.0375 //14, 18
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: root.sh * 0.0208333 //10
                 }
                 Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: grid.cellWidth - root.sh * 0.0166667 //8
+                    horizontalAlignment: Text.AlignHCenter
                     visible: cell.name !== ""
                     textFormat: Text.PlainText
                     text: cell.name
                     color: cell.on ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
                     font.capitalization: Font.AllUppercase
-                    font.pixelSize: root.sh * 0.025 //12
-                    width: Math.min(implicitWidth, grid.cellWidth - root.sw * 0.0125)
+                    font.pixelSize: root.tinyText //12
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: root.sh * 0.0208333 //10
                     elide: Text.ElideRight
                 }
             }

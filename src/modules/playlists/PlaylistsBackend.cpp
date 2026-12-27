@@ -1,10 +1,13 @@
 #include "PlaylistsBackend.h"
 
 #include "../../AppCore.h"
+#include "../../util/AsyncDirectoryCache.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/FileNames.h"
+#include "../../util/FileText.h"
 #include "../../util/DurableFile.h"
+#include "../../util/YtDlpError.h"
 #include "../../util/YtDlpLocator.h"
 #include "../local_files/LocalFilesBackend.h"
 #include "../youtube/YouTubeBackend.h"
@@ -61,6 +64,9 @@ constexpr int kRetryMostMs = 60 * 60 * 1000;
 // What a cancelled download left is removed once its yt-dlp has ended, and
 // once more this long after, for a file the ffmpeg under it let go of last.
 constexpr int kRemoveAgainMs = 1500;
+// How often the room left is looked at while yt-dlp runs, whatever it says
+// of its progress (none while ffmpeg puts the file together).
+constexpr int kRoomCheckMs = 2000;
 
 #ifdef Q_OS_WIN
 // The job object a download's yt-dlp runs in (keepInJob()), on its QProcess.
@@ -125,6 +131,22 @@ void signalDownload(QProcess *process, bool kill) {
     process->kill();
 }
 
+// Ends yt-dlp: an interrupt first, for it to tidy up, and the kill a moment
+// later if it hasn't gone; the app's thread never waits on it.
+void endDownload(QProcess *process) {
+    signalDownload(process, false);
+    QTimer::singleShot(2000, process, [process]() {
+        if (process->state() != QProcess::NotRunning)
+            signalDownload(process, true);
+    });
+}
+
+// A size as yt-dlp writes it ("50.31", "MiB"), in bytes.
+qint64 bytesOf(const QString &number, const QString &unit) {
+    const int power = unit.size() == 3 ? int(QStringLiteral("KMGT").indexOf(unit.at(0))) + 1 : 0;
+    return qint64(number.toDouble() * double(qint64(1) << (10 * power)));
+}
+
 // The prefix of an item's key, by module: a server's is its id's last part
 // ("jellyfin:", "emby:").
 QString keyPrefix(const QString &moduleId) {
@@ -170,7 +192,12 @@ PlaylistsBackend::PlaylistsBackend(const QString &dataRoot, AppCore *appCore, Lo
                                    YouTubeBackend *youtube, const QHash<QString, MediaServer *> &servers,
                                    QObject *parent)
     : QObject(parent), m_dataRoot(dataRoot), m_appCore(appCore), m_localFiles(localFiles),
-      m_youtube(youtube), m_servers(servers), m_retryTimer(new QTimer(this)), m_retryMs(kRetryFirstMs) {
+      m_youtube(youtube), m_servers(servers), m_lookTimer(new QTimer(this)),
+      m_looks(new AsyncDirectoryCache(this)), m_retryTimer(new QTimer(this)), m_retryMs(kRetryFirstMs) {
+    // Once a page has asked about all of its files.
+    m_lookTimer->setSingleShot(true);
+    connect(m_lookTimer, &QTimer::timeout, this, &PlaylistsBackend::lookAtFiles);
+    m_looks->ready = [this](const QString &folder) { filesLookedAt(folder); };
     m_retryTimer->setSingleShot(true);
     connect(m_retryTimer, &QTimer::timeout, this, &PlaylistsBackend::retryFailed);
     load();
@@ -182,8 +209,8 @@ PlaylistsBackend::PlaylistsBackend(const QString &dataRoot, AppCore *appCore, Lo
 }
 
 PlaylistsBackend::~PlaylistsBackend() {
-    // A download cut short is begun again next time; its part file stays for
-    // yt-dlp to carry on from.
+    // A download cut short is begun again next time, and carries on from its
+    // part file, which stays.
     if (QProcess *process = m_active.process) {
         process->disconnect(this);
         signalDownload(process, false);
@@ -201,10 +228,23 @@ PlaylistsBackend::~PlaylistsBackend() {
 // ---------------------------------------------------------------------------
 
 void PlaylistsBackend::load() {
-    QFile file(m_dataRoot + QStringLiteral("/playlists.json"));
-    if (!file.open(QIODevice::ReadOnly))
+    const QString path = m_dataRoot + QStringLiteral("/playlists.json");
+    QJsonObject root;
+    QString why;
+    if (!filetext::readJsonObject(path, &root, &why)) {
+        // One that is there but isn't JSON (a stray comma from editing it by
+        // hand) is kept aside, in place of one kept before: the next save
+        // would write over every playlist in it.
+        if (!why.isEmpty()) {
+            const QString aside = path + QStringLiteral(".damaged");
+            QFile::remove(aside);
+            if (QFile::rename(path, aside))
+                qWarning("[Playlists] playlists.json can't be read (%s): kept as playlists.json.damaged", qPrintable(why));
+            else
+                qWarning("[Playlists] playlists.json can't be read (%s), nor kept aside", qPrintable(why));
+        }
         return;
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    }
     for (const QJsonValue &v : root.value(QStringLiteral("playlists")).toArray())
         m_playlists << v.toObject();
     const QJsonObject downloads = root.value(QStringLiteral("downloads")).toObject();
@@ -521,8 +561,8 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
     const QString module = item.value(QStringLiteral("module")).toString();
     const QJsonObject source = item.value(QStringLiteral("source")).toObject();
     if (module == kLocalFiles)
-        return QFileInfo::exists(source.value(QStringLiteral("path")).toString()) ? QStringLiteral("ready")
-                                                                                  : QStringLiteral("missing");
+        return fileSeen(source.value(QStringLiteral("path")).toString()) == Presence::There
+                   ? QStringLiteral("ready") : QStringLiteral("missing");
     if (kind != QLatin1String("offline")) {
         const MediaServer *server = m_servers.value(module);
         if (server && !server->signedIn()) {
@@ -536,12 +576,14 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
         *percent = m_active.percent;
         return QStringLiteral("downloading");
     }
-    if (!downloadedPath(key).isEmpty())
-        return QStringLiteral("ready");
-    if (downloadAway(key)) {
-        *reason = QStringLiteral("its folder isn't there: ") + QFileInfo(m_downloads.value(key)
-                      .value(QStringLiteral("path")).toString()).absolutePath();
-        return QStringLiteral("missing");
+    if (const QString path = finishedPath(key); !path.isEmpty()) {
+        const Presence file = fileSeen(path);
+        if (file == Presence::There)
+            return QStringLiteral("ready");
+        if (file == Presence::Away) {
+            *reason = QStringLiteral("its folder isn't there: ") + QFileInfo(path).absolutePath();
+            return QStringLiteral("missing");
+        }
     }
     const QJsonObject download = m_downloads.value(key);
     if (download.value(QStringLiteral("state")).toString() == QLatin1String("failed")) {
@@ -551,12 +593,65 @@ QString PlaylistsBackend::itemState(const QJsonObject &item, const QString &kind
     return QStringLiteral("queued");
 }
 
+PlaylistsBackend::Presence PlaylistsBackend::presenceOf(const QString &path) {
+    const QFileInfo file(path);
+    return file.exists() ? Presence::There
+           : QFileInfo::exists(file.absolutePath()) ? Presence::Gone : Presence::Away;
+}
+
+PlaylistsBackend::Presence PlaylistsBackend::fileNow(const QString &path) const {
+    const Presence now = presenceOf(path);
+    m_files.insert(path, now);
+    return now;
+}
+
+PlaylistsBackend::Presence PlaylistsBackend::fileSeen(const QString &path) const {
+    m_toLookAt[QFileInfo(path).absolutePath()].insert(path);
+    m_lookTimer->start();
+    return m_files.value(path, Presence::There);
+}
+
+// The files asked about, a folder at a time off the app's thread, so that a
+// share that doesn't answer holds up its own files alone; a folder still
+// being looked in is looked in again after that.
+void PlaylistsBackend::lookAtFiles() {
+    const QStringList folders = m_toLookAt.keys();
+    for (const QString &folder : folders) {
+        if (m_lookingIn.contains(folder))
+            continue;
+        m_lookingIn.insert(folder);
+        m_looks->fetch(folder, [files = m_toLookAt.take(folder)]() {
+            QVariantList found;
+            for (const QString &path : files)
+                found << QVariant(QVariantList{ path, int(presenceOf(path)) });
+            return found;
+        });
+    }
+}
+
+void PlaylistsBackend::filesLookedAt(const QString &folder) {
+    const QVariantList found = m_looks->fetch(folder, {}).toList();
+    m_looks->forget(folder);
+    m_lookingIn.remove(folder);
+    bool differs = false;
+    for (const QVariant &v : found) {
+        const QString path = v.toList().value(0).toString();
+        const auto now = Presence(v.toList().value(1).toInt());
+        differs = differs || m_files.value(path, Presence::There) != now;
+        m_files.insert(path, now);
+    }
+    if (m_toLookAt.contains(folder))
+        m_lookTimer->start();
+    if (differs)
+        emit playlistsChanged();
+}
+
 QString PlaylistsBackend::playableUrl(const QJsonObject &item, const QString &kind) const {
     const QString module = item.value(QStringLiteral("module")).toString();
     const QJsonObject source = item.value(QStringLiteral("source")).toObject();
     if (module == kLocalFiles) {
         const QString path = source.value(QStringLiteral("path")).toString();
-        return QFileInfo::exists(path) ? path : QString();
+        return fileNow(path) == Presence::There ? path : QString();
     }
     if (kind == QLatin1String("offline"))
         return downloadedPath(item.value(QStringLiteral("key")).toString());
@@ -596,6 +691,12 @@ QVariantMap PlaylistsBackend::prepare(const QString &playlistId, const QString &
         entries << Entry{item.value(QStringLiteral("id")).toString(),
                          item.value(QStringLiteral("title")).toString().simplified(), url};
     }
+    // Nothing to play, or not the video asked for: the last m3u stays, and
+    // what is on it, as a session behind the menus may be playing from it.
+    if (entries.isEmpty()
+        || (!fromItemId.isEmpty() && std::none_of(entries.cbegin(), entries.cend(),
+                                                  [&fromItemId](const Entry &e) { return e.id == fromItemId; })))
+        return {{QStringLiteral("count"), int(entries.size())}, {QStringLiteral("startIndex"), -1}};
     // Shuffled here rather than by mpv, so the m3u's order is the order it
     // plays in and a place in it names a video (savePosition). The video it
     // is played from, if any, first.
@@ -696,6 +797,7 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
     if (preview || m_listingsPending.contains(key))
         return QVariant();
     m_listingsPending.insert(key);
+    m_listingsFailedAt.remove(key);
     const int epoch = m_listingsEpoch;
     // Episodes in a season come with their numbers; what is being watched
     // doesn't, as the servers' own views have them.
@@ -727,6 +829,10 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
     return QVariant();
 }
 
+bool PlaylistsBackend::serverListingFailed(const QString &moduleId, const QString &parentId) const {
+    return m_listingsFailedAt.contains(moduleId + QLatin1Char('|') + parentId);
+}
+
 void PlaylistsBackend::forgetListings() {
     m_listings.clear();
     m_listingsPending.clear();
@@ -738,19 +844,20 @@ void PlaylistsBackend::forgetListings() {
 // Downloads
 // ---------------------------------------------------------------------------
 
-QString PlaylistsBackend::downloadedPath(const QString &key) const {
+QString PlaylistsBackend::finishedPath(const QString &key) const {
     const QJsonObject download = m_downloads.value(key);
-    const QString path = download.value(QStringLiteral("path")).toString();
-    return download.value(QStringLiteral("state")).toString() == QLatin1String("done") && QFileInfo::exists(path)
-               ? path : QString();
+    return download.value(QStringLiteral("state")).toString() == QLatin1String("done")
+               ? download.value(QStringLiteral("path")).toString() : QString();
 }
 
-// A finished download whose folder isn't there: the drive it is on away.
+QString PlaylistsBackend::downloadedPath(const QString &key) const {
+    const QString path = finishedPath(key);
+    return !path.isEmpty() && fileNow(path) == Presence::There ? path : QString();
+}
+
 bool PlaylistsBackend::downloadAway(const QString &key) const {
-    const QJsonObject download = m_downloads.value(key);
-    const QString path = download.value(QStringLiteral("path")).toString();
-    return download.value(QStringLiteral("state")).toString() == QLatin1String("done") && !path.isEmpty()
-           && !QFileInfo::exists(path) && !QFileInfo::exists(QFileInfo(path).absolutePath());
+    const QString path = finishedPath(key);
+    return !path.isEmpty() && fileNow(path) == Presence::Away;
 }
 
 QList<QJsonObject> PlaylistsBackend::offlineItems() const {
@@ -808,9 +915,11 @@ void PlaylistsBackend::queueOfflineItems() {
         const QString key = item.value(QStringLiteral("key")).toString();
         const QJsonObject download = m_downloads.value(key);
         const QString state = download.value(QStringLiteral("state")).toString();
-        // One the server refused stays refused until asked again.
+        // One the server refused stays refused until asked again, and so
+        // does one that is gone, or too large a file for the filesystem.
         if (state == QLatin1String("failed")
-            && download.value(QStringLiteral("reason")).toString() == QLatin1String("not allowed"))
+            && (download.value(QStringLiteral("reason")).toString() == QLatin1String("not allowed")
+                || download.value(QStringLiteral("lasting")).toBool()))
             continue;
         enqueue(key);
     }
@@ -899,18 +1008,32 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     const QString folder = sourceFolder(sourceFolderName(kYouTube));
     if (!writable(folder))
         return;
+    // Not even started without the room it was found to need (nor without
+    // the room every download leaves): it waits until there is some.
+    const qint64 needs = qint64(m_downloads.value(key).value(QStringLiteral("needs")).toDouble());
+    const QString full = ServerDownload::noRoom(folder, needs);
+    if (!full.isEmpty()) {
+        m_active.noRoom = true;
+        m_active.needs = needs;
+        m_active.mayPass = true;
+        failLater(full);
+        return;
+    }
     const QString videoId = item.value(QStringLiteral("source")).toObject().value(QStringLiteral("videoId")).toString();
+    m_active.merges = !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
     // The way the YouTube module plays it (its ADVANCED settings), as a file;
     // ffmpeg puts the picture and sound YouTube sends apart back together.
-    QStringList args = m_youtube->downloadArgs(!QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty());
+    QStringList args = m_youtube->downloadArgs(m_active.merges);
     args << QStringLiteral("--newline") << QStringLiteral("--no-playlist") << QStringLiteral("--no-mtime")
-         // exFAT's rules for names, which are Windows'.
-         << QStringLiteral("--windows-filenames")
          // The finished file's path in UTF-8, as it is read: piped on
          // Windows, yt-dlp writes the system's code page and drops what
          // that can't spell, so a title in another script was never found
          // and its download, though whole, retried for ever.
          << QStringLiteral("--encoding") << QStringLiteral("utf-8")
+         // The title as yt-dlp writes one in a file's name, which exFAT and
+         // Windows take too. Not --windows-filenames: it holds the folders
+         // to Windows' rules as well, and the video went to "Films# 80s" for
+         // a folder called "Films: 80s".
          << QStringLiteral("-o") << folder + QStringLiteral("/%(title).80B [%(id)s].%(ext)s")
          // The file's path once it is complete; quiet otherwise, but for the progress.
          << QStringLiteral("--print") << QStringLiteral("after_move:filepath")
@@ -927,36 +1050,53 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     m_active.process = process;
     // A line of yt-dlp's: its progress, the file it finished (the --print
     // after_move), or its error.
-    const auto readLine = [this, key](const QString &line) {
-        static const QRegularExpression kPercent(QStringLiteral("\\[download\\]\\s+([0-9.]+)%"));
-        const QRegularExpressionMatch m = kPercent.match(line);
+    const auto readLine = [this, key, folder](const QString &line) {
+        // "[download]  12.3% of   50.31MiB at …", "of ~" a size it reckons.
+        static const QRegularExpression kProgress(QStringLiteral(
+            "\\[download\\]\\s+([0-9.]+)%(?:\\s+of\\s+(~?)\\s*([0-9.]+)([KMGT]iB|B))?"));
+        const QRegularExpressionMatch m = kProgress.match(line);
         if (m.hasMatch()) {
-            const int percent = int(m.captured(1).toDouble());
-            if (percent != m_active.percent) {
+            const double done = m.captured(1).toDouble();
+            // One it reckons is far off until some of the file has come.
+            const bool sized = m.hasCaptured(3) && (m.captured(2).isEmpty() || done >= 5);
+            const qint64 size = sized ? bytesOf(m.captured(3), m.captured(4)) : 0;
+            const int percent = int(done);
+            if (percent != m_active.percent || (size > 0 && m_active.stream == 0)) {
+                watchRoom(folder, done, size);
                 m_active.percent = percent;
                 emit downloadProgress(key, percent);
             }
         } else if (QFileInfo(line).isAbsolute() && QFileInfo::exists(line)) {
             m_active.finalPath = line;
-        } else if (line.startsWith(QLatin1String("ERROR:"))) {
-            m_active.reason = line.mid(6).trimmed();
+        } else if (const QString error = ytdlp::errorIn(line); !error.isEmpty() && !m_active.noRoom) {
+            m_active.reason = error;
         }
     };
     connect(process, &QProcess::readyRead, this, [process, readLine]() {
         while (process->canReadLine())
             readLine(QString::fromUtf8(process->readLine()).trimmed());
     });
-    connect(process, &QProcess::finished, this, [this, process, readLine](int code, QProcess::ExitStatus status) {
+    connect(process, &QProcess::finished, this,
+            [this, folder, process, readLine](int code, QProcess::ExitStatus status) {
         // What came without a newline at the end.
         const QString rest = QString::fromUtf8(process->readAll());
         for (const QString &line : rest.split(QLatin1Char('\n')))
             readLine(line.trimmed());
         const bool ok = status == QProcess::NormalExit && code == 0 && !m_active.finalPath.isEmpty();
-        // yt-dlp ran and failed: for all its error says, the network's (none
-        // yet after a power cut, YouTube not answering), which may pass.
-        m_active.mayPass = !ok;
+        if (!ok)
+            judgeFailure(folder);
         finish(ok);
     });
+    // The room left, looked at while it runs too: a file whose size it
+    // doesn't say, the one ffmpeg makes, or something else filling the card.
+    auto *roomTimer = new QTimer(process);
+    connect(roomTimer, &QTimer::timeout, this, [this, process, folder]() {
+        if (m_active.process != process || m_active.noRoom)
+            return;
+        if (const QString why = ServerDownload::noRoom(folder, 0); !why.isEmpty())
+            stopForRoom(why);
+    });
+    roomTimer->start(kRoomCheckMs);
     connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             m_active.reason = QStringLiteral("no yt-dlp");
@@ -973,6 +1113,64 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
 #endif
 }
 
+// yt-dlp fetches the picture, then the sound, and ffmpeg makes a file of both
+// beside them before they go: the card holds all three together, twice the
+// video's size. Without room for that (as far as is known: the sound's size
+// isn't until it comes), it is stopped at once, not once the card is full.
+void PlaylistsBackend::watchRoom(const QString &folder, double percent, qint64 size) {
+    if (m_active.noRoom)
+        return;
+    // On from one file, whole, to the next.
+    if (m_active.percent == 100 && percent < 100) {
+        m_active.streamsDone += m_active.stream;
+        m_active.stream = 0;
+    }
+    if (size > 0)
+        m_active.stream = size;
+    const qint64 whole = m_active.streamsDone + m_active.stream;
+    const qint64 rest = qint64(double(m_active.stream) * (100 - percent) / 100);
+    m_active.needs = m_active.merges ? 2 * whole : whole;
+    const QString why = ServerDownload::noRoom(folder, rest + (m_active.merges ? whole : 0));
+    if (!why.isEmpty())
+        stopForRoom(why);
+}
+
+void PlaylistsBackend::stopForRoom(const QString &why) {
+    m_active.noRoom = true;
+    m_active.reason = why;
+    endDownload(m_active.process);
+}
+
+void PlaylistsBackend::judgeFailure(const QString &folder) {
+    // The card full, as yt-dlp or its ffmpeg found out, or as it is now
+    // whatever they said of it.
+    static const QRegularExpression kFull(QStringLiteral("No space left|not enough space|Errno 28"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    if (!m_active.noRoom) {
+        const QString full = ServerDownload::noRoom(folder, 0);
+        if (!full.isEmpty() || kFull.match(m_active.reason).hasMatch()) {
+            m_active.noRoom = true;
+            m_active.reason = full.isEmpty() ? QStringLiteral("not enough free space") : full;
+        }
+    }
+    m_active.lasting = !m_active.noRoom && ytdlp::lasting(m_active.reason);
+    // For all else its error says, the network's (none yet after a power
+    // cut, YouTube not answering), which may pass, as a full card may.
+    m_active.mayPass = !m_active.lasting;
+    if (!m_active.noRoom && !m_active.lasting)
+        return;
+    // Nothing carries on from what it got: its room is given back, and once
+    // more a moment later, for a file the ffmpeg under it let go of last.
+    // What it got is the least it needs, where its size wasn't said.
+    const QString key = m_active.key;
+    const QString ranIn = m_active.folder;
+    m_active.needs = std::max(m_active.needs, removePartials(key, ranIn));
+    QTimer::singleShot(kRemoveAgainMs, this, [this, key, ranIn]() {
+        if (m_active.key != key && !m_queue.contains(key) && downloadedPath(key).isEmpty())
+            removePartials(key, ranIn);
+    });
+}
+
 void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) {
     const QString module = item.value(QStringLiteral("module")).toString();
     const MediaServer *server = m_servers.value(module);
@@ -983,6 +1181,16 @@ void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) 
     const QString folder = sourceFolder(sourceFolderName(module));
     if (!writable(folder))
         return;
+    // As a YouTube one: not asked for without the room it needs.
+    const qint64 needs = qint64(m_downloads.value(key).value(QStringLiteral("needs")).toDouble());
+    const QString full = needs > 0 ? ServerDownload::noRoom(folder, needs) : QString();
+    if (!full.isEmpty()) {
+        m_active.noRoom = true;
+        m_active.needs = needs;
+        m_active.mayPass = true;
+        failLater(full);
+        return;
+    }
     const QString itemId = item.value(QStringLiteral("source")).toObject().value(QStringLiteral("itemId")).toString();
     const QString base = folder + QLatin1Char('/')
                          + safeFileName(item.value(QStringLiteral("title")).toString(), QLatin1Char(' '), 80,
@@ -997,10 +1205,13 @@ void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) 
         }
     });
     connect(download, &ServerDownload::finished, this,
-            [this](bool ok, const QString &finalPath, const QString &reason, bool mayPass) {
+            [this, download](bool ok, const QString &finalPath, const QString &reason, bool mayPass) {
         m_active.finalPath = finalPath;
         m_active.reason = reason;
-        m_active.mayPass = mayPass;
+        m_active.needs = download->needs();
+        m_active.noRoom = !ok && m_active.needs > 0;
+        m_active.lasting = !ok && ytdlp::lasting(reason);
+        m_active.mayPass = mayPass || m_active.noRoom;
         finish(ok);
     });
     qDebug("[Playlists] downloading %s", qPrintable(key));
@@ -1047,16 +1258,24 @@ void PlaylistsBackend::record(bool ok) {
     if (ok) {
         m_downloads.insert(key, QJsonObject{{QStringLiteral("path"), m_active.finalPath},
                                             {QStringLiteral("state"), QStringLiteral("done")}});
+        m_files.insert(m_active.finalPath, Presence::There);
         qDebug("[Playlists] downloaded %s: %s", qPrintable(key), qPrintable(m_active.finalPath));
         // The network is there: the next failure is waited on from the start.
         m_retryMs = kRetryFirstMs;
     } else {
-        // What was fetched stays for a retry to carry on from (yt-dlp does);
-        // only a download no list wants loses it (cancel).
+        // What was fetched stays for a retry to carry on from (yt-dlp does,
+        // and ServerDownload); only a download no list wants loses it
+        // (cancel), and one that is to wait for room, or for nothing
+        // (judgeFailure).
         const QString reason = m_active.reason.isEmpty() ? QStringLiteral("error") : m_active.reason;
-        m_downloads.insert(key, QJsonObject{{QStringLiteral("state"), QStringLiteral("failed")},
-                                            {QStringLiteral("reason"), reason},
-                                            {QStringLiteral("folder"), m_active.folder}});
+        QJsonObject failed{{QStringLiteral("state"), QStringLiteral("failed")},
+                           {QStringLiteral("reason"), reason},
+                           {QStringLiteral("folder"), m_active.folder}};
+        if (m_active.lasting)
+            failed.insert(QStringLiteral("lasting"), true);
+        if (m_active.noRoom && m_active.needs > 0)
+            failed.insert(QStringLiteral("needs"), double(m_active.needs));
+        m_downloads.insert(key, failed);
         qWarning("[Playlists] download of %s failed: %s", qPrintable(key), qPrintable(reason));
         // One that may pass is tried again after a while (retryFailed), with
         // the others that fail meanwhile.
@@ -1075,19 +1294,15 @@ void PlaylistsBackend::record(bool ok) {
     QTimer::singleShot(0, this, &PlaylistsBackend::startNext);
 }
 
-void PlaylistsBackend::stopActive() {
+void PlaylistsBackend::stopActive(bool forGood) {
     if (QProcess *process = m_active.process) {
         process->disconnect(this);
-        // An interrupt first, for yt-dlp to tidy up, and the kill a moment
-        // later if it hasn't gone; the app's thread never waits on it.
-        signalDownload(process, false);
         connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        QTimer::singleShot(2000, process, [process]() {
-            if (process->state() != QProcess::NotRunning)
-                signalDownload(process, true);
-        });
+        endDownload(process);
     }
-    if (m_active.download)
+    if (m_active.download && forGood)
+        m_active.download->discard();
+    else if (m_active.download)
         m_active.download->cancel();
     m_active = Active();
 }
@@ -1101,7 +1316,7 @@ void PlaylistsBackend::cancel(const QString &key) {
     const QString finalPath = m_active.finalPath;
     const QString folder = m_active.folder;
     const QPointer<QProcess> process = m_active.process;
-    stopActive();
+    stopActive(true);
     // Removed once yt-dlp has ended, and the ffmpeg under it with it: until
     // then they may hold the files open, and Windows removes no file a
     // program has open, while elsewhere a file removed under them was
@@ -1132,8 +1347,8 @@ void PlaylistsBackend::cancel(const QString &key) {
 
 void PlaylistsBackend::pauseDownloads() {
     // The module turned off: the download under way stops and waits at the
-    // head of the queue, what yt-dlp fetched kept for it to carry on from
-    // once the module is on again. One already on its way to the card ends.
+    // head of the queue, what it fetched kept for it to carry on from once
+    // the module is on again. One already on its way to the card ends.
     if (m_active.key.isEmpty() || m_active.flushing)
         return;
     qDebug("[Playlists] module off, download of %s paused", qPrintable(m_active.key));
@@ -1145,8 +1360,8 @@ void PlaylistsBackend::pauseDownloads() {
 // Held while a game plays (main.cpp, from the Arcade module's running): the
 // game has the processor and the card to itself. A YouTube download stops and
 // waits at the head of the queue, as when the module is turned off, and
-// carries on from what yt-dlp fetched; a server's, which would start again
-// from nothing, is left to end, and the next one waits. Let go, the queue
+// carries on from what yt-dlp fetched; a server's, which not every server
+// lets carry on, is left to end, and the next one waits. Let go, the queue
 // goes on.
 void PlaylistsBackend::setHeld(bool held) {
     if (m_held == held)
@@ -1171,33 +1386,55 @@ QString PlaylistsBackend::failedFolder(const QString &key) const {
                ? folder : downloadFolder();
 }
 
-void PlaylistsBackend::removePartials(const QString &key, const QString &folder) const {
+qint64 PlaylistsBackend::removePartials(const QString &key, const QString &folder) const {
     // What yt-dlp leaves of a video it didn't finish: its .part files and the
-    // streams it was to merge (".f137.mp4"), all named with "[<id>]".
-    if (!key.startsWith(QLatin1String("youtube:")) || folder.isEmpty())
-        return;
-    const QString tag = QLatin1Char('[') + key.mid(8) + QLatin1Char(']');
-    QDir dir(QDir(folder).filePath(sourceFolderName(kYouTube)));
-    for (const QFileInfo &f : dir.entryInfoList(QDir::Files))
-        if (f.fileName().contains(tag))
-            QFile::remove(f.absoluteFilePath());
+    // streams it was to merge (".f137.mp4"), all named with "[<id>]". Of a
+    // server's, the part file and its note (ServerDownload).
+    QString module;
+    if (key.startsWith(keyPrefix(kYouTube)))
+        module = kYouTube;
+    for (auto it = m_servers.constBegin(); it != m_servers.constEnd(); ++it)
+        if (key.startsWith(keyPrefix(it.key())))
+            module = it.key();
+    if (module.isEmpty() || folder.isEmpty())
+        return 0;
+    qint64 bytes = 0;
+    const QString tag = QLatin1Char('[') + key.mid(keyPrefix(module).size()) + QLatin1Char(']');
+    QDir dir(QDir(folder).filePath(sourceFolderName(module)));
+    for (const QFileInfo &f : dir.entryInfoList(QDir::Files)) {
+        const QString name = f.fileName();
+        if (module == kYouTube ? !name.contains(tag)
+                               : !name.endsWith(tag + QLatin1String(".part"))
+                                     && !name.endsWith(tag + QLatin1String(".part.json")))
+            continue;
+        const qint64 size = f.size();
+        if (QFile::remove(f.absoluteFilePath()))
+            bytes += size;
+    }
+    return bytes;
 }
 
 void PlaylistsBackend::removeStaleTemporaries() const {
-    // A server's download is written to a temporary file beside the film
-    // (ServerDownload's QSaveFile), which a failure or a cancel removes; the
-    // power going doesn't. Where the filesystem has no unnamed files (the
-    // film partition's exFAT) it is left there under the film's name with
-    // six letters after it ("Film [id].mkv.RkYmKP"), up to a film's size
-    // each time, and the download begun again writes another. None is a
-    // download's own while no server's download runs.
+    // A server's download cut short keeps its part file ("Film [id].part",
+    // and the note beside it), for the next to carry on from: of no use once
+    // no offline list has the film (taken off with the app ended, say). And
+    // where the filesystem has no unnamed files (the film partition's
+    // exFAT), the power going leaves a file QSaveFile was writing under its
+    // name with six letters after it: a part file's note, or a whole film an
+    // older version wrote so ("Film [id].mkv.RkYmKP"). None is a download's
+    // own while no server's download runs.
     if (m_active.download)
         return;
-    static const QRegularExpression kTemporary(QStringLiteral("\\]\\.[A-Za-z0-9]{1,5}\\.[A-Za-z]{6}$"));
+    static const QRegularExpression kTemporary(
+        QStringLiteral("\\]\\.[A-Za-z0-9]{1,5}(?:\\.json)?\\.[A-Za-z]{6}$"));
+    static const QRegularExpression kPart(QStringLiteral("\\[([^\\[\\]]+)\\]\\.part(?:\\.json)?$"));
     for (auto it = m_servers.constBegin(); it != m_servers.constEnd(); ++it) {
         const QDir dir(QDir(downloadFolder()).filePath(sourceFolderName(it.key())));
         for (const QFileInfo &f : dir.entryInfoList(QDir::Files)) {
-            if (kTemporary.match(f.fileName()).hasMatch() && QFile::remove(f.absoluteFilePath()))
+            const QRegularExpressionMatch part = kPart.match(f.fileName());
+            const bool stale = part.hasMatch() ? !referencedOffline(keyPrefix(it.key()) + part.captured(1))
+                                               : kTemporary.match(f.fileName()).hasMatch();
+            if (stale && QFile::remove(f.absoluteFilePath()))
                 qInfo("[Playlists] removed what a download cut short left: %s", qPrintable(f.absoluteFilePath()));
         }
     }

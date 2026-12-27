@@ -42,7 +42,7 @@ ModuleRouter {
             color: root.primaryColor
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
-            font.pixelSize: root.sh * 0.033
+            font.pixelSize: root.noteText //16
             anchors.horizontalCenter: parent.horizontalCenter
         }
 
@@ -50,7 +50,7 @@ ModuleRouter {
             text: "NFC reader support requires Linux or macOS.\nSee the wiki for details."
             color: root.primaryColor
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.025
+            font.pixelSize: root.tinyText //12
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
             lineHeight: 1.4

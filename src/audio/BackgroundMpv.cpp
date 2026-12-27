@@ -63,12 +63,14 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     connect(m_process, &QProcess::finished, this, [this]() {
         qInfo("%s process exited", m_what);
         end(false);
+        emit gaveUp();
     });
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)
             return;
         qWarning("%s process could not be started", m_what);
         end(false);
+        emit gaveUp();
     });
     m_process->start(bin, args);
 

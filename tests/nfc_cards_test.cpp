@@ -1,3 +1,4 @@
+#include "modules/nfc_reader/NfcDriver.h"
 #include "modules/nfc_reader/NfcReaderBackend.h"
 #include "modules/nfc_reader/Pn532SerialDriver.h"
 #include "util/FileNames.h"
@@ -9,8 +10,14 @@
 #include <QtTest>
 
 #ifdef Q_OS_UNIX
+#include <atomic>
 #include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/resource.h>
+#include <thread>
+#include <unistd.h>
 #endif
 
 // The PN532 driver with ports of the test's own in place of the USB serial
@@ -18,9 +25,100 @@
 class StandInPorts : public Pn532SerialDriver {
 public:
     QList<SerialPortInfo> ports;
+    qint64 retryMs = 10000;
 
 protected:
     QList<SerialPortInfo> candidates() const override { return ports; }
+    qint64 retryAfterMs() const override { return retryMs; }
+};
+
+#ifdef Q_OS_UNIX
+// A PN532 on a terminal of the test's own: it takes the commands the driver
+// writes and answers them, or says nothing, as a device that is no reader (or
+// a reader that is still starting) does.
+class StandInPn532 {
+public:
+    std::atomic<bool> answers{ true };
+    std::atomic<int>  probes{ 0 };   // handshakes begun, three to a probe
+
+    StandInPn532() {
+        m_master = posix_openpt(O_RDWR | O_NOCTTY);
+        if (m_master < 0 || grantpt(m_master) != 0 || unlockpt(m_master) != 0)
+            return;
+        path = QString::fromLocal8Bit(ptsname(m_master));
+        // Held open, so that the master reads on as the driver closes it.
+        m_held = ::open(ptsname(m_master), O_RDWR | O_NOCTTY);
+        m_thread = std::thread([this] { run(); });
+    }
+    ~StandInPn532() {
+        m_stop = true;
+        if (m_thread.joinable()) m_thread.join();
+        ::close(m_held);
+        ::close(m_master);
+    }
+    QString path;
+
+private:
+    int m_master = -1, m_held = -1;
+    std::atomic<bool> m_stop{ false };
+    std::thread m_thread;
+
+    void say(const QByteArray &bytes) { [[maybe_unused]] const auto n = ::write(m_master, bytes.constData(), bytes.size()); }
+    void run() {
+        QByteArray in;
+        while (!m_stop) {
+            pollfd p{ m_master, POLLIN, 0 };
+            if (::poll(&p, 1, 20) <= 0) continue;
+            char buffer[256];
+            const auto n = ::read(m_master, buffer, sizeof buffer);
+            if (n <= 0) continue;
+            in += QByteArray(buffer, int(n));
+            for (qsizetype at; (at = in.indexOf("\x55\x55")) >= 0; ++probes)
+                in.remove(0, at + 2);
+            // 00 FF, length and its checksum, D4, the command, its parameters.
+            for (qsizetype at; (at = in.indexOf(QByteArray("\x00\xFF", 2))) >= 0 && in.size() >= at + 6;) {
+                const quint8 length = quint8(in.at(at + 2));
+                const quint8 command = quint8(in.at(at + 5));
+                if (in.size() < at + 4 + length + 2) break;
+                in.remove(0, at + 4 + length + 2);
+                if (!answers) continue;
+                QByteArray data("\xD5", 1);
+                data += char(command + 1);
+                if (command == 0x02) data += QByteArray("\x32\x01\x06\x07", 4);
+                if (command == 0x4A) data += QByteArray("\x01\x01\x00\x04\x08\x04\x04\xA1\xB2\xC3", 10);
+                quint8 sum = 0;
+                for (const char c : data) sum += quint8(c);
+                QByteArray frame("\x00\x00\xFF", 3);
+                frame += char(data.size());
+                frame += char(0x100 - data.size());
+                frame += data;
+                frame += char(0x100 - sum);
+                say(QByteArray("\x00\x00\xFF\x00\xFF\x00", 6) + frame + QByteArray(1, '\0'));
+            }
+        }
+    }
+};
+#endif
+
+// A reader of the test's own: there or not, known as an NFC one or not.
+class StandInDriver : public NfcDriver {
+public:
+    StandInDriver(const QString &name, bool nfc) : m_name(name), m_nfc(nfc) {}
+    bool present = false;
+    bool works = true;     // false: the exchange with it fails
+    bool open = false;
+    int  looks = 0;
+    QString uid;
+    QString id() const override { return QStringLiteral("test"); }
+    bool ensureConnected() override { ++looks; return open = present; }
+    QString deviceName() const override { return open ? m_name : QString(); }
+    bool readsNfc() const override { return m_nfc; }
+    QString pollUid(bool &ok) override { ok = present && works; return ok ? uid : QString(); }
+    void close() override { open = false; }
+
+private:
+    QString m_name;
+    bool m_nfc;
 };
 
 // The log's lines, while a test listens.
@@ -37,6 +135,8 @@ static bool touch(const QString &path) {
 // is written, so a write that fails (a full card) leaves the card as it was,
 // and an old file that can't be removed takes the new one back; a long title
 // is cut to a name every filesystem takes, never in the middle of a letter.
+// And the readers: which of those there is polled, one found again after it
+// was lost, and what is a tap of a card and what a card left lying there.
 class NfcCardsTest : public QObject {
     Q_OBJECT
 
@@ -47,6 +147,31 @@ class NfcCardsTest : public QObject {
     QStringList entries() const {
         return QDir(tags()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     }
+
+    // The backend with a worker whose samples the test says itself.
+    struct Taps {
+        NfcReaderBackend nfc;
+        NfcPollWorker    worker{ std::vector<std::unique_ptr<NfcDriver>>() };
+        QStringList      played;
+
+        explicit Taps(const QString &data) : nfc(data, data, nullptr) {
+            QObject::connect(&worker, &NfcPollWorker::sampled, &nfc, &NfcReaderBackend::onSampled);
+            QObject::connect(&nfc, &NfcReaderBackend::playbackRequested, &nfc,
+                             [this](const QString &path) { played << path; });
+            nfc.m_worker = &worker;
+            nfc.m_pollingEnabled = true;
+            nfc.setModuleActive(true);
+        }
+        ~Taps() { nfc.m_worker = nullptr; }
+        void sample(const QString &uid, int times = 1) {
+            for (int i = 0; i < times; ++i)
+                emit worker.sampled(true, uid, QStringLiteral("Reader"), {});
+        }
+        void lost(int times = 1) {
+            for (int i = 0; i < times; ++i)
+                emit worker.sampled(false, {}, {}, {});
+        }
+    };
 
 private slots:
     void initTestCase() { QVERIFY(m_data.isValid()); }
@@ -243,6 +368,192 @@ private slots:
         QVERIFY(!driver.ensureConnected());
         QCOMPARE(driver.problem(), problem);
         QCOMPARE(g_logged.size(), 2);
+#endif
+    }
+
+    // A card left on the reader is one tap, whatever the reader misses of it:
+    // a sample without it, or an exchange lost, which ends the connection for
+    // a moment. Its video starts again only once it has been lifted. One not
+    // matched is asked for again as the reader comes back.
+    void aCardLeftOnTheReaderIsOneTap() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Taps taps(data.path());
+        NfcReaderBackend &nfc = taps.nfc;
+        const QString other = QStringLiteral("04:00:11:22");
+        QVERIFY(nfc.writeCardFile(m_uid, QStringLiteral("Dune"), QStringLiteral("/films/dune.mkv"), QString()));
+        QVERIFY(nfc.writeCardFile(other, QStringLiteral("Alien"), QStringLiteral("/films/alien.mkv"), QString()));
+        const QStringList dune{ QStringLiteral("/films/dune.mkv") };
+
+        taps.sample({}, 3);
+        QCOMPARE(taps.played, QStringList());
+        taps.sample(m_uid, 3);
+        QCOMPARE(taps.played, dune);
+        QCOMPARE(nfc.cardState(), QStringLiteral("matched"));
+        // The film over, the card still there, missed once, and once more.
+        nfc.resetAfterPlayback();
+        taps.sample(m_uid);
+        taps.sample({});
+        taps.sample(m_uid);
+        taps.sample({});
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune);
+        // The connection lost, however long it takes to come back.
+        taps.lost(4);
+        QVERIFY(!nfc.readerConnected());
+        taps.sample(m_uid, 2);
+        QVERIFY(nfc.readerConnected());
+        QCOMPARE(taps.played, dune);
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+        // Nor as the module is left and opened again, a sample missed between.
+        nfc.setModuleActive(false);
+        taps.sample({});
+        nfc.setModuleActive(true);
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune);
+        // Lifted, and put back; and another card in its place at once.
+        taps.sample({}, 2);
+        taps.sample(m_uid);
+        QCOMPARE(taps.played, dune + dune);
+        nfc.resetAfterPlayback();
+        taps.sample(other);
+        QCOMPARE(taps.played, dune + dune + QStringList{ QStringLiteral("/films/alien.mkv") });
+        nfc.resetAfterPlayback();
+
+        // A card with no file: the screen says so, and goes on saying it over
+        // a sample missed and a connection lost.
+        taps.sample({}, 2);
+        const QString unknown = QStringLiteral("04:99:88:77");
+        taps.sample(unknown);
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        taps.sample({});
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        taps.lost();
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+        taps.sample(unknown);
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+        QCOMPARE(nfc.cardUid(), unknown);
+        taps.sample({}, 2);
+        QCOMPARE(nfc.cardState(), QStringLiteral("none"));
+    }
+
+    // A tag file edited while the app runs is what the next tap plays; one
+    // removed plays no more.
+    void aTapReadsTheCardsFile() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        Taps taps(data.path());
+        NfcReaderBackend &nfc = taps.nfc;
+        QVERIFY(nfc.writeCardFile(m_uid, QStringLiteral("Dune"), QStringLiteral("/films/dune.mkv"), QString()));
+        const auto tap = [&] {
+            taps.played.clear();
+            nfc.resetAfterPlayback();
+            taps.sample({}, 2);
+            taps.sample(m_uid);
+            return taps.played;
+        };
+        QCOMPARE(tap(), QStringList({ QStringLiteral("/films/dune.mkv") }));
+        const QString path = data.path() + QStringLiteral("/nfc_tags/Dune.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write((m_uid + QStringLiteral("\n/films/dune 2.mkv\n")).toUtf8());
+        file.close();
+        QCOMPARE(tap(), QStringList({ QStringLiteral("/films/dune 2.mkv") }));
+        QVERIFY(QFile::remove(path));
+        QCOMPARE(tap(), QStringList());
+        QCOMPARE(nfc.cardState(), QStringLiteral("unmatched"));
+    }
+
+    // An NFC reader goes before a smart card slot, which PC/SC names as well:
+    // looked for first, and still once the slot is all there is. Lost, the
+    // slot is the reader again.
+    void anNfcReaderGoesBeforeACardSlot() {
+        auto slotDriver = std::make_unique<StandInDriver>(QStringLiteral("Card slot"), false);
+        auto nfcDriver = std::make_unique<StandInDriver>(QStringLiteral("PN532"), true);
+        StandInDriver &slot = *slotDriver, &reader = *nfcDriver;
+        std::vector<std::unique_ptr<NfcDriver>> drivers;
+        drivers.push_back(std::move(slotDriver));
+        drivers.push_back(std::move(nfcDriver));
+        NfcPollWorker worker(std::move(drivers));
+        QStringList names;
+        connect(&worker, &NfcPollWorker::sampled, this,
+                [&names](bool connected, const QString &, const QString &name) { names << (connected ? name : QString()); });
+        const auto polled = [&](bool detecting = true) {
+            if (detecting) worker.m_sinceDetect.invalidate();
+            worker.poll();
+            return names.last();
+        };
+        QCOMPARE(polled(), QString());
+        slot.present = reader.present = true;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QVERIFY(!slot.open);
+        // The slot alone, until the reader is plugged in.
+        reader.present = false;
+        QCOMPARE(polled(), QString());
+        QCOMPARE(polled(), QStringLiteral("Card slot"));
+        const int looks = reader.looks;
+        QCOMPARE(polled(false), QStringLiteral("Card slot"));
+        QCOMPARE(reader.looks, looks);
+        QCOMPARE(polled(), QStringLiteral("Card slot"));
+        QCOMPARE(reader.looks, looks + 1);
+        reader.present = true;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QVERIFY(!slot.open);
+        // Connected to the reader, nothing else is looked for.
+        const int slotLooks = slot.looks;
+        QCOMPARE(polled(), QStringLiteral("PN532"));
+        QCOMPARE(slot.looks, slotLooks);
+    }
+
+    // A port that doesn't answer is tried three times in all, a while apart,
+    // and then left alone till it is plugged in again (each try resets an
+    // Arduino); one that had a reader on it is tried until it answers.
+    void aPortIsTriedAgain() {
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_BSD4)
+        QSKIP("The PN532 driver opens serial ports on Linux, macOS and the BSDs");
+#else
+        StandInPn532 chip;
+        if (chip.path.isEmpty())
+            QSKIP("No pseudo-terminal here");
+        const QList<SerialPortInfo> port{ { chip.path, QStringLiteral("1a86:7523"), QStringLiteral("USB Serial") } };
+        const auto probes = [&chip] {
+            const int begun = chip.probes.exchange(0);
+            return (begun + 2) / 3;
+        };
+        StandInPorts driver;
+        driver.ports = port;
+        chip.answers = false;
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 1);
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 0);
+        driver.retryMs = 0;
+        QVERIFY(!driver.ensureConnected());
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 2);
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 0);
+        // Plugged in again, still starting at the first try.
+        driver.ports.clear();
+        QVERIFY(!driver.ensureConnected());
+        driver.ports = port;
+        QVERIFY(!driver.ensureConnected());
+        chip.answers = true;
+        QVERIFY(driver.ensureConnected());
+        QCOMPARE(driver.deviceName(), QStringLiteral("PN532 v1.6 (%1)").arg(chip.path));
+        bool ok = false;
+        QCOMPARE(driver.pollUid(ok), QStringLiteral("04:A1:B2:C3"));
+        QVERIFY(ok);
+        // It says nothing for a while, longer than a port gets.
+        chip.answers = false;
+        driver.pollUid(ok);
+        QVERIFY(!ok);
+        driver.close();
+        driver.retryMs = 10000;
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(!driver.ensureConnected());
+        chip.answers = true;
+        QVERIFY(driver.ensureConnected());
 #endif
     }
 

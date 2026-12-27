@@ -21,6 +21,11 @@ Rectangle {
     property real sw: width
     property real sh: height
     property real px: 2
+    readonly property real noteText: readable(0.0333333)
+    readonly property real smallText: readable(0.0291667)
+    readonly property real tinyText: readable(0.025)
+    readonly property real helpText: Math.max(sh * 0.0375, Math.min(sh * 0.0458333, 12))
+    function readable(share) { return Math.max(sh * share, Math.min(sh * 0.0375, 12)) }
     property string globalFont: "monospace"
 
     // --- THE COLOURS ---
@@ -71,6 +76,8 @@ Rectangle {
     property bool hintBar: true
     property bool helpLine: true
     property var statusIcons: []
+    // Settings among the main menu's rows (Settings in Menu).
+    property bool settingsInMenu: true
     // The area the views lay their content out in, and OSD BACKGROUND's
     // window round it, on art pixels.
     property rect contentBox: Qt.rect(sw * 0.115625, sh * 0.11875, sw * 0.76875, sh * 0.7770833)
@@ -98,6 +105,7 @@ Rectangle {
     property real fxTime: 0
     property var backgroundEffect: ({})
     property string backgroundShader: ""
+    property int fxPower: 2
     property bool screenSaverActive: false
     // No selector effect, but the lines it would play round are kept, the
     // latest last, as Main.qml keeps them (no ground laid over a view

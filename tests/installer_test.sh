@@ -217,7 +217,7 @@ check "none on Bullseye" "refused" "$(arch_of x86_64 amd64 bullseye | tail -n1)"
 check "a newer release goes on" "arm64" "$(arch_of aarch64 arm64 forky | tail -n1)"
 check "...with a warning" 1 "$(PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipefail; . "$1"' _ "$T/arch.sh" 2>&1 > /dev/null | grep -c '^Warning: ')"
 
-# The latest release, its tag and its tarball's digest read from GitHub's API,
+# The latest release, its tag and its tarball's digest and size read from GitHub's API,
 # and from the website's copy of the record when that refuses (its hourly
 # limit); a release named is the API's alone.
 {
@@ -225,7 +225,7 @@ check "...with a warning" 1 "$(PATH="$T/uname-bin:$PATH" bash -c 'set -euo pipef
     awk '/^# ── Resolve version/              { on = 1 }
          /^# ── Install runtime dependencies/ { exit }
          on' "$INSTALL_SH"
-    echo 'echo "$VERSION|$DIGEST|$DOWNLOAD_URL"'
+    echo 'echo "$VERSION|$DIGEST|$TARBALL_MB|$DOWNLOAD_URL"'
 } > "$T/release.sh"
 mkdir -p "$T/curl-bin"
 cat > "$T/curl-bin/curl" << 'EOF'
@@ -233,7 +233,7 @@ cat > "$T/curl-bin/curl" << 'EOF'
 for url; do :; done
 echo "$url" >> "$ASKED"
 case " $ANSWERS " in
-    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "digest": "sha256:abc"}]}' ;;
+    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "size": 81943475, "digest": "sha256:abc"}]}' ;;
     *) exit 22 ;;
 esac
 EOF
@@ -248,7 +248,7 @@ release_of() {  # the addresses that answer, the installer's arguments
 }
 API=https://api.github.com/repos/mehmetraif/OSD-OS/releases
 COPY=https://osdos.tv/release.json
-FOUND="v1.2.3|sha256:abc|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
+FOUND="v1.2.3|sha256:abc|82|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
 check "the latest release, from GitHub's API" "$FOUND" "$(release_of "$API/latest $COPY")"
 check "...which alone is asked" "$API/latest" "$(paste -sd' ' "$T/asked")"
 check "the website's record when the API refuses" "$FOUND" "$(release_of "$COPY")"
@@ -257,6 +257,102 @@ check "neither answering ends it" refused "$(release_of "")"
 check "a release named, from the API" "$FOUND" "$(release_of "$API/tags/v1.2.3" v1.2.3)"
 check "...never the latest in its place" refused "$(release_of "$COPY" v1.2.3)"
 check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
+
+# The tarball's download (its "Download tarball" block), with stand-ins for df
+# (the MB free on each disk), stat (which of them is in memory) and curl (which
+# breaks off as often as it is told): the room asked for before anything
+# downloads, a disk taken rather than memory where it has room, and a download
+# cut short gone on with. The test's own folder stands for /var/tmp.
+{
+    echo 'set -euo pipefail'
+    echo 'sleep() { :; }'
+    awk '/^fetch\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$INSTALL_SH"
+    awk '/^# ── Download tarball/        { on = 1; next }
+         /^# ── Put the release in place/ { exit }
+         on' "$INSTALL_SH" | sed "s#/var/tmp#$T/disk#g"
+    echo 'cp "$TMP_DIR/$TARBALL" "$INSTALL_DIR.got"; echo "$TMP_DIR"'
+} > "$T/download.sh"
+grep -q '^fetch() {' "$T/download.sh" && grep -q 'sha256sum -c' "$T/download.sh" \
+    || { echo "FAIL: the download's block not found in $INSTALL_SH"; exit 1; }
+mkdir -p "$T/download-bin" "$T/ram" "$T/disk" "$T/opt"
+printf 'a release, some of it here and the rest after' > "$T/release.tar.gz"
+cat > "$T/download-bin/df" << 'EOF'
+#!/bin/sh
+# df -Pk <folder>
+case "$2" in
+    "$T"/ram*) free=$RAM_MB mount=/tmp ;;
+    "$T"/disk*) free=$DISK_MB mount=/ ;;
+    *) free=$OPT_MB mount=${OPT_ON:-/} ;;
+esac
+[ "$free" = - ] && exit 1
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/x 99999999 1 $((free * 1000000 / 1024 + 1)) 1% $mount"
+EOF
+cat > "$T/download-bin/stat" << 'EOF'
+#!/bin/sh
+case "$4" in "$T"/ram*) echo tmpfs ;; *) echo ext2/ext3 ;; esac
+EOF
+cat > "$T/download-bin/curl" << 'EOF'
+#!/bin/sh
+echo "$*" >> "$ASKED"
+while [ $# -gt 1 ]; do
+    [ "$1" = -o ] && out="$2"
+    shift
+done
+here=0
+[ -e "$out" ] && here=$(wc -c < "$out")
+cuts=$(cat "$T/cuts")
+if [ "$cuts" = refused ] && [ "$here" -gt 0 ]; then
+    echo 0 > "$T/cuts"
+    exit 33
+fi
+if [ "$cuts" != 0 ]; then
+    [ "$cuts" = refused ] || echo $((cuts - 1)) > "$T/cuts"
+    tail -c +$((here + 1)) "$T/release.tar.gz" | head -c 9 >> "$out"
+    exit 28
+fi
+tail -c +$((here + 1)) "$T/release.tar.gz" >> "$out"
+EOF
+chmod +x "$T/download-bin/df" "$T/download-bin/stat" "$T/download-bin/curl"
+# download_with <times cut short> [VAR=value ...]: where it went, or why not.
+download_with() {
+    echo "$1" > "$T/cuts"
+    shift
+    : > "$T/asked"
+    rm -f "$T/opt/osdos.got"
+    env T="$T" ASKED="$T/asked" TMPDIR="$T/ram" RAM_MB=900 DISK_MB=5000 OPT_MB=5000 \
+        PATH="$T/download-bin:$PATH" INSTALL_DIR="$T/opt/osdos" TARBALL=release.tar.gz TARBALL_MB=82 \
+        DOWNLOAD_URL=https://example.invalid/release.tar.gz \
+        DIGEST="sha256:$(sha256sum "$T/release.tar.gz" | cut -d' ' -f1)" "$@" \
+        bash "$T/download.sh" 2>&1 | tail -n1 | sed "s#$T##g; s#/tmp\.[A-Za-z0-9]*\$##"
+}
+got() { if cmp -s "$T/release.tar.gz" "$T/opt/osdos.got"; then echo whole; else echo not; fi; }
+check "the tarball goes to a disk, not to memory" "/disk" "$(download_with 0)"
+check "...whole" whole "$(got)"
+check "...into memory where only that has room" "/ram" "$(download_with 0 DISK_MB=50)"
+check "...and to the disk where df can't say" "/disk" "$(download_with 0 DISK_MB=- OPT_MB=- RAM_MB=-)"
+check "with room in neither, it says so" \
+      "Error: there isn't enough room to download OSD/OS: it needs 82 MB free in /tmp or /disk. Make room, then run this again." \
+      "$(download_with 0 DISK_MB=81 RAM_MB=81)"
+check "...having downloaded nothing" "" "$(cat "$T/asked")"
+check "the room for the release beside its tarball" \
+      "Error: there isn't enough room for OSD/OS: /opt/osdos needs 410 MB free, and 409 MB are. Make room, then run this again." \
+      "$(download_with 0 OPT_MB=409)"
+check "...having downloaded nothing" "" "$(cat "$T/asked")"
+check "...enough" "/disk" "$(download_with 0 OPT_MB=410)"
+check "...and with the tarball on another disk" "/disk" "$(download_with 0 OPT_MB=328 OPT_ON=/opt)"
+check "a download cut short three times goes on" "/disk" "$(download_with 3)"
+check "...whole" whole "$(got)"
+check "...asked four times, each giving up on a line that stalls" 4 \
+      "$(grep -c -- '--connect-timeout 30 --speed-limit 1000 --speed-time 60 -C - ' "$T/asked")"
+check "one from a server that can't go on starts again" "/disk" "$(download_with refused)"
+check "...whole" whole "$(got)"
+check "one that never ends is said" \
+      "Error: release.tar.gz couldn't be downloaded; nothing was installed. Check the network, then run this again." \
+      "$(download_with 9)"
+check "one that isn't the release is not installed" \
+      "Error: release.tar.gz doesn't match the SHA-256 GitHub keeps for it; nothing was installed." \
+      "$(download_with 0 DIGEST=sha256:0000000000000000000000000000000000000000000000000000000000000000)"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"

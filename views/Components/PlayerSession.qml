@@ -27,6 +27,9 @@ QtObject {
     property Item menu: null
     // The player plays playlists: the video mpv is on is followed too.
     property bool followsPlaylist: false
+    // What plays may be a still image, which never moves mpv's clock: its
+    // picture is what it has started with, no position past 0 coming.
+    property bool stills: false
 
     // The video has shown its first position: the loading screen goes.
     property bool started: false
@@ -41,6 +44,11 @@ QtObject {
     property int positionMs: 0
     property int durationMs: 0
     property int playlistPos: -1
+    // A playlist begun past its first video, and mpv not there yet: until it
+    // has read the list, the playlist's file itself is its place 0, which is
+    // no place in the list (toldFirst: mpv has said it).
+    property bool reachingPlace: false
+    property bool toldFirst: false
 
     // A setting changed in the menu that the video can't take as it plays:
     // the session starts again where it is as the menu closes.
@@ -62,6 +70,8 @@ QtObject {
         startMs = fromMs
         positionMs = fromMs
         playlistPos = plPos === undefined ? -1 : plPos
+        reachingPlace = playlistPos > 0
+        toldFirst = false
     }
 
     // A key for mpv (MpvKeys.js), with the channel keys for a player that
@@ -155,9 +165,18 @@ QtObject {
         }
         function onPositionChanged(ms) {
             if (ms > 0) {
+                // It plays, and at the list's first video after all: the
+                // place it was begun at is gone from the list.
+                if (session.reachingPlace && session.toldFirst)
+                    session.playlistPos = 0
+                session.reachingPlace = false
                 session.positionMs = ms
                 session.started = true
             }
+        }
+        function onPictureShown() {
+            if (session.stills)
+                session.started = true
         }
         function onDurationChanged(ms) {
             if (ms > 0)
@@ -165,6 +184,11 @@ QtObject {
         }
         function onPlaylistPosChanged(pos) {
             if (session.followsPlaylist && pos >= 0) {
+                if (session.reachingPlace && pos === 0) {
+                    session.toldFirst = true
+                    return
+                }
+                session.reachingPlace = false
                 if (pos !== Math.max(0, session.playlistPos))
                     session.positionMs = 0
                 session.playlistPos = pos

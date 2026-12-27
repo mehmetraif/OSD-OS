@@ -2,8 +2,10 @@
 #include "../../input/ControllerProfile.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/FileText.h"
+#include "../../util/GzFile.h"
 #include "../../util/SevenZip.h"
 #include "../../util/ZipFiles.h"
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -389,6 +391,84 @@ QString launcherPath(const Project &project, const QString &installFolder, const
     return programPath(project, installFolder, system, project.launcher);
 }
 
+QString packedPath(const QString &program) {
+    return program + QStringLiteral(".gz");
+}
+
+bool packs(const QString &system) {
+    return !system.isEmpty() && system != kMacos && !system.startsWith(QLatin1String("windows"));
+}
+
+bool hasProgram(const QString &program) {
+    return QFileInfo(program).isFile() || QFileInfo(packedPath(program)).isFile();
+}
+
+// The packed programs' whole copies kept in a folder, the last played.
+static constexpr int kUnpackedKept = 4;
+
+QString readyProgram(const QString &program) {
+    const QString packed = packedPath(program);
+    if (!QFileInfo(packed).isFile())
+        return QFileInfo(program).isFile() ? QString() : QStringLiteral("%1 isn't there").arg(program);
+    // The others' copies, the last played first.
+    const QFileInfo own(program);
+    QFileInfoList copies;
+    const QFileInfoList all = own.absoluteDir().entryInfoList({ QStringLiteral("*.gz") }, QDir::Files);
+    for (const QFileInfo &entry : all) {
+        const QFileInfo copy(entry.filePath().chopped(3));
+        if (copy.isFile() && copy.fileName() != own.fileName())
+            copies << copy;
+    }
+    std::sort(copies.begin(), copies.end(),
+              [](const QFileInfo &a, const QFileInfo &b) { return a.lastModified() > b.lastModified(); });
+    const auto keep = [&copies](qsizetype most) {
+        while (copies.size() > most)
+            QFile::remove(copies.takeLast().filePath());
+    };
+    keep(kUnpackedKept - 1);
+    if (!own.isFile()) {
+        QString why = gzfile::unpack(packed, program, true);
+        if (!why.isEmpty() && !copies.isEmpty()) {
+            // The disk full, likely: once more with none of the others.
+            keep(0);
+            why = gzfile::unpack(packed, program, true);
+        }
+        if (!why.isEmpty())
+            return why;
+    }
+    // When it was last played, for the next one's choice.
+    QFile file(program);
+    if (file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly))
+        file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+    return QString();
+}
+
+QStringList unpackedPrograms(const QString &folder, const QString &launcher) {
+    QStringList found;
+    const QFileInfoList all = QDir(folder).entryInfoList(QDir::Files | QDir::Executable | QDir::NoSymLinks, QDir::Name);
+    for (const QFileInfo &entry : all) {
+        if (entry.size() >= kPackedLeastBytes && entry.fileName() != launcher
+            && !QFileInfo(packedPath(entry.filePath())).isFile())
+            found << entry.filePath();
+    }
+    return found;
+}
+
+QString packProgram(const QString &program) {
+    const QDateTime was = QFileInfo(program).lastModified();
+    if (const QString why = gzfile::pack(program, packedPath(program)); !why.isEmpty())
+        return why;
+    if (QFileInfo(program).lastModified() == was)
+        QFile::remove(program);
+    return QString();
+}
+
+void removeUnpacked(const QString &folder) {
+    const QFileInfoList all = QDir(folder).entryInfoList({ QStringLiteral("*.gz"), QStringLiteral("*.part") }, QDir::Files);
+    for (const QFileInfo &entry : all)
+        QFile::remove(entry.suffix() == QLatin1String("gz") ? entry.filePath().chopped(3) : entry.filePath());
+}
+
 QString archiveProgram(const Project &project, const QString &system) {
     if (system == kMacos)
         return project.app + QStringLiteral(".app/Contents/MacOS/") + project.launcher;
@@ -533,6 +613,31 @@ QStringList fitArguments(const Project &project, int pictureLines, int screenLin
     if (screenLines <= 0 || pictureLines <= screenLines)
         return {};
     return project.fit;
+}
+
+QStringList crtArguments(const Project &project, const QSize &board, double rate, const QSize &screen, double refresh) {
+    // recomp-common's kSuperLeastColumns, kSuperTallLines and
+    // kArcadeRateRoom (arcade_sdl.h).
+    constexpr int kSuperColumns = 1920;
+    constexpr int kSuperLines = 240;
+    constexpr double kRateRoom = 5.0;
+    if (board.isEmpty() || screen.isEmpty())
+        return {};
+    const bool lines = screen.height() == board.height()
+                       || (board.height() < kSuperLines && screen.height() == kSuperLines);
+    if (!(lines && screen.width() >= kSuperColumns) && screen != board)
+        return {};
+    if (rate > 0 && refresh > 0 && std::abs(refresh - rate) > kRateRoom)
+        return {};
+    return project.crt;
+}
+
+bool narrowPixels(double screen, const QSize &mode) {
+    return screen > 0 && !mode.isEmpty() && screen * mode.height() / mode.width() < 2.0 / 3.0;
+}
+
+bool squeezed(const Project &project, double screen, const QSize &mode) {
+    return project.shapeFill.isEmpty() && narrowPixels(screen, mode);
 }
 
 QStringList joinFeatures(const QStringList &arguments) {

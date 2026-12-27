@@ -83,14 +83,20 @@ public:
     Q_INVOKABLE virtual void getVideoQualities();
     Q_INVOKABLE void get_resume_playback_options();
     // SIGN IN's value: dynamicOptionsReady("sign_in", [{ id, label }]), the
-    // user signed in as, or [] while no one is.
+    // user signed in as, or [] while no one is, or while the name isn't known:
+    // it is asked for then, and told as it comes.
     Q_INVOKABLE void get_account();
     Q_INVOKABLE void load_server_preferences();
 
     Q_INVOKABLE int get_last_audio_lang_idx() const;
     Q_INVOKABLE int get_last_sub_lang_idx() const;
-    Q_INVOKABLE void set_last_track_langs(const QString &audioLang, const QString &subLang,
-                                           int audioLangIdx = -1, int subLangIdx = -1);
+    // The track the user chose, by its place in the item's streams (-1 for
+    // subtitles off): its language, and which of that language's tracks it
+    // is, lead what the next item opens on (load_server_preferences) over the
+    // server's own preference, until sign-out. Told of the user's own choice
+    // alone, never of a track taken because the item has no better one.
+    Q_INVOKABLE void remember_audio(const QVariantList &streams, int index);
+    Q_INVOKABLE void remember_subtitle(const QVariantList &streams, int index);
 
 signals:
     void authStateChanged();
@@ -170,6 +176,10 @@ protected:
     // The server's own name, for the header, asked once signed in and kept
     // with the sign-in as it comes.
     void fetchServerName();
+    // The name of the user signed in as, where the sign-in came without it:
+    // kept and told to the settings page.
+    void fetchUserName();
+    void takeUserName(const QByteArray &user);
 
     // Whether Continue Watching (Resume) is asked for videos by name: Emby's
     // returns an empty list (HTTP 200, TotalRecordCount 0) without a
@@ -288,9 +298,10 @@ protected:
     int m_playbackRequest = 0;
     // A show's seasons, a season's episodes and a show's next episode asked
     // for last (load_seasons, load_episodes, load_series_next_up): one
-    // answering after another was asked for is dropped, as Plex's are, so a
-    // show or season left for another never shows up in its place, and a
+    // answering after another was asked for is dropped, as Plex's are, so an
+    // item, show or season left for another never shows up in its place, and a
     // show's PLAY never opens another show's episode.
+    int m_detailRequest = 0;
     int m_seasonsRequest = 0;
     int m_episodesRequest = 0;
     int m_nextUpRequest = 0;

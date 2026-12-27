@@ -5,6 +5,9 @@ ModuleRouter {
     id: moduleRoot
     moduleId: "com.osdos.scripts"
     viewsUrl: Qt.resolvedUrl(".")
+    // Back from a script run at start on a locked cabinet, which goes
+    // nowhere else: the list, not a script that is over with no way on.
+    homeView: "Items.qml"
 
     Component.onCompleted: {
         // Entered from a main-menu favorite (AppCore passed the sidecar's basename

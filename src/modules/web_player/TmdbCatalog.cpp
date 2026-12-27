@@ -1,5 +1,6 @@
 #include "TmdbCatalog.h"
 #include "AppCore.h"
+#include "../arcade/Http.h"
 #include "util/LegacyNames.h"
 #include <QDateTime>
 #include <QFile>
@@ -12,6 +13,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QDebug>
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -23,6 +25,12 @@ constexpr int kTimeoutMs = 12000;
 // A list that failed is shown empty for this long before it is asked for again,
 // so a tree refreshing on the failure can't loop on it.
 constexpr qint64 kRetryAfterMs = 15000;
+// TMDB's limit is on the requests of a second or so. The pause it asks for,
+// or this one where its answer names none, is waited out, up to the longest
+// anyone would sit through and so many times for one request.
+constexpr int kPauseSeconds = 5;
+constexpr qint64 kLongestPauseMs = 15000;
+constexpr int kMostTurnedAway = 3;
 
 QVariantMap folder(const QString &name, const QString &path) {
     return { { "name", name }, { "path", path }, { "isFolder", true } };
@@ -50,6 +58,12 @@ TmdbCatalog::TmdbCatalog(const QString &dataRoot, AppCore *appCore, const Servic
     m_wikidataUrl = legacy::env("WIKIDATA_URL",
                                          QStringLiteral("https://query.wikidata.org/sparql"));
     m_nam.setTransferTimeout(kTimeoutMs);
+    m_pause.setSingleShot(true);
+    connect(&m_pause, &QTimer::timeout, this, [this] {
+        const QList<Request> waiting = std::exchange(m_putOff, {});
+        for (const Request &asked : waiting)
+            send(asked);
+    });
 }
 
 void TmdbCatalog::setRegion(const QString &region) {
@@ -73,7 +87,9 @@ void TmdbCatalog::forget() {
     m_genresLoading.clear();
     m_lists.clear();
     m_searches.clear();
+    m_carried.clear();
     m_searching.clear();
+    m_putOff.clear();
     m_failedAt.clear();
     m_details.clear();
 }
@@ -132,7 +148,7 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
     }
     if (failedRecently(path)) {
         setProblem(m_failure);
-        return QVariantList();
+        return m_searches.value(path);
     }
 
     const QString head = path.section(QLatin1Char('/'), 0, 0);
@@ -143,7 +159,7 @@ QVariant TmdbCatalog::listing(const QString &path, bool preview) {
         return QVariant();
     }
     if (head == QLatin1String("search")) {
-        if (m_searches.contains(path))
+        if (m_searches.contains(path) && !m_failedAt.contains(path))
             return m_searches.value(path);
         search(path, path.section(QLatin1Char('/'), 1));
         return QVariant();
@@ -175,7 +191,7 @@ void TmdbCatalog::loadMore(const QString &path) {
 }
 
 void TmdbCatalog::get(const QString &endpoint, QList<QPair<QString, QString>> query,
-                      std::function<void(const QVariantMap &)> done) {
+                      std::function<void(const QVariantMap &)> done, bool waits) {
     const QString key = apiKey();
     QNetworkRequest request;
     // A v4 read access token is a JWT; a v3 key goes in the query.
@@ -187,17 +203,56 @@ void TmdbCatalog::get(const QString &endpoint, QList<QPair<QString, QString>> qu
     request.setRawHeader("Accept", "application/json");
     request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kUserAgent));
 
-    QNetworkReply *reply = m_nam.get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, done, generation = m_generation]() {
+    send({ request, std::move(done), waits, m_generation, 0 });
+}
+
+void TmdbCatalog::fail(const QString &why, const std::function<void(const QVariantMap &)> &done) {
+    m_failure = why;
+    setProblem(m_failure);
+    done({});
+}
+
+void TmdbCatalog::putOff(const Request &asked) {
+    const qint64 left = m_pausedUntil - QDateTime::currentMSecsSinceEpoch();
+    if (!asked.waits || left > kLongestPauseMs || asked.turnedAway >= kMostTurnedAway) {
+        // On the next turn, never from inside the call that asks.
+        QTimer::singleShot(0, this, [this, asked] {
+            if (asked.generation == m_generation)
+                fail(QStringLiteral("TMDB is busy: try again in a minute"), asked.done);
+        });
+        return;
+    }
+    m_putOff.append(asked);
+    m_pause.start(int(std::max<qint64>(left, 1)));
+    setProblem(QStringLiteral("TMDB is busy: waiting a few seconds"));
+}
+
+void TmdbCatalog::send(const Request &asked) {
+    if (m_pausedUntil > QDateTime::currentMSecsSinceEpoch()) {
+        putOff(asked);
+        return;
+    }
+    QNetworkReply *reply = m_nam.get(asked.request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, asked]() {
         reply->deleteLater();
-        // Asked for another region or language than the one now set.
-        if (generation != m_generation)
-            return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // The pause is TMDB's whoever asked for what.
+        if (arcadehttp::asksForAPause(status)) {
+            m_pausedUntil = std::max(m_pausedUntil, QDateTime::currentMSecsSinceEpoch()
+                                                        + qint64(arcadehttp::pauseAsked(reply, kPauseSeconds)) * 1000);
+        }
+        // Asked for another region or language than the one now set.
+        if (asked.generation != m_generation)
+            return;
+        if (arcadehttp::asksForAPause(status)) {
+            qWarning("[TMDB] %s: HTTP %d, asks for a pause", qPrintable(reply->url().path()), status);
+            Request again = asked;
+            ++again.turnedAway;
+            putOff(again);
+            return;
+        }
         if (status == 401) {
-            m_failure = QStringLiteral("TMDB turned the API key down: check the TMDB Key in Settings");
-            setProblem(m_failure);
-            done({});
+            fail(QStringLiteral("TMDB turned the API key down: check the TMDB Key in Settings"), asked.done);
             return;
         }
         if (reply->error() != QNetworkReply::NoError) {
@@ -206,13 +261,13 @@ void TmdbCatalog::get(const QString &endpoint, QList<QPair<QString, QString>> qu
             // goes where others read it (osdos.log, the journal, Save Logs).
             qWarning("[TMDB] %s: HTTP %d, network error %d", qPrintable(reply->url().path()), status,
                      static_cast<int>(reply->error()));
-            m_failure = QStringLiteral("Could not reach TMDB: check the network");
-            setProblem(m_failure);
-            done({});
+            fail(QStringLiteral("Could not reach TMDB: check the network"), asked.done);
             return;
         }
-        setProblem(QString());
-        done(QJsonDocument::fromJson(reply->readAll()).object().toVariantMap());
+        // Not while others still wait: the line says what the page waits for.
+        if (m_putOff.isEmpty())
+            setProblem(QString());
+        asked.done(QJsonDocument::fromJson(reply->readAll()).object().toVariantMap());
     });
 }
 
@@ -315,10 +370,13 @@ void TmdbCatalog::search(const QString &path, const QString &words) {
         return;
     m_searching.append(path);
     withProvider([this, path, words]() {
+        // As it is now: a lookup that failed leaves the service's usual id
+        // for this search alone.
+        const int provider = m_providerId;
         get(QStringLiteral("/search/multi"),
             { { QStringLiteral("query"), words }, { QStringLiteral("language"), m_language },
               { QStringLiteral("include_adult"), QStringLiteral("false") } },
-            [this, path](const QVariantMap &json) {
+            [this, path, provider](const QVariantMap &json) {
                 if (json.isEmpty()) {
                     // Failed, not found nothing: asked again after a while.
                     m_searching.removeAll(path);
@@ -338,46 +396,56 @@ void TmdbCatalog::search(const QString &path, const QString &words) {
                     m_searching.removeAll(path);
                     emit listingReady(path);
                 };
-                if (candidates.isEmpty()) {
-                    finish({});
+                // The matches the service carries here, in TMDB's order, as
+                // far as they are known.
+                const auto known = [this, candidates] {
+                    QVariantList titles;
+                    for (const QVariant &c : candidates) {
+                        if (m_carried.value(c.toMap().value(QStringLiteral("path")).toString()))
+                            titles.append(c);
+                    }
+                    return titles;
+                };
+                m_failedAt.remove(path);
+                // Those a search before was answered for aren't asked again.
+                QVariantList unknown;
+                for (const QVariant &c : std::as_const(candidates)) {
+                    if (!m_carried.contains(c.toMap().value(QStringLiteral("path")).toString()))
+                        unknown.append(c);
+                }
+                if (unknown.isEmpty()) {
+                    finish(known());
                     return;
                 }
-                // Keep the matches the service carries here, in TMDB's order.
-                auto carried = std::make_shared<QVector<bool>>(candidates.size(), false);
-                auto pending = std::make_shared<int>(candidates.size());
+                auto pending = std::make_shared<int>(unknown.size());
                 auto failed  = std::make_shared<bool>(false);
-                for (int i = 0; i < candidates.size(); ++i) {
-                    const QVariantMap c = candidates.at(i).toMap();
+                for (const QVariant &title : std::as_const(unknown)) {
+                    const QVariantMap c = title.toMap();
                     get(QStringLiteral("/%1/%2/watch/providers")
                             .arg(c.value(QStringLiteral("mediaType")).toString())
                             .arg(c.value(QStringLiteral("tmdbId")).toInt()),
                         {},
-                        [this, path, candidates, carried, pending, failed, finish, i](const QVariantMap &providers) {
+                        [this, path, provider, pending, failed, known, finish,
+                         titlePath = c.value(QStringLiteral("path")).toString()](const QVariantMap &providers) {
                             // An answer always carries the title's id: nothing
                             // at all is a request that failed, and a search
-                            // short of that title must not be kept.
-                            if (providers.isEmpty())
+                            // short of that title is shown as far as it got
+                            // and asked for again after a while.
+                            if (providers.isEmpty()) {
                                 *failed = true;
-                            const QVariantMap here = providers.value(QStringLiteral("results")).toMap()
-                                                         .value(m_region).toMap();
-                            for (const QVariant &p : here.value(QStringLiteral("flatrate")).toList()) {
-                                if (p.toMap().value(QStringLiteral("provider_id")).toInt() == m_providerId)
-                                    (*carried)[i] = true;
+                            } else {
+                                const QVariantMap here = providers.value(QStringLiteral("results")).toMap()
+                                                             .value(m_region).toMap();
+                                bool carried = false;
+                                for (const QVariant &p : here.value(QStringLiteral("flatrate")).toList())
+                                    carried = carried || p.toMap().value(QStringLiteral("provider_id")).toInt() == provider;
+                                m_carried.insert(titlePath, carried);
                             }
                             if (--*pending > 0)
                                 return;
-                            if (*failed) {
-                                m_searching.removeAll(path);
+                            if (*failed)
                                 m_failedAt.insert(path, QDateTime::currentMSecsSinceEpoch());
-                                emit listingReady(path);
-                                return;
-                            }
-                            QVariantList titles;
-                            for (int k = 0; k < candidates.size(); ++k) {
-                                if ((*carried)[k])
-                                    titles.append(candidates.at(k));
-                            }
-                            finish(titles);
+                            finish(known());
                         });
                 }
             });
@@ -418,7 +486,9 @@ void TmdbCatalog::resolveTitleUrl(const QVariantMap &title) {
             const QString imdb = ids.value(QStringLiteral("imdb_id")).toString();
             findOnWikidata(path, fallback, type, id,
                            imdb.startsWith(QLatin1String("tt")) ? imdb : QString());
-        });
+        },
+        // Nor does the title wait to open: TMDB's id alone may find it.
+        false);
 }
 
 void TmdbCatalog::findOnWikidata(const QString &path, const QString &fallback,

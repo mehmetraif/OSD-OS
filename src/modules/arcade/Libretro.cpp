@@ -604,7 +604,7 @@ QString datPath(const QString &dataRoot) {
                        QStringLiteral("/usr/local/share/libretro/fbneo/fbneo-arcade.dat") });
 }
 
-QHash<QString, mame::Machine> readDat(const QString &path) {
+QHash<QString, mame::Machine> readDat(const QString &path, QSet<QString> *biosSets) {
     QHash<QString, mame::Machine> games;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -664,6 +664,8 @@ QHash<QString, mame::Machine> readDat(const QString &path) {
                 machine.name = name;
                 machine.description = description.isEmpty() ? name : description;
                 games.insert(name, machine);
+            } else if (bios && biosSets && !name.isEmpty()) {
+                biosSets->insert(name);
             }
             name.clear();
         }

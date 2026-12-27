@@ -75,6 +75,9 @@ FocusScope {
     // Start, which open it; TAD reComp Programs' read their Coin and Start
     // from the Game Buttons OSD/OS writes, so theirs are those.
     property string exitKeys: ""
+    // They are its Start alone, the pad having no Back: no tap of two opens
+    // a recomp engine's own menu then, and the hold is longer (PadHold).
+    property bool startAlone: false
     // The engine it plays in, whether that is a recomp engine and its name
     // ("CPS-2 Recomp"), and how it is left there (wayBack()): "together",
     // "hold", "menu" or "quit". Over the network, the room's engine, or for a game
@@ -106,7 +109,10 @@ FocusScope {
     readonly property bool loadingShown: phase === "loading" || phase === "running"
     readonly property bool before: phase === "opening" || loadingShown
     // How to come back, line by line.
-    readonly property var howTo: wayBack === "hold"
+    readonly property var howTo: wayBack === "hold" && startAlone
+                                 ? ["Hold " + exitKeys + " for five seconds", "to come back to OSD/OS",
+                                    "Esc on a keyboard is the game's menu"]
+                               : wayBack === "hold"
                                  ? (exitKeys !== "" ? ["Hold " + exitKeys + " to come back to OSD/OS",
                                                        "A tap opens the game's menu",
                                                        "Esc on a keyboard, and Quit there"]
@@ -129,13 +135,13 @@ FocusScope {
     readonly property bool takesCoin: arcade && phase === "opening" && takesCredits && !moduleRoot.freePlay
     // The finer print: in the Arcade screen's look, no smaller than its own
     // letters (the hint bar's).
-    readonly property real smallText: arcade ? root.sh * 0.0375 : root.sh * 0.0291667 //18, or 14
+    readonly property real smallText: arcade ? root.sh * 0.0375 : root.smallText //18, or 14
     // Hosting on the local network: the warning of this machine's link to
     // the network (2.4 GHz Wi-Fi with Bluetooth pads), then the advice on
     // which machine should host, as Host LAN Game gave them, those there
     // are; read as the page opens.
     readonly property var hostingNote: !!online && !!online.hosting && !!online.lan && arcadeBackend
-                                       ? [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice()].filter(Boolean)
+                                       ? [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice(game)].filter(Boolean)
                                        : []
 
     // The loading screen first, the game a moment later (start()).
@@ -189,7 +195,10 @@ FocusScope {
         // Back and Start, whatever its Game Buttons say; TAD reComp
         // Programs', with none ("quit"), end on the Coin and Start of the
         // Game Buttons written for it, as any other player's Arcade Buttons.
-        if (key && (padsOwn || (recompGame && wayBack !== "quit")))
+        startAlone = !!key && wayBack === "hold" && !inputManager.padHas(key, "back")
+        if (startAlone)
+            exitKeys = inputManager.buttonLabel(key, "start")
+        else if (key && (padsOwn || (recompGame && wayBack !== "quit")))
             exitKeys = inputManager.buttonLabel(key, "back") + " + " + inputManager.buttonLabel(key, "start")
         else if (key)
             exitKeys = inputManager.arcadeLabel(key, "coin") + " + " + inputManager.arcadeLabel(key, "start")

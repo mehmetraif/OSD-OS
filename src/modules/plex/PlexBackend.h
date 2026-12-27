@@ -55,6 +55,9 @@ public:
     // they and their servers are asked of plex.tv again: usersLoaded once
     // both are kept, else errorOccurred.
     Q_INVOKABLE void load_users_from_cache();
+    // Switch to a profile: serversLoaded or authSuccess once it is the active
+    // one, userPinRequired when it needs its PIN, errorOccurred when it could
+    // not be. Only the profile asked for last answers.
     // pin is only supplied on a retry, after plex.tv has told us the profile
     // needs one (see userPinRequired). It is never stored.
     Q_INVOKABLE void select_user(const QString &userId, const QString &pin = QString());
@@ -62,7 +65,9 @@ public:
     // Set when a switch was refused for want of a PIN on a path that has no UI to
     // prompt from (the current_user_id setting); Root.qml drains it on module entry.
     Q_INVOKABLE QString pending_pin_user() const { return m_pendingPinUserId; }
-    Q_INVOKABLE void    cancel_pending_pin();
+    // The profile chosen given up, its switch under way or its PIN asked for:
+    // whoever was active stays.
+    Q_INVOKABLE void    cancel_user_switch();
     // The sign-in left: its PIN polled for no longer.
     Q_INVOKABLE void    cancel_pin_auth(int request);
     Q_INVOKABLE void select_server(const QString &machineId);
@@ -145,6 +150,8 @@ public:
     Q_INVOKABLE void cancel_stream();
     Q_INVOKABLE void update_timeline(const QString &ratingKey, const QString &partKey,
                                      const QString &state, int timeMs, int durationMs);
+    // The track an item plays with, kept by the server. A transcode asked for
+    // next (request_transcode) starts once the server has it.
     Q_INVOKABLE void set_audio_stream(const QString &streamId, const QString &partId);
     Q_INVOKABLE void set_subtitle_stream(const QString &streamId, const QString &partId);
 
@@ -180,6 +187,8 @@ signals:
     void authSuccess();
     void usersLoaded(const QVariant &users);
     void serversLoaded(const QVariant &servers);
+    // Servers the sign-in hadn't found, kept since: all of the profile's now.
+    void serversFound(const QVariant &servers);
     void logoutComplete();
     void authStateChanged();
     void authRevoked();
@@ -219,7 +228,7 @@ private:
     friend class MediaServersTest;
     // Auth file I/O
     QJsonObject loadAuth() const;
-    void saveAuth(const QJsonObject &auth) const;
+    bool saveAuth(const QJsonObject &auth) const;
     // plex_auth.json as last read, while the file is as it was then (its
     // time and size): every request asks it for the server and a token, a
     // queue of several hundred seasons several hundred times in one go.
@@ -235,6 +244,9 @@ private:
     QNetworkReply  *plexPut(const QUrl &url, const QString &token);
     QNetworkReply  *plexDelete(const QUrl &url, const QString &token);
 
+    void requestTranscodeNow(int request, const QString &ratingKey, const QString &partKey,
+                             const QString &sessionId, const QString &audioId,
+                             const QString &subtitleId, int offsetMs);
     // The universal transcoder's HLS start, a film's (request_transcode) and
     // a live channel's (tune_channel): transcodeQuery() is what both ask,
     // seekable adding a film's seeking; the caller adds its own after it, and
@@ -276,9 +288,12 @@ private:
     // complete is false when a season's episodes could not be had: the rows
     // are then short of that season, and are not to be kept or played as
     // the whole show. A season turned away with a 498 is asked for again
-    // after the token is refreshed (handle498), as every request is.
+    // after the token is refreshed (handle498), as every request is. Once
+    // `wanted` says no (the list or the card left), the seasons not asked for
+    // yet aren't: callback is told, not complete, for the asker to drop.
     void flattenSeasons(const QVariantList &rawItems,
-                        std::function<void(const QVariantList &rows, bool complete)> callback);
+                        std::function<void(const QVariantList &rows, bool complete)> callback,
+                        std::function<bool()> wanted);
     // The seasons of one flattenSeasons call, each one's episodes in its
     // item's slot, and one season's request (flattenSeason).
     struct Flattening;
@@ -305,12 +320,24 @@ private:
     // tune_channel): one answering after another was asked for, or after
     // cancel_stream, is dropped.
     int m_streamRequest = 0;
+    // The tracks being written (set_audio_stream, set_subtitle_stream), and
+    // the transcode that waits for them: the server picks a transcode's
+    // tracks from those it has stored, so one asked for before the answer
+    // could start with the old ones. Not waited for longer than this, nor
+    // when one fails: the video plays all the same.
+    static constexpr int kTrackWriteWaitMs = 5000;
+    void writeTrack(const QString &kind, const QString &streamId, const QString &partId);
+    void trackWritesOver();
+    int m_trackWrites = 0;
+    QTimer *m_trackWait;
+    std::function<void()> m_afterTracks;
     // The next item looked for last, the same way: a queue played again after
     // its player was left mid-lookup starts on its own first item, not on
     // the one the player was waiting for (answerNext()).
     int m_nextRequest = 0;
     void nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey);
     void answerNext(int request, const QVariantMap &detail);
+    void nextFailed(int request, const QNetworkReply *reply);
     // The item's detail and the children asked for last (load_item_detail,
     // load_children): one answering after another was asked for is dropped,
     // so that the item left for another never shows up in its place.
@@ -336,8 +363,8 @@ private:
     // GETs a few at a time, in order: a collection of shows played as a
     // queue asks for every show's episodes at once, and a hub of seasons for
     // every season's, hundreds of requests for a big one.
-    // One whose `wanted` says no by its turn (the card, the queue or the
-    // draw that asked for it given up) isn't sent: done() is told nullptr.
+    // One whose `wanted` says no by its turn (the list, the card, the queue or
+    // the draw that asked for it given up) isn't sent: done() is told nullptr.
     void queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done,
                    std::function<bool()> wanted = {});
     void sendQueuedGets();
@@ -376,6 +403,8 @@ private:
     QHash<QString, int> m_showYears;
 
     // Connection probing
+    void probeServers(const QJsonArray &resources, const QJsonArray &known,
+                      std::function<void(const QJsonArray &found)> done);
     void probeConnections(const QJsonArray &connections,
                           std::function<void(QString)> callback);
     void probeNext(const QList<QString> &uris, int index,
@@ -385,21 +414,29 @@ private:
     void probeActiveServer(std::function<void(bool found)> done);
 
     // Browse implementation (separated so startup check can wrap it)
-    void load_libraries_impl();
+    void load_libraries_impl(int request);
+    // The libraries asked for last (load_libraries): those of a server left
+    // for another, or asked for before a profile was chosen, are dropped.
+    int m_librariesRequest = 0;
 
     // User activation — single path for all three switch callers
     bool isAccountOwner(const QString &userId) const;
     static QJsonObject homeUserEntry(const QJsonObject &rawUser);
     QJsonObject cachedUser(const QString &userId) const;
+    static QVariantList accessibleServers(const QJsonObject &auth);
+    static void withServers(QJsonObject &auth, const QJsonArray &found);
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);
-    void activateUserNow(const QString &userId, const QString &pin,
+    void activateUserNow(int request, const QString &userId, const QString &pin,
                          std::function<void(const QVariantList &accessibleServers)> callback);
     bool jwtStale() const;
-    void performUserSwitch(const QString &userId, const QString &pin,
+    void performUserSwitch(int request, const QString &userId, const QString &pin,
                            std::function<void(const QVariantList &accessibleServers)> callback);
 
+    // The switch asked for last (activateUser): one answering after another
+    // was asked for, or after cancel_user_switch, is dropped.
+    int m_switchRequest = 0;
     // User the current_user_id setting selected but whose switch needs a PIN.
     QString m_pendingPinUserId;
 
@@ -411,8 +448,10 @@ private:
     void deleteDeviceThenAuth(const QString &token, std::function<void()> finish);
 
     // JWT key management
-    QByteArray  generateAndSaveKeyPair(const QString &keyId);  // returns JWK JSON bytes
-    EVP_PKEY*   loadPrivateKey() const;                        // caller must EVP_PKEY_free
+    static QByteArray generateKeyPair(const QString &keyId, QByteArray *pem);  // returns JWK JSON bytes
+    bool        savePrivateKey(const QByteArray &pem) const;   // plex_key.pem
+    QByteArray  loadPrivateKey() const;                        // plex_key.pem's PEM
+    static EVP_PKEY *readPrivateKey(const QByteArray &pem);    // caller must EVP_PKEY_free
 
     // JWT building + signing
     QString     buildDeviceJwt(EVP_PKEY *key, const QString &keyId,
@@ -423,12 +462,23 @@ private:
     // Auth lifecycle
     void checkAndRefreshOnStartup(std::function<void()> callback);
     void migrateLegacyToken(std::function<void()> callback);
-    void refreshJwt(std::function<void(bool ok)> callback);
-    void finishRefresh(bool ok, const std::function<void(bool)> &callback);
+    // How a refresh of the account's token went. Refused is plex.tv's own
+    // word (the device removed from the account), or no key to ask with:
+    // only signing in again helps. Unreached, no answer of use (no network,
+    // plex.tv failing, one under way already), says nothing of the sign-in.
+    enum class Refresh { Renewed, Refused, Unreached };
+    void refreshJwt(std::function<void(Refresh result)> callback);
+    // why: for Unreached, what the screens say after "can't be reached".
+    void finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why = {});
 
-    // 498 retry: the request retried once the token is refreshed
-    void handle498(std::function<void()> retryOp);
-    QList<std::function<void()>> m_pendingRetries;    // met with a 498 while a refresh runs
+    // 498 retry: the request retried once the token is refreshed. It isn't,
+    // the view that waits is told (errorOccurred, authRevoked), or failed is
+    // called in its place: a request no view waits for, or one with an answer
+    // of its own for a failure.
+    void handle498(std::function<void()> retryOp, std::function<void()> failed = {});
+    struct PendingRetry { std::function<void()> retry, failed; };
+    QList<PendingRetry> m_pendingRetries;    // met with a 498 while a refresh runs
+    void askLibraryChoices(bool renew);
 
     // The module's settings (modules.<id> in config.json, through AppCore)
     // and the server every request goes to
@@ -446,6 +496,10 @@ private:
     QTimer *m_pollTimer;
     QString m_pendingPinId;
     int     m_pinRequest = 0;    // start_pin_auth's count: an answer to an earlier one is dropped
+    // The sign-in under way's key and its ID: plex_key.pem's and
+    // plex_auth.json's once its code is claimed, and no sooner.
+    QByteArray m_pinKey;
+    QString    m_pinKeyId;
     QString m_clientId;          // cached after first load
     bool    m_refreshInFlight  = false;
     bool    m_deviceVerified   = false; // set after first successful plex.tv check per session

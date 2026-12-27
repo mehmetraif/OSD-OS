@@ -60,7 +60,9 @@ Each video's line shows its title and a value:
 | `NOT ALLOWED` | Offline lists | The server doesn't let your user download it |
 | `MISSING` | Both | A Local Files file that is gone. On an online list also a server video while you are signed out |
 
-The help line gives a failed download's reason after the title: `the server doesn't let this user download it`, `no yt-dlp`, `signed out`, `can't write to /media/OSD-OS/Movies/Playlists`, `not enough free space: less than 200 MB would be left`, or yt-dlp's own error.
+The files are looked at as the page is open, without holding it up: on a disk that is asleep, or a share that is slow to answer, a video whose file is gone reads as it last did until the disk has answered.
+
+The help line gives a failed download's reason after the title: `the server doesn't let this user download it`, `no yt-dlp`, `signed out`, `can't write to /media/OSD-OS/Movies/Playlists`, `not enough free space: less than 200 MB would be left`, or yt-dlp's own error (`Private video. …`).
 
 Select on a video opens its choices:
 
@@ -95,6 +97,7 @@ Select on a video opens its choices:
 - The tree works as Local Files' does ([The tree](https://github.com/mehmetraif/OSD-OS/wiki/Local-Files#the-tree)).
 - Select on a video adds it and leaves the cursor where it is, so several go on in a row.
 - The help line says what became of it, with Settings' Help Line off too: `Added: <title>`, `Added, to download: <title>` (an offline list), `Already on <NAME>: <title>`, or `This one can't go on a playlist`.
+- A folder that couldn't be listed says why there: YouTube's as in the YouTube module ([its messages](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#troubleshooting)), a server's `Could not load this from Jellyfin: check its server, and the network`. Back and in again after 15 seconds asks once more.
 
 ### From another module
 
@@ -145,7 +148,8 @@ Select **Play**, or **Play from Here** on a video.
 | Message | Means |
 |---|---|
 | **Nothing to play** · Add videos to it first | The list is empty |
-| **Nothing to play** · None of its videos is on the device yet | An offline list with nothing downloaded |
+| **Nothing to play** · None of its videos is on the device yet | An offline list with nothing downloaded; the line under it says why the first download that failed did |
+| **Could not play** · Its download failed | **Play from Here** on a video that isn't on the device; the line under it says why |
 | **Nothing to play** · None of its videos can be reached | An online list whose every video is missing or on a server you are signed out of |
 | **Could not play** · The list could not be written in … | Its m3u couldn't be written in the data folder's `playlists` folder: the disk is full or read-only. Make room, then play the list again |
 | **Playback failed** · Its YouTube videos need yt-dlp, up to date, and the network | mpv stopped before showing anything, on a list with streamed YouTube videos. Select retries |
@@ -215,6 +219,8 @@ Each source has a folder of its own, and each file carries the video's id in bra
 - **ffmpeg** joins picture and sound, which YouTube sends separately above 360p. The image has it; elsewhere install it (`sudo apt install ffmpeg`, `brew install ffmpeg`).
 - Without ffmpeg, downloads are low resolution: `-f` is `best[height<=?480][vcodec^=avc1]/best[height<=?480]/best`, with no `--merge-output-format`.
 - A download cut short leaves its part file, and yt-dlp carries on from it next time.
+- The picture, the sound and the file made of them are on the card together for a moment, so a download needs about twice the video's size. One that would leave less than 200 MB free is stopped as soon as that is known, with `not enough free space: less than 200 MB would be left`; what it had fetched is removed, and it waits for room.
+- A video that is private, removed, not for your account or country, or a file larger than the card's filesystem takes (4 GB on FAT32) fails with yt-dlp's reason and isn't tried again by itself.
 
 With the YouTube module's settings at their defaults (480p, H.264, any frame rate, the original audio) and ffmpeg there, the download is the same as running:
 
@@ -222,7 +228,7 @@ With the YouTube module's settings at their defaults (480p, H.264, any frame rat
 yt-dlp \
   -f 'bestvideo[height<=?480][vcodec^=avc1]+bestaudio/bestvideo[height<=?480]+bestaudio/best[height<=?480]/best' \
   --merge-output-format mp4 \
-  --newline --no-playlist --no-mtime --windows-filenames \
+  --newline --no-playlist --no-mtime --encoding utf-8 \
   -o '/media/OSD-OS/Movies/Playlists/YouTube/%(title).80B [%(id)s].%(ext)s' \
   --print after_move:filepath --no-simulate --progress \
   -- 'https://www.youtube.com/watch?v=aBcD3fGh1jK'
@@ -237,8 +243,9 @@ A server video downloads as its original file from `/Items/<id>/Download`, signe
 - **Your user must be allowed to download.** Without the right, the server answers 401 or 403 and the video shows **NOT ALLOWED**. Once an administrator has given the right, select **Retry Downloads**.
 - **You must be signed in.** Otherwise the download fails with `signed out`: sign in again in the Jellyfin or Emby module and select **Retry Downloads**.
 - A transfer that stops moving for 30 seconds fails.
-- A download that runs more than a megabyte past the size the server gave for it fails with `larger than the server said it was`, and one that would leave less than 200 MB free where it is saved fails with `not enough free space: less than 200 MB would be left`. Free some space, then select **Retry Downloads**.
-- A server download that fails or is cut short starts again from the beginning.
+- A download that runs more than a megabyte past the size the server gave for it fails with `larger than the server said it was`, and one that would leave less than 200 MB free where it is saved fails with `not enough free space: less than 200 MB would be left`. Free some space: the download goes on by itself within the hour, or at once with **Retry Downloads**.
+- A server download cut short (the network gone, OSD/OS ended, the power cut) carries on where it was: what came stays beside the film as `<title> [<id>].part`, with a small `.part.json` that names the copy it is of, and the server is asked for the rest of that same copy. A file changed on the server since, or a server that can't send part of a file, starts it again from the beginning.
+- The film gets its own name only once it is whole and written to the card.
 
 ### One at a time
 
@@ -247,7 +254,8 @@ A server video downloads as its original file from `/Items/<id>/Download`, signe
 - With the Playlists module turned off, nothing downloads; a download under way stops and waits. Turned on again, the queue goes on.
 - A download stays at 100% for a moment while the file is written out to the card, and only then counts as **READY**.
 - A download that failed for the network (nothing answered, the transfer was cut, the server was still starting, or yt-dlp gave up) is tried again by itself: a minute later, then after twice as long each time it fails again, up to an hour.
-- Every failed download is also tried again each time OSD/OS starts, and with **Retry Downloads**. A **NOT ALLOWED** one is tried only with Retry Downloads.
+- A download there was no room for waits for some: it is looked at again as often, and starts once its size fits.
+- Every failed download is also tried again each time OSD/OS starts, and with **Retry Downloads**. One that is **NOT ALLOWED**, or that no later try would mend (a private or removed video, a file too large for the filesystem), is tried only with Retry Downloads.
 - A downloaded file deleted from outside OSD/OS shows **QUEUED** and downloads again the next time OSD/OS starts.
 
 ### When a download is deleted
@@ -312,6 +320,7 @@ The module's entry in `config.json` ([Configuration Files](https://github.com/me
 | File | What it holds |
 |---|---|
 | `playlists.json` in the data folder | The playlists and the downloads ([below](#playlistsjson)) |
+| `playlists.json.damaged` in the data folder | A `playlists.json` that couldn't be read, kept ([below](#playlistsjson)) |
 | `playlists/<playlist id>-<n>.m3u` in the data folder | What a list played last ([below](#the-m3u-it-writes)) |
 | The download folder | The downloaded videos |
 
@@ -329,7 +338,7 @@ Written whole each time anything changes.
 | `playlists[].order` | `"inorder"` or `"shuffle"` |
 | `playlists[].items` | Its videos, in order: each an `id` (a UUID of its own), the `module` it comes from, its `key`, its `title` and its `source` (`path` for Local Files, `videoId` and `channel` for YouTube, `itemId` for Jellyfin and Emby) |
 | `playlists[].resume` | Where it stopped: the item's `id` (`itemId`) and `positionMs`. Absent once it has played out |
-| `downloads` | By key: `{ "path", "state": "done" }` for a finished download (one an older version wrote has its `bytes` too, which is ignored), `{ "state": "failed", "reason", "folder" }` for a failed one, `folder` being the download folder it ran in, where what it left is cleared. A video not downloaded yet has no entry |
+| `downloads` | By key: `{ "path", "state": "done" }` for a finished download (one an older version wrote has its `bytes` too, which is ignored), `{ "state": "failed", "reason", "folder" }` for a failed one, `folder` being the download folder it ran in, where what it left is cleared; with `"lasting": true` for one no later try would mend, and `needs`, the bytes it takes, for one there was no room for. A video not downloaded yet has no entry |
 
 A video's **key** names it whatever list it is on, and so names its download: `local:<path>`, `youtube:<videoId>`, `jellyfin:<itemId>` or `emby:<itemId>`.
 
@@ -383,7 +392,7 @@ An offline playlist of two videos, as OSD/OS writes it:
 ```
 
 - The list stopped 12 minutes 34 seconds into Kickboxer. This user can't download the Emby film.
-- Edit the file only with OSD/OS stopped (`sudo systemctl stop osdos` on the image), and keep it valid JSON. A file that can't be read is taken as no playlists at all.
+- Edit the file only with OSD/OS stopped (`sudo systemctl stop osdos` on the image), and keep it valid JSON. A file that can't be read is renamed to `playlists.json.damaged` as OSD/OS starts, in place of one kept before, and the module starts with no playlists. To have them back, stop OSD/OS, correct that file and rename it to `playlists.json`.
 
 ### The m3u it writes
 
@@ -416,7 +425,9 @@ http://192.168.1.30:8096/Videos/20733/stream?static=true&api_key=<token>
 | **NOT ALLOWED**, or **FAILED** with `signed out` | See [Jellyfin and Emby videos](#jellyfin-and-emby-videos) |
 | **MISSING** | The Local Files file was moved, renamed or deleted, or is on a USB drive that is out. A moved file has to be added again |
 | A video stays **QUEUED** | Downloads run one at a time, start 15 seconds after OSD/OS does, and only while the Playlists module is on |
+| **FAILED** with `not enough free space: …` | Make room on the card or drive: the download starts by itself within the hour, or at once with **Retry Downloads** |
 | The card fills up | Take videos off offline lists, or delete lists: their downloads go at once. `bytes` in `playlists.json` gives each file's size |
+| Every playlist is gone, and the data folder has a `playlists.json.damaged` | `playlists.json` couldn't be read: correct the kept file and put it back ([above](#playlistsjson)) |
 | A Jellyfin or Emby video doesn't play on an online list | The server must be reachable. The list streams the original file, so a file mpv can't decode won't play here |
 
 - The app's log has the module's warnings: `journalctl -u osdos -b | grep Playlists`, such as `[Playlists] download of youtube:aBcD3fGh1jK failed: <reason>` or `[Playlists] can't write playlists.json`.

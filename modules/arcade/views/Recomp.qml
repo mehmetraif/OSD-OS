@@ -82,13 +82,18 @@ KeyedPage {
     function descriptionOf(key) {
         switch (key) {
         case "recomp":
-            return info.packaged ? (info.version ? "Version " + info.version + ", p" : "P") + "art of OSD/OS's package,"
+            // What went wrong first: this is the row the page opens on.
+            return failure !== "" && !busy ? (info.notice ? "" : removeFailed ? "Not removed: "
+                                                : info.installed ? "Not updated: " : "Not downloaded: ") + failure
+                 : info.packaged ? (info.version ? "Version " + info.version + ", p" : "P") + "art of OSD/OS's package,"
                                    + " in " + info.folder + ": built by OSD/OS from its source with none of a game's"
                                    + " code"
                  : info.installed ? (info.version ? "Version " + info.version + ", in " : "In ") + info.folder
                  : (info.about || name) + " • Free software under " + info.license + ": github.com/" + info.repo
         case "download":
-            return waiting ? "Starts once " + (info.waitingFor || "the other engine") + "'s download has ended: one"
+            return waiting && info.makingRoom ? "Starts once there is more room: the engines' programs already here are"
+                             + " being packed to a third of their size"
+                 : waiting ? "Starts once " + (info.waitingFor || "the other engine") + "'s download has ended: one"
                              + " engine downloads at a time"
                  : failure !== "" && !removeFailed ? failure
                  : name + " " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"

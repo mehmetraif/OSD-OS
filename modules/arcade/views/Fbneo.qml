@@ -92,7 +92,7 @@ KeyedPage {
                     : info.core ? info.core : "Its core for RetroArch, with its list of games")
                    + " • Free to use and share, never to sell; its license is in Settings → System → About"
         case "games":
-            return "FinalBurn Neo's arcade games: a set of these plays in it when Online High Scores, Online Play or LAN Play is on, or its options choose it"
+            return "FinalBurn Neo's arcade games: a set of these plays in it when its options choose it, or when Online High Scores, Online Play or LAN Play is on and no recomp engine plays it"
         case "download":
             return failure !== "" ? failure
                  : info.hasPackaged ? "libretro's newest core, its list of games and its license in place of OSD/OS's (some 35 MB)."

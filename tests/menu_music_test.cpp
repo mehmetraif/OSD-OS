@@ -519,6 +519,50 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(m_music->playing(), 3000);
     }
 
+    // Weather's music that mpv can't play is said: the built-in tracks
+    // stream, so with no network none can be reached; a list with the user's
+    // own files can't be played; and there may be no sound card. ▼ tries it
+    // again, and once it plays nothing is said any more, nor once the module
+    // is left.
+    void weatherMusicThatCantBeReached() {
+        WeatherBackend weather(m_dir.path(), m_dir.path() + QStringLiteral("/data"));
+        qputenv("FAKE_MPV_MODE", "fail");
+        const auto play = qScopeGuard([] { qputenv("FAKE_MPV_MODE", "play"); });
+        weather.startMusic();
+        QCOMPARE(weather.musicProblem(), QString());
+        QSignalSpy changed(&weather, &WeatherBackend::musicStateChanged);
+        QTRY_COMPARE_WITH_TIMEOUT(weather.musicProblem(), QStringLiteral("MUSIC: CAN'T BE REACHED"), 3000);
+        QVERIFY(!changed.isEmpty());
+        QVERIFY(!weather.musicPlaying());
+
+        weather.toggleMusic();
+        QCOMPARE(weather.musicProblem(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(starts().size(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(weather.musicProblem(), QStringLiteral("MUSIC: CAN'T BE REACHED"), 3000);
+        qputenv("FAKE_MPV_MODE", "play");
+        weather.toggleMusic();
+        QTRY_COMPARE_WITH_TIMEOUT(starts().size(), 3, 3000);
+        QVERIFY(weather.musicPlaying());
+        QTest::qWait(200);
+        QCOMPARE(weather.musicProblem(), QString());
+        weather.stopMusic();
+
+        // The user's own files, one of them at least.
+        QDir().mkpath(m_dir.path() + QStringLiteral("/data"));
+        QVERIFY(writeFile(weather.music_file_path(), "gone.ogg\nhttp://127.0.0.1:9/a.ogg\n"));
+        const auto gone = qScopeGuard([&weather] { QFile::remove(weather.music_file_path()); });
+        qputenv("FAKE_MPV_MODE", "fail");
+        weather.startMusic();
+        QTRY_COMPARE_WITH_TIMEOUT(weather.musicProblem(), QStringLiteral("MUSIC: CAN'T BE PLAYED"), 3000);
+        weather.stopMusic();
+        QCOMPARE(weather.musicProblem(), QString());
+        // Nothing to play it on.
+        QVERIFY(soundCard(false));
+        weather.startMusic();
+        QTRY_COMPARE_WITH_TIMEOUT(weather.musicProblem(), QStringLiteral("MUSIC: NO SOUND CARD"), 3000);
+        weather.stopMusic();
+    }
+
     // Weather's and Ambient Mode's mpv (audio/BackgroundMpv): the menu music
     // held off while it plays, paused over its control socket in the run-time
     // folder; asked to end, it is gone a moment later, and the menu music

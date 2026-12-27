@@ -24,8 +24,9 @@
 // that doesn't skip to the episode), what a Jellyfin server could do is
 // forgotten at sign-out, Plex's PIN is polled for no longer once it expires
 // or the sign-in is left, every request turned away with a 498 while one
-// refresh runs is retried after it, a refused key registration is tried
-// again at the next start, Auto quality caps no transcode, a live channel
+// refresh runs is retried after it, a plex.tv out of reach is said and
+// keeps the sign-in, as a new sign-in left before its code is claimed does,
+// a refused key registration is tried again at the next start, Auto quality caps no transcode, a live channel
 // left while it tuned plays in no one's player, a Plex server that moved is
 // found again at the address it has now, Emby Connect tries a server's
 // address from outside when its LAN address gives no sign-in, Settings'
@@ -150,6 +151,22 @@ class MediaServersTest : public QObject {
         backend.m_nam = network;
         return network;
     }
+    // A key of its own for the sign-in, as the PIN's gives it one: what the
+    // account's token is renewed with. Its token runs out at `expires`.
+    static bool keyed(PlexBackend &backend, qint64 expires = 0) {
+        QByteArray key;
+        PlexBackend::generateKeyPair(QStringLiteral("kid"), &key);
+        backend.clientId();    // made and stored the first time it is asked for
+        QJsonObject auth = backend.loadAuth();
+        auth["jwt_key_id"] = QStringLiteral("kid");
+        if (expires)
+            auth["jwt_exp"] = expires;
+        return backend.savePrivateKey(key) && backend.saveAuth(auth);
+    }
+    static QByteArray contents(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
     // Plex's answer: films by their ratingKeys, each with a part to play.
     static QJsonArray plexFilms(const QStringList &keys) {
         QJsonArray items;
@@ -169,6 +186,46 @@ class MediaServersTest : public QObject {
             out << row.toMap().value(QStringLiteral("title")).toString();
         return out;
     }
+    // A Plex Home of four, on two servers: 1 the account's owner, 2 Ann and
+    // 3 Bob, managed profiles, 4 Cat, one with a PIN; `active` the one in use.
+    static bool plexHome(PlexBackend &backend, const QString &active) {
+        const auto user = [](const char *id, const char *uuid, const char *title, bool locked) {
+            return QJsonObject{ { "id", id }, { "uuid", uuid }, { "title", title }, { "protected", locked } };
+        };
+        const auto server = [](const char *id, const char *uri) {
+            return QJsonObject{ { "machineId", id }, { "name", id }, { "uri", uri } };
+        };
+        return backend.saveAuth(QJsonObject{
+            { "auth_token", "token" }, { "account_user_id", "1" }, { "active_user_id", active },
+            { "active_server_uri", "http://a" }, { "active_server_machine_id", "a" },
+            { "users", QJsonArray{ user("1", "owner", "OWNER", false), user("2", "ann", "ANN", false),
+                                   user("3", "bob", "BOB", false), user("4", "cat", "CAT", true) } },
+            { "servers", QJsonArray{ server("a", "http://a"), server("b", "http://b") } },
+            { "user_server_tokens", QJsonObject{ { "a", "owner-a" }, { "b", "owner-b" } } },
+            { "managed_user_tokens", active == QLatin1String("1") ? QJsonObject()
+                                         : QJsonObject{ { "a", "kept-a" }, { "b", "kept-b" } } } });
+    }
+    // plex.tv's answers as a profile is switched to: the home's users, the
+    // switch's token and the servers it opens, each token `who`'s own.
+    static QByteArray plexHomeUsers() {
+        const auto user = [](int id, const char *uuid, const char *title, bool locked) {
+            return QJsonObject{ { "id", id }, { "uuid", uuid }, { "title", title }, { "protected", locked } };
+        };
+        return QJsonDocument(QJsonObject{ { "users", QJsonArray{
+            user(1, "owner", "Owner", false), user(2, "ann", "Ann", false),
+            user(3, "bob", "Bob", false), user(4, "cat", "Cat", true) } } }).toJson();
+    }
+    static QByteArray plexSwitched(const QString &who) {
+        return QJsonDocument(QJsonObject{ { "authToken", who + "-switch" } }).toJson();
+    }
+    static QByteArray plexServersOf(const QString &who) {
+        QJsonArray list;
+        for (const QString id : { QStringLiteral("a"), QStringLiteral("b") })
+            list.append(QJsonObject{ { "provides", "server" }, { "clientIdentifier", id }, { "name", id },
+                                     { "accessToken", QString(who + '-' + id) } });
+        return QJsonDocument(list).toJson();
+    }
+
     // An episode as the server describes it, and a list of them.
     struct Episode { const char *id; int season; int index; };
     static QByteArray episodes(std::initializer_list<Episode> list) {
@@ -347,6 +404,66 @@ class MediaServersTest : public QObject {
         return lines;
     }
 
+    // A sign-in that came without the user's name (Emby Connect's exchange
+    // gives an id alone, and the request for the name can fail): it is asked
+    // for again as the settings page is opened, and taken from the check made
+    // as the module is.
+    template <typename Backend> void nameAskedForUntilItComes() {
+        QTemporaryDir tmp;
+        Backend backend(tmp.path());
+        Network *network = signIn(backend);
+        QSignalSpy options(&backend, &Backend::dynamicOptionsReady);
+        const auto named = [&options] {
+            QVariantList choices;
+            for (const QList<QVariant> &sent : std::as_const(options)) {
+                if (sent.at(0).toString() == QLatin1String("sign_in"))
+                    choices = sent.at(1).toList();
+            }
+            return choices.isEmpty() ? QString() : choices.first().toMap().value("label").toString();
+        };
+        const QByteArray ann = QJsonDocument(QJsonObject{ { "Name", "Ann" } }).toJson();
+
+        backend.get_account();
+        QCOMPARE(named(), QString());
+        QCOMPARE(network->replies.size(), 1);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/Users/user")));
+        network->last()->drop();
+        QCOMPARE(named(), QString());
+        backend.get_account();
+        QCOMPARE(network->replies.size(), 2);
+        network->last()->complete(ann);
+        QCOMPARE(named(), QStringLiteral("Ann"));
+        // Known now, and kept for the next start.
+        backend.get_account();
+        QCOMPARE(network->replies.size(), 2);
+        Backend again(tmp.path());
+        QCOMPARE(again.get_user_name(), QStringLiteral("Ann"));
+
+        backend.m_userName.clear();
+        backend.check_auth();
+        network->last()->complete(ann);
+        QCOMPARE(backend.get_user_name(), QStringLiteral("Ann"));
+
+        // Signed in as another before it came: not that one's name.
+        backend.m_userName.clear();
+        backend.get_account();
+        Reply *late = network->last();
+        backend.m_userId = QStringLiteral("other");
+        late->complete(ann);
+        QCOMPARE(backend.get_user_name(), QString());
+        // Signed out as the check is on its way: nothing kept again.
+        backend.check_auth();
+        late = network->last();
+        backend.clearAuthState();
+        late->complete(ann);
+        QCOMPARE(backend.get_user_name(), QString());
+        QVERIFY(!QFile::exists(tmp.path() + QLatin1Char('/') + backend.m_authFile));
+        const qsizetype asked = network->replies.size();
+        backend.get_account();
+        QCOMPARE(named(), QString());
+        QCOMPARE(network->replies.size(), asked);
+    }
+
     // A detail, show or season page shows nothing when what it asked the
     // server for doesn't come, so each such load that fails is one line in
     // the log: what was asked for, by the item's id, the server's host, and
@@ -523,6 +640,27 @@ class MediaServersTest : public QObject {
         showB->complete(films({ "B1" }));
         QCOMPARE(seasons.count(), 1);
         QCOMPARE(titles(seasons, 0), QStringList({ "B1" }));
+
+        // An item's page: its answer, and its failure, which would be said
+        // over the one opened since.
+        QSignalSpy items(&backend, &Backend::itemLoaded);
+        const auto item = [](const char *id) {
+            return QJsonDocument(QJsonObject{ { "Id", id }, { "Name", id } }).toJson();
+        };
+        backend.load_item_detail(QStringLiteral("filmA"));
+        Reply *filmA = network->last();
+        backend.load_item_detail(QStringLiteral("filmB"));
+        network->last()->complete(item("filmB"));
+        filmA->complete(item("filmA"));
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(items.at(0).at(0).toMap().value(QStringLiteral("itemId")).toString(), QStringLiteral("filmB"));
+        backend.load_item_detail(QStringLiteral("filmA"));
+        filmA = network->last();
+        backend.load_item_detail(QStringLiteral("filmB"));
+        filmA->fail(500);
+        QCOMPARE(errors.count(), 0);
+        network->last()->complete(item("filmB"));
+        QCOMPARE(items.count(), 2);
 
         backend.load_series_next_up(QStringLiteral("showA"));
         Reply *playA = network->last();
@@ -886,6 +1024,9 @@ private slots:
         QCOMPARE(named(plexOptions), QStringLiteral("Kid"));
     }
 
+    void jellyfinNameAskedForUntilItComes() { nameAskedForUntilItComes<JellyfinBackend>(); }
+    void embyNameAskedForUntilItComes() { nameAskedForUntilItComes<EmbyBackend>(); }
+
     // Resume Playback and Video Quality read the same on the three servers:
     // Ask, Always, Never; Direct Play, then 1080p down to 480p. Each choice
     // is saved as it was before.
@@ -1020,6 +1161,113 @@ private slots:
         QCOMPARE(active(), QStringLiteral("1"));
     }
 
+    // Two profiles chosen one after the other (the profile page's second
+    // press, Settings' steps through Current User): the last is the one
+    // switched to, whichever answers last. The first is dropped at whichever
+    // of plex.tv's three answers it was waiting for: no profile, no token, no
+    // PIN waited for and no word of it, nothing more asked. A switch given up
+    // (the page left, its PIN's too) changes nothing either.
+    void plexOnlyTheProfileChosenLastIsSwitchedTo() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        QSignalSpy pins(&backend, &PlexBackend::userPinRequired);
+        const auto active = [&] { return backend.loadAuth()["active_user_id"].toString(); };
+        // A switch brought as far as its answer number `step`: that one, still
+        // to come, and what it says.
+        const auto upTo = [&](int step, const QString &who) {
+            const QList<QByteArray> answers = { plexHomeUsers(), plexSwitched(who), plexServersOf(who) };
+            for (int i = 0; i < step; ++i)
+                network->last()->complete(answers[i]);
+            return qMakePair(network->last(), answers[step]);
+        };
+
+        for (int step = 0; step < 3; ++step) {
+            QVERIFY(plexHome(backend, QStringLiteral("1")));
+            loaded.clear();
+            // Ann chosen, then Bob, whose switch is over first.
+            backend.select_user(QStringLiteral("2"));
+            const auto ann = upTo(step, QStringLiteral("ann"));
+            backend.select_user(QStringLiteral("3"));
+            const auto bob = upTo(2, QStringLiteral("bob"));
+            bob.first->complete(bob.second);
+            QCOMPARE(active(), QStringLiteral("3"));
+            const qsizetype asked = network->replies.size();
+            ann.first->complete(ann.second);
+            QCOMPARE(active(), QStringLiteral("3"));
+            QCOMPARE(backend.serverToken(), QStringLiteral("bob-a"));
+            QCOMPARE(loaded.count(), 1);
+            QCOMPARE(network->replies.size(), asked);
+
+            // Given up at the same answer, come or failed: as it was.
+            for (const bool answered : { true, false }) {
+                backend.select_user(QStringLiteral("2"));
+                const auto left = upTo(step, QStringLiteral("ann"));
+                backend.cancel_user_switch();
+                const qsizetype before = network->replies.size();
+                if (answered)
+                    left.first->complete(left.second);
+                else
+                    left.first->fail(500);
+                QCOMPARE(active(), QStringLiteral("3"));
+                QCOMPARE(backend.serverToken(), QStringLiteral("bob-a"));
+                QCOMPARE(loaded.count(), 1);
+                QCOMPARE(network->replies.size(), before);
+            }
+        }
+
+        // Past a profile with a PIN and on: its PIN is asked for by no one,
+        // whether plex.tv said so before the next was chosen or after.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        backend.select_user(QStringLiteral("4"));
+        network->last()->complete(plexHomeUsers());
+        QCOMPARE(pins.count(), 1);
+        QCOMPARE(backend.pending_pin_user(), QStringLiteral("4"));
+        backend.select_user(QStringLiteral("1"));
+        QCOMPARE(backend.pending_pin_user(), QString());
+        backend.select_user(QStringLiteral("4"));
+        Reply *late = network->last();
+        backend.select_user(QStringLiteral("1"));
+        late->complete(plexHomeUsers());
+        QCOMPARE(pins.count(), 1);
+        QCOMPARE(backend.pending_pin_user(), QString());
+        // Its PIN page left while the PIN is checked: right or wrong, nothing.
+        for (const bool right : { true, false }) {
+            backend.select_user(QStringLiteral("4"), QStringLiteral("0000"));
+            Reply *checked = network->last();
+            QVERIFY(checked->url().path().endsWith(QLatin1String("/cat/switch")));
+            backend.cancel_user_switch();
+            const qsizetype asked = network->replies.size();
+            if (right)
+                checked->complete(plexSwitched(QStringLiteral("cat")));
+            else
+                checked->fail(403);
+            QCOMPARE(network->replies.size(), asked);
+            QCOMPARE(pins.count(), 1);
+            QCOMPARE(backend.pending_pin_user(), QString());
+            QCOMPARE(active(), QStringLiteral("1"));
+        }
+        QCOMPARE(errors.count(), 0);
+
+        // The libraries turned away (401) as the page they were for has given
+        // way to the profiles: Bob, chosen there, is not dropped for the
+        // profile whose tokens would be asked for again.
+        loaded.clear();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
+        network->last()->complete(plexContainer({}));    // Continue Watching
+        Reply *sections = network->last();
+        backend.select_user(QStringLiteral("3"));
+        const auto bob = upTo(1, QStringLiteral("bob"));
+        sections->fail(401);
+        bob.first->complete(bob.second);
+        network->last()->complete(plexServersOf(QStringLiteral("bob")));
+        QCOMPARE(active(), QStringLiteral("3"));
+        QCOMPARE(loaded.count(), 1);
+    }
+
     // A managed profile is never sent to a server on the owner's token: a
     // server it has no token of its own for gets none, and a switch to a
     // profile none of whose servers this device knows is refused.
@@ -1079,6 +1327,231 @@ private slots:
         QCOMPARE(backend.serverToken(), QStringLiteral("owner-token"));
     }
 
+    // The profile already active chosen again (each opening, with Auto Sign
+    // In off) while plex.tv fails the switch alone: the module opens, on the
+    // tokens it has. A managed profile's servers aren't asked for on the
+    // account's token, whose answer has the owner's tokens; the owner's are,
+    // and a token of no use to the server (a JWT) doesn't take the place of
+    // the one kept.
+    void plexServersAddedSinceTheSignInAreFound() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy found(&backend, &PlexBackend::serversFound);
+        QSignalSpy options(&backend, &PlexBackend::dynamicOptionsReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto server = [](const char *id, const QString &who, const QStringList &local, const QString &relay) {
+            QJsonArray connections;
+            for (const QString &uri : local)
+                connections.append(QJsonObject{ { "uri", uri }, { "local", true } });
+            if (!relay.isEmpty())
+                connections.append(QJsonObject{ { "uri", relay }, { "relay", true } });
+            return QJsonObject{ { "provides", "server" }, { "clientIdentifier", id }, { "name", id },
+                                { "accessToken", QString(who + '-' + QLatin1String(id)) }, { "connections", connections } };
+        };
+        // The switch up to plex.tv's list of servers.
+        const auto choose = [&](const QString &user, const QString &who) {
+            loaded.clear();
+            found.clear();
+            backend.select_user(user);
+            network->last()->complete(plexHomeUsers());
+            network->last()->complete(plexSwitched(who));
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
+        };
+        const auto ids = [](const QVariant &servers) {
+            QStringList list;
+            for (const QVariant &s : servers.toList()) list << s.toMap().value(QStringLiteral("machineId")).toString();
+            return list;
+        };
+
+        // Shared with the profile since: it is switched to at once, on the
+        // servers known, and the new one is kept once an address answers.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("ann"), { QStringLiteral("http://a") }, {}),
+            server("c", QStringLiteral("ann"), { QStringLiteral("http://c-old"), QStringLiteral("http://c") }, {}) }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "a" }));
+        QCOMPARE(network->last()->url().host(), QStringLiteral("c-old"));
+        network->last()->drop();
+        QCOMPARE(network->last()->url().host(), QStringLiteral("c"));
+        options.clear();
+        network->last()->complete("{}");
+        QCOMPARE(found.count(), 1);
+        QCOMPARE(ids(found.first().first()), QStringList({ "a", "c" }));
+        QCOMPARE(options.count(), 1);
+        QCOMPARE(options.first().first().toString(), QStringLiteral("server_machine_id"));
+        QCOMPARE(options.first().at(1).toList().size(), 2);
+        backend.select_server(QStringLiteral("c"));
+        QCOMPARE(backend.serverUrl(), QStringLiteral("http://c"));
+        QCOMPARE(backend.serverToken(), QStringLiteral("ann-c"));
+
+        // Known now, and not looked for again.
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        const int asked = network->replies.size();
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("c", QStringLiteral("ann"), { QStringLiteral("http://c") }, {}) }).toJson());
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "c" }));
+        QCOMPARE(network->replies.size(), asked);
+
+        // One found for a profile left for another meanwhile, or signed out
+        // of, is kept with nothing.
+        choose(QStringLiteral("2"), QStringLiteral("ann"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("ann"), {}, {}),
+            server("d", QStringLiteral("ann"), { QStringLiteral("http://d") }, {}) }).toJson());
+        Reply *probe = network->last();
+        backend.cancel_user_switch();
+        probe->complete("{}");
+        QCOMPARE(found.count(), 0);
+        QCOMPARE(backend.loadAuth()["servers"].toArray().size(), 3);
+
+        // None known for the profile: the switch waits for the one there is,
+        // through the relay where no address answers.
+        choose(QStringLiteral("3"), QStringLiteral("bob"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("d", QStringLiteral("bob"), { QStringLiteral("http://d") }, QStringLiteral("http://relay")) }).toJson());
+        QCOMPARE(loaded.count(), 0);
+        QCOMPARE(network->last()->url().host(), QStringLiteral("d"));
+        network->last()->drop();
+        QCOMPARE(network->last()->url().host(), QStringLiteral("relay"));
+        network->last()->drop();
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "d" }));
+        QCOMPARE(backend.loadAuth()["active_user_id"].toString(), QStringLiteral("3"));
+        QCOMPARE(errors.count(), 0);
+
+        // An account whose sign-in found none finds them too.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QJsonObject auth = backend.loadAuth();
+        auth["servers"] = QJsonArray();
+        QVERIFY(backend.saveAuth(auth));
+        choose(QStringLiteral("1"), QStringLiteral("owner"));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            server("a", QStringLiteral("owner"), { QStringLiteral("http://a") }, {}) }).toJson());
+        network->last()->complete("{}");
+        QCOMPARE(ids(loaded.first().first()), QStringList({ "a" }));
+        choose(QStringLiteral("1"), QStringLiteral("owner"));
+        network->last()->complete("[]");
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(errors.count(), 0);
+    }
+
+    // PLAY after a track was changed: the transcode is asked for once the
+    // server has the tracks, whether it took them or not, and never waits
+    // long for an answer; given up meanwhile, it isn't asked for. A direct
+    // play doesn't wait: mpv picks its tracks itself.
+    void plexTranscodeWaitsForTheTracksWritten() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy streams(&backend, &PlexBackend::streamUrlReady);
+        const auto transcodes = [network] {
+            return std::count_if(network->replies.cbegin(), network->replies.cend(), [](const Reply *r) {
+                return r->url().path().contains(QLatin1String("/transcode/"));
+            });
+        };
+        QList<Reply *> writes;
+        const auto play = [&](bool transcoded) {
+            backend.set_audio_stream(QStringLiteral("7"), QStringLiteral("part"));
+            writes = { network->last() };
+            backend.set_subtitle_stream(QStringLiteral("8"), QStringLiteral("part"));
+            writes << network->last();
+            backend.start_stream({ { "ratingKey", "10" }, { "partKey", "/library/parts/10" }, { "forceTranscode", transcoded } },
+                                 QStringLiteral("session"), QStringLiteral("7"), QStringLiteral("8"));
+        };
+
+        play(true);
+        QCOMPARE(QUrlQuery(writes.at(0)->url()).queryItemValue(QStringLiteral("audioStreamID")), QStringLiteral("7"));
+        QCOMPARE(QUrlQuery(writes.at(1)->url()).queryItemValue(QStringLiteral("subtitleStreamID")), QStringLiteral("8"));
+        QCOMPARE(transcodes(), 0);
+        writes.at(1)->complete({});
+        QCOMPARE(transcodes(), 0);
+        writes.at(0)->complete({});
+        QCOMPARE(transcodes(), 1);
+        QVERIFY(!backend.m_trackWait->isActive());
+
+        play(true);
+        writes.at(0)->fail(500);
+        writes.at(1)->drop();
+        QCOMPARE(transcodes(), 2);
+
+        play(true);
+        writes.at(0)->complete({});
+        backend.cancel_stream();
+        writes.at(1)->complete({});
+        QCOMPARE(transcodes(), 2);
+
+        // No answer: the wait's end, without spending it.
+        play(true);
+        QVERIFY(backend.m_trackWait->isActive());
+        QVERIFY(backend.m_trackWait->interval() <= 10000);
+        QVERIFY(QMetaObject::invokeMethod(backend.m_trackWait, "timeout"));
+        QCOMPARE(transcodes(), 3);
+        for (Reply *write : std::as_const(writes)) write->complete({});
+        QCOMPARE(transcodes(), 3);
+
+        streams.clear();
+        play(false);
+        QCOMPARE(streams.count(), 1);
+        QCOMPARE(transcodes(), 3);
+    }
+
+    void plexTheActiveProfileKeepsItsTokensWhenTheSwitchFails() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto choose = [&](const QString &user) {
+            loaded.clear();
+            backend.select_user(user);
+            network->last()->complete(plexHomeUsers());
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/switch")));
+        };
+
+        for (const bool answered : { false, true }) {
+            QVERIFY(plexHome(backend, QStringLiteral("2")));
+            const QJsonObject before = backend.loadAuth()["managed_user_tokens"].toObject();
+            choose(QStringLiteral("2"));
+            Reply *switching = network->last();
+            if (answered)
+                switching->complete("{}");    // an answer with no token in it
+            else
+                switching->fail(429);
+            QCOMPARE(network->last(), switching);
+            QCOMPARE(loaded.count(), 1);
+            QCOMPARE(loaded.first().first().toList().size(), 2);
+            QCOMPARE(backend.loadAuth()["managed_user_tokens"].toObject(), before);
+            QCOMPARE(backend.serverToken(), QStringLiteral("kept-a"));
+        }
+
+        // The owner: server b's new token, and the one kept for a.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        choose(QStringLiteral("1"));
+        network->last()->fail(429);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
+        network->last()->complete(QJsonDocument(QJsonArray{
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "a" }, { "accessToken", "eyJ.account.jwt" } },
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "b" }, { "accessToken", "new-b" } } }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(backend.loadAuth()["user_server_tokens"].toObject(),
+                 QJsonObject({ { "a", "owner-a" }, { "b", "new-b" } }));
+        // Nothing but such a token in the answer: it opens all the same.
+        choose(QStringLiteral("1"));
+        network->last()->fail(429);
+        network->last()->complete(QJsonDocument(QJsonArray{
+            QJsonObject{ { "provides", "server" }, { "clientIdentifier", "a" }, { "accessToken", "eyJ.account.jwt" } } }).toJson());
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(backend.serverToken(), QStringLiteral("owner-a"));
+        QCOMPARE(errors.count(), 0);
+    }
+
     void plexPinPollingStopsOnceTheCodeExpires() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());
@@ -1127,10 +1600,7 @@ private slots:
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
-        backend.generateAndSaveKeyPair(QStringLiteral("kid"));
-        QJsonObject auth = backend.loadAuth();
-        auth["jwt_key_id"] = QStringLiteral("kid");
-        backend.saveAuth(auth);
+        QVERIFY(keyed(backend));
         QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
         backend.load_item_detail(QStringLiteral("1"));
         Reply *detail = network->last();
@@ -1153,10 +1623,265 @@ private slots:
         paths.sort();
         QCOMPARE(paths, QStringList({ QStringLiteral("/library/metadata/1"), QStringLiteral("/library/metadata/1/extras") }));
         QCOMPARE(revoked.count(), 0);
-        // A refresh that fails gives the sign-in up, once.
+        // A refresh plex.tv refuses gives the sign-in up, once.
         network->last()->fail(498);
-        network->last()->fail(500);    // the nonce
+        network->last()->complete(QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson());
+        network->last()->fail(401);
         QCOMPARE(revoked.count(), 1);
+    }
+
+    // The token stale as a queue or a shuffle goes on, a card is read, a
+    // video's stop is reported, the live channels or the settings' libraries
+    // are asked for: renewed, and asked again, as for any page. What
+    // can't be renewed is told to whoever waits, and only there: a stop
+    // reported signs no one out in the middle of the next video, and the
+    // settings page is told its libraries didn't come.
+    void plexStaleTokenIsRenewedOnTheWayToo() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        QSignalSpy card(&backend, &PlexBackend::cardItemReady);
+        QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
+        QSignalSpy channels(&backend, &PlexBackend::liveChannelsLoaded);
+        QSignalSpy options(&backend, &PlexBackend::dynamicOptionsReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        const QByteArray nonce = QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson();
+        const auto renew = [&] {
+            network->last()->fail(498);
+            network->last()->complete(nonce);
+            network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        };
+        const auto path = [network] { return network->last()->url().path(); };
+        const QByteArray episode = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "7" }, { "type", "episode" }, { "title", "Seven" },
+            { "Media", QJsonArray{ QJsonObject{ { "Part", QJsonArray{ QJsonObject{
+                { "id", 70 }, { "key", "/library/parts/70" } } } } } } } } } } });
+
+        backend.load_queue_item(QStringLiteral("7"));
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        network->last()->complete(episode);
+        QCOMPARE(next.count(), 1);
+        QCOMPARE(next.first().first().toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("7"));
+        // Given up as the token is renewed: not asked again.
+        backend.load_queue_item(QStringLiteral("7"));
+        network->last()->fail(498);
+        backend.cancel_stream();
+        network->last()->complete(nonce);
+        network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        QVERIFY(path().endsWith(QLatin1String("/api/v2/auth/token")));
+
+        backend.resolve_card(QStringLiteral("plex://show/x"), QStringLiteral("shuffle"));
+        network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
+        network->last()->complete(episode);
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        network->last()->complete(episode);
+        QCOMPARE(card.count(), 1);
+        QCOMPARE(card.first().first().toMap().value(QStringLiteral("cardScope")).toString(), QStringLiteral("show"));
+        QCOMPARE(cardErrors.count(), 0);
+
+        const QByteArray dvrs = plexContainer({ { "Dvr", QJsonArray{ QJsonObject{ { "key", "1" }, { "lineup", "l" } } } } });
+        const QByteArray providers = plexContainer({ { "MediaProvider", QJsonArray{
+            QJsonObject{ { "identifier", "epg" }, { "protocols", "livetv" } } } } });
+        const QByteArray lineup = plexContainer({ { "Channel", QJsonArray{
+            QJsonObject{ { "id", "c1" }, { "vcn", "1" }, { "title", "One" } } } } });
+        backend.load_live_channels();
+        network->last()->complete(dvrs);
+        QCOMPARE(path(), QStringLiteral("/media/providers"));
+        renew();
+        network->last()->complete(dvrs);
+        network->last()->complete(providers);
+        QCOMPARE(path(), QStringLiteral("/epg/lineups/dvr/channels"));
+        renew();
+        network->last()->complete(dvrs);
+        network->last()->complete(providers);
+        network->last()->complete(lineup);
+        QCOMPARE(channels.count(), 1);
+        QCOMPARE(channels.first().first().toList().size(), 1);
+
+        // The stop, told once more; where it plays, again in ten seconds.
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("stopped"), 5000, 60000);
+        const QUrl stop = network->last()->url();
+        const qsizetype asked = network->replies.size();
+        renew();
+        QCOMPARE(network->replies.size(), asked + 3);    // the nonce, the token, the stop
+        QCOMPARE(network->last()->url(), stop);
+        network->last()->fail(498);
+        QCOMPARE(network->replies.size(), asked + 3);
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("playing"), 5000, 60000);
+        Reply *playing = network->last();
+        playing->fail(498);
+        QCOMPARE(network->last(), playing);
+
+        const auto choices = [&options] {
+            for (qsizetype i = options.count() - 1; i >= 0; --i) {
+                if (options.at(i).first().toString() == QLatin1String("libraries"))
+                    return options.at(i).at(1).toList();
+            }
+            return QVariantList();
+        };
+        const auto problem = [&choices] { return choices().value(0).toMap().value(QStringLiteral("problem")).toString(); };
+        backend.getLibraries();
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/sections"));
+        network->last()->complete(plexContainer({ { "Directory", QJsonArray{
+            QJsonObject{ { "key", "1" }, { "type", "movie" }, { "title", "Films" } } } } }));
+        QCOMPARE(choices().value(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("FILMS"));
+        backend.getLibraries();
+        renew();
+        network->last()->fail(498);    // the new one too: no third time
+        QCOMPARE(path(), QStringLiteral("/library/sections"));
+        QCOMPARE(problem(), QStringLiteral("The server answered with an error (HTTP 498)"));
+        QCOMPARE(errors.count(), 0);
+
+        // Not renewed: the settings page is told, and a stop tells no one.
+        options.clear();
+        backend.getLibraries();
+        network->last()->fail(498);
+        network->last()->drop();
+        QCOMPARE(problem(), QStringLiteral("The server answered with an error (HTTP 498)"));
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("stopped"), 5000, 60000);
+        network->last()->fail(498);
+        network->last()->complete(nonce);
+        network->last()->fail(401);
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(revoked.count(), 0);
+        // A queue's player waits for its next: told.
+        backend.load_queue_item(QStringLiteral("7"));
+        network->last()->fail(498);
+        network->last()->drop();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(next.count(), 1);
+    }
+
+    // plex.tv out of reach as the token is renewed (no network, plex.tv
+    // failing, asking for less) is no word of the sign-in: the view that
+    // waits is told so, nothing of what is stored goes, and the next try
+    // renews it.
+    void plexTvOutOfReachKeepsTheSignIn() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        const QByteArray stored = contents(tmp.path() + QStringLiteral("/plex_auth.json"));
+        const QByteArray key = contents(tmp.path() + QStringLiteral("/plex_key.pem"));
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray nonce = QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson();
+
+        backend.load_item_detail(QStringLiteral("1"));
+        network->last()->fail(498);
+        network->last()->drop();    // the nonce
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.at(0).at(0).toString(), QStringLiteral("PLEX.TV CAN'T BE REACHED: Connection refused"));
+        for (const int status : { 0, 408, 429, 503 }) {
+            errors.clear();
+            backend.load_item_detail(QStringLiteral("1"));
+            network->last()->fail(498);
+            network->last()->complete(nonce);
+            QVERIFY(network->last()->url().path().endsWith(QLatin1String("/api/v2/auth/token")));
+            if (status)
+                network->last()->fail(status);
+            else
+                network->last()->drop();
+            QCOMPARE(errors.count(), 1);
+            QVERIFY(errors.at(0).at(0).toString().startsWith(QLatin1String("PLEX.TV CAN'T BE REACHED: ")));
+        }
+        QCOMPARE(revoked.count(), 0);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_auth.json")), stored);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_key.pem")), key);
+
+        // Back in reach: renewed, and the page asked for again.
+        backend.load_item_detail(QStringLiteral("1"));
+        network->last()->fail(498);
+        network->last()->complete(nonce);
+        network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/library/metadata/1")));
+        QCOMPARE(backend.accountToken(), QStringLiteral("jwt2"));
+    }
+
+    // A token run out while the device was off, and the module opened with
+    // no network: plex.tv isn't asked whether the device is still one of the
+    // account's with a token it would refuse, and the server is asked on.
+    // Reached, and refusing: the sign-in is given up.
+    void plexOpenedOfflineWithAStaleTokenStaysSignedIn() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend, 1000));
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        int done = 0;
+        backend.checkAndRefreshOnStartup([&done] { ++done; });
+        QCOMPARE(network->replies.size(), 1);
+        network->last()->drop();    // the nonce
+        QCOMPARE(done, 1);
+        QCOMPARE(network->replies.size(), 1);
+        QCOMPARE(revoked.count(), 0);
+
+        backend.checkAndRefreshOnStartup([&done] { ++done; });
+        network->last()->complete(QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson());
+        network->last()->fail(401);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/api/v2/resources")));
+        network->last()->fail(401);
+        QCOMPARE(done, 1);
+        QCOMPARE(revoked.count(), 1);
+    }
+
+    // The key made for a sign-in takes the place of the one before only once
+    // the code is claimed: a code left (backed out of, or plex.tv out of
+    // reach) leaves the sign-in there was whole, able to be renewed.
+    void plexSignInLeftKeepsTheOneBefore() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        const QString keyFile = tmp.path() + QStringLiteral("/plex_key.pem");
+        const QByteArray stored = contents(tmp.path() + QStringLiteral("/plex_auth.json"));
+        const QByteArray key = contents(keyFile);
+        QVERIFY(!key.isEmpty());
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray code = QJsonDocument(QJsonObject{ { "id", 7 }, { "code", "ABCD" } }).toJson();
+        const QByteArray claimed = QJsonDocument(QJsonObject{ { "authToken", "claimed" } }).toJson();
+
+        int request = backend.start_pin_auth();
+        network->last()->drop();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.at(0).at(0).toString(), QStringLiteral("PLEX.TV CAN'T BE REACHED: Connection refused"));
+        backend.cancel_pin_auth(request);
+        // Backed out with the code on the screen, a poll still on its way.
+        request = backend.start_pin_auth();
+        network->last()->complete(code);
+        backend.pollPinTick();
+        Reply *late = network->last();
+        backend.cancel_pin_auth(request);
+        late->complete(claimed);
+        QCOMPARE(contents(tmp.path() + QStringLiteral("/plex_auth.json")), stored);
+        QCOMPARE(contents(keyFile), key);
+
+        // Claimed: the poll is signed with the new key, and both files are
+        // the new sign-in's, for their owner alone.
+        backend.start_pin_auth();
+        const QString kid = QJsonDocument::fromJson(network->last()->sent).object()["jwk"].toObject()["kid"].toString();
+        QVERIFY(!kid.isEmpty());
+        network->last()->complete(code);
+        QCOMPARE(contents(keyFile), key);
+        backend.pollPinTick();
+        const QString signedWith = QUrlQuery(network->last()->url()).queryItemValue(QStringLiteral("deviceJWT"));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromBase64(signedWith.section(QLatin1Char('.'), 0, 0).toLatin1(),
+                                                                QByteArray::Base64UrlEncoding))
+                     .object()["kid"].toString(), kid);
+        network->last()->complete(claimed);
+        QCOMPARE(backend.accountToken(), QStringLiteral("claimed"));
+        QCOMPARE(backend.loadAuth().value("jwt_key_id").toString(), kid);
+        QVERIFY(contents(keyFile).contains("PRIVATE KEY") && contents(keyFile) != key);
+        QCOMPARE(QFile::permissions(keyFile) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther),
+                 QFile::Permissions());
     }
 
     // A key registration plex.tv refused (or that never reached it): the key
@@ -1822,6 +2547,76 @@ private slots:
         QCOMPARE(next.first().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("1"));
     }
 
+    // The next video of a queue, a shuffle or autoplay whose request fails:
+    // one the server turns down is one to pass over (no detail), and what
+    // says nothing of the item, the network gone or the server refusing the
+    // device, is an error, so a queue doesn't run through all it has left.
+    // One no longer waited for tells no one.
+    void plexNextItemFailingIsNotAnUnplayableOne() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray playing = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "1" }, { "type", "episode" }, { "index", 1 }, { "parentIndex", 1 },
+            { "parentRatingKey", "season" }, { "grandparentRatingKey", "show" } } } } });
+        const QByteArray season = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "2" }, { "type", "episode" }, { "index", 2 } } } } });
+        const QByteArray last = plexContainer({ { "Metadata", QJsonArray() } });
+        // Each request on the way to the next video, up to the one that fails.
+        const QList<std::function<void()>> askers = {
+            [&] { backend.load_queue_item(QStringLiteral("7")); },
+            [&] {
+                backend.m_shuffleScope = QStringLiteral("show");
+                backend.m_shuffleBag = QStringList{ QStringLiteral("7") };
+                backend.load_random_episode(QStringLiteral("show"));
+            },
+            [&] { backend.load_next_episode(QStringLiteral("1")); },
+            [&] { backend.load_next_episode(QStringLiteral("1")); network->last()->complete(playing); },
+            [&] {
+                backend.load_next_episode(QStringLiteral("1"));
+                network->last()->complete(playing);
+                network->last()->complete(season);
+            },
+            [&] {
+                backend.load_next_episode(QStringLiteral("1"));
+                network->last()->complete(playing);
+                network->last()->complete(last);
+            },
+        };
+        for (const auto &ask : askers) {
+            for (const int status : { 0, 401, 408, 429, 500, 503 }) {
+                next.clear();
+                errors.clear();
+                ask();
+                if (status)
+                    network->last()->fail(status);
+                else
+                    network->last()->drop();
+                QCOMPARE(next.count(), 0);
+                QCOMPARE(errors.count(), 1);
+                QVERIFY(errors.first().first().toString().startsWith(QLatin1String("LOAD NEXT VIDEO FAILED: ")));
+            }
+            for (const int status : { 400, 403, 404 }) {
+                next.clear();
+                errors.clear();
+                ask();
+                network->last()->fail(status);
+                QCOMPARE(next.count(), 1);
+                QVERIFY(next.first().first().toMap().isEmpty());
+                QCOMPARE(errors.count(), 0);
+            }
+            next.clear();
+            ask();
+            Reply *left = network->last();
+            backend.cancel_stream();
+            left->drop();
+            QCOMPARE(next.count() + errors.count(), 0);
+        }
+    }
+
     // A live channel left while it tuned (back, then another channel): its
     // answer, coming late, starts no transcode and reaches no player, and
     // the tuner it took is let go of; the channel asked for after it plays.
@@ -1929,7 +2724,7 @@ private slots:
             return list;
         };
 
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();    // Continue Watching
         Reply *sections = network->last();
         QVERIFY(sections->url().path().endsWith(QLatin1String("/library/sections")));
@@ -1961,7 +2756,7 @@ private slots:
         QCOMPARE(errors.count(), 0);
 
         // Nothing answers where plex.tv says it is: said once, the address kept.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         network->last()->drop();
         network->last()->complete(resources({ QJsonObject{ { "uri", "http://gone" }, { "local", true } } }));
@@ -1972,7 +2767,7 @@ private slots:
         QCOMPARE(backend.loadAuth()["active_server_uri"].toString(), QStringLiteral("http://moved"));
 
         // The server's own refusal: nothing probed.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         Reply *refused = network->last();
         refused->fail(500);
@@ -1981,7 +2776,7 @@ private slots:
 
         // Probed once for each failure: the address it found failing too is
         // said, not probed for again without end.
-        backend.load_libraries_impl();
+        backend.load_libraries_impl(++backend.m_librariesRequest);
         network->last()->drop();
         network->last()->drop();
         network->last()->complete(resources({ QJsonObject{ { "uri", "http://moved" }, { "local", true } } }));
@@ -1991,6 +2786,93 @@ private slots:
         again->drop();                              // the libraries
         QCOMPARE(network->last(), again);
         QCOMPARE(errors.count(), 3);
+    }
+
+    // A slow server's libraries, left for another server's (or the profile
+    // for another's): whichever answer the first was waiting for, its list,
+    // or its failure, never comes in the second's place, nothing more is
+    // asked of it, and it isn't tried again in any of the ways a load is.
+    void plexLibrariesOfAServerLeftAreDropped() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QVERIFY(keyed(backend, QDateTime::currentSecsSinceEpoch() + 5 * 86400));
+        backend.m_deviceVerified = true;    // asked of plex.tv once a session
+        QSignalSpy shown(&backend, &PlexBackend::librariesLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const auto sections = [](const char *title) {
+            return plexContainer({ { "Directory", QJsonArray{ QJsonObject{
+                { "key", "1" }, { "title", title }, { "type", "movie" } } } } });
+        };
+        // The libraries asked of server a, as far as answer `step`.
+        const auto askA = [&](int step) {
+            backend.setActiveServer(QStringLiteral("http://a"), QStringLiteral("a"));
+            backend.load_libraries();
+            if (step > 0) network->last()->complete(plexContainer({}));    // Continue Watching
+            if (step > 1) network->last()->complete(sections("OF A"));     // /livetv/dvrs left
+            return network->last();
+        };
+        for (int step = 0; step < 3; ++step) {
+            for (const int status : { 200, 401, 498, 500, 0 }) {
+                Reply *a = askA(step);
+                QCOMPARE(a->url().host(), QStringLiteral("a"));
+                shown.clear();
+                backend.setActiveServer(QStringLiteral("http://b"), QStringLiteral("b"));
+                backend.load_libraries();
+                network->last()->complete(plexContainer({}));
+                network->last()->complete(sections("OF B"));
+                network->last()->complete(plexContainer({}));
+                QCOMPARE(titles(shown, 0), QStringList{ QStringLiteral("OF B") });
+                const qsizetype asked = network->replies.size();
+                if (status == 200) a->complete(step == 1 ? sections("OF A") : plexContainer({}));
+                else if (status == 0) a->drop();
+                else a->fail(status);
+                QCOMPARE(shown.count(), 1);
+                QCOMPARE(errors.count(), 0);
+                QCOMPARE(network->replies.size(), asked);
+            }
+        }
+
+        // Left for the profiles, and another chosen there.
+        for (int step = 0; step < 3; ++step) {
+            Reply *a = askA(step);
+            shown.clear();
+            backend.select_user(QStringLiteral("3"));
+            a->fail(401);
+            QCOMPARE(shown.count() + errors.count(), 0);
+            backend.cancel_user_switch();
+        }
+    }
+
+    // The profile changed in Settings, and Plex opened before plex.tv has
+    // answered: the libraries asked for meanwhile are the profile's before,
+    // so they are asked for again once it is the one in use.
+    void plexOpenedDuringASettingsSwitchShowsTheNewProfile() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        PlexBackend backend(tmp.path(), tmp.path(), &core);
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        QVERIFY(keyed(backend, QDateTime::currentSecsSinceEpoch() + 5 * 86400));
+        backend.m_deviceVerified = true;
+        const auto switchTo = [&](const char *user, bool opened) {
+            backend.savePlexSetting(QStringLiteral("current_user_id"), QString::fromLatin1(user));
+            backend.applyCurrentUserSetting();
+            Reply *home = network->last();
+            if (opened) backend.load_libraries();
+            home->complete(plexHomeUsers());
+            network->last()->complete(plexSwitched(QStringLiteral("ann")));
+            network->last()->complete(plexServersOf(QStringLiteral("ann")));
+        };
+        switchTo("2", true);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/hubs/continueWatching")));
+        QCOMPARE(network->last()->request().rawHeader("X-Plex-Token"), QByteArray("ann-a"));
+        // From Settings alone, no libraries are asked for.
+        switchTo("3", false);
+        QVERIFY(network->last()->url().path().endsWith(QLatin1String("/resources")));
     }
 
     // Emby Connect lists a server with its LAN address and the one it has
@@ -2260,10 +3142,7 @@ private slots:
         PlexBackend backend(tmp.path(), tmp.path());
         Network *network = signInPlex(backend, tmp.path());
         QVERIFY(network);
-        backend.generateAndSaveKeyPair(QStringLiteral("kid"));
-        QJsonObject auth = backend.loadAuth();
-        auth["jwt_key_id"] = QStringLiteral("kid");
-        backend.saveAuth(auth);
+        QVERIFY(keyed(backend));
         QSignalSpy items(&backend, &PlexBackend::itemsLoaded);
         const QByteArray seasons = plexContainer({ { "Metadata", QJsonArray{
             QJsonObject{ { "ratingKey", "s1" }, { "title", "s1" }, { "type", "season" } },
@@ -2341,6 +3220,69 @@ private slots:
         QCOMPARE(cardRows.count(), 0);
         QCOMPARE(cardErrors.count(), 2);
         QCOMPARE(cardErrors.last().at(0).toString(), QStringLiteral("PLEX SERVER UNREACHABLE"));
+    }
+
+    // A hub or a collection of many seasons left while their episodes came,
+    // or a set's card given up: the seasons not asked for yet aren't, and the
+    // next list's are asked for at once. The list left is told to no one.
+    void plexSeasonsOfAListLeftAreNotAskedFor() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(keyed(backend));
+        QSignalSpy items(&backend, &PlexBackend::itemsLoaded);
+        QSignalSpy cardRows(&backend, &PlexBackend::cardQueueReady);
+        QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
+        const auto seasons = [](const QString &of, int count) {
+            QJsonArray list;
+            for (int i = 0; i < count; ++i)
+                list.append(QJsonObject{ { "ratingKey", QString(of + QString::number(i)) }, { "type", "season" } });
+            return plexContainer({ { "Metadata", list } });
+        };
+        const auto askedOf = [network](const QString &of) {
+            return std::count_if(network->replies.cbegin(), network->replies.cend(), [&of](const Reply *r) {
+                return r->url().path().contains(QString(QStringLiteral("/metadata/") + of))
+                    && r->url().path().endsWith(QLatin1String("/children"));
+            });
+        };
+
+        // A list is read off the thread, and the wait for it deletes the
+        // replies that finished: they are taken off the network's list first.
+        backend.load_collection_items(QStringLiteral("c"));
+        Reply *collection = network->last();
+        network->replies.clear();
+        collection->complete(seasons(QStringLiteral("old"), 20));
+        QTRY_COMPARE(network->replies.size(), 4);
+        QCOMPARE(askedOf(QStringLiteral("old")), 4);
+
+        backend.load_collection_items(QStringLiteral("d"));
+        const QList<Reply *> old = network->replies.first(4);
+        Reply *next = network->last();
+        network->replies.clear();
+        for (Reply *season : old)
+            season->complete(plexContainer({ { "Metadata", plexFilms({ "1" }) } }));
+        QCOMPARE(network->replies.size(), 0);
+        QCOMPARE(items.count(), 0);
+        next->complete(seasons(QStringLiteral("new"), 2));
+        QTRY_COMPARE(network->replies.size(), 2);
+        QCOMPARE(askedOf(QStringLiteral("new")), 2);
+        network->replies.at(0)->complete(plexContainer({ { "Metadata", plexFilms({ "2" }) } }));
+        network->replies.at(1)->complete(plexContainer({ { "Metadata", plexFilms({ "3" }) } }));
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(titles(items, 0), QStringList({ "2", "3" }));
+
+        backend.resolve_card_queue(QStringLiteral("plex://collection/c"));
+        Reply *card = network->last();
+        network->replies.clear();
+        card->complete(seasons(QStringLiteral("card"), 20));
+        QCOMPARE(askedOf(QStringLiteral("card")), 4);
+        backend.cancel_stream();
+        for (int i = 0; i < 4; ++i)
+            network->replies.at(i)->complete(plexContainer({ { "Metadata", plexFilms({ "4" }) } }));
+        QCOMPARE(network->replies.size(), 4);
+        QCOMPARE(cardRows.count(), 0);
+        QCOMPARE(cardErrors.count(), 0);
     }
 
     // A show's page left for one of its seasons before its extras came: the
@@ -2421,9 +3363,34 @@ private slots:
                                          static_cast<EmbyApiBackend *>(&emby) }) {
             Network *network = signIn(*backend);
             QSignalSpy languages(backend, &EmbyApiBackend::serverLanguagePreferencesReady);
-            backend->set_last_track_langs(QStringLiteral("fra"), QStringLiteral("eng"), 1, 0);
+            const auto streams = [](const QStringList &codes) {
+                QVariantList list;
+                for (const QString &code : codes)
+                    list << QVariantMap{ { "language", code } };
+                return list;
+            };
+            // The second of the French tracks, and the English subtitles: the
+            // languages told from then on, with which of each it was. One
+            // chosen alone leaves the other as it was; Off is no language.
+            backend->remember_audio(streams({ "eng", "fra", "fra" }), 2);
+            QCOMPARE(backend->get_last_audio_lang_idx(), 1);
+            QCOMPARE(backend->get_last_sub_lang_idx(), -1);
+            backend->remember_subtitle(streams({ "spa", "eng" }), 1);
             QCOMPARE(backend->get_last_audio_lang_idx(), 1);
             QCOMPARE(backend->get_last_sub_lang_idx(), 0);
+            const QByteArray preferences = QJsonDocument(QJsonObject{ { "Configuration", QJsonObject{
+                { "AudioLanguagePreference", "jpn" }, { "SubtitleLanguagePreference", "ita" } } } }).toJson();
+            const auto told = [&] {
+                backend->load_server_preferences();
+                network->last()->complete(preferences);
+                const QList<QVariant> last = languages.takeLast();
+                return QStringList{ last.at(0).toString(), last.at(1).toString() };
+            };
+            QCOMPARE(told(), QStringList({ "fra", "eng" }));
+            backend->remember_subtitle(streams({ "spa", "eng" }), -1);
+            QCOMPARE(backend->get_last_sub_lang_idx(), -1);
+            QCOMPARE(told(), QStringList({ "fra", "ita" }));
+            backend->remember_subtitle(streams({ "spa", "eng" }), 1);
             backend->logout();
             QVERIFY(!backend->has_auth());
             QCOMPARE(backend->get_last_audio_lang_idx(), -1);

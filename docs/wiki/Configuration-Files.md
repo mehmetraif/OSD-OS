@@ -109,6 +109,7 @@ Other variables:
 ├── youtube_subscriptions.txt   you write it, if you like: YouTube channel ids beside Settings' Subscriptions
 ├── youtube_playlists.txt       you write it, if you like: YouTube playlists beside Settings' Playlists
 ├── playlists.json              the Playlists module's lists, where each stopped, its downloads
+├── playlists.json.damaged      a playlists.json that couldn't be read, kept aside
 ├── playlists/                  the m3u a list was last played from
 ├── plex_auth.json              the Plex sign-in            (owner-only)
 ├── plex_key.pem                Plex's key for this device  (owner-only)
@@ -162,10 +163,10 @@ A file or folder appears only once something needs it. A module's own files are 
 | `bin/yt-dlp` | Found first, before one beside the `osdos` binary and one on `PATH`. On the image a timer updates it after each boot and once a day |
 | `bin/mame` | Found first, before `mame` on `PATH` and `/usr/games/mame` ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) |
 | `arcade/`, `highscores/` | Listed in [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#files-it-keeps) and [High Scores](https://github.com/mehmetraif/OSD-OS/wiki/High-Scores#files-it-keeps) |
-| `<service>/browser/` | A Chromium profile per service, with its sign-in. Sign Out deletes it. On OpenBSD it is `~/.config/chromium/osdos-<service>/`, where its Chromium can open it |
+| `<service>/browser/` | A Chromium profile per service, with its sign-in and a cache of 128 MB at most. Sign Out deletes it. On OpenBSD it is `~/.config/chromium/osdos-<service>/`, where its Chromium can open it |
 | `<service>/pid` | On a Mac, the process id of the service's browser, for holding back to close it |
 | `web-player-browser` | On Arm Linux, the browser's version for the web players' user agent: its file and time, then the version. Asked of the browser again when it changes; safe to delete |
-| `updates/` | The downloaded release with `staged.json` and `staged.sha256` (written at Apply), `staged.sha256.failed` (why the launcher couldn't put it in place, told once on the Software Update page), unfinished `*.part` downloads, and on an AppImage or a Mac the helper script and its `apply.log` |
+| `updates/` | The downloaded release with `staged.json` and `staged.sha256` (written at Apply), `staged.sha256.failed` (why the launcher couldn't put it in place, told once on the Software Update page; where there was no room for it the download stays), an unfinished `*.part` download with its `*.part.from` (what it is of, for the next try to go on from there; both go after a week), and on an AppImage or a Mac the helper script and its `apply.log` |
 
 ## config.json
 
@@ -295,7 +296,7 @@ Every key Settings writes, with its row. The values and defaults are on [Setting
 | `video_scaling` | Scaling | string: `"Letterbox"`, `"14:9"`, `"Pan & Scan"`, `"Anamorphic"` |
 | `transparent_background` | Transparent Background | number, 0 to 100, or the string `"Off"`. `"On"` and `"Dim"` read as 0 and 60 |
 | `video_output_levels` | Video Levels | string: `"Auto"`, `"Limited"`, `"Full"` |
-| `loading_effect`, `hint_bar`, `help_line`, `status_icons` | Loading Effect, Hint Bar, Help Line, Status Icons | string: `"On"` or `"Off"` |
+| `loading_effect`, `hint_bar`, `help_line`, `status_icons`, `menu_settings` | Loading Effect, Hint Bar, Help Line, Status Icons, Settings in Menu | string: `"On"` or `"Off"` |
 | `loading_colors`, `boot_colors` | Loading Colors, Boot Colors | string: `"Theme"` (when unset), shown Menu, or `"Default"`, shown Blue |
 | `video_logo` | Channel Logo | string: `"off"`, `"tl"`, `"tr"`, `"bl"`, `"br"`, `"all"` |
 | `video_logo_image` | Logo Image | string: a full path, `""` for OSD/OS's logo |

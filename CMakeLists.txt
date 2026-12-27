@@ -142,6 +142,7 @@ add_executable(osdos
     src/util/MpvLocator.cpp
     src/util/SevenZip.cpp
     src/util/TarGz.cpp
+    src/util/GzFile.cpp
     src/util/ZipFiles.cpp
     src/util/ExecPath.cpp
     src/util/DisplayHandoff.cpp
@@ -297,7 +298,23 @@ if(Qt6ShaderTools_FOUND)
             shaders/bg-snow.frag
             shaders/bg-flag.frag
             shaders/bg-plasma.frag
+            shaders/bg-road.frag
+            shaders/bg-honeycomb.frag
+            shaders/bg-phosphor.frag
+            shaders/bg-cubes.frag
+            shaders/bg-stardust.frag
+            shaders/bg-aurora.frag
+            shaders/bg-clouds.frag
+            shaders/bg-cloud-flight.frag
+            shaders/bg-cloud-tower.frag
+            shaders/bg-sea.frag
+            shaders/bg-data-city.frag
+            shaders/demo-bars.frag
+            shaders/demo-logo.frag
+            shaders/demo-solids.frag
             shaders/ripple.frag
+            shaders/flames.frag
+            shaders/glitch.frag
             shaders/wave.frag
             shaders/drop.frag)
 else()

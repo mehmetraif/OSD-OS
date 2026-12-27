@@ -89,6 +89,29 @@ check "...and says why" "its release didn't unpack in full" "$(cat "$UPDATES/sta
 check "...leaving no stage or swap folders" "no 0" \
       "$([ -e "$UPDATES/staged.sha256" ] && echo yes || echo no) $(leftovers)"
 
+# No room for the release unpacked: nothing is unpacked, why is said with what
+# it needs and what is free, and the download, a good one, stays with its
+# staged.json, for the app to install once there is room (which it arms again).
+install_release 1
+stage_release 2
+echo '{}' > "$UPDATES/staged.json"
+mkdir -p "$T/full"
+printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/root 8000000 7999997 3 100%% /"\n' > "$T/full/df"
+chmod +x "$T/full/df"
+check "a stage without room for it: the release there runs" "1/1" "$(PATH="$T/full:$PATH" run | cut -d' ' -f1)"
+check "...and says why" "not enough room (1 MB needed, 0 MB free)" "$(cat "$UPDATES/staged.sha256.failed" 2>&1)"
+check "...the stage no longer armed, its download kept" "no yes yes" \
+      "$(for f in staged.sha256 staged.json OSD-OS-2.tar.gz; do [ -e "$UPDATES/$f" ] && echo yes || echo no; done | paste -sd' ')"
+check "...leaving no swap folders" "0" "$(leftovers)"
+( cd "$UPDATES" && rm -f staged.sha256.failed && sha256sum OSD-OS-2.tar.gz > staged.sha256 )
+check "...and applied once there is room" "2/2" "$(run | cut -d' ' -f1)"
+# Where df says nothing, it is unpacked as it was before there was a check.
+install_release 1
+stage_release 2
+printf '#!/bin/sh\nexit 1\n' > "$T/full/df"
+check "a stage where the room can't be told is applied" "2/2" "$(PATH="$T/full:$PATH" run | cut -d' ' -f1)"
+rm -rf "$T/full"
+
 # A swap folder this user can't clear (an installer of old cut short as it
 # unpacked as root; here an rm that leaves it): said, and the stage not tried
 # over it, which would fail each time and be offered again for ever.

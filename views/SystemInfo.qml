@@ -38,6 +38,7 @@ FocusScope {
         if (systemInfo) {
             systemInfo.clearMessage()
             systemInfo.refresh()
+            systemInfo.askBrowser()
         }
     }
     onRowsChanged: takeRows(rows)

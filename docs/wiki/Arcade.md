@@ -72,11 +72,11 @@ Arcade opens on a tree, which works as Local Files' does ([The tree](https://git
 | **Players**, **Years**, **Makers** | The games by players at once, decade and maker: `Namco (Midway license)` is under **Namco** |
 | **Not Recognized** | The files neither MAME nor FinalBurn Neo plays, and those whose name can't be a set's: `Street Fighter.zip`, or `PACMAN.ZIP` on a drive that tells cases apart |
 
-The line under the tree describes the entry under the cursor. For a game it reads `1981 • Namco • 2 players • galaga.zip`, with `Imperfect in MAME` or `Not working in MAME` where MAME says so. What stands in the way of the list comes first: `The games folder can't be read: …`, `MAME is not installed`, `MAME could not list the games` ([Troubleshooting](#troubleshooting)).
+The line under the tree describes the entry under the cursor. For a game it reads `1981 • Namco • 2 players • galaga.zip`, with `Imperfect in MAME` or `Not working in MAME` where MAME says so. What stands in the way of the list comes first: `The games folder can't be read: …`, `MAME is not installed` (while a game there needs MAME: not where the other engines play them all), `MAME could not list the games` ([Troubleshooting](#troubleshooting)).
 
 ### A game's options
 
-Right on a game opens its options; on the Arcade screen, hold select.
+Right on a game opens its options; on the Arcade screen, hold select. Back from what you open there (Game Details, a setting's choices, Add to Playlist) is the options again, the cursor on the line you left.
 
 | Option | What it does |
 |---|---|
@@ -219,7 +219,7 @@ Search is the last filter. While it is shown, the on-screen keyboard stands in t
 The genres come from **catver.ini**, progettosnaps.net's category list for MAME's games: a line for each game, such as `sf2=Fighter / Versus`.
 
 - Put `catver.ini` in the games folder, or in `arcade` in the data folder.
-- With neither and a connection, OSD/OS downloads the latest into `arcade` in the data folder. A download that fails is tried again an hour later.
+- With neither and a connection, OSD/OS downloads the latest into `arcade` in the data folder. With no network it tries again by itself, a minute later at first, and an hour after the server didn't give it; **Read the Games Again** tries at once. Until it is there, **Menu Filters** has `Not Downloaded` on its **Genres** line, and why in the help line.
 
 | Genre | catver.ini's categories |
 |---|---|
@@ -272,14 +272,16 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 - The Game Pictures page and the picture's frame say how far it has got (`Downloading 120/900`).
 - Games whose pictures couldn't be had are tried again ten minutes later, up to three looks in a row.
 - A look cut short goes on at the next start. **Read the Games Again** starts the same look.
+- With less than 50 MB free on the games folder's disk it stops and the row says `Disk Full`. Free some room, then select **Download Pictures** again; it goes on by itself at the next start too.
 - With nothing it could download, the row is dimmed and its help line says why: Source is Off, the Web API key is missing or refused while Source leaves progetto-SNAPS out, or the games folder's `snap` folder can't be written.
 
 ### Credits
 
-COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played, in either engine, 5 seconds after it starts.
+COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played in MAME, FinalBurn Neo or TAD reComp in RetroArch, 5 seconds after it starts.
 
 - They are spent once the game starts, even if it then stops with an error.
-- A game still starting up then may not count them all, and a game played with others takes none: insert a coin in the game.
+- A game still starting up then may not count them all: insert a coin in the game.
+- A game played with others takes none, nor does one a recomp engine plays ([CPS-2 Recomp](#cps-2-recomp) and the rest), on which the screen shows no credits and COIN buys none. Insert a coin in the game; the credits bought before stay for the next game that takes them.
 
 **Free Play.** **Settings → Arcade → Play Mode** is **Credits** by default. **Free Play** puts 9 credits in with every game: the picture says `Free Play`, and COIN buys none.
 
@@ -386,7 +388,7 @@ With either of those two, **►** (`[►]:SET KEY`) opens **Settings → Arcade 
 Names, years, makers, players and systems come from MAME. Those of a set only FinalBurn Neo has come from FinalBurn Neo's list.
 
 - Each time it opens, the module asks MAME about the sets new in the folder: all of them the first time.
-- Meanwhile the tree shows `loading…` and `Reading the games…`.
+- The first time, the tree shows `loading…` and `Reading the games…` until MAME has answered. After that the games it knows are listed at once, and the new ones come into the list as MAME answers, `Reading the games…` under it meanwhile.
 - What MAME said is kept in `arcade/games.json` in the data folder until MAME itself changes.
 - **Settings → Arcade → Read the Games Again** asks about every set again, then looks for every game's pictures.
 
@@ -413,6 +415,8 @@ Select on a game in the tree, or select or START on the Arcade screen. The game 
 - From the tree, the first game after OSD/OS starts waits a second and a half; the games after it don't wait.
 - From the Arcade screen, every game waits three seconds. The screen says `2 credits go in as the game starts`, or `No credit: insert a coin in the game`. COIN puts in another; START or select starts at once.
 - Back in that time cancels the game and keeps the credits.
+
+Every engine's way to its menu and out of a game, in one table: the [cheat sheet](https://github.com/mehmetraif/OSD-OS/wiki/Cheat-Sheet#in-an-arcade-game).
 
 **Coming back**: press **Coin and Start together** on any player's controller, or **Esc** on a keyboard. The screen names them as player 1's controller does: `COIN + START` on the JAMMA board's sticks, `BACK + START` on most pads, `SELECT + START` or `- + +` on a pad whose buttons are named so ([Button names](https://github.com/mehmetraif/OSD-OS/wiki/Controls#button-names)). A button changed in MAME's menu for UI Cancel replaces this way back. On the Pi, with a remote alone, **hold its Back for two seconds**: the game ends as by its own way back, in every engine.
 
@@ -446,7 +450,7 @@ MAME's players are the ones **Settings → Controls → Players** sets ([Control
 **Game Buttons.** A pad's own page in Settings → Controls says which of its buttons is each of a cabinet's: Button 1 to 8, Coin and Start ([Controls → Game Buttons](https://github.com/mehmetraif/OSD-OS/wiki/Controls#game-buttons)).
 
 - A player whose pad has them plays every game with them, in MAME, and in FinalBurn Neo off line.
-- A pad SDL knows by its kind starts on **Auto**: a game of five buttons or more (Street Fighter II, Mortal Kombat, Killer Instinct) on **Fighting 6**'s buttons, any other on **Neo Geo 4**'s. Which is which comes from MAME's own list of the games, which OSD/OS carries. Online, Auto plays as Engine's.
+- A pad SDL knows by its kind starts on **Auto**: a game of five buttons or more (Street Fighter II, Mortal Kombat, Killer Instinct) on **Fighting 6**'s buttons, any other on **Neo Geo 4**'s. Which is which comes from MAME's own list of the games, which OSD/OS carries; a version of a game newer than that list goes by its original. Online, Auto plays as Engine's.
 - What is changed in MAME's menu comes before them: **Input Settings → Input Assignments (general)** for every game (`arcade/cfg/default.cfg`), and a game's own for that game.
 - In a game played with others, the host's layout holds for every player ([Players](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#players)).
 
@@ -473,6 +477,7 @@ With **Save High Scores** on (the default), MAME runs with its hiscore plugin, w
 - The row is then **Download MAME Again**, which replaces that folder whole.
 - The same download starts with select on the `MAME is not installed` screen, where it says `DOWNLOAD MAME`.
 - A download that fails says why and leaves what was there: `github.com answered 404`, `The file is not a 7z archive`, `The download has no mame.exe`, `The download is not the file expected` (its SHA-256 isn't the release's), or a disk that couldn't take it.
+- When an update of OSD/OS plays with a newer MAME, the one downloaded before is replaced by itself, as RetroArch is. With no network it is tried again by itself, a minute later at first, and the row says `Not updated to …` with the reason until then.
 
 ## FinalBurn Neo
 
@@ -482,9 +487,12 @@ FinalBurn Neo is a second arcade emulator, played here in RetroArch as a libretr
 
 | Engine | The game plays in |
 |---|---|
-| **Auto** (the default) | FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. The option names its pick: `Engine: Auto (MAME)` |
+| **Auto** (the default) | The recomp engine that plays its set, where one is installed ([CPS-2 Recomp](#cps-2-recomp) and those after it). Else FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. A game one of the two says doesn't work in it plays in the other, where it works. The option names its pick: `Engine: Auto (MAME)` |
 | **MAME** | MAME, always. With none installed the option reads `MAME (Not Installed)` |
 | **FinalBurn Neo** | FinalBurn Neo. MAME where FinalBurn Neo isn't installed or hasn't the set |
+| **TAD reComp**, **CPS-2 Recomp**, **SF3comp**... | That recomp engine, offered for the sets it plays |
+
+**Online High Scores**, **Online Play** and **LAN Play** don't take a game out of its recomp engine: it plays over the network there too ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)). It has no RetroAchievements there: for them, set the game's **Engine** to **FinalBurn Neo**.
 
 **Its sets**
 
@@ -536,7 +544,7 @@ OSD/OS's core is in the bundle on a Mac and beside `osdos.exe` on Windows. Elsew
 
 A remap file of your own (**Save Core Remap File**, **Save Content Directory Remap File** or **Save Game Remap File** in RetroArch's menu) is loaded in place of OSD/OS's, and a config override of yours that changes the controls (**Quick Menu → Overrides**) is laid over OSD/OS's settings. With either, the JAMMA board's sticks play the cabinet's buttons by number rather than on the 6-Button Panel, and a pad's Game Buttons are left out, played alone and hosted; the log names the file. Delete it to have OSD/OS's back.
 
-**Download RetroArch**, on Windows only, shows while no RetroArch is found. It works as Download MAME does ([MAME's page](#mames-page)), except that libretro publishes no SHA-256 for its build, so the file is not checked against one (the log says so).
+**Download RetroArch**, on Windows only, shows while no RetroArch is found. It works as Download MAME does ([MAME's page](#mames-page)). libretro publishes no SHA-256 for its build, so the one OSD/OS checks the download against is that of the file as libretro's server had it when the version was chosen.
 
 - It fetches RetroArch 1.20.0 for 64-bit Windows from libretro's build server, some 200 MB.
 - It unpacks into `arcade/retroarch/RetroArch-Win64` in the data folder, which takes some 400 MB of memory and about 750 MB of disk.
@@ -546,19 +554,19 @@ A remap file of your own (**Save Core Remap File**, **Save Content Directory Rem
 
 ## CPS-2 Recomp
 
-[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 33 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
 
 **Installing it**
 
-- On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, some 250 MB, into `arcade/cps2recomp` in the data folder. Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
-- The row then reads **Download Again**. After an OSD/OS update that pins a newer version, OSD/OS downloads it in place of the one you have by itself as it starts (or once the game it starts with has ended), and the page shows its progress; should that fail (no connection), the row reads **Update to** that version, and OSD/OS tries again at its next start. The same goes for SF3comp, Spelunkomp and TAD reComp Programs, each that is installed. Its games' settings and saves, in `user/` in its folder, stay.
+- On Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS, **Settings → Arcade → CPS-2 Recomp → Download** fetches its project's release, the version OSD/OS pins, into `arcade/cps2recomp` in the data folder (the page says how big it is, and [Engines and disk space](#engines-and-disk-space) what the engines take). Its programs hold the games' code translated to C++, so OSD/OS never ships them: they come only when you ask, checked against the SHA-256 OSD/OS pins before anything of them is unpacked.
+- The row then reads **Download Again**. After an OSD/OS update that pins a newer version, OSD/OS downloads it in place of the one you have by itself as it starts (or once the game it starts with has ended), and the page shows its progress; should that fail, the page's first line says why, the row reads **Update to** that version, and OSD/OS tries again: by itself while it runs where the network wasn't up yet, else at its next start. The games keep playing meanwhile: one the version you have plays goes on in it, also while the newer one downloads, which takes its place once you leave the game; one only the newer version plays goes to FinalBurn Neo or MAME until that is there. The same goes for SF3comp, Spelunkomp and TAD reComp Programs, each that is installed. Its games' settings and saves, in `user/` in its folder, stay.
 - One engine downloads at a time: asked while SF3comp's or Spelunkomp's goes on, the row reads **Waiting** and its download starts once the other's has ended.
 - **Remove** takes it away, with those settings and saves, once you answer "Remove CPS-2 Recomp?".
 - On FreeBSD and OpenBSD it comes with OSD/OS's package ([below](#on-freebsd-and-openbsd)). Elsewhere the row is dimmed.
 
 **Its games**
 
-- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them.
+- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them, without the sets of a game the version installed has no program for.
 - A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
 - It reads a set as a zip, a `.7z` or a folder, and its parent's archive beside it, as they are.
 - A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.
@@ -580,14 +588,14 @@ A remap file of your own (**Save Core Remap File**, **Save Content Directory Rem
 
 ### On FreeBSD and OpenBSD
 
-CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets. Its programs run them in the port's interpreters, without its shader presets; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
+CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/cps2recomp/`), made from its source with none of a game's code in them. It counts as installed: **Settings → Arcade → CPS-2 Recomp** says it is part of the package, with no Download or Remove, and its games play as above, from the same sets, once you choose it under **Engine** in a game's options: its programs run them in the port's interpreters, slower than its releases and without its shader presets, so **Auto** plays a game MAME or FinalBurn Neo has in those; whether they stay in step online with the release builds on other systems is still to be tested. Their licences are in `/usr/local/share/osdos/cps2recomp/`.
 
 ## SF3comp
 
 [SF3comp](https://github.com/tmcleroy/sf3comp), by Tommy McLeroy, plays Capcom's CPS-3 games, Street Fighter III, JoJo's Bizarre Adventure and Red Earth, as native programs, with a training mode, widescreen and its own menu. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is: it is downloaded, checked, chosen, played and left the same way, with a page, a filter and a folder of its own, except for the following.
 
-- It has releases for Linux on a PC (x86_64), 64-bit Windows and macOS: **Settings → Arcade → SF3comp → Download**, some 360 MB (more on macOS), into `arcade/sf3comp`.
-- It has none for Linux on arm64, so on a Raspberry Pi OSD/OS's package brings its own build of the game programs (in `/opt/osdos/lib/osdos/sf3comp/` on the OSD/OS image), as the FreeBSD and OpenBSD packages do (below). They hold none of a game's code and run the games on the project's interpreters, which the project puts at about a twentieth of its releases' speed: a game may play slower than the board on a Raspberry Pi 4. FinalBurn Neo and MAME play the same games too.
+- It has releases for Linux on a PC (x86_64), 64-bit Windows and macOS: **Settings → Arcade → SF3comp → Download**, into `arcade/sf3comp`.
+- It has none for Linux on arm64, so on a Raspberry Pi OSD/OS's package brings its own build of the game programs (in `/opt/osdos/lib/osdos/sf3comp/` on the OSD/OS image), as the FreeBSD and OpenBSD packages do (below). They hold none of a game's code and run the games on the project's interpreters, which the project puts at about a twentieth of its releases' speed: a game may play slower than the board on a Raspberry Pi 4. So **Auto** plays these games in FinalBurn Neo or MAME there, and SF3comp is yours to choose under **Engine** in a game's options.
 - On FreeBSD and OpenBSD too, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/sf3comp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreter. Their licences are in `/usr/local/share/osdos/sf3comp/`.
 - Its eight sets are the CPS-3's no-CD sets: `sfiiin` (New Generation), `sfiii2n` (2nd Impact), `sfiii3nr1` and `sfiii3n` (3rd Strike, 990512 and 990608), `sfiii4n` (3rd Strike's 4rd Arrange Edition), `jojon` (JoJo's Venture), `jojoban` (JoJo's Bizarre Adventure: Heritage for the Future) and `redearthn` (Red Earth). Each needs its parent's zip beside it (`sfiii`, `sfiii2`, `sfiii3`, `jojo`, `jojoba`, `redearth`).
 - It reads a set as a zip, a `.7z` or a folder, as it is.
@@ -600,26 +608,26 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 [Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's SPI (Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
-- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, some 340 MB (more on macOS), into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
+- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/spelunkomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/spelunkomp/`.
 - Each version of a game is a set and a program of its own (DoDonPachi Dai-Fukkatsu 1.0 and 1.5, Mushihimesama Futari 1.0 and 1.5, Ketsui and its IKD 2007 Special...), 63 in all. A clone's set needs its parent's zip beside it, DoDonPachi II's the PGM BIOS, `pgm.zip`, and Cyvern's and Sengeki Striker's the Super Nova's, `skns.zip`. DoDonPachi Dai-Ou-Jou Blue Label (`ddpdojblue`), a set MAME doesn't know, isn't listed.
 - Most of its games are vertical, so [a game's own video mode](#a-games-own-video-mode) is for its horizontal ones: Akai Katana, Deathsmiles and Deathsmiles MegaBlack Label, the CV1000's 240 lines at 60.02 Hz, and Sol Divide and Tengai, Psikyo's 224 lines at 60 and 59.92 Hz.
 - Each game keeps its high scores, board settings, menu choices and save states in `arcade/spelunkomp/user/<the game's name>`, so they last from one game to the next. Its own launcher, should you open it, moves them into `arcade/spelunkomp/user/Spelunkomp/Games`, and OSD/OS goes on with them there.
 - Each player's Game Buttons reach it as they reach CPS-2 Recomp: Buttons 1 to 4, Coin and Start. Its training tools keep their own buttons (rewind on the left trigger, the practice point on the shoulders, fast forward on the right trigger, the replay on the right stick's click), but a tool on a button the player's Game Buttons use is turned off for that player, so that the button only does what the layout says: with the Saturn layout, Coin on the left shoulder no longer goes back to the practice point, nor does Button 3 on the right shoulder set it. A tool moved to another button in its launcher's Controllers page keeps it. Its pinned release's menu confirms with the bottom face button and changes tabs on the shoulders whatever player 1's **Select / OK** or a JAMMA stick says.
-- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
+- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is. On a 15 kHz screen of 240 or 288 lines, where they would be a strip a third as wide as they should be, the game plays on an arcade monitor's mode or [a mode of its own](#a-games-own-video-mode), and where there is neither, Auto gives it to FinalBurn Neo or MAME.
 - It has published pre-releases only, which are taken as releases would be.
 
 ## Neogecomp
 
 [Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, fighting games first, with a training mode, match replays and its own menu: 46 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
-- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Neogecomp → Download**, some 340 MB, into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
+- It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Neogecomp → Download**, into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/neogecomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/neogecomp/`.
 - Every game needs MAME's Neo Geo BIOS set, `neogeo.zip`, beside its own, for the MVS BIOS and the board's own ROMs (`sp-s2.sp1`, `sfix.sfix`, `sm1.sm1`, `000-lo.lo`). The King of Fighters '94 Team Edit (`kof94te`), which plays '94's set with patch files of its own beside it, isn't listed.
 - [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.19 Hz.
 - Each game keeps its settings and saves in `arcade/neogecomp/user/<the game's name>`, so they last from one game to the next.
 - Each player's Game Buttons reach it as Buttons 1 to 4 (the board's A to D), Coin and Start, its training tools turned off on a button they use, as in [Spelunkomp](#spelunkomp).
-- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is.
+- Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is. On a 15 kHz screen of 240 or 288 lines, where they would be a strip a third as wide as they should be, the game plays on an arcade monitor's mode or [a mode of its own](#a-games-own-video-mode), and where there is neither, Auto gives it to FinalBurn Neo or MAME.
 - Online, a match is joined or watched by its code, and on the LAN a game hosted can be watched as well as joined ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
 - The version OSD/OS pins is one of its pre-releases (`0.4.0-beta.1`), and newer pre-releases are taken as releases would be.
 
@@ -636,7 +644,25 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - It has no RetroAchievements: the core shows RetroArch none of a game's memory.
 - **Playing together**: hosted or joined like FinalBurn Neo's games, in RetroArch's lobby and on the LAN. On the LAN each machine takes a port for each of its controllers, as many as the game has (six in the 6-player mod), the host's players first. A room's core says which engine joins it, so its game plays in TAD reComp on every machine, which needs the same set's or mod's zip and the same core (OSD/OS's of the same release).
 - A set it couldn't load ends the game with its reason: `TAD reComp could not start the game: <why>`.
-- **TAD reComp Programs**: **Settings → Arcade → TAD reComp Programs → Download** brings the project's release, the version OSD/OS pins (some 140 MB, into `arcade/tadprograms`): a program per game, with the tadedit graphics editor, on every system: Linux (the OSD/OS image too), Windows, macOS, FreeBSD and OpenBSD. Once they are there, **Auto** plays each set they play in them, checked as the other recomp engines' sets are (a zip or a folder), and the game's **Engine** offers them as **TAD reComp Programs** beside **TAD reComp**. Their list, **TAD reComp Programs**, holds their games and the mods made of them. The core keeps what the programs don't do: a mod, a game played together, and on Auto a game on a monitor turned for good (**Settings → Screen → Rotation**). They have no menu: **hold Coin and Start for two seconds**, or press **Esc**, to come back; Coin and Start are those of player 1's Game Buttons. Each of up to six players' Game Buttons (Buttons 1 to 3, Coin and Start) and pad reach them as they reach [CPS-2 Recomp](#cps-2-recomp), so that every player keeps a seat of their own: with a JAMMA board's sticks and more pads, the fifth and sixth players too. Each game's settings and saves are in `arcade/tadprograms/user/<game>`.
+- **TAD reComp Programs**: **Settings → Arcade → TAD reComp Programs → Download** brings the project's release, the version OSD/OS pins, into `arcade/tadprograms`: a program per game, with the tadedit graphics editor, on every system: Linux (the OSD/OS image too), Windows, macOS, FreeBSD and OpenBSD. Once they are there, **Auto** plays each set they play in them, checked as the other recomp engines' sets are (a zip or a folder), and the game's **Engine** offers them as **TAD reComp Programs** beside **TAD reComp**. Their list, **TAD reComp Programs**, holds their games and the mods made of them. The core keeps what the programs don't do: a mod, a game played together, and on Auto a game on a monitor turned for good (**Settings → Screen → Rotation**). They have no menu: **hold Coin and Start for two seconds**, or press **Esc**, to come back; Coin and Start are those of player 1's Game Buttons. Each of up to six players' Game Buttons (Buttons 1 to 3, Coin and Start) and pad reach them as they reach [CPS-2 Recomp](#cps-2-recomp), so that every player keeps a seat of their own: with a JAMMA board's sticks and more pads, the fifth and sixth players too. Each game's settings and saves are in `arcade/tadprograms/user/<game>`.
+
+## Engines and disk space
+
+A recomp engine is a program per game, some 20 MB each, and every new version brings more of them. What an engine takes, without the games' own ROM sets (Linux, with the versions of December 2026; macOS's downloads are nearly twice as big):
+
+| Engine | Download | On the disk | Kept packed |
+|---|---|---|---|
+| CPS-2 Recomp | 700 MB | 2 GB | 0.7 GB |
+| SF3comp (on a Raspberry Pi it comes with OSD/OS) | 360 MB | 1.1 GB | 0.4 GB |
+| Spelunkomp | 360 MB | 1.1 GB | 0.4 GB |
+| Neogecomp (155 games) | 1 GB | 3.3 GB | 1.1 GB |
+| TAD reComp Programs | 60 MB | 140 MB | 60 MB |
+
+- **Packed, where room is short.** On Linux, the OSD/OS image too, where a download would leave less than 8 GB free, OSD/OS keeps the engine's programs packed, at about a third of their size. A game's program is unpacked as the game starts, a fraction of a second, and the last four stay so for the next time. Nothing else about the games changes. With more room, and on Windows and macOS, the programs are kept as they come.
+- **Room is made first.** Engines an earlier OSD/OS kept whole are packed before the next download starts, in the background and never beside a game: the engine's page says `Starts once there is more room` meanwhile.
+- **The download needs little more than itself**: what it holds is unpacked as it is read, and what has been read is given back to the disk. Where there is still too little, the page says so before the download goes on: `No room on the disk: it needs 1.4 GB free, and 0.9 GB are`. **Remove** an engine you don't play, or make room in the data folder.
+- **A download cut short** by the network, or by OSD/OS closing as it came in, goes on from where it was the next time, within a week. RetroArch's, MAME's and FinalBurn Neo's do too.
+- **On an OSD/OS card** the engines are on the system's partition, not on the `OSD-OS` one with the films and games. It has 16 GB on a card of 32 GB or more written with an image after 0.0.60, 8 GB on a smaller card or one written before ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)). An update doesn't change it: only writing the image to the card again does.
 
 ## Playing together
 
@@ -666,7 +692,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 | Screen Shape | Auto, 4:3, 16:9, Square Pixels | The shape of your screen. **Auto**: 4:3 on a CRT's display output (composite, SCART RGB, JAMMA; off the OSD/OS image, a mode of 576 lines or fewer) and on HDMI at an SD TV's 720×480 or 720×576; square pixels on any other HDMI mode. **4:3** on HDMI at 1280×720 or 1920×1080 is the frame's own 16:9: HDMI sends HD to every set as 16:9, and a set of the old shape shows it so, between black bars | `modules.com.osdos.arcade.screen_shape` |
 | Integer Scale | Auto, On, Off | A game's lines drawn whole, once (twice on a 480-line output), with a thin border above and below. **Off** (the default): the picture fills the screen's height. **Auto**: on on a CRT's display output. A game with more lines than the screen fills it either way | `modules.com.osdos.arcade.integer_scale` |
 | Vertical Games | Horizontal, Turned Right, Turned Left | Turns the vertical games for a monitor you turn on its side for them ([A monitor on its side](#a-monitor-on-its-side-tate)) | `modules.com.osdos.arcade.vertical_monitor` |
-| Game's Own Mode | On, Off | Puts the screen on each game's own lines and refresh rate while it plays ([A game's own video mode](#a-games-own-video-mode)). **Off** (the default): every game on the display output's mode. Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor: dimmed elsewhere ("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor") | `modules.com.osdos.arcade.own_video_mode` |
+| Game's Own Mode | Auto, On, Off | Puts the screen on a game's own lines and refresh rate while it plays ([A game's own video mode](#a-games-own-video-mode)). **Auto** (the default): in a recomp engine whose menu or picture would come out squeezed on the display output's mode. **On**: every game the monitor has a mode for. **Off**: every game on the display output's mode. Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor: dimmed elsewhere ("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor") | `modules.com.osdos.arcade.own_video_mode` |
 | MAME Video | Auto, OpenGL, BGFX, Accelerated, Software | How MAME draws. **Auto** leaves it to MAME's own settings (Debian's `mame.ini` says OpenGL). Try another when a game shows no picture. On Windows, **Accelerated** is Direct3D (`-video d3d`) and **Software** is GDI (`-video gdi`) | `modules.com.osdos.arcade.video` |
 | MAME Vsync | Auto, On, Off | Each frame of MAME's waits for the screen's refresh (`-waitvsync`), against tearing and judder. **Auto**: on on a Raspberry Pi 4 or 5 or a PC drawing on the console, off elsewhere. **Off** if a game runs slow with it | `modules.com.osdos.arcade.mame_vsync` |
 | Frame Buffers | Auto, Two, Three | How many frames RetroArch keeps queued for the screen on the console (`video_max_swapchain_images`). **Two** shows each frame a refresh sooner than RetroArch's own **Three**, but a frame that comes late is held a whole refresh. **Auto**: Two on a Raspberry Pi 5, Three on the other Pis. A desktop's RetroArch keeps its own. Only on a Raspberry Pi: dimmed elsewhere ("Only on a Raspberry Pi") | `modules.com.osdos.arcade.frame_buffers` |
@@ -682,14 +708,14 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 An arcade game was made for one picture: so many lines, so many times a second. Metal Slug has 224 lines at 59.19 Hz, Street Fighter II 224 at 59.64 Hz, R-Type 256 at 55.02 Hz. On a display output of 240 lines at 60 Hz, or 288 at 50 Hz, such a game plays out of step with the screen or at another speed, with a border above and below.
 
-**Game's Own Mode** puts the screen on the game's own lines and refresh rate while it plays, in MAME, FinalBurn Neo and the recomp engines alike. It is off unless you turn it on, and new: it has been seen to hold on a Raspberry Pi 5 with a JAMMA board with the test tool, and a whole game through the menus is still being confirmed on the device.
+**Game's Own Mode** puts the screen on the game's own lines and refresh rate while it plays, in MAME, FinalBurn Neo and the recomp engines alike. **On** does it for every game the monitor has a mode for. **Auto**, the default, does it only for a recomp engine's game that needs it: these programs draw their menus, and Spelunkomp's and Neogecomp's their pictures too, as though the screen's pixels were square, so on 288 lines or on 720 columns they come out a narrow strip in the middle. A 1920x240 output shows them right as it is, and Auto leaves it alone.
 
-- **Where**: a Raspberry Pi 5 on one of the JAMMA display outputs for a 15 kHz arcade monitor (JAMMA 720x240, 320x240, 1920x240, 720x288 or 1920x288), or a PC with the [image for PCs](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc) on one of its 15 kHz outputs (240p or 288p), where it hasn't been tried on a monitor yet. A Pi 4's display output is set once as it starts and can't change for a game, and the other outputs name no monitor to make a mode for.
+- **Where**: a Raspberry Pi 5 on one of the JAMMA display outputs for a 15 kHz arcade monitor (JAMMA 720x240, 320x240, 1920x240, 720x288 or 1920x288), or a PC with the [image for PCs](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc) on one of its 15 kHz outputs (240p or 288p), where it hasn't been tried on a monitor yet. A Pi 4's display output is set once as it starts and can't change for a game, and the other outputs name no monitor to make a mode for. **On a Pi 4, choose JAMMA 1920x240**: the recomp engines' menus and pictures are right on it. On its other 15 kHz outputs CPS-2 Recomp's and SF3comp's pictures are right and their menus narrow, and Spelunkomp's and Neogecomp's games play in FinalBurn Neo or MAME on **Engine: Auto**.
 - **Which games**: a horizontal game of one screen, 192 to 288 lines at 49.5 to 65 Hz, whose lines and rate fit under the monitor's 16.2 kHz. A vertical game, a game with two or three screens, a game with more lines (the 25 and 31 kHz games, and the interlaced ones) and a game MAME gives no figures for play on the display output's mode, as without the setting. In a recomp engine a vertical game stood up on the screen gets one too: the board's lines and rate, 320 pixels across for 240 lines, so its picture and its menu keep their shape (not on a PC, whose graphics cards make no picture so narrow).
 - **What you see**: the screen goes black for a moment as the game starts, the game fills it with each of its lines on one of the screen's, and the menus come back on the display output's mode as it ends. The picture is 1920 pixels across for every game, so a game of any width fills it, and it keeps its shape: the mode's picture is made the shape of the menus' on the glass, the one the monitor is set up for. A game of fewer lines than the display output's (224 on a 240-line output) fills that much less of the height and as much less of the width, a thin border all round; a game of as many lines is as wide and as high as the menus. A recomp engine's game across is told it is on an arcade monitor: its menu then comes in its compact letters, the size the monitor shows the game's own. A vertical game stood up on 240 lines is drawn whole, its height fitted to the screen.
 - **Safety**: a mode is made only within the range of the monitor the display output names (15.625 to 16.2 kHz), and it is set only when its line rate is within 5% of the one the screen is on. A 15 kHz monitor is never given a faster mode.
 - **The log** has a line for each game started: `journalctl -u osdos -b | grep -E "own mode|arcade's (mode|picture)"`. It says which mode was asked for (`Game's own mode for mslug in MAME: 1920x224  15.684 kHz  59.19 Hz  39.132 MHz asked for`), or why there is none; whether the kernel took it (`arcade's mode set`, with `its picture shaped like the screen's` and the line's new timing where its picture was made the menus' shape); and, once the game's picture is up, whether the emulator kept it (`arcade's picture is up on its mode`).
-- **If the screen stays wrong** after a game: OSD/OS notices when its menus no longer reach the screen and starts itself again. Failing that, switch the Pi off and on: nothing of a game's mode is saved, so it starts on the display output's own mode. Then turn Game's Own Mode off.
+- **If the screen stays wrong** after a game: OSD/OS notices when its menus no longer reach the screen and starts itself again. Failing that, switch the Pi off and on: nothing of a game's mode is saved, so it starts on the display output's own mode. Then set Game's Own Mode to **Off**.
 
 `osdos-modetest` tries the same by hand, one emulator at a time: [The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image).
 
@@ -725,7 +751,7 @@ Settings → Arcade. Enabled comes first, then the rows in groups under headings
 | Play at Startup | None, then the favorites | None | A favorite started as OSD/OS starts: the same setting as Settings → Startup → Play at Startup, one for the whole of OSD/OS | `modules.com.osdos.arcade.play_at_startup` |
 | **SCORES AND PICTURES** | | | | |
 | Save High Scores | ON, OFF | ON | Keeps the games' high score tables ([High scores](#high-scores)) | `modules.com.osdos.arcade.high_scores` |
-| Online High Scores | Off, RetroAchievements | Off | FinalBurn Neo's games play in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those; their scores go to RetroAchievements | `modules.com.osdos.arcade.online_high_scores` |
+| Online High Scores | Off, RetroAchievements | Off | FinalBurn Neo's games play in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those; their scores go to RetroAchievements. Not a recomp engine's, unless the game's **Engine** is set to **FinalBurn Neo** | `modules.com.osdos.arcade.online_high_scores` |
 | RetroAchievements Account | (page) | | Sign in and out, and the Web API key ([FinalBurn Neo](#finalburn-neo)) | |
 | Game Pictures | (page) | | Source, Download Pictures, and how many games have a picture | |
 | Source (on Game Pictures' page) | Both, RetroAchievements, progetto-SNAPS, Off | Both | Where pictures are downloaded from. **Both** is saved as `"RetroAchievements, then progetto-SNAPS"` | `modules.com.osdos.arcade.pictures_source` |
@@ -802,7 +828,7 @@ Everything MAME writes is in `arcade` in the data folder: `~/.local/share/OSD-OS
 | `arcade/badges/` | The achievements' badges, when the games folder's `snap` can't be written |
 | `arcade/pictures-wanted` | The marker of a Download Pictures look under way |
 | `arcade/engine-versions.json` | The versions of RetroArch and the FinalBurn Neo cores online play compares rooms against, with each file's path, size and time; read again when one of them changes. Safe to delete |
-| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs, its licences and `user/` with each game's settings and saves. Remove takes it all away |
+| `arcade/cps2recomp/` | [CPS-2 Recomp](#cps-2-recomp), once downloaded: its programs (`<game>.gz` where they are kept [packed](#engines-and-disk-space)), its licences and `user/` with each game's settings and saves. Remove takes it all away |
 | `arcade/sf3comp/`, `arcade/spelunkomp/`, `arcade/neogecomp/`, `arcade/tadprograms/` | [SF3comp](#sf3comp), [Spelunkomp](#spelunkomp), [Neogecomp](#neogecomp) and [TAD reComp Programs](#tad-recomp), once downloaded, as CPS-2 Recomp's. Remove takes each away |
 | `arcade/recomp-<id>-check.json` | What a recomp engine's check said of each of its sets (`recomp-cps2recomp-check.json`, `recomp-sf3comp-check.json`, `recomp-spelunkomp-check.json`, `recomp-tadprograms-check.json`), kept while the set's files are as they were. Safe to delete |
 | `arcade/retroarch/` | RetroArch's folder for FinalBurn Neo's games, readable by you alone. The rows below are in it |
@@ -851,10 +877,12 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | Some of a game's sounds are missing | Put its sample set (`dkong.zip` for Donkey Kong) in a `samples` folder in the games folder |
 | A player's controls are wrong | Check **Settings → Controls → Players**, then MAME's menu: **Tab → Input Settings** |
 | High scores aren't kept | See [High scores](#high-scores) |
+| Download Pictures says `Disk Full` | Less than 50 MB free on the games folder's disk: free some room, then select it again |
 | Download Pictures says `Not Downloaded` | No connection, or a server asked for a pause ([Download Pictures](#download-pictures)). The log has each server's answer: `journalctl -u osdos -b \| grep Arcade` |
 | The credits bought don't show in the game | The board was still starting up: insert a coin in the game with COIN. A game MAME shows a warning for first counts them once the warning is gone |
 | `FinalBurn Neo is not installed`, `FinalBurn Neo Not Installed` | Install RetroArch, and download the core in **Settings → Arcade → FinalBurn Neo**, or set the game's **Engine** to MAME. On the BSDs a build from source needs `scripts/build-fbneo.sh` ([Building from source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source#freebsd-and-openbsd-amd64)) |
 | `Missing …: FinalBurn Neo's sets aren't always MAME's`, `FinalBurn Neo could not start the game` | Set the game's **Engine** to **MAME**, or put a set made for FinalBurn Neo in the folder |
+| `… closed unexpectedly`, `…'s program did not start`, `RetroArch did not start` | The engine crashed, or couldn't be started. Where another engine plays the game, the line under it names it (`Choose MAME for the game in its options`): set the game's **Engine** to it. With no other, download a recomp engine's programs again on its page |
 | `TAD reComp could not start the game: <why>` | TAD reComp's core couldn't load the zip, for the reason after the colon. Put a whole set of the game in the folder, or set the game's **Engine** to **MAME** or **FinalBurn Neo**; a mod plays in TAD reComp alone |
 | `Missing …: the set may be for another version of FinalBurn Neo` | Put a set made for this FinalBurn Neo in the folder, with its BIOS set (`neogeo.zip` for a Neo-Geo game) beside it or in the `bios` folder |
 | The account says **Not Signed In** or **At the Next Game** | The reason is on the **Account** line. Type the password again and **Sign In**, once there is a connection |
@@ -865,6 +893,8 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | `Could not join the game: …` | The line says why, in RetroArch's words: `A netplay peer is running a different core`, another core on the host; `Netplay host full`, no port left. A host on Windows must let the game's ports through Windows Defender Firewall ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules) |
 | `Core does not support netplay`, then `Failed to initialize netplay` | Update OSD/OS on the machines that host and join. `Failed to initialize netplay` alone follows a connection that failed, which the screen names |
 | RetroArch's picture is on the other screen, or none | On a Pi with two screens plugged in, RetroArch opens the first. Unplug the other |
+| A recomp engine's page says `Not updated: …` or `Not downloaded: …` | The reason is after the colon. `No room on the disk`: [Engines and disk space](#engines-and-disk-space). No connection: OSD/OS tries again by itself, or choose **Update to …**. The games play in the version you have, or in FinalBurn Neo or MAME, until then |
+| A recomp engine's menu or picture is a narrow strip | On a Pi 5 or a PC, leave [Game's Own Mode](#a-games-own-video-mode) on **Auto**. On a Pi 4, choose **JAMMA 1920x240** in Settings → Screen → Display Output |
 | A filter isn't among the Arcade screen's | It has no games, or **Menu Filters** has it off |
 
 The app's log has the module's lines: `journalctl -u osdos -b | grep -E 'Arcade|Scripts'` with the service. To see all MAME says, run it by hand from a terminal with the [arguments above](#files-it-keeps).

@@ -4,6 +4,7 @@
 #include "../util/FileText.h"
 #include "../util/LegacyNames.h"
 #include "../util/NetInterfaces.h"
+#include "../util/ProcessOver.h"
 #include "../util/RootRequest.h"
 
 #include <QCoreApplication>
@@ -11,6 +12,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QHostAddress>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStorageInfo>
 #include <QSysInfo>
@@ -45,6 +47,8 @@ namespace {
 constexpr int kNameApi = 8;
 // hostnamectl, then avahi started again.
 constexpr int kRenameTimeoutMs = 20 * 1000;
+// A browser that says its version takes a second or two on a Pi.
+constexpr int kBrowserTimeoutMs = 20 * 1000;
 
 // One of the system's files, under OSDOS_SYSTEM_ROOT for tests.
 QString systemPath(const QString &path) {
@@ -170,12 +174,37 @@ void SystemInfo::refresh() {
     }
     Facts facts = *m_fixed;
     readChanging(&facts, m_dataRoot, m_mediaRoot ? m_mediaRoot() : QString());
+    facts.browser = m_browserVersion;
     QVariantList rows = rowsOf(facts);
     if (facts.name == m_name && rows == m_rows)
         return;
     m_name = facts.name;
     m_rows = std::move(rows);
     emit changed();
+}
+
+void SystemInfo::askBrowser() {
+    if (m_browserAsked)
+        return;
+    m_browserAsked = true;
+    const QString program = m_browser ? m_browser() : QString();
+    if (program.isEmpty())
+        return;
+    auto *process = new QProcess(this);
+    process->setStandardInputFile(QProcess::nullDevice());
+    process->setStandardErrorFile(QProcess::nullDevice());
+    whenOver(process, this, [this, process](const ProcessEnd &end) {
+        // "Chromium 148.0.7778.56 built on Debian GNU/Linux 13 (trixie)",
+        // "Google Chrome 148.0.7778.56".
+        static const QRegularExpression version(QStringLiteral("^([A-Za-z][A-Za-z ]*? \\d+(?:\\.\\d+)+)"),
+                                                QRegularExpression::MultilineOption);
+        m_browserVersion = version.match(QString::fromUtf8(process->readAllStandardOutput())).captured(1);
+        if (end.how != ProcessEnd::TimedOut)
+            process->deleteLater();
+        if (!m_browserVersion.isEmpty())
+            refresh();
+    }, kBrowserTimeoutMs);
+    process->start(program, { QStringLiteral("--version") });
 }
 
 SystemInfo::Facts SystemInfo::read(const QString &dataRoot, const QString &mediaRoot) {
@@ -392,6 +421,10 @@ QVariantList SystemInfo::rowsOf(const Facts &facts) {
     }
     rows << row(QStringLiteral("system"), QStringLiteral("OS"), facts.system,
                 QStringLiteral("OSD/OS %1 • %2").arg(facts.version, facts.kernel));
+    if (!facts.browser.isEmpty())
+        rows << row(QStringLiteral("browser"), QStringLiteral("Browser"), facts.browser,
+                    QStringLiteral("Netflix, Prime Video and YouTube's sign-in open in it • It comes with the system: an"
+                                   " update of OSD/OS does not bring a newer one"));
     const QString cores = facts.cores == 1 ? QStringLiteral("1 core") : QStringLiteral("%1 cores").arg(facts.cores);
     rows << row(QStringLiteral("processor"), QStringLiteral("Processor"),
                 facts.cpu.isEmpty() ? facts.arch + QStringLiteral(", ") + cores : facts.cpu + QStringLiteral(", ") + cores,

@@ -41,7 +41,7 @@ sudo apt install chromium libwidevinecdm0 cage wtype
 
 - The **OSD/OS image** has all of it (about 400 MB), unless it was built with `OSDOS_STREAMING=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - A **desktop** (Raspberry Pi OS with a desktop, SteamOS, another Linux) needs only the browser with Widevine.
-- On an **x86_64 PC** with a Linux distribution's Chromium (the OSD/OS image for PCs, Debian), OSD/OS downloads Widevine itself, once, about 20 MB, and checks it: **Getting Widevine** on the opening screen. It goes into the data folder's `widevine`, for OSD/OS's own browser profiles alone. The packages there are `sudo apt install chromium cage wtype`.
+- On an **x86_64 PC** with a Linux distribution's Chromium (the OSD/OS image for PCs, Debian), OSD/OS downloads Widevine itself, once, about 20 MB, and checks it: **Getting Widevine** on the opening screen. It goes into the data folder's `widevine`, for OSD/OS's own browser profiles alone. When an update of OSD/OS names a newer version, that one takes its place as the service next opens. The packages there are `sudo apt install chromium cage wtype`.
 - On an **arm64 PC** there is no Widevine for Linux: the two services open and don't play.
 - On **SteamOS**, whose system takes no packages, install **Google Chrome** (`com.google.Chrome`), which has Widevine, from Discover in Desktop Mode, or **Chromium** (`org.chromium.Chromium`). OSD/OS finds Flathub's browsers when there is none on the `PATH`, Google Chrome first.
 - A **Mac** uses Google Chrome, else Chromium, in `/Applications` or `~/Applications`, and Safari where there is neither.
@@ -220,12 +220,14 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **No TMDB API key: type one in Settings, in the module's TMDB Key.** | The row is empty, and the file is missing, empty, or in the wrong folder. See [The TMDB API key](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#the-tmdb-api-key). |
 | **TMDB turned the API key down: check the TMDB Key in Settings.** | Check that the whole key or token is on one line, with nothing else on it. |
 | **Could not reach TMDB: check the network.** | No answer from `api.themoviedb.org`. |
+| **TMDB is busy: waiting a few seconds.** | TMDB asked for fewer requests. OSD/OS goes on by itself. |
+| **TMDB is busy: try again in a minute.** | It asked for a longer pause, or went on asking. A search shows the titles it knows of; search again for the rest. |
 | A folder is empty, or titles are missing. | Check Catalog Region. Only titles on the subscription are listed. |
 | **Could not open Netflix: Chromium is not installed** (or **cage is not installed**) | `sudo apt install chromium libwidevinecdm0 cage wtype`. On SteamOS, Google Chrome from Flathub, in Discover. |
 | **web-player.sh is missing from the app** | Reinstall OSD/OS. |
 | **The browser closed with error N**, or **The browser did not start** | The browser's last lines under it say why. Without a desktop, the user running OSD/OS must be in the `video` and `input` groups. |
 | The screen stays black after selecting a title. | The browser can take several seconds to start on a Pi. If it stays black, hold back, then check `dpkg -l chromium libwidevinecdm0`. `sudo journalctl -u osdos -f` shows the app's log. |
-| **Widevine could not be downloaded: …**, on a PC | The download failed, for the reason given. Check the network and open it again. |
+| **Widevine could not be downloaded: …**, on a PC | The download failed at both of Google's addresses, for the reason given. Check the network and open it again. **OPEN ANYWAY** opens the service without Widevine: you can sign in and browse, and its videos may not play. |
 | The service says it can't play protected content. | On a Raspberry Pi, install Widevine (`sudo apt install libwidevinecdm0`). If you set `OSDOS_WEB_PLAYER_UA`, unset it. |
 | Signed out again after closing the browser. | See [Signing in and out](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out). |
 | Holding back does nothing. | Hold Esc (or B on a gamepad), not Backspace, for the full two seconds. |

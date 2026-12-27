@@ -5,7 +5,8 @@
 #
 # On the first boot (" resize" on the kernel command line, which
 # set_partuuid takes off afterwards) Raspberry Pi OS grows the root partition
-# to the end of the card. This grows it to ROOT_MIB instead and gives the rest
+# to the end of the card. This grows it to ROOT_MIB instead (SMALL_ROOT_MIB on
+# a card too small to leave room for films beside that) and gives the rest
 # of the card to a partition of its own, with an exFAT filesystem labelled
 # OSD-OS. Windows and macOS open that too, so films copied into its Movies
 # folder from a computer show up in Local Files (it is mounted at
@@ -28,6 +29,8 @@ if ! grep -q ' resize' /proc/cmdline; then
 fi
 
 ROOT_MIB=@ROOT_MIB@      # the root partition (os/build.sh's OSDOS_ROOT_SIZE)
+SMALL_ROOT_MIB=@SMALL_ROOT_MIB@      # the same on a small card
+SMALL_CARD_MIB=28672     # less than this in all: a small card (16 GB, not 32)
 MEDIA_MIN_MIB=2048       # less than this left for films: no film partition
 ALIGN=8192               # partitions start on 4 MiB, in 512-byte sectors
 
@@ -115,6 +118,9 @@ elif [ -e "/sys/block/$ROOT_DEV_NAME/$MEDIA_NAME" ]; then
   log_warning_msg "Resize skipped: the card has its film partition already"
   format_blank_media
 else
+  if [ "$ROOT_DEV_SIZE" -lt $((SMALL_CARD_MIB * 2048)) ]; then
+    ROOT_MIB=$SMALL_ROOT_MIB
+  fi
   ROOT_END=$((ROOT_PART_START + ROOT_MIB * 2048 - 1))
   CUR_END=$((ROOT_PART_START + ROOT_PART_SIZE - 1))
   if [ "$ROOT_END" -lt "$CUR_END" ]; then

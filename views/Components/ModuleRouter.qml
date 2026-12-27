@@ -71,6 +71,13 @@ FocusScope {
     // list).
     property var opensOwn: null
 
+    // The view back goes to from the module's first one where it can't leave
+    // the module: the start module's under Cabinet Lock (root.leavingBarred),
+    // with nothing behind it. For a module whose first view may be one that
+    // is over at some point (a script run at start); "" for the rest, whose
+    // first view just stays.
+    property string homeView: ""
+
     // The way back: each view left for another, with its params and where
     // its list was (listState), the latest last.
     property var navStack: []
@@ -116,13 +123,12 @@ FocusScope {
     }
 
     function navigateBack() {
-        if (navStack.length === 0) {
-            moduleRouter.goBack()
-            return
-        }
         var prev = navStack.pop()
-        if (!prev.source || prev.source.toString() === "") {
-            moduleRouter.goBack()
+        if (!prev || !prev.source || prev.source.toString() === "") {
+            if (homeView !== "" && root.leavingBarred && internalLoader.source.toString() !== viewUrl(homeView))
+                replaceWith(homeView, {})
+            else
+                moduleRouter.goBack()
             return
         }
         var restored = Object.assign({}, prev.params)

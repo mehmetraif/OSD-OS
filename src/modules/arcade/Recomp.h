@@ -124,7 +124,9 @@ struct Project {
     // tall. None: its programs fit it themselves (fitArguments()).
     QStringList fit;
     // The arguments that have its programs draw for a 15 kHz arcade monitor
-    // on Game's Own Mode (the row's "crt"): recomp-common's "--features
+    // on Game's Own Mode, and on a display output whose own mode is one
+    // they take for such a monitor's (crtArguments()) (the row's "crt"):
+    // recomp-common's "--features
     // crt_output=2" (its CRT output: Arcade monitor). Full screen on the
     // mode the screen is on, the board's lines one for one, the frames
     // paced by its refreshes, and the in-game menu in its compact letters
@@ -225,6 +227,28 @@ QString programsFolder(const Project &project, const QString &installFolder, con
 // it).
 QString programPath(const Project &project, const QString &installFolder, const QString &system, const QString &id);
 QString launcherPath(const Project &project, const QString &installFolder, const QString &system);
+// A program kept packed where the disk is short: "<program>.gz" (gzfile), a
+// third of its size. Unpacked beside it as its game starts (readyProgram()),
+// it stays there, a few of the last played, till OSD/OS starts again.
+QString packedPath(const QString &program);
+// Programs from this size: not the small ones a launcher needs beside it.
+inline constexpr qint64 kPackedLeastBytes = 4 * 1024 * 1024;
+// Whether a system's programs are kept so: Linux's, FreeBSD's and OpenBSD's.
+bool packs(const QString &system);
+// The program there, whole or packed.
+bool hasProgram(const QString &program);
+// The program ready to start: unpacked where it is kept packed alone, and
+// the others unpacked but the last played taken away. "" or why it can't be.
+QString readyProgram(const QString &program);
+// The folder's programs (of at least kPackedLeastBytes, but `launcher`) that could be
+// packed and aren't.
+QStringList unpackedPrograms(const QString &folder, const QString &launcher);
+// One of them packed, and the whole one taken away unless it has been
+// started since. "" or why not, the whole one then as it was.
+QString packProgram(const QString &program);
+// The copies readyProgram() left, gone: made again as their games start, so
+// that one a power cut left short is never started.
+void removeUnpacked(const QString &folder);
 // The launcher's path from the archive's top, at the top or a folder down:
 // what ProgramInstaller looks for in it.
 QString archiveProgram(const Project &project, const QString &system);
@@ -301,6 +325,22 @@ std::optional<QStringList> turnArguments(const Project &project, int rotate, int
 // `screenLines`, where it has more; nothing where it fits, or with the
 // screen's lines unknown (0).
 QStringList fitArguments(const Project &project, int pictureLines, int screenLines);
+// The row's "crt" for a game of `board` columns and lines at `rate` Hz,
+// drawn across a screen on the mode `screen` at `refresh` Hz (0: unknown),
+// where that mode is one its programs take for an arcade monitor's
+// (recomp-common's ArcadeModeIndex()): the board's lines, or 240 for a
+// board of fewer, on 1920 columns or more, or exactly the board's columns
+// and lines, no further than 5 Hz from its rate. Nothing on any other,
+// where they stay on the screen's mode and draw as they do without it.
+QStringList crtArguments(const Project &project, const QSize &board, double rate, const QSize &screen, double refresh);
+// Whether what is drawn on a mode's pixels as though they were square comes
+// out far too narrow on a screen of glass `screen` (4:3, 16:9; 0 unknown):
+// they stand less than two thirds as wide as high there (a 15 kHz screen's
+// 240 or 288 lines of 720 columns or 1920).
+bool narrowPixels(double screen, const QSize &mode);
+// Whether its programs draw the picture so there: a row without arguments
+// that fill the screen with it ("shape"). Their menu they always do.
+bool squeezed(const Project &project, double screen, const QSize &mode);
 // Every "--features <list>" of a program's arguments as one, at the first
 // one's place, their lists joined with commas in their order: Spelunkomp's
 // programs read the last --features alone (CPS-2 Recomp's and SF3comp's

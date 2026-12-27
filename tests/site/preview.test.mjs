@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromQt, fromQt3D, uniformsOf } from "../../site/setup/js/preview/glsl.mjs";
-import { lookOf, ARCADE } from "../../site/setup/js/preview/look.mjs";
+import { lookOf, partAt, ARCADE } from "../../site/setup/js/preview/look.mjs";
 import { SelectorFx } from "../../site/setup/js/preview/selector.mjs";
 import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu,
          monitorFxArea, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
@@ -30,7 +30,7 @@ const looks = JSON.parse(readFileSync(join(out, "setup/schema.json"), "utf8")).l
 // What preview.mjs sets each kind of the app's shaders, by the names the app's
 // ShaderEffects set them by: a shader taking anything else would go without it.
 const SET = {
-    background: ["size", "origin", "time", "ink", "paper"],
+    background: ["size", "origin", "stage", "time", "ink", "paper", "look", "clock", "span", "noiseMap", "codeMap"],
     transition: ["progress", "resolution", "px", "corner", "ink", "from", "to"],
     effects: ["resolution", "px", "time", "scanlines", "curvature", "glow", "bleed", "noise", "vignette",
               "rainbow", "shimmer", "flicker", "inkGlow", "ink", "paper", "frameInk", "framePaper", "source"],
@@ -123,9 +123,9 @@ test("a look's effects and skin: Settings' row unless it is THEME, else the them
     const theme = { osd_theme: "inferno", skin: "", background_effect: "", selector_effect: "", transition: "",
                     screen_effect: "", text_effect: "" };
     let look = lookOf(looks, settings(theme));
-    assert.equal(look.background, looks.background[looks.themes.inferno.effects.background]);
+    assert.equal(look.background, looks.background[looks.themes.inferno.effects.background].shader);
     assert.equal(look.selector, looks.themes.inferno.effects.selector);
-    assert.equal(look.transition, "Cube");
+    assert.equal(look.transition, "Flames");
     assert.deepEqual(look.skin, looks.skins[looks.themes.inferno.skin]);
     look = lookOf(looks, settings({ ...theme, skin: "Off", background_effect: "Off", selector_effect: "Snow", transition: "Off" }));
     assert.deepEqual([look.background, look.selector, look.transition, look.skin], ["", "Snow", "", {}]);
@@ -144,6 +144,19 @@ test("a look's effects and skin: Settings' row unless it is THEME, else the them
     look = lookOf(looks, settings({ osd_theme: "" }));
     assert.deepEqual([look.background, look.selector, look.transition], ["", "", ""]);
     assert.ok(Object.values(look.screen).every(v => v === 0) && Object.values(look.text).every(v => v === 0));
+});
+
+test("the Demo's parts come in their order, as the app has them", () => {
+    const { parts } = lookOf(looks, settings({ background_effect: "Demo" })).backgroundFx;
+    const app = new Function(readFileSync(join(root, "views/Components/Demo.js"), "utf8").replace(/^\.pragma.*$/m, "") + "\nreturn at;")();
+    const seen = new Set();
+    for (let time = 0; time < 300; time += 0.5) {
+        const now = partAt(parts, time);
+        assert.deepEqual(now, app(parts, time), `${time} s`);
+        assert.ok(now.clock >= 0 && now.clock < parts[now.index].span);
+        seen.add(now.index);
+    }
+    assert.equal(seen.size, parts.length);
 });
 
 test("the main menu's rows and the status icons, from the modules on", () => {
@@ -249,6 +262,38 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
     // No frame, and no area of its own, in the two-colour layouts.
     for (const layout of ["Standard", "Camcorder"])
         assert.equal(monitorFxArea(lookOf(looks, settings({ menu_layout: layout }, modules))), null);
+});
+
+test("Settings in the main menu, or left out of it", () => {
+    const modules = [
+        { id: "com.osdos.youtube", name: "YouTube", folder: "youtube", group: "TV / Movie", enabled: true, values: {} },
+        { id: ARCADE, name: "Arcade", folder: "arcade", group: "Arcade", enabled: true, values: {} },
+    ];
+    const textsOf = app => {
+        const texts = [];
+        const ctx = {
+            save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, drawImage() {}, fillRect() {},
+            measureText: s => ({ width: s.length * 12 }),
+            fillText(s) { texts.push(s); },
+        };
+        drawMainMenu(ctx, lookOf(looks, settings(app, modules)), { logo: () => null, skin: () => null },
+                     { index: 0, top: 0, since: 0 }, 0);
+        return texts;
+    };
+    // Its row, as the app has it: Standard's and Broadcast's last (the hint
+    // bar says SETTINGS too, which it does either way).
+    const count = app => textsOf(app).filter(text => text === "SETTINGS").length;
+    const always = count({ menu_settings: "Off" });
+    assert.equal(count({ menu_settings: "On" }), always + 1);
+    assert.equal(count({}), always + 1);
+    assert.ok(textsOf({ menu_layout: "Broadcast", menu_settings: "On" }).includes("SETTINGS..."));
+    assert.ok(!textsOf({ menu_layout: "Broadcast", menu_settings: "Off" }).includes("SETTINGS..."));
+    // Its icon, the last of the column.
+    const look = lookOf(looks, settings({ menu_layout: "Camcorder", menu_settings: "Off" }, modules));
+    assert.equal(look.settingsInMenu, false);
+    assert.deepEqual(camcorderGroups(look.menu, look.settingsInMenu).map(g => g.label), ["TV / Movie", "Arcade"]);
+    // With no module on, there all the same.
+    assert.equal(lookOf(looks, settings({ menu_settings: "Off" }, [])).settingsInMenu, true);
 });
 
 test("each selector effect, drawn the same from the same start, round the box", () => {

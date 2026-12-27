@@ -63,8 +63,10 @@ FocusScope {
     // Persisted selection so onItemLoaded doesn't wipe it
     property bool hasRestoredState: false
     // Set true when the user manually changes a track via arrow keys, so the
-    // async onServerLanguagePreferencesReady doesn't override their choice.
-    property bool userChangedTracks: false
+    // async onServerLanguagePreferencesReady doesn't override their choice, and
+    // so that only a choice is kept for the next item (saveChosenTracks).
+    property bool userChangedAudio: false
+    property bool userChangedSubtitles: false
 
     // Server-side language preferences — fetched on first load as fallback
     property string serverAudioLang: ""
@@ -76,8 +78,16 @@ FocusScope {
         target: backend
 
         function onItemLoaded(d) {
+            // Not the item, for the last one asked for, this one (a proxy's
+            // sign-in page).
+            if (!d.itemId && !detailRoot.detail) {
+                loadFailed.show("The server did not send its details", "", true)
+                return
+            }
             // The item left for this one, answering late: not this screen's.
             if (d.itemId !== detailRoot.item.itemId) return
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             detailRoot.detail = d
             // Fetch server-side preferences on first load
             if (!serverPrefsLoaded) {
@@ -85,16 +95,16 @@ FocusScope {
                 backend.load_server_preferences()
             }
             // Only apply defaults if not already restored from Player return
-            if (!hasRestoredState) {
+            if (!hasRestoredState && !restorePlayed(d)) {
                 detailRoot.audioIdx = 0
                 detailRoot.subtitleIdx = 0
             } else {
-                // Restored from the Player, which may have autoplayed into an
-                // episode with fewer tracks: within this item's.
+                // Within this item's, whose file may have changed meanwhile.
                 detailRoot.audioIdx = Math.min(detailRoot.audioIdx, Math.max(0, (d.audioStreams || []).length - 1))
                 detailRoot.subtitleIdx = Math.min(detailRoot.subtitleIdx, (d.subtitleStreams || []).length)
             }
-            detailRoot.userChangedTracks = false
+            detailRoot.userChangedAudio = false
+            detailRoot.userChangedSubtitles = false
         }
 
         function onServerLanguagePreferencesReady(audioLang, subLang, subMode) {
@@ -103,7 +113,8 @@ FocusScope {
             serverSubMode   = subMode
             // Only apply server prefs if the user hasn't manually changed a track
             // (otherwise the async response would override their arrow-key choice).
-            if (detailRoot.detail && !hasRestoredState && !detailRoot.userChangedTracks) {
+            if (detailRoot.detail && !hasRestoredState && !detailRoot.userChangedAudio
+                    && !detailRoot.userChangedSubtitles) {
                 detailRoot.applyLanguagePreferences(detailRoot.detail)
             }
         }
@@ -127,7 +138,7 @@ FocusScope {
                 subtitleStreams: d.subtitleStreams || [],
                 selectedAudioId: detailRoot.selectedAudioId(),
                 selectedSubtitleId: detailRoot.selectedSubtitleId()
-            }, { subtitleIdx: subtitleIdx, audioIdx: audioIdx })
+            }, { itemId: d.itemId, subtitleIdx: subtitleIdx, audioIdx: audioIdx })
         }
 
         function onErrorOccurred(msg) {
@@ -143,13 +154,30 @@ FocusScope {
         }
     }
 
+    // The tracks autoplay played this episode with, by their ids: the Player
+    // names them on the item it returns to (its updateBackItem). False for an
+    // item opened any other way.
+    function restorePlayed(d) {
+        if (item.playedAudioId === undefined) return false
+        var place = function(streams, id) {
+            return (streams || []).findIndex(function(s) { return String(s.id) === item[id] })
+        }
+        audioIdx = Math.max(0, place(d.audioStreams, "playedAudioId"))
+        subtitleIdx = place(d.subtitleStreams, "playedSubtitleId") + 1
+        hasRestoredState = true
+        return true
+    }
+
     Component.onCompleted: {
         if (item.itemId) backend.load_item_detail(item.itemId)
         focusRow = 0
-        // Restore previous audio/subtitle selection when returning from Player
-        if (navListState.subtitleIdx !== undefined || navListState.audioIdx !== undefined) {
-            subtitleIdx = navListState.subtitleIdx !== undefined ? navListState.subtitleIdx : 0
-            audioIdx = navListState.audioIdx !== undefined ? navListState.audioIdx : 0
+        // Restore previous audio/subtitle selection when returning from Player.
+        // By their places, so of this item alone: autoplay may have gone on to
+        // an episode whose tracks are in another order (its own are restored
+        // as it loads, restorePlayed()).
+        if (navListState.itemId !== undefined && navListState.itemId === item.itemId) {
+            subtitleIdx = navListState.subtitleIdx || 0
+            audioIdx = navListState.audioIdx || 0
             hasRestoredState = true
         }
     }
@@ -183,7 +211,7 @@ FocusScope {
         id: debounceSaveTimer
         interval: 200
         repeat: false
-        onTriggered: _saveCurrentLangs()
+        onTriggered: saveChosenTracks()
     }
 
     Keys.onLeftPressed: {
@@ -191,11 +219,11 @@ FocusScope {
         if (!detail) return
         if (focusRow === 1 && detail.audioStreams && detail.audioStreams.length > 1) {
             audioIdx = (audioIdx - 1 + detail.audioStreams.length) % detail.audioStreams.length
-            userChangedTracks = true
+            userChangedAudio = true
             debounceSaveTimer.restart()
         } else if (focusRow === 2 && detail.subtitleStreams && detail.subtitleStreams.length > 0) {
             subtitleIdx = (subtitleIdx - 1 + (detail.subtitleStreams.length + 1)) % (detail.subtitleStreams.length + 1)
-            userChangedTracks = true
+            userChangedSubtitles = true
             debounceSaveTimer.restart()
         }
     }
@@ -206,11 +234,11 @@ FocusScope {
             adder.offer(moduleRoot.moduleId, detail)
         } else if (focusRow === 1 && detail.audioStreams && detail.audioStreams.length > 1) {
             audioIdx = (audioIdx + 1) % detail.audioStreams.length
-            userChangedTracks = true
+            userChangedAudio = true
             debounceSaveTimer.restart()
         } else if (focusRow === 2 && detail.subtitleStreams && detail.subtitleStreams.length > 0) {
             subtitleIdx = (subtitleIdx + 1) % (detail.subtitleStreams.length + 1)
-            userChangedTracks = true
+            userChangedSubtitles = true
             debounceSaveTimer.restart()
         }
     }
@@ -218,9 +246,8 @@ FocusScope {
         if (isLaunching) return
         if (focusRow === 0 && detail) {
             isLaunching = true
-            // Save the current track selection before playback starts so it
-            // persists to the next item via load_server_preferences().
-            _saveCurrentLangs()
+            // Kept before playback starts, for the next item.
+            saveChosenTracks()
             // get_playback_url() reports the playback Start to the server once
             // PlaybackInfo resolves (so session id + play method are correct).
             backend.get_playback_url(detail.itemId, detail.mediaSourceId || detail.itemId,
@@ -230,7 +257,7 @@ FocusScope {
     }
     Keys.onPressed: function(event) {
         if (root.isBack(event)) {
-            _saveCurrentLangs()
+            saveChosenTracks()
             // A stream still on its way is dropped as it comes, and not
             // reported to the server as playing.
             if (isLaunching)
@@ -240,9 +267,9 @@ FocusScope {
         }
     }
 
-    // Safety net: save the current selection when the view is destroyed
-    // (navigating back), so the cached language is available for the next item.
-    Component.onDestruction: _saveCurrentLangs()
+    // Safety net: the choice kept when the view is destroyed (navigating
+    // back) before the timer's turn.
+    Component.onDestruction: saveChosenTracks()
 
     // ------------------------------------------------------------------
     // Language display — uses the server's own DisplayTitle when available
@@ -296,42 +323,15 @@ FocusScope {
         return idx
     }
 
-    function _saveCurrentLangs() {
+    // The tracks the user changed, kept for the next item. Not the others: a
+    // film without the preferred language opens on another one, which is no
+    // choice of the user's and leaves the preference as it was.
+    function saveChosenTracks() {
         if (!detail) return
-        // Audio: save language and the position of this stream within
-        // streams of the same language, so we can pick the exact track
-        // when multiple share a language (e.g. English main + commentary).
-        var aStream = (detail.audioStreams && detail.audioStreams[audioIdx])
-                      ? detail.audioStreams[audioIdx] : null
-        var aLang = aStream ? (aStream.language || "") : ""
-        var aLangIdx = -1
-        if (aLang && detail.audioStreams) {
-            for (var ai = 0; ai < detail.audioStreams.length; ai++) {
-                if (detail.audioStreams[ai].language === aLang) {
-                    aLangIdx++
-                    if (ai === audioIdx) break
-                }
-            }
-        }
-        // Subtitle: same approach. subtitleIdx === 0 means Off.
-        var sLang = ""
-        var sLangIdx = -1
-        if (subtitleIdx !== 0) {
-            var sStream = (detail.subtitleStreams && detail.subtitleStreams[subtitleIdx - 1])
-                          ? detail.subtitleStreams[subtitleIdx - 1] : null
-            if (sStream) {
-                sLang = sStream.language || ""
-                if (sLang && detail.subtitleStreams) {
-                    for (var si = 0; si < detail.subtitleStreams.length; si++) {
-                        if (detail.subtitleStreams[si].language === sLang) {
-                            sLangIdx++
-                            if (si === subtitleIdx - 1) break
-                        }
-                    }
-                }
-            }
-        }
-        backend.set_last_track_langs(aLang, sLang, aLangIdx, sLangIdx)
+        if (userChangedAudio)
+            backend.remember_audio(detail.audioStreams || [], audioIdx)
+        if (userChangedSubtitles)
+            backend.remember_subtitle(detail.subtitleStreams || [], subtitleIdx - 1)
     }
 
     function applyLanguagePreferences(d) {
@@ -477,7 +477,7 @@ FocusScope {
                     font.capitalization: Font.AllUppercase
                     elide: Text.ElideRight
                     width: parent.width
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
 
                 // Summary
@@ -488,7 +488,7 @@ FocusScope {
                     height: root.sh * 0.1375 //66
                     text: detail ? detail.overview : ""
                     color: root.primaryColor
-                    font.pixelSize: root.sh * 0.0291667 //14
+                    font.pixelSize: root.smallText //14
                 }
             }
         }
@@ -504,7 +504,7 @@ FocusScope {
             anchors.topMargin: root.sh * 0.0145833 //7
             leftPadding: root.sw * 0.009375 //6
             rightPadding: root.sw * 0.009375 //6
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
         }
 
         // AUDIO row

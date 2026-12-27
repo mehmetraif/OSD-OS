@@ -156,7 +156,7 @@ FocusScope {
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
             lineHeight: 1.3
         }
 
@@ -171,14 +171,14 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0333333  // 16
+                font.pixelSize: root.noteText  // 16
             }
             Text {
                 id: dots
                 text: "..."
                 color: root.primaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
                 SequentialAnimation on opacity {
                     running: !failed && !approved
                     loops: Animation.Infinite

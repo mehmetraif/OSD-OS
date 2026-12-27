@@ -217,6 +217,7 @@ FocusScope {
         player: playerRoot
         menu: playerMenu
         followsPlaylist: true
+        stills: playerRoot.imageContent
         onMenuRequested: playerRoot.openMenu()
         onRestartRequested: {
             playerRoot.readSettings()
@@ -367,10 +368,6 @@ FocusScope {
                                     params: { filePath: filePath, title: itemTitle },
                                     plPos: plPos, shuffle: shuffle, menu: true })
         startedShuffled = shuffle
-        // A still image never moves mpv's clock (its position stays 0), so no
-        // first position comes to end the loading screen: it is up with mpv.
-        if (imageContent)
-            playbackStarted = true
     }
 
     Rectangle {

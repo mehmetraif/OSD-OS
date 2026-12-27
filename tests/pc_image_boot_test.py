@@ -175,9 +175,20 @@ def say(*words):
         print("\nOSDOS-TEST", *words, file=port)
 try:
     say("env", " ".join(open("/run/osdos-gpu/env").read().split()))
-    app = subprocess.run(["systemctl", "show", "-P", "MainPID", "osdos.service"], capture_output=True, text=True).stdout
-    env = open("/proc/" + app.strip() + "/environ").read().split("\0")
-    say("app", " ".join(e for e in env if e.startswith("__EGL_VENDOR") or e.startswith("VK_LOADER")))
+    # Its process is systemd's own for a moment, before it becomes the app and
+    # has the app's environment.
+    given = []
+    for _ in range(60):
+        app = subprocess.run(["systemctl", "show", "-P", "MainPID", "osdos.service"], capture_output=True, text=True).stdout
+        try:
+            env = open("/proc/" + app.strip() + "/environ").read().split("\0")
+        except OSError:
+            env = []
+        given = [e for e in env if e.startswith("__EGL_VENDOR") or e.startswith("VK_LOADER")]
+        if given:
+            break
+        time.sleep(1)
+    say("app", " ".join(given))
     say("status", open("/run/osdos-gpu/status").read())
     say("modules", " ".join(line.split()[0] for line in open("/proc/modules") if "nvidia" in line or "nouveau" in line))
     tried = subprocess.run(["modprobe", "nvidia-drm"], capture_output=True, text=True)

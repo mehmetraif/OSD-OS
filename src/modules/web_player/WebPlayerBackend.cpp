@@ -202,7 +202,7 @@ void WebPlayerBackend::applySetting(const QString &key, const QVariant &value) {
 }
 
 bool WebPlayerBackend::prepare() {
-    if (!m_widevine || !WidevineCdm::wantedBy(browserProgram()) || WidevineCdm::isIn(browserProfile()))
+    if (!m_widevine || !WidevineCdm::wantedBy(browserProgram()) || m_widevine->isCurrentIn(browserProfile()))
         return true;
     if (!m_widevine->running()) {
         m_prepareProgress = 0;

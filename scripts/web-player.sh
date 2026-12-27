@@ -94,6 +94,13 @@ fi
 # is noted there (below).
 mkdir -p "$DATA/$SERVICE" "$PROFILE"
 
+# The most the browser's cache takes in each service's profile, 128 MB:
+# Chromium's own limit goes by the disk's free room, hundreds of megabytes
+# each, and the profiles are on the system's partition, where an update needs
+# room too. An older Chromium keeps video and sound in a cache apart, 64 MB.
+DISK_CACHE=134217728
+MEDIA_CACHE=67108864
+
 if [ "$SYSTEM" = Darwin ]; then
     # Google Chrome's app, else Chromium's, in /Applications or ~/Applications
     # (as WebPlayerBackend looks for them), its program run as this run
@@ -105,7 +112,8 @@ if [ "$SYSTEM" = Darwin ]; then
             APP=$FOLDER/$NAME.app/Contents/MacOS/$NAME
             if [ -f "$APP" ] && [ -x "$APP" ]; then
                 printf '%s\n' "$$" > "$DATA/$SERVICE/pid"
-                exec "$APP" --kiosk --no-first-run --user-data-dir="$PROFILE" "$URL"
+                exec "$APP" --kiosk --no-first-run --user-data-dir="$PROFILE" \
+                    --disk-cache-size="$DISK_CACHE" --media-cache-size="$MEDIA_CACHE" "$URL"
             fi
         done
     done
@@ -154,6 +162,8 @@ fi
 set -- \
     --kiosk \
     --user-data-dir="$PROFILE" \
+    --disk-cache-size="$DISK_CACHE" \
+    --media-cache-size="$MEDIA_CACHE" \
     --no-first-run \
     --noerrdialogs \
     --disable-infobars \

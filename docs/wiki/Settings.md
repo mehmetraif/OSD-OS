@@ -6,7 +6,7 @@ Settings is OSD/OS's own menu. This page lists every page and row in screen orde
 
 ## Getting around
 
-Back on the main menu opens Settings (`[ESC]:SETTINGS` in the hint bar), and so does the **Settings** row at the foot of the Standard and Broadcast menus. Its first screen lists the pages: **TV / Movie**, **Arcade**, **Look**, **Screen**, **Sound**, **Controls**, **Network**, **Startup**, **System**, then **Quit**.
+Back on the main menu opens Settings (`[ESC]:SETTINGS` in the hint bar), and so does the **Settings** row at the foot of the Standard and Broadcast menus, unless Look → **Settings in Menu** is Off. Its first screen lists the pages: **TV / Movie**, **Arcade**, **Look**, **Screen**, **Sound**, **Controls**, **Network**, **Startup**, **System**, then **Quit**.
 
 | Action | Keyboard | Gamepad | What it does in Settings |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Under **MODULES** is a row for each module of the TV / Movie group (`"settings_g
 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
-| Theme | None, Arcade, Demoscene, Green Screen, Inferno, Late Show, Matrix, Orb, Trinitron, Winter, and those in the data folder's `themes` | None | The colour scheme, skin, effects and menu music in one ([Themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes)) | `app.osd_theme`: the theme's folder name (`trinitron`, `late-show`), `""` for None |
+| Theme | None, Arcade, Cyberspace, Demoscene, Green Screen, Inferno, Late Show, Matrix, Orb, Trinitron, Winter, and those in the data folder's `themes` | None | The colour scheme, skin, effects and menu music in one ([Themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes)) | `app.osd_theme`: the theme's folder name (`trinitron`, `late-show`), `""` for None |
 | Color Scheme | THEME (with a theme), Video 1, Late Night, Synthwave, Terminal, T-120, Amber, Kinescope, SMPTE ECR (saved as SMPTE ECR 1-1978), and your own | THEME; without a theme, Video 1 | The two colours everything is drawn in ([below](#color-schemes)). It has no Off | `app.color_scheme`: the scheme's name, `""` for THEME |
 | Skin | THEME (with a theme), None, DOS, Rounded, and those in the data folder's `skins` | THEME; without a theme, None | The shapes of the window's frame, bars and selected line, and its icons ([Skins](https://github.com/mehmetraif/OSD-OS/wiki/Skins)) | `app.skin`: the skin's folder name (`dos`, `rounded`), `"Off"` for None, `""` for THEME |
 | Effects | A page | | [Below](#effects) | |
@@ -90,6 +90,7 @@ Under **MODULES** is a row for each module of the TV / Movie group (`"settings_g
 | Hint Bar | On, Off | On | The key hints at the foot of every screen. Off gives every menu a row more; the keys work as before | `app.hint_bar` |
 | Help Line | On, Off | On | The line about the selected row under a menu. Off hides it everywhere but About | `app.help_line` |
 | Status Icons | On, Off | On | What is on, at the right end of every title bar ([below](#status-icons)) | `app.status_icons` |
+| Settings in Menu | On, Off | On | Settings' row at the end of the main menu, or its icon in Camcorder and Studio Monitor. Off leaves it out; back on the main menu still opens Settings. Not in Flat Panel, whose menu has no such row | `app.menu_settings` |
 
 ### Effects
 
@@ -98,10 +99,10 @@ Under **MODULES** is a row for each module of the TV / Movie group (`"settings_g
 | Setting | Values | What it does | Config key |
 |---|---|---|---|
 | Text Effect | THEME, Off, Rainbow, Shimmer, Glow, Flicker | What the text, the lines and the bars do. Needs a GPU | `app.text_effect` |
-| Background Effect | THEME, Off, Matrix, Fire, Stars, Snow, Flag (saved as Checkered Flag), Plasma | What goes on behind the menus, in the window. Needs a GPU | `app.background_effect` |
+| Background Effect | THEME, Off, Matrix, Fire, Stars, Snow, Flag (saved as Checkered Flag), Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night, Data City | What goes on behind the menus, in the window. Needs a GPU | `app.background_effect` |
 | Selector Effect | THEME, Off, Sparkles, Welding, Lightning, Rainbow, Snow | What goes on round the selected line. Works everywhere | `app.selector_effect` |
 | Screen Effect | THEME, Off, Scanlines, CRT, VHS | A picture tube's or a tape's look over the whole screen. Needs a GPU | `app.screen_effect` |
-| Transition | THEME, Off, Fade, Cube, Ripple, Wave, Drop | How one window gives way to the next. Ripple, Wave and Drop need a GPU; without one a theme's falls back to Fade, and one saved before plays, and reads, as Fade | `app.transition` |
+| Transition | THEME, Off, Fade, Cube, Ripple, Wave, Drop, Flames, Glitch | How one window gives way to the next. Ripple, Wave, Drop, Flames and Glitch need a GPU; without one a theme's falls back to Fade, and one saved before plays, and reads, as Fade | `app.transition` |
 | Orb Fog | Picture, Live | The fog behind the Arcade screen's panels in the [Orb look](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#the-orb-look). **Live** is thicker and quicker, and more work for a Raspberry Pi's GPU. Only with a theme in the Orb look (Picture when unset) | `app.orb_fog` |
 
 The effects and the menu music rest while a video plays, loads or has its menu open, and while a player has the screen ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects)).
@@ -138,7 +139,7 @@ Every layout has the same pages and rows, and changes at once. A layout is kept 
 - **Inside a module**, Studio Monitor's strip shows the modules of its group by their logos, as Camcorder's column does, and the three monitor layouts draw the module's lists in their own colours.
 - **Outside every layout**, as they take the whole screen: a video and its loading screen, a film's or a show's page with its poster, the Arcade screen and the Arcade module's own pages, Test Patterns, Export to OSD/OS Setup's codes, the on-screen keyboard, Jellyfin's and Emby's Connect to Server pages, Ambient Mode's page, and a pad's Game Buttons page.
 - **Key Protect**, the last row of the first screen in Broadcast and Flat Panel, is Cabinet Lock.
-- **The main menu** in Camcorder and Studio Monitor groups the modules: **TV / Movie**, **Arcade**, **More** (Scripts), then **Settings**. Broadcast's ends with a row for Settings.
+- **The main menu** in Camcorder and Studio Monitor groups the modules: **TV / Movie**, **Arcade**, **More** (Scripts), then **Settings**. Broadcast's ends with a row for Settings. **Settings in Menu** leaves the icon or the row out.
 - Studio Monitor, Broadcast and Flat Panel use colours of their own, whatever the theme. A row that can't be used is paler, not checkered.
 - The theme's [effects](#effects) play in every layout: the background effect on the layout's ground (inside Studio Monitor's window), the selector effect round the selected row, the text effect on the letters, in the layout's own colours in those three.
 - A module's page is laid out as in Standard in those three. The Arcade screen keeps its own layout.
@@ -357,7 +358,7 @@ Cabinet Lock keeps OSD/OS on Start On's module, such as a cabinet's Arcade scree
 While it is locked:
 
 - **Back** on the start module goes nowhere, and **Ctrl+Q** doesn't quit.
-- **The unlock buttons**, held together for three seconds, open the main menu. Held again, or after a restart, OSD/OS is locked again.
+- **The unlock buttons**, held together for three seconds, open the main menu. Held again, or after a restart, OSD/OS is locked again. They do nothing while a game, a script or a full-screen video plays.
 - An unlock button pressed alone acts 0.3 seconds late; a direction acts at once.
 - With only one unlock button, that button acts as it is let go (a tap), since holding it is the unlock; a direction still acts at once.
 
@@ -427,7 +428,7 @@ This device's settings as QR codes. A phone's camera opens [OSD/OS Setup](https:
 Update compares the installed version with the latest release of [mehmetraif/OSD-OS](https://github.com/mehmetraif/OSD-OS/releases/latest) and shows its notes. Select does the step the hint bar names:
 
 1. **CHECK** offers a release only when it is newer; otherwise **You're up to date**. It asks GitHub, and osdos.tv when GitHub doesn't answer: GitHub takes 60 requests an hour from an address, which every device in the house shares.
-2. **DOWNLOAD** fetches this platform's file (`-linux-arm64.tar.gz` on a Pi, `-linux-x86_64.tar.gz` on a PC installed with `install.sh`, `-linux-x86_64.AppImage` for the AppImage, `-macOS-arm64.dmg` on an Apple Silicon Mac; a build made on an Intel Mac is offered none) into the data folder's `updates` and checks its SHA-256 digest. Back cancels it.
+2. **DOWNLOAD** fetches this platform's file (`-linux-arm64.tar.gz` on a Pi, `-linux-x86_64.tar.gz` on a PC installed with `install.sh`, `-linux-x86_64.AppImage` for the AppImage, `-macOS-arm64.dmg` on an Apple Silicon Mac; a build made on an Intel Mac is offered none) into the data folder's `updates` and checks its SHA-256 digest. Back cancels it. One cancelled, or cut short by the network, goes on from where it was the next time.
 3. **INSTALL** asks **Install update?**:
 
 | Answer | Offered | What it does |
@@ -470,6 +471,7 @@ More in [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation).
 |---|---|
 | **Device Name** | The system's hostname: what a router lists the device under, and what others reach it at, `<name>.local`. LAN Play hosts under it unless Arcade → Online Name says another ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)) |
 | **Model**, **OS**, **Processor**, **Memory** | The board or computer, the operating system, the processor and the memory. The help line adds a Pi's revision and serial number, the versions and the free memory |
+| **Browser** | The version of the browser the web players open in, a moment after the page opens; no line without one. It comes with the system, or with the OSD/OS image: an update of OSD/OS leaves it as it is |
 | **Storage**, **Media Storage** | What is free on the data folder's drive, and on the films' own drive where it is another |
 | **Temperature**, **Up For** | The processor's temperature, and the time since the system started |
 | **Network** | Each connection, Ethernet first, then Wi-Fi: its **IP** address (every one in the help line) or **Not Connected**, and its **MAC** address |

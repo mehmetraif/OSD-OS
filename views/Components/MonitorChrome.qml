@@ -469,7 +469,7 @@ Item {
         text: chrome.guide.join("  ")
         color: chrome.pal.soft
         font.family: root.globalFont
-        font.pixelSize: root.sh * 0.0291667 //14
+        font.pixelSize: root.smallText //14
     }
 
     // --- BROADCAST ---
@@ -517,7 +517,7 @@ Item {
                         text: modelData
                         color: chrome.pal.ink
                         font.family: root.globalFont
-                        font.pixelSize: root.sh * 0.0333333 //16
+                        font.pixelSize: root.noteText //16
                     }
                 }
             }
@@ -551,7 +551,7 @@ Item {
             text: (chrome.page + 1) + "/" + chrome.pages
             color: chrome.pal.ink
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
         Column {
             anchors.verticalCenter: parent.verticalCenter
@@ -579,7 +579,7 @@ Item {
         text: chrome.guide.join("   ")
         color: chrome.pal.soft
         font.family: root.globalFont
-        font.pixelSize: root.sh * 0.0291667 //14
+        font.pixelSize: root.smallText //14
     }
 
     // --- EVERY LAYOUT ---

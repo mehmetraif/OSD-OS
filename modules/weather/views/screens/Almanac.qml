@@ -48,7 +48,7 @@ Item {
                     text: modelData.name || ""
                     color: root.primaryColor
                     font.family: root.globalFont
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                     horizontalAlignment: Text.AlignHCenter
                 }
             }

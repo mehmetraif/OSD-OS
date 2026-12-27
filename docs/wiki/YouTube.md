@@ -41,6 +41,9 @@ journalctl -u osdos-yt-dlp-update.service
 sudo systemctl start osdos-yt-dlp-update.service
 ```
 
+- **A yt-dlp two weeks old or more is updated before its first use**: YouTube was off until now, say, and nothing kept it up to date. The help line says **Updating yt-dlp first, which reads YouTube: a minute or two**. The tree can be browsed meanwhile; a search, a playlist or a video waits for the update, three minutes at most, then goes ahead with the yt-dlp there is. Back leaves a video that waits. Without a network, nothing waits.
+- An update that fails is tried again every ten minutes, five times in all, then by the timer the next day. Until the next try is due, `sudo systemctl restart osdos-yt-dlp-update.service` tries at once. After the fifth, `sudo systemctl reset-failed osdos-yt-dlp-update.service` lets it be started again.
+
 An image built with `OSDOS_YOUTUBE=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)) has no yt-dlp, Deno or ffmpeg.
 
 ### On Raspberry Pi OS, SteamOS and macOS
@@ -121,6 +124,7 @@ EOF
 
 - An edit, in Settings or in the file, shows the next time you open YouTube.
 - Each channel's feed gives its 15 or so newest videos. Feeds are kept for 15 minutes.
+- A channel whose feed doesn't come says why in the help line as it is opened, and is asked for again when it is opened once more, 15 seconds later or more.
 - **Subscriptions** merges every channel's videos, newest first, at most 100. **Channels** has a folder per channel.
 
 ## Playlists
@@ -140,7 +144,7 @@ https://www.youtube.com/watch?v=Eg8tK1LpLS8&list=PLv0jwu7G_DFUoByWSHHoSTlUIxY7Vk
 PL2aBZuCeDwlQTMjNAeDU5wVqqm4KPECIT
 ```
 
-yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. A fetch is given up after a minute. The list is kept for 15 minutes.
+yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. It is read for as long as videos keep coming, and given up once nothing has come for a minute: the videos that came are listed all the same, and the help line says that they are only the first. The list is kept for 15 minutes. One that couldn't be read says why in the help line, and is asked for again when it is opened once more, 15 seconds later or more.
 
 ## Browsing
 
@@ -162,7 +166,7 @@ On a video, ► opens its info screen and select plays it.
 
 ### Search
 
-Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20 (it reads **Loading…** until they come). Live streams that have not started are left out.
+Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20 (it reads **Loading…** until they come). A search cut short lists what came, and **More…** goes on from there. Live streams that have not started are left out.
 
 ### Info screens
 
@@ -343,19 +347,23 @@ Every `config.json` key the module reads. Edit the file only while OSD/OS is clo
 
 ## Troubleshooting
 
-The tree's help line names the problem.
+The tree's help line names the problem, in yt-dlp's own words where it gave a reason: **Could not search YouTube: Sign in to confirm you're not a bot.**
 
 | Message or symptom | What to do |
 |---|---|
 | **Searching needs yt-dlp, which is not installed.** | [Install yt-dlp](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#how-osdos-finds-yt-dlp), then open YouTube again. |
-| **Could not search YouTube: check the network, and that yt-dlp is up to date.** | Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
+| **Could not search YouTube:** and a reason | What yt-dlp said last, shortened. `HTTP Error 429: Too Many Requests` passes with time; a reason about the network is the network's; anything odd is usually a yt-dlp too old: update it, as below. |
+| **Could not search YouTube: check the network, and that yt-dlp is up to date.** | yt-dlp gave no reason. Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
 | **Could not load the subscriptions: check the network.** | No channel's feed could be fetched. |
-| **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search. |
+| **YouTube found no channel …: check its ID in the subscriptions.** | A wrong ID, a comment on the ID's line, a handle URL, or a channel that has gone. Its folder reads as its ID, with no videos. YouTube now and then says so of a channel that is there: open it again a little later. |
+| **Could not load the channel …:** and why | That channel's feed didn't come. `check the network` is a connection that failed or took longer than ten seconds, an error with its number YouTube's. The videos it had before stay listed. |
+| **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search, a reason in its place too. Shown in a playlist's folder, it is about that playlist: `The playlist does not exist` is a wrong ID, or a private playlist without signing in. |
+| **Only the first videos of the playlist came:** and why | The connection dropped, or YouTube stopped answering, part way through the list. It is fetched afresh when opened after 15 minutes. |
 | **Playback failed: Please check that yt-dlp is installed and up to date.** | Run yt-dlp by hand (below). mpv's log is `/tmp/runtime-pi/osdos-mpv.log` on the image ([elsewhere](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#logs-and-temporary-files)). |
 | `No supported JavaScript runtime could be found` | Deno is missing, or not on the `PATH` of the user or service running OSD/OS. [Install it](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-raspberry-pi-os-steamos-and-macos). |
 | `Sign in to confirm you're not a bot` | [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in) with a spare account. If it persists, compare `--force-ipv4` with `--force-ipv6` in the command below: a check on IPv4 only points at the route. |
 | Subscriptions and Channels don't appear. | Check the file's name and place (not `.txt.txt`), and that it has a line that is neither blank nor a comment. |
-| A channel shows as its ID, with no videos. | A wrong ID, a comment on the ID's line, a handle URL, or a channel that has gone. |
+| A channel shows as its ID, with no videos. | Open it: the help line says why (above). |
 | Stutter on a Pi. | Max Resolution 480p (or 720p), Video Codec H.264, Max Frame Rate 30. |
 | Signed out again after signing in. | Install `wtype`, or see [Signing in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in). |
 

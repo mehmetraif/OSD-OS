@@ -70,11 +70,15 @@ public:
     // The last run ended by a signal (a crash, a kill), lastExitCode() being
     // then the signal's number rather than an exit code.
     bool    lastRunCrashed() const { return m_lastCrashed; }
+    // How the last run ended, as a view says it: "EXIT 1", "KILLED BY SIGNAL
+    // 11" for one a signal ended, "STOPPED", "FAILED TO START"; "" for none
+    // yet.
+    QString ending() const;
 
 signals:
     void runningChanged();
-    // Coalesced (~100 ms) rather than emitted per readyRead, so a noisy script
-    // doesn't force a QML relayout per chunk.
+    // Coalesced (kOutputMs) rather than emitted per readyRead, so a noisy
+    // script doesn't force a QML relayout per chunk.
     void outputChanged();
     // Emitted exactly once per run. reason is one of:
     //   "ok"              — exited 0
@@ -115,6 +119,11 @@ private:
     // drops COMPLETED lines, so without a cap a script spewing one endless line
     // would grow m_partial without limit.
     static constexpr int kMaxLineChars  = 8 * 1024;
+    // How long outputChanged() waits for more, and once there is this much of
+    // it: some ms on a Pi to lay out, on the GUI thread.
+    static constexpr int kOutputMs        = 100;
+    static constexpr int kLongOutputMs    = 500;
+    static constexpr int kLongOutputBytes = 8 * 1024;
     static constexpr int kKillGraceMs   = 3000;
     // How long what a program (meta.wait "program") left running has after
     // its SIGTERM, before a SIGKILL.

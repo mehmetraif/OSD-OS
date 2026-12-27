@@ -135,7 +135,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
                 elide: Text.ElideRight
             }
 
@@ -146,7 +146,7 @@ FocusScope {
                 height: root.sh * 0.1916667 //92
                 text: info.summary
                 color: root.primaryColor
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
     }

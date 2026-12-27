@@ -344,11 +344,13 @@ FocusScope {
         Text {
             id: tagline
             anchors.horizontalCenter: parent.horizontalCenter
-            y: rule.y + rule.height + root.px * 3
+            // Up by what it is larger on a screen of few lines, clear of the
+            // list's ▲ under it.
+            y: rule.y + rule.height + root.px * 3 - Math.floor(root.smallText - root.sh * 0.0291667)
             text: "SMART TV FOR CRT"
             color: root.primaryColor
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
             font.letterSpacing: root.px * 2
         }
     }
@@ -576,7 +578,7 @@ FocusScope {
                                 color: root.primaryColor
                                 font.family: root.globalFont
                                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                font.pixelSize: root.sh * 0.0333333 //16
+                                font.pixelSize: root.noteText //16
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: pitch
                                 FontMetrics {
@@ -593,7 +595,7 @@ FocusScope {
                                 color: root.primaryColor
                                 font.family: root.globalFont
                                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                font.pixelSize: root.sh * 0.0291667 //14
+                                font.pixelSize: root.smallText //14
                                 lineHeightMode: Text.FixedHeight
                                 lineHeight: pitch
                                 FontMetrics {

@@ -2,7 +2,7 @@
 
 A theme is the whole look of OSD/OS in one folder: two colours, a [skin](https://github.com/mehmetraif/OSD-OS/wiki/Skins), [effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects) and [menu music](https://github.com/mehmetraif/OSD-OS/wiki/Menu-Music). Settings → Look → **Theme** picks one. Each part can then be changed or turned off on a row of its own.
 
-## The nine themes
+## The ten themes
 
 | Theme | Colors | Skin | Effects | Transition | Music |
 |---|---|---|---|---|---|
@@ -10,10 +10,11 @@ A theme is the whole look of OSD/OS in one folder: two colours, a [skin](https:/
 | **Late Show** | Late Night | DOS | Screen: VHS · Text: Flicker | Fade | a slow, swung tune |
 | **Green Screen** | green, its own | DOS | Screen: numbers of its own · Text: Glow | Wave | none |
 | **Matrix** | green on black, its own | DOS | Background: Matrix · Text: Glow · Selector: Lightning | Ripple | a dark, pulsing tune |
-| **Inferno** | amber on brown, its own | Rounded | Background: Fire · Selector: Welding | Cube | a fast, driving tune |
+| **Inferno** | amber on brown, its own | Rounded | Background: Fire · Selector: Welding | Flames | a fast, driving tune |
 | **Arcade** | Synthwave | Rounded | Background: Stars · Text: Rainbow · Selector: Rainbow | Cube | a bouncy chiptune |
 | **Winter** | ice on night blue, its own | Rounded | Background: Snow · Text: Shimmer · Selector: Sparkles | Drop | a music box |
-| **Demoscene** | gold on purple, its own | DOS | Background: Stars · Text: Glow · Selector: Sparkles | Cube | a tracker's XM |
+| **Demoscene** | gold on purple, its own | DOS | Background: Demo · Text: Glow · Selector: Sparkles | Cube | a tracker's XM |
+| **Cyberspace** | neon on near black, its own | DOS | Background: Data City · Text: Glow · Selector: Lightning | Glitch | a night drive's electronic tune |
 | **Orb** | lime on dark green, its own | none | none; the Arcade screen in 3D | none | none |
 
 <table>
@@ -34,6 +35,11 @@ A theme is the whole look of OSD/OS in one folder: two colours, a [skin](https:/
 <table>
 <tr><th width="50%">Winter</th><th width="50%">Demoscene</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/theme-winter.gif" width="100%" alt="Theme: Winter" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/theme-demoscene.gif" width="100%" alt="Theme: Demoscene" /></td></tr>
+</table>
+
+<table>
+<tr><th width="50%">Cyberspace</th></tr>
+<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td></tr>
 </table>
 
 <table>
@@ -96,6 +102,10 @@ Each is a folder in [assets/themes](https://github.com/mehmetraif/OSD-OS/tree/ma
 
 `demoscene/`: `theme.json`, `demoscene.xm`. Its colours: `primary` `#FFD84A`, `surface` `#120024`.
 
+### Cyberspace
+
+`cyberspace/`: `theme.json`, `cyberspace.ogg`. Its colours: `primary` `#7DFFE0`, `surface` `#06010F`.
+
 ### Orb
 
 `orb/`: `theme.json` alone. Its `arcade` key enables Settings → Look → Effects → **Orb Fog**: Picture (the default) or Live ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#look)).
@@ -123,16 +133,16 @@ Each part has a row of its own ([Settings](https://github.com/mehmetraif/OSD-OS/
 | Color Scheme | `colors` | `app.color_scheme` | — (no Off) | the color schemes, by name |
 | Skin | `skin` | `app.skin` | **None** (saved as `"Off"`) | the skins, by name (saved by folder name) |
 | Text Effect | `effects.text` | `app.text_effect` | Off | Rainbow, Shimmer, Glow, Flicker |
-| Background Effect | `effects.background` | `app.background_effect` | Off | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma |
+| Background Effect | `effects.background` | `app.background_effect` | Off | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night, Data City |
 | Selector Effect | `effects.selector` | `app.selector_effect` | Off | Sparkles, Welding, Lightning, Rainbow, Snow |
 | Screen Effect | `effects.screen` | `app.screen_effect` | Off | Scanlines, CRT, VHS |
-| Transition | `effects.transition` | `app.transition` | Off | Fade, Cube, Ripple, Wave, Drop |
+| Transition | `effects.transition` | `app.transition` | Off | Fade, Cube, Ripple, Wave, Drop, Flames, Glitch |
 | Menu Music | `music` | `app.menu_music` | Off | File: the Music File row's file |
 
 - **Choosing a theme** sets all these rows back to **THEME** (saved as `""`). Music File and Music Volume keep their values.
 - **Off** and a choice of its own stay until the next theme is chosen.
 - **Without a theme** the rows have no THEME, and `""` shows as Video 1, None or Off.
-- **Without a GPU or Qt Shader Tools**, Text, Background and Screen Effect are dimmed, and Transition has no Ripple, Wave or Drop ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#what-needs-a-gpu-and-qt-shader-tools)).
+- **Without a GPU or Qt Shader Tools**, Text, Background and Screen Effect are dimmed, and Transition has no Ripple, Wave, Drop, Flames or Glitch ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#what-needs-a-gpu-and-qt-shader-tools)).
 
 ### What is in force
 
@@ -170,7 +180,7 @@ Settings saves the rows under `app` in `config.json` ([Configuration files](http
 
 | What | Where |
 |---|---|
-| OSD/OS's nine | `/opt/osdos/share/osdos/assets/themes/` on Raspberry Pi OS and the OSD/OS image, `/Applications/osdos.app/Contents/Resources/assets/themes/` on a Mac, [assets/themes](https://github.com/mehmetraif/OSD-OS/tree/main/assets/themes) in the repository |
+| OSD/OS's ten | `/opt/osdos/share/osdos/assets/themes/` on Raspberry Pi OS and the OSD/OS image, `/Applications/osdos.app/Contents/Resources/assets/themes/` on a Mac, [assets/themes](https://github.com/mehmetraif/OSD-OS/tree/main/assets/themes) in the repository |
 | Yours | `~/.local/share/OSD-OS/themes/` on Linux (`/home/pi/.local/share/OSD-OS/themes/` on the OSD/OS image), `~/Library/Application Support/OSD-OS/themes/` on a Mac, `%APPDATA%\OSD-OS\themes\` on Windows, or `themes` in the folder `DATA_ROOT` names ([the data folder](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#the-data-folder)) |
 
 - A theme is a folder with a `theme.json`. Settings saves the folder's name: keep it short and plain (`my-theme`).
@@ -245,10 +255,10 @@ Each key takes an effect's name, `"Off"`, or, for three of them, an object of it
 | Key | Names | An object of its own |
 |---|---|---|
 | `text` | `Rainbow`, `Shimmer`, `Glow`, `Flicker` | Any of `rainbow`, `shimmer`, `glow`, `flicker`: numbers from 0 (none) to 1 |
-| `background` | `Matrix`, `Fire`, `Stars`, `Snow`, `Checkered Flag`, `Plasma` | `shader`: a compiled shader (`.qsb`) in the theme's folder; `area`: `"window"` (when left out) or `"foot"` |
+| `background` | `Matrix`, `Fire`, `Stars`, `Snow`, `Checkered Flag`, `Plasma`, `Demo`, `Neon Road`, `Honeycomb`, `Phosphor`, `Glass Cubes`, `Stardust`, `Aurora`, `Clouds Sunset`, `Clouds Golden`, `Cloud Flight`, `Cloud Tower`, `Sea Sunset`, `Sea Night`, `Data City` | `shader`: a compiled shader (`.qsb`) in the theme's folder; `area`: `"window"` (when left out) or `"foot"` |
 | `selector` | `Sparkles`, `Welding`, `Lightning`, `Rainbow`, `Snow` | None: a name only |
 | `screen` | `Scanlines`, `CRT`, `VHS` | Any of `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette`: numbers from 0 to 1; `shader`: a `.qsb` in the theme's folder; `animate`: `true` for a shader that moves |
-| `transition` | `Fade`, `Cube`, `Ripple`, `Wave`, `Drop` | None: a name only |
+| `transition` | `Fade`, `Cube`, `Ripple`, `Wave`, `Drop`, `Flames`, `Glitch` | None: a name only |
 
 What each looks like, and the numbers behind each name: [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects). A shader of your own: [Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders).
 
@@ -384,7 +394,7 @@ cp -r /opt/osdos/share/osdos/assets/themes/arcade ~/.local/share/OSD-OS/themes/a
 cp -r /opt/osdos/share/osdos/assets/themes/winter ~/.local/share/OSD-OS/themes/blizzard
 ```
 
-On a Mac, the nine are in `/Applications/osdos.app/Contents/Resources/assets/themes/`. Give a copy under another folder name a `name` of its own.
+On a Mac, the ten are in `/Applications/osdos.app/Contents/Resources/assets/themes/`. Give a copy under another folder name a `name` of its own.
 
 ## Three example themes
 
@@ -487,7 +497,7 @@ More: [Configuration files](https://github.com/mehmetraif/OSD-OS/wiki/Configurat
 | Video 1's colours instead of its own | Color Scheme isn't THEME. Or `colors` isn't two `#rrggbb` (logged) or names no scheme: a typo, or a custom scheme added without a restart | Choose the theme again. Check the spelling |
 | One part doesn't show | Its row isn't THEME. A name is misspelt (not logged). A file is out of the folder or of the wrong type (logged) | Check the row, the spelling, the log |
 | No window frame | OSD Background isn't Box, or OSD Frame is Off | Settings → Look → OSD Background: Box, OSD Frame: On or Shadow |
-| Text, Background and Screen Effect are dimmed; no Ripple, Wave or Drop | No Qt Shader Tools in this build, or Qt draws without a GPU | [Above](#theme-and-the-rows-under-it) |
+| Text, Background and Screen Effect are dimmed; no Ripple, Wave, Drop, Flames or Glitch | No Qt Shader Tools in this build, or Qt draws without a GPU | [Above](#theme-and-the-rows-under-it) |
 | The menus vanish with a theme's screen shader; the log has `Failed to build graphics pipeline state` (after `No GLSL shader code found` with OpenGL) | The `.qsb` lacks the variant for this graphics API: OpenGL on the Pi and Linux, Metal on a Mac | Take the theme out ([below](#getting-back-from-a-theme-that-hides-the-menus)), then compile with the full command |
 | No music | Menu Music isn't THEME, the theme has none, or it couldn't play | The `[MenuMusic]` line in the log |
 | No effects or music while a video plays | By design | [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#never-over-a-video) |

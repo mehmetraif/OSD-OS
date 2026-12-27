@@ -18,6 +18,9 @@ FocusScope {
     property string partId:       navParams.partId       || ""
     property string sessionId:    navParams.sessionId    || ""
     property int    viewOffset:   navParams.viewOffset   || 0
+    // The item's own resume point, which a stop before the first picture is
+    // reported at: a queue and autoplay start their items at 0 whatever it is.
+    property int    resumePoint:  navParams.resumePoint  || viewOffset
     // How long it is, from the server, and where the last start began: the
     // loading screen's counters.
     property int    itemDurationMs: navParams.duration   || 0
@@ -62,6 +65,13 @@ FocusScope {
     // next episode in the same season, carrying over the audio/subtitle language.
     property bool   autoplayNext:       false
     property bool   pendingNextEpisode: false
+    // The next video's details have come (advanceToEpisode): what it waits
+    // for is its stream.
+    property bool   nextFound:          false
+    // The wait the server failed, for RETRY to go back to: "next" (the video
+    // looked for), "stream" (its stream), "transcode" (the one a failed
+    // direct play falls back to), "" for none.
+    property string failedWait:         ""
     property string carryAudioLang:     ""        // language code of the chosen audio track
     property string carrySubLang:       "__off__" // language code, or "__off__" when subtitles are off
 
@@ -94,10 +104,39 @@ FocusScope {
     property alias lastKnownPositionMs: session.positionMs
     property alias lastKnownDurationMs: session.durationMs
 
+    // A transcode of it asked for, the loading screen up while the server is
+    // waited for: onStreamUrlReady starts it where it got to.
+    function requestTranscode() {
+        playbackStarted = false
+        pendingRetryTranscode = true
+        plexBackend.request_transcode(ratingKey, partKey, sessionId,
+                                      selectedAudioId, selectedSubtitleId, 0)
+    }
+
     // The video that failed, again where it got to (the notice's RETRY), as
     // it was played: direct, or the transcode a failed direct play fell back
-    // to. Reported as playing again from there.
+    // to, a new one, its session over with the stop reported as it failed.
+    // Reported as playing again from there. What the server failed is asked
+    // for again: a queue stays on the item it was at.
     function retryPlayback() {
+        var again = failedWait
+        failedWait = ""
+        if (again === "next") {
+            askForNext()
+            return
+        }
+        if (again === "stream") {
+            pendingNextEpisode = true
+            sessionId = plexBackend.new_session_id()
+            plexBackend.start_stream({ ratingKey: ratingKey, partKey: partKey, forceTranscode: isTranscoding },
+                                     sessionId, selectedAudioId, selectedSubtitleId)
+            return
+        }
+        if (again === "transcode" || isTranscoding) {
+            sessionId = plexBackend.new_session_id()
+            requestTranscode()
+            return
+        }
         stoppedReported = false
         playbackStarted = false
         doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
@@ -136,7 +175,7 @@ FocusScope {
         if (stoppedReported) return
         stoppedReported = true
         if (!trackProgress) return
-        var pos = lastKnownPositionMs || finalPositionMs || viewOffset
+        var pos = lastKnownPositionMs || finalPositionMs || resumePoint
         var dur = lastKnownDurationMs || finalDurationMs
         plexBackend.update_timeline(ratingKey, partKey, "stopped", pos, dur)
     }
@@ -153,8 +192,10 @@ FocusScope {
         captureCarryLanguages()
     }
 
-    // Record the language of the current audio/subtitle selection so the next
-    // episode (which has different per-file stream IDs) can be matched by language.
+    // Record the language of the audio/subtitle selection this was opened with, so
+    // the next episodes (which have different per-file stream IDs) can be matched by
+    // language. Not of what an episode without that language plays with instead:
+    // the one after it may have it again.
     function captureCarryLanguages() {
         var a = audioStreams[audioIdx]
         carryAudioLang = (a && a.language) ? a.language : ""
@@ -165,17 +206,20 @@ FocusScope {
 
     // Select audioIdx/subtitleIdx on the current stream lists to match the carried
     // languages. Falls back to the first audio track / subtitles-off when no match.
+    // Returns which of the two the episode has: { audio, subtitle }.
     function applyCarryLanguages() {
+        var found = { audio: false, subtitle: carrySubLang === "__off__" }
         audioIdx = 0
         for (var i = 0; i < audioStreams.length; i++) {
-            if (carryAudioLang && audioStreams[i].language === carryAudioLang) { audioIdx = i; break }
+            if (carryAudioLang && audioStreams[i].language === carryAudioLang) { audioIdx = i; found.audio = true; break }
         }
         subtitleIdx = 0
         if (carrySubLang !== "__off__" && carrySubLang !== "") {
             for (var j = 1; j < subtitleStreams.length; j++) {
-                if (subtitleStreams[j].language === carrySubLang) { subtitleIdx = j; break }
+                if (subtitleStreams[j].language === carrySubLang) { subtitleIdx = j; found.subtitle = true; break }
             }
         }
+        return found
     }
 
     function buildSubArgs() {
@@ -230,13 +274,14 @@ FocusScope {
         }
     }
 
-    // The stream it waited for won't come: said so, and back from it to the
-    // detail screen, not a black screen with no mpv to take a key.
-    function waitFailed(msg) {
+    // The stream it waited for won't come: said so, with RETRY, and back from
+    // it to the detail screen, not a black screen with no mpv to take a key.
+    function waitFailed(msg, retry) {
         var next = pendingNextEpisode
+        failedWait = !next ? "transcode" : nextFound ? "stream" : "next"
         endWait()
         failure.show(next ? "The next video could not be started" : "The server could not stream it",
-                     msg, false)
+                     msg, retry)
     }
 
     Connections {
@@ -244,7 +289,7 @@ FocusScope {
         function onErrorOccurred(msg) {
             console.log("[Player] Backend error: " + msg)
             if (waiting)
-                waitFailed(msg)
+                waitFailed(msg, true)
         }
         // Signed out as a card's player waits for a stream (its token refused
         // and not renewed, so the stream never comes): Root.qml shows no
@@ -258,6 +303,7 @@ FocusScope {
             if (pendingNextEpisode) {
                 // Stream URL for the auto-advanced next episode just arrived.
                 pendingNextEpisode = false
+                stoppedReported = false
                 playerRoot.streamUrl = url
                 playerRoot.plexToken = plexToken
                 doStartPlayback(0)
@@ -271,6 +317,7 @@ FocusScope {
                 playerRoot.streamUrl = url
                 playerRoot.plexToken = plexToken
                 isTranscoding = true
+                stoppedReported = false
                 doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
                 return
             }
@@ -278,8 +325,9 @@ FocusScope {
 
         function onNextEpisodeReady(detail) {
             if (!pendingNextEpisode) return
-            // Empty detail → no next episode in the season (or a lookup failure).
-            // Fall back to the standard behavior: return to the detail view.
+            // Empty detail → no next episode in the season (a lookup that
+            // failed is an error, onErrorOccurred). Fall back to the standard
+            // behavior: return to the detail view.
             if (!detail || !detail.ratingKey) {
                 // Inside a queue an unplayable entry is skipped instead: one bad
                 // item must not end a playlist the user asked to play in full.
@@ -294,20 +342,32 @@ FocusScope {
 
     function signedOut() {
         if (moduleRoot.forCard === true && waiting)
-            waitFailed("SIGNED OUT OF PLEX: OPEN THE PLEX MODULE TO SIGN IN")
+            waitFailed("SIGNED OUT OF PLEX: OPEN THE PLEX MODULE TO SIGN IN", false)
     }
 
-    // Ask the backend for the next item of the queue, if there is one. Reports
-    // through nextEpisodeReady, so the advance is the same code path as autoplay.
+    // Ask the backend for the next item of the queue, if there is one.
     // Returns false when there is no queue or it is exhausted.
     function requestNextQueueItem() {
         if (queue.length === 0 || queueIndex + 1 >= queue.length) return false
         queueIndex++
-        // The loading screen while it is looked for, not the black under it.
-        playbackStarted = false
-        pendingNextEpisode = true
-        plexBackend.load_queue_item(queue[queueIndex])
+        askForNext()
         return true
+    }
+
+    // The next video looked for: the queue's item at queueIndex, one drawn from
+    // the show or season shuffled, or the episode after this one. All three
+    // report through nextEpisodeReady, so the advance is the same code path.
+    // The loading screen while it is looked for, not the black under it.
+    function askForNext() {
+        playbackStarted = false
+        nextFound = false
+        pendingNextEpisode = true
+        if (queue.length > 0)
+            plexBackend.load_queue_item(queue[queueIndex])
+        else if (shuffleScope !== "")
+            plexBackend.load_random_episode(shuffleScope)
+        else
+            plexBackend.load_next_episode(ratingKey)
     }
 
     // Swap the player's context to the next episode in place (no navigation) and
@@ -325,6 +385,7 @@ FocusScope {
         // Fresh-start state for the new episode: the loading screen again
         // until its first frame.
         viewOffset           = 0
+        resumePoint          = detail.viewOffset || 0
         stoppedReported      = false
         playbackStarted      = false
         lastKnownPositionMs  = 0
@@ -347,14 +408,12 @@ FocusScope {
             index: detail.index
         })
 
-        // Match the carried languages onto this episode's stream lists, then
-        // remember the resulting selection for the episode after this one.
-        applyCarryLanguages()
+        // Match the carried languages onto this episode's stream lists.
+        var found = applyCarryLanguages()
         var audioId = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? audioStreams[audioIdx].id : ""
         var subId   = (subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? subtitleStreams[subtitleIdx].id : "0"
         selectedAudioId    = audioId
         selectedSubtitleId = subId
-        captureCarryLanguages()
 
         // Persist the chosen tracks to Plex, so the next play of this episode
         // anywhere remembers them (mirrors Item.qml's behavior before playback).
@@ -363,14 +422,16 @@ FocusScope {
         // same call for a card's first item, since a card tap must not rewrite
         // the server's stored tracks, and the languages carried onto the items
         // after it are a match, not a user choice — the transcode gets its
-        // stream IDs from request_transcode's query either way.
+        // stream IDs from request_transcode's query either way. So does an episode
+        // without the language chosen: what it plays with instead is no choice.
         if (trackProgress && moduleRoot.forCard !== true && partId) {
-            if (audioId) plexBackend.set_audio_stream(audioId, partId)
-            plexBackend.set_subtitle_stream(subId, partId)
+            if (found.audio && audioId) plexBackend.set_audio_stream(audioId, partId)
+            if (found.subtitle) plexBackend.set_subtitle_stream(subId, partId)
         }
 
         // Both paths resolve through onStreamUrlReady, which checks this flag.
         // Direct play answers at once, so the flag must be set first.
+        nextFound = true
         pendingNextEpisode = true
         plexBackend.start_stream(detail, sessionId, audioId, subId)
     }
@@ -382,13 +443,8 @@ FocusScope {
             if (reason === "failed") {
                 if (!isTranscoding && !mpvController.playerFailed) {
                     // Direct play failed (e.g. HTTP 500 from PMS on WAN). Retry
-                    // transparently with transcoding at the same resume offset,
-                    // the loading screen up while the server is waited for.
-                    playbackStarted = false
-                    pendingRetryTranscode = true
-                    plexBackend.request_transcode(ratingKey, partKey, sessionId,
-                                                  selectedAudioId, selectedSubtitleId,
-                                                  0)
+                    // transparently with transcoding at the same resume offset.
+                    requestTranscode()
                 } else {
                     // The transcode failed too, or mpv itself did (not
                     // installed, say), which no transcode mends: reported
@@ -416,16 +472,7 @@ FocusScope {
                 return
             }
             if (reason === "eof" && autoplayNext) {
-                // The loading screen while the next episode is looked for,
-                // not the black under it.
-                playbackStarted = false
-                pendingNextEpisode = true
-                // Same advance machinery either way — only the source of the next
-                // episode differs, and both report through nextEpisodeReady.
-                if (shuffleScope !== "")
-                    plexBackend.load_random_episode(shuffleScope)
-                else
-                    plexBackend.load_next_episode(ratingKey)
+                askForNext()
                 return
             }
             goBack()

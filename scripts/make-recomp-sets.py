@@ -37,7 +37,7 @@ game.cfg in their own boards' terms, read here as the same lists:
 - Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on the CV1000,
   on Cave's 68000 board and on IGS's PGM, and those of Toaplan's second
   board, Psikyo's 68EC020 and SH-2 boards, Taito's F2, Seta's SSV, Seibu's
-  SPI and Kaneko's Super Nova), its files as "name:crc" or
+  V30 boards and SPI and Kaneko's Super Nova), its files as "name:crc" or
   "name:crc@offset": a
   CV1000's program, NAND flash (nand) and sound ROMs; a 68000 board's
   (hardware = cave68k) program halves, second program, sprites and tile
@@ -50,7 +50,9 @@ game.cfg in their own boards' terms, read here as the same lists:
   and the sprites' table, and its samples (sound, sound_b); a Taito F2's
   (hardware = taitof2) program halves, Z80 program, tiles, sprites and
   samples; a Seta SSV's (hardware = ssv) programs, the ST010's program and
-  data (data), sprites and samples; a Seibu SPI's (hardware = seibuspi)
+  data (data), sprites and samples; a Seibu V30 board's (hardware =
+  seibuv30, Raiden's; seibucop, Raiden II's) programs, text layer (chars),
+  tiles and sprites, Z80 program and samples; a Seibu SPI's (hardware = seibuspi)
   program, text layer (chars), tiles and sprites, samples and the sound
   flash as the board comes (flash); a Super Nova's (hardware = skns) BIOS,
   the parent set's, program, sprites, both layers' tiles and samples. A
@@ -111,7 +113,9 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # 320 x 224) and 68EC020 boards (machine/psikyo.h: 16,688,154 ns, on its
 # 320 x 224); Taito's F2 (machine/taitof2.h: 16,651,127 ns, on its
 # 320 x 224); Seta's SSV (port/hw_ssv.h: 16,614,924 ns, on machine/ssv.h's
-# 352 x 240, or the game's screen_width); Seibu's SPI (port/hw_seibuspi.h:
+# 352 x 240, or the game's screen_width); Seibu's V30 boards (Raiden's,
+# machine/seibuv30.h: 16,768,000 ns, on its 256 x 224; Raiden II's,
+# machine/seibucop.h: 18,022,125 ns, on its 320 x 240); Seibu's SPI (port/hw_seibuspi.h:
 # 18,522,000 ns, on machine/seibuspi.h's 320 x 240); Kaneko's Super Nova
 # (port/hw_skns.h: 16,779,340 ns, on machine/skns.h's 320 x 240); the Neo
 # Geo (neogecomp's machine/neogeo.h: 16,896,000 ns, on machine/neo_video.h's
@@ -128,12 +132,15 @@ SCREENS = {
     "psikyo": (320, 224, round(1e9 / 16688154, 6)),
     "taitof2": (320, 224, round(1e9 / 16651127, 6)),
     "ssv": (352, 240, round(1e9 / 16614924, 6)),
+    "seibuv30": (256, 224, round(1e9 / 16768000, 6)),
+    "seibucop": (320, 240, round(1e9 / 18022125, 6)),
     "seibuspi": (320, 240, round(1e9 / 18522000, 6)),
     "skns": (320, 240, round(1e9 / 16779340, 6)),
     "neogeo": (320, 224, round(1e9 / 16896000, 6)),
 }
 # Spelunkomp's boards its game.cfg names (hardware); the CV1000 it doesn't.
-SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh", "psikyo", "taitof2", "ssv", "seibuspi", "skns")
+SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh", "psikyo", "taitof2", "ssv", "seibuv30",
+                     "seibucop", "seibuspi", "skns")
 # TAD reComp's boards, by its game.cfg's hardware.
 TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
@@ -141,13 +148,13 @@ PROJECTS = {"cps1": "CPS-2 Recomp", "cps2": "CPS-2 Recomp", "cps3": "SF3comp", "
 PROJECTS.update({board: "Spelunkomp" for board in SPELUNKOMP_BOARDS})
 PROJECTS["neogeo"] = "Neogecomp"
 PROJECTS.update({board: "TAD reComp Programs" for board in TAD_BOARDS})
-# A Neo Geo set's files by kind, as MAME names them (their extensions):
-# the 68000's program (p, sp, ep) and a protection chip's (neo-sma), the
+# A Neo Geo set's files by kind, as MAME names them (their extensions, or
+# a homebrew's letter and number before .bin: dig-p1.bin): the 68000's program (p, sp, ep) and a protection chip's (neo-sma), the
 # sprites and the fix layer (c, s), the Z80's program (m), the samples (v).
-NEOGEO_KINDS = ((re.compile(r"(\.(s?p|ep)[0-9]+|neo-sma)$"), "program"),
-                (re.compile(r"\.[cs][0-9]+$"), "graphics"),
-                (re.compile(r"\.m[0-9]+$"), "sound_program"),
-                (re.compile(r"\.v[0-9]+$"), "samples"))
+NEOGEO_KINDS = ((re.compile(r"(\.(s?p|ep)[0-9]+|-p[0-9]+\.bin|neo-sma)$"), "program"),
+                (re.compile(r"(\.[cs][0-9]+|-[cs][0-9]+\.bin)$"), "graphics"),
+                (re.compile(r"(\.m[0-9]+|-m[0-9]+\.bin)$"), "sound_program"),
+                (re.compile(r"(\.v[0-9]+|-v[0-9]+\.bin)$"), "samples"))
 # What Neogecomp's programs read of the neogeo BIOS set (runtime/romset.cpp):
 # the MVS BIOS, the board's fix tiles, the sprites' zoom table and the
 # board's sound program. The home console's BIOS (neo-epo.bin, neo-po.bin)
@@ -313,6 +320,9 @@ def board_files(keys, board, path, folder):
     if board == "ssv":
         return {"program": of("program", "program2", "data"), "graphics": of("sprites"), "sound_program": [],
                 "samples": of("sound", "sound2"), "key": []}
+    if board in ("seibuv30", "seibucop"):
+        return {"program": of("program", "program2"), "graphics": of("chars", "tiles", "sprites"),
+                "sound_program": of("z80"), "samples": of("sound"), "key": []}
     if board == "seibuspi":
         return {"program": of("program"), "graphics": of("chars", "tiles", "sprites"), "sound_program": [],
                 "samples": of("sound", "sound2", "flash"), "key": []}
@@ -335,6 +345,13 @@ def game(folder, game_id):
     if one(keys, "patch_set"):
         return None, "it plays %s with %s's patch files beside it, and the set is another game's" % (
             one(keys, "rom_set"), one(keys, "patch_set"))
+    # Its own set, another game's and that one's BIOS (a hack in the set the
+    # list has it as: Neogecomp 1.0.0's kof94te on kof94), where the Arcade's
+    # check looks in the set and one archive beside it.
+    parents = one(keys, "rom_parent").split()
+    if len(parents) > 1 and all(SET.match(parent) for parent in parents):
+        return None, "it reads %s with %s beside it, and the check looks in one set beside a game's" % (
+            one(keys, "rom_set"), " and ".join(parents))
     main = one(keys, "rom_set")
     if not SET.match(main):
         raise SystemExit("%s: rom_set %r is not a set's name" % (path, main))
@@ -354,9 +371,7 @@ def game(folder, game_id):
         raise SystemExit("%s: rotate %d is not a turn of the screen" % (path, rotate))
     if rotate:
         screen["rotate"] = rotate
-    # One parent or none ("rom_parent =" empty): Spelunkomp's toolkit takes a
-    # list (a parent, then its BIOS), the Arcade's check one archive beside
-    # the set.
+    # One parent or none ("rom_parent =" empty).
     parent = one(keys, "rom_parent", main)
     if parent and not SET.match(parent):
         raise SystemExit("%s: rom_parent %r is not one set's name" % (path, parent))

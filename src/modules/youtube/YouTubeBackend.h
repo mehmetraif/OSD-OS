@@ -48,8 +48,12 @@ class WebPlayerBackend;
 // checks, and age-restricted videos play. SIGN OUT deletes the profile.
 class YouTubeBackend : public QObject {
     Q_OBJECT
+    friend class YouTubeTest;
     // What stands in the way of browsing, when anything does; "" otherwise.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    // yt-dlp's update is waited for (opened()): searches and lists wait here,
+    // a video in Player.qml, which says so.
+    Q_PROPERTY(bool updating READ updating NOTIFY updatingChanged)
     // SIGN IN's browser (SignIn.qml opens Google's sign-in with it).
     Q_PROPERTY(QObject *browser READ browser CONSTANT)
 public:
@@ -68,7 +72,10 @@ public:
     // Root.qml, as the module opens: brings yt-dlp up to date on OSD/OS's
     // image, where its update (osdos-yt-dlp-update.service) otherwise runs
     // only while YouTube or a playlist uses it, so a module turned on later
-    // may find it weeks old. Once an app run; nothing where the unit isn't.
+    // may find it weeks old, when YouTube no longer answers it. One that old
+    // is waited for (updating), unless there is no network to update it over;
+    // a newer one is used as it is meanwhile. Once an app run; nothing where
+    // the unit isn't.
     Q_INVOKABLE void opened();
 
     // The yt-dlp format the ADVANCED settings ask for: at most the
@@ -156,7 +163,8 @@ public:
     // and again, complete, with what yt-dlp adds (length, views, the whole
     // description).
     Q_INVOKABLE void     loadDetails(const QVariantMap &video);
-    QString problem() const { return m_problem; }
+    QString problem() const;
+    bool updating() const { return m_updating; }
     // The channels' feeds' address: YouTube's, or a stand-in's (a test's).
     void setFeedUrl(const QUrl &url) { m_feedUrl = url; }
 
@@ -165,10 +173,29 @@ signals:
     void listingReady(const QString &path);
     void detailsReady(const QString &path, const QVariantMap &details);
     void problemChanged();
+    void updatingChanged();
     void authStateChanged();
 
 private:
+    // yt-dlp's update (opened()): its unit, and what starts it.
+    QString m_updateUnit{ QStringLiteral("/etc/systemd/system/osdos-yt-dlp-update.service") };
+    QString m_systemctl{ QStringLiteral("systemctl") };
+    std::function<bool()> m_onNetwork;
     bool m_updateStarted = false;
+    bool m_updating      = false;
+    // The yt-dlp runs asked for while it is updated.
+    struct HeldRun {
+        QStringList args;
+        std::function<void(QProcess *)> done;
+    };
+    QList<HeldRun> m_heldRuns;
+    int  m_updateWaitMs  = kUpdateWaitMs;
+    int  m_ytDlpSilenceMs = kYtDlpSilenceMs;
+    // Whether the data folder's yt-dlp is kOutdatedDays old.
+    bool ytDlpOutdated() const;
+    // The update is over, or has been waited for long enough: the runs held
+    // go ahead, with the yt-dlp there is.
+    void updateOver();
 
     // A channel, from its RSS feed, or a playlist, from yt-dlp.
     struct Source {
@@ -176,6 +203,8 @@ private:
         QVariantList videos;           // newest first (a channel), or the playlist's order
         qint64       fetchedMs = 0;    // 0 = never fetched successfully
         bool         ok        = false;
+        qint64       failedMs  = 0;    // when its last fetch failed; 0 = it didn't
+        QString      problem;          // why it did, or came only in part, for the TV; "" otherwise
     };
 
     // The in-memory session cache of the channels or of the playlists, and
@@ -194,16 +223,23 @@ private:
 
         // Filled for these IDs within kCacheTtlMs.
         bool        fresh(const QStringList &ids, qint64 now) const;
+        // Whether a source is listed as it is, whatever the others do: it
+        // came within kCacheTtlMs, or failed within kRetryAfterMs.
+        bool        settled(const QString &id, qint64 now) const;
         // Takes the IDs as its order and returns those to fetch: all with
         // force, else the ones never fetched or older than kCacheTtlMs.
         QStringList stale(const QStringList &ids, bool force, qint64 now);
         // A source fetched.
         void        store(const QString &id, const QString &title, const QVariantList &videos);
+        // A source's fetch failed: what it had stays (stale beats empty), and
+        // is asked for again after kRetryAfterMs, once it is opened.
+        void        fail(const QString &id, const QString &problem);
         // A source's fetch has landed, however it went: true once it was the
         // refresh's last.
         bool        landed();
         // The refresh is over: whether any source has ever been fetched,
-        // noted as loadedMs or failedMs.
+        // noted as loadedMs (the oldest of what came, as a refresh may be for
+        // one source only) or failedMs.
         bool        finish(qint64 now);
     };
 
@@ -218,6 +254,7 @@ private:
         bool         loading   = false;
         bool         exhausted = false;
         qint64       failedMs  = 0;
+        QString      problem;          // what failed it, for the TV
     };
 
     QString      watchLaterFilePath() const;
@@ -229,12 +266,14 @@ private:
     void         ensureFresh(bool forceRefresh);
     void         spawnNextChannelFetch();
     void         refreshChannel(const QString &channelId);
+    // Why a channel's feed didn't come, by the answer's HTTP status (0: none).
+    QString      channelProblem(const QString &channelId, int status) const;
     void         finishAggregate();
     QVariantList buildFeed() const;
     QVariantList buildChannelList() const;
     QNetworkRequest makeRequest(const QUrl &url) const;
 
-    QVariant     channelListing(const QString &path);
+    QVariant     channelListing(const QString &path, bool preview);
     QVariant     playlistListing(const QString &path, bool preview);
     QVariant     searchListing(const QString &path);
     void         searchPage(const QString &path);
@@ -254,11 +293,13 @@ private:
     void         ensurePlaylistsFresh(bool forceRefresh);
     void         spawnNextPlaylistFetch();
     void         finishPlaylistAggregate();
+    QString      playlistsProblem() const;
     // ytdlFormat() from the ADVANCED settings as playbackSettings() gives them.
     QString      ytdlFormat(const QVariantMap &settings) const;
     // Runs yt-dlp with the arguments and hands done the process once it has
-    // ended, however that was: finished, killed at the timeout, or never
-    // started. The process is freed after.
+    // ended, however that was: finished, killed as it fell silent
+    // (kYtDlpSilenceMs), or never started: what it printed until then is
+    // there to read. The process is freed after. Held while yt-dlp is updated.
     void         runYtDlp(const QStringList &args, std::function<void(QProcess *)> done);
 
     QString m_appRoot;
@@ -271,6 +312,7 @@ private:
     WebPlayerBackend *m_browser = nullptr;
 
     SourceCache m_channels;                   // fed by RSS requests
+    QString     m_channelError;               // the refresh's first failure, for the log
     SourceCache m_playlists;                  // fed by yt-dlp processes
     QUrl m_feedUrl{ QStringLiteral("https://www.youtube.com/feeds/videos.xml") };
 
@@ -288,7 +330,15 @@ private:
     // Feeds asked for at once: hundreds of subscriptions at a time would
     // run into YouTube's limits.
     static constexpr int    kMaxConcurrentChannelFetches = 4;
-    static constexpr int    kPlaylistFetchTimeoutMs = 60000;
+    // A yt-dlp that prints nothing for this long is stopped. Not one that
+    // takes longer in all: a long playlist on a slow line does.
+    static constexpr int    kYtDlpSilenceMs  = 60000;
+    // YouTube's changes break a yt-dlp a few weeks old. Its nightly builds
+    // come several a week: one two weeks old hasn't been updated.
+    static constexpr int    kOutdatedDays    = 14;
+    // The longest its update is waited for: a download of a few MB and, on a
+    // Pi, a minute's compiling. It goes on after that all the same.
+    static constexpr int    kUpdateWaitMs    = 3 * 60 * 1000;
     static constexpr int    kSearchPageSize  = 20;
     // A source that failed outright is shown empty this long before the tree
     // may ask again, so a tree refreshing on the failure can't loop on it.

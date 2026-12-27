@@ -48,6 +48,8 @@ IMAGES = ROOT / "docs/images"
 SCREENSHOTS = ROOT / "docs/screenshots"
 PRESETS = ROOT / "os/stage-osdos/03-boot/files"
 SHADERS = ROOT / "shaders"
+FX_NOISE = ROOT / "assets/images/fx-noise.png"
+FX_CODE = ROOT / "assets/images/fx-code.png"
 # The Arcade screen's Orb look's shaders and its fog picture (OrbLook.qml's),
 # which the preview draws the look with.
 ORB = ROOT / "modules/arcade/views/orb"
@@ -63,12 +65,14 @@ RECORDINGS = (".gif", ".mp4")
 THEME_ABOUT = {
     "arcade": "Synthwave's colours, a starfield, text running through the rainbow and a pixel rainbow "
               "dripping from under the selected line",
-    "demoscene": "gold on purple, a starfield, glowing text and sparkles, windows turning like a demo's "
+    "cyberspace": "neon on near black, a flight through a city of glass towers with assembly code running "
+                  "up them, the logo in lights over a street; windows break up like a bad signal",
+    "demoscene": "gold on purple, a small demo of its own, glowing text and sparkles, windows turning like a demo's "
                  "cube, and a tracker's music",
     "green-screen": "a phosphor green of its own, DOS windows, a glowing tube and glowing text; windows "
                     "come in on a wave from a corner",
     "inferno": "amber on brown, pixel flames burning up from the window's foot and a welder's sparks "
-               "bursting from the selected line",
+               "bursting from the selected line; flames climb over a window and sink back from the next",
     "late-show": "Late Night's white on black in DOS windows, with a tape's colour bleed and noise and "
                  "text flickering like a neon sign",
     "matrix": "green on black, Matrix rain behind the menus, glowing text and lightning crackling out "
@@ -408,8 +412,8 @@ def skin_parts(obj, folder, served):
 def looks_data():
     """What the live preview draws a look with, as the app has it: Main.qml's
     colour schemes (the two colours everything is drawn in) and effects (the
-    screen's and the text's knobs, each background's shader, the selectors'
-    and transitions' names and the transitions' shaders), the parts of each
+    screen's and the text's knobs, each background's shader and the Demo's
+    parts, the selectors' and transitions' names and the transitions' shaders), the parts of each
     theme (with its Arcade screen's look, Orb's "arcade") and each skin's
     pictures, and the shaders' names (shaders/, copied as they are)."""
     main = (ROOT / "Main.qml").read_text()
@@ -420,7 +424,17 @@ def looks_data():
         schemes[name] = {"primary": colors["primary"], "surface": colors["surface"]}
     knobs = lambda name: {n: {k: float(v) for k, v in re.findall(r'"(\w+)"\s*:\s*([0-9.]+)', body)}
                           for n, body in entries(qml_block(main, name))}
-    shader = r'"([^"]+)"\s*:\s*(?:\{\s*"shader"\s*:\s*)?builtInShader\("([\w-]+)"\)'
+    shader = r'"([^"]+)"\s*:\s*builtInShader\("([\w-]+)"\)'
+
+    def background(body):
+        """A background effect, or a part of the Demo: its shader, which
+        picture of it, how many seconds of the Demo it is."""
+        effect = {"shader": re.search(r'"shader"\s*:\s*builtInShader\("([\w-]+)"\)', body).group(1)}
+        effect |= {k: float(v) for k, v in re.findall(r'"(look|span)"\s*:\s*([0-9.]+)', body)}
+        if re.search(r'"parts"\s*:\s*demoParts\b', body):
+            effect["parts"] = [background(part) for part in re.findall(r"\{([^{}]*)\}", qml_block(main, "demoParts"))]
+        return effect
+
     skins = {}
     for path in sorted((ROOT / "assets/skins").glob("*/skin.json")):
         skins[path.parent.name] = skin_parts(json.loads(path.read_text()), path.parent, f"skins/{path.parent.name}")
@@ -439,7 +453,7 @@ def looks_data():
         "schemes": schemes,
         "screen": knobs("screenPresets"),
         "text": knobs("textPresets"),
-        "background": dict(re.findall(shader, qml_block(main, "backgroundPresets"))),
+        "background": {name: background(body) for name, body in entries(qml_block(main, "backgroundPresets"))},
         "selector": re.findall(r'"([^"]+)"', qml_block(main, "selectorPresets")),
         "transition": re.findall(r'"([^"]+)"', qml_block(main, "transitionPresets")),
         "transitionShaders": dict(re.findall(shader, qml_block(main, "transitionShaders"))),
@@ -710,6 +724,10 @@ def main():
         shutil.copy2(path, setup / "presets" / path.name)
     (setup / "shaders").mkdir()
     for path in SHADERS.glob("*.frag"):
+        shutil.copy2(path, setup / "shaders" / path.name)
+    # What its clouds and seas are made of, and the code on Data City's towers
+    # (views/Components/BackgroundFx.qml).
+    for path in (FX_NOISE, FX_CODE):
         shutil.copy2(path, setup / "shaders" / path.name)
     (setup / "orb").mkdir()
     for path in [*ORB.glob("*.vert"), *ORB.glob("*.frag"), ORB / "fog.png"]:

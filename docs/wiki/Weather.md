@@ -26,7 +26,7 @@ Until the file is there, the module says what is missing (see [Troubleshooting](
 - **Each line after it** is another place for the Other Locations screen, which shows as many as fit at once and pages through the rest. **Other Locations** in Settings lists them too, and its places come first.
 - Blank lines are ignored. A line starting with `#` is a comment.
 - **After changing the file, restart OSD/OS.** Places are looked up once per run.
-- An extra place that can't be found is skipped.
+- An extra place that can't be found is skipped. One that couldn't be looked up (no network yet as OSD/OS starts) is looked up again at the next refresh, within 10 minutes while the module is open.
 
 ### A place name
 
@@ -67,10 +67,10 @@ The screens follow one another in a loop, each up for the **Time per Screen** (1
 
 | Screen | What it shows |
 |---|---|
-| **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. |
+| **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. A value the forecast has none of is `--`, here and on the other screens. |
 | **Extended Forecast** | Today and the next two days: the day's name, the condition, LO and HI. |
 | **Other Locations** | Your other places: the name, the condition and the temperature. More places than fit go round in pages every five seconds, the page shown at the top right. Only in the loop when the file lists extra places that were found. |
-| **Almanac** | Sunrise and sunset for today and tomorrow, then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
+| **Almanac** | Sunrise and sunset for today and tomorrow (**NONE** for both where the sun doesn't rise or doesn't set that day), then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
 
 A strip runs along the foot of every screen: the date and a clock in the place's own time, then one reading after another, every five seconds.
 
@@ -78,7 +78,7 @@ A strip runs along the foot of every screen: the date and a clock in the place's
 |---|---|---|---|
 | Previous / next screen | ◄ ► | D-pad left, right | Steps through the loop, and pauses it there (**PAUSED** in the status bar) |
 | Pause or resume the loop | Enter | A | Stays on the screen you are on (**PAUSED** in the status bar), or carries on |
-| Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged |
+| Pause or resume the music | ▼ | D-pad down | For this visit only; the Music setting is unchanged. Music that couldn't be reached is tried again |
 | Leave | Esc | B | Back to the main menu; the music stops |
 
 While the module is open, the screen saver stays away. Once it is left the screen saver comes again in the menus, with a video playing behind them too.
@@ -106,7 +106,7 @@ While the module is open, the screen saver stays away. Once it is left the scree
 
 With **Music** on (the default), music plays while the weather is up: shuffled once, then looped.
 
-- Without a list of your own, it streams eight tracks from the Weatherscan collection on the Internet Archive, so it needs the network.
+- Without a list of your own, it streams eight tracks from the Weatherscan collection on the Internet Archive, so it needs the network. When they can't be reached, the strip at the foot of the screen says **MUSIC: CAN'T BE REACHED** among its readings; ▼ tries again.
 - It plays on the card set in Settings → Sound → Audio Output. The menu music is held off meanwhile.
 
 To play your own, list them in Settings → TV / Movie → Weather → **Music List**, a line each, or in `weather_music.txt` in the data folder. Either replaces the built-in list, and Music List comes before the file:
@@ -184,7 +184,7 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 
 ## Troubleshooting
 
-When the module can't start, it says why. Select on that screen opens Settings → TV / Movie → Weather with the cursor on **Location** (`[ENTER]:SET LOCATION`), and back from there opens Weather again with what you typed; without the network it looks again (`[ENTER]:TRY AGAIN`). The screen names the file too, as **Or write it in: …**.
+When the module can't start, it says why. Select on that screen opens Settings → TV / Movie → Weather with the cursor on **Location** (`[ENTER]:SET LOCATION`), and back from there opens Weather again with what you typed; without the network it looks again (`[ENTER]:TRY AGAIN`), and by itself every minute, opening the weather once it has come. The screen names the file too, as **Or write it in: …**.
 
 | Screen | Meaning | What to do |
 |---|---|---|
@@ -192,14 +192,14 @@ When the module can't start, it says why. Select on that screen opens Settings �
 | **LOCATION FILE IS EMPTY** | The file has no line that isn't blank or a comment. | Add your location on the first line. |
 | **LOCATION FILE COULD NOT BE READ** | The file can't be opened. | The user running OSD/OS must be able to read it. |
 | **LOCATION NOT FOUND** | The geocoder knows no place of that name. | Check the spelling of the part before the first comma, or use coordinates. |
-| **CAN'T REACH THE LOCATION SERVICE** | The geocoder didn't answer. | Check the network, then select (`[ENTER]:TRY AGAIN`). |
+| **CAN'T REACH THE LOCATION SERVICE** | The geocoder didn't answer. | Check the network. It is tried again every minute; select (`[ENTER]:TRY AGAIN`) tries at once. |
 
 | Problem | What to do |
 |---|---|
-| The wrong town, or a place missing from Other Locations | Add qualifiers (`Portland, ME, USA`), or use coordinates with a label. The log says `skipping other location` for a place not found. |
+| The wrong town, or a place missing from Other Locations | Add qualifiers (`Portland, ME, USA`), or use coordinates with a label. The log says `skipping other location` for a place left out: `(notfound)` for one the geocoder doesn't know, `(network)` for one it couldn't be asked for, which is looked up again at the next refresh. |
 | It stays on **LOADING...** | The forecast didn't arrive: check the network. It tries again every 10 minutes while open. |
 | A change to the location file doesn't show | Restart OSD/OS. |
-| No music | Check the Music setting, the network (the built-in tracks stream), the paths in `weather_music.txt`, and Settings → Sound → Audio Output. The log says `music process exited` or `mpv not found`. |
+| No music, or **MUSIC: CAN'T BE REACHED**, **CAN'T BE PLAYED** or **NO SOUND CARD** in the strip | Check the Music setting, the network (the built-in tracks stream), the paths in `weather_music.txt`, and Settings → Sound → Audio Output. The log says `music process exited` or `mpv not found`. |
 | The clock shows another time than the device | It shows the time where the weather is. |
 
 The log on the image: `sudo journalctl -u osdos -f`. More in [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting).

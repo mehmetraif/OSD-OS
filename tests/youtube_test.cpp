@@ -2,7 +2,9 @@
 #include "modules/web_player/TmdbCatalog.h"
 #include "modules/web_player/WebPlayerBackend.h"
 #include "modules/youtube/YouTubeBackend.h"
+#include "util/YtDlpLocator.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -28,6 +30,15 @@
 // The channels and playlists typed in Settings, beside the files'.
 class YouTubeTest : public QObject {
     Q_OBJECT
+
+    // What failed in a source cache, longer ago than a failure is let be for
+    // before it is asked for again (kRetryAfterMs).
+    static void failedLongAgo(YouTubeBackend::SourceCache &cache) {
+        const qint64 then = QDateTime::currentMSecsSinceEpoch() - 60000;
+        cache.failedMs = 0;
+        for (YouTubeBackend::Source &source : cache.sources)
+            source.failedMs = source.failedMs > 0 ? then : 0;
+    }
 
 private slots:
     // Netflix's and Prime Video's Catalog Region where none was chosen: the
@@ -323,6 +334,186 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ QStringLiteral("subscriptions") }), 5000);
         QCOMPARE(youtube.listing(QStringLiteral("subscriptions")).toList().size(), ids.size());
         QVERIFY(youtube.problem().isEmpty());
+    }
+
+    // A channel whose feed doesn't come says why, by its name or ID and for
+    // the one it is: opened, as soon as its own feed has failed, not once the
+    // slowest of the others has landed, and no branch's preview does. Opened
+    // again a while later it alone is asked for again, though the others came
+    // and the feed is fresh; a preview asks for nothing. The feed is no
+    // fresher for it.
+    void aChannelThatFailsSaysSo() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile subscriptions(data.path() + QStringLiteral("/youtube_subscriptions.txt"));
+        QVERIFY(subscriptions.open(QIODevice::WriteOnly));
+        subscriptions.write("UCgood\nUCgone\nUCbusy\nUCslow\n");
+        subscriptions.close();
+        // The stand-in: UCgone isn't there, UCbusy's answer is an error,
+        // UCslow's waits until it is let go, and the rest have their feeds.
+        QStringList asked;
+        QStringList gone{ QStringLiteral("UCgone") };
+        QPointer<QTcpSocket> slow;
+        const auto answer = [](QTcpSocket *socket, const QByteArray &status, const QByteArray &body) {
+            socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/atom+xml\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        };
+        const auto feed = [](const QString &id) {
+            return QStringLiteral("<feed xmlns:yt=\"http://www.youtube.com/xml/schemas/2015\""
+                                  " xmlns=\"http://www.w3.org/2005/Atom\"><title>Channel %1</title>"
+                                  "<entry><yt:videoId>v-%1</yt:videoId><title>Video of %1</title></entry></feed>")
+                .arg(id).toUtf8();
+        };
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                static const QRegularExpression channel(QStringLiteral("channel_id=([A-Za-z0-9_-]+)"));
+                const QString id = channel.match(QString::fromLatin1(socket->readAll())).captured(1);
+                if (id.isEmpty())
+                    return;
+                asked << id;
+                if (gone.contains(id))
+                    answer(socket, "404 Not Found", "");
+                else if (id == QLatin1String("UCbusy"))
+                    answer(socket, "500 Internal Server Error", "");
+                else if (id == QLatin1String("UCslow"))
+                    slow = socket;
+                else
+                    answer(socket, "200 OK", feed(id));
+            });
+        });
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        youtube.setFeedUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/feeds/videos.xml").arg(server.serverPort())));
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        const QString goneChannel = QStringLiteral("channel/UCgone");
+        const QString notFound = QStringLiteral("YouTube found no channel UCgone: check its ID in the subscriptions");
+
+        // The refresh's failures in one line of the log.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("2 of 4 channels could not be loaded, the first: ")));
+        QVERIFY(!youtube.listing(goneChannel).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ goneChannel }), 5000);
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(goneChannel, true).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(goneChannel).toList().isEmpty());
+        QCOMPARE(youtube.problem(), notFound);
+        QTRY_VERIFY_WITH_TIMEOUT(slow && youtube.m_channels.pending == 1, 5000);
+        QVERIFY(!youtube.listing(QStringLiteral("subscriptions")).isValid());
+        answer(slow, "200 OK", feed(QStringLiteral("UCslow")));
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ QStringLiteral("subscriptions") }), 5000);
+        QCOMPARE(youtube.listing(QStringLiteral("subscriptions")).toList().size(), 2);
+        QCOMPARE(youtube.listing(QStringLiteral("channel/UCgood")).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(QStringLiteral("channel/UCbusy")).toList().isEmpty());
+        QCOMPARE(youtube.problem(),
+                 QStringLiteral("Could not load the channel UCbusy: YouTube answered with an error (500)"));
+        QCOMPARE(asked.size(), 4);
+
+        failedLongAgo(youtube.m_channels);
+        const qint64 filled = youtube.m_channels.loadedMs;
+        gone.clear();
+        QVERIFY(youtube.listing(goneChannel, true).isValid());
+        QTest::qWait(100);
+        QCOMPARE(asked.size(), 4);
+        ready.clear();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("1 of 4 channels could not be loaded, the first: ")));
+        QVERIFY(!youtube.listing(goneChannel).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ goneChannel }), 5000);
+        QCOMPARE(youtube.listing(goneChannel).toList().size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(youtube.m_channels.pending, 0, 5000);
+        asked.sort();
+        QCOMPARE(asked, QStringList({ QStringLiteral("UCbusy"), QStringLiteral("UCbusy"), QStringLiteral("UCgone"),
+                                      QStringLiteral("UCgone"), QStringLiteral("UCgood"), QStringLiteral("UCslow") }));
+        QCOMPARE(youtube.m_channels.loadedMs, filled);
+
+        // Its videos too old and the network gone: they stay, and it says why
+        // no newer ones came, by its name.
+        server.close();
+        youtube.m_channels.sources[QStringLiteral("UCgood")].fetchedMs -= 60 * 60 * 1000;
+        youtube.m_channels.loadedMs -= 60 * 60 * 1000;
+        failedLongAgo(youtube.m_channels);
+        ready.clear();
+        const QString good = QStringLiteral("channel/UCgood");
+        QVERIFY(!youtube.listing(good).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ good }), 5000);
+        QCOMPARE(youtube.listing(good).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QStringLiteral("Could not load the channel Channel UCgood: check the network"));
+    }
+
+    // A playlist yt-dlp couldn't list says why as soon as its own fetch ends,
+    // the others perhaps still on their way, and opened again a while later
+    // it is asked for again, the others having come or not; a preview isn't.
+    // Without yt-dlp it says so once, and nothing asks round and round.
+    void aPlaylistThatFailsIsAskedForAgain() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        const auto write = [&data](const QString &name, const QByteArray &text) {
+            QFile file(data.path() + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        const auto asked = [&data]() {
+            QFile file(data.path() + QStringLiteral("/bin/asked"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+        };
+        QVERIFY(write(QStringLiteral("youtube_playlists.txt"), "PLslow\nPLbroken\n"));
+        QVERIFY(write(QStringLiteral("bin/yt-dlp"),
+                      "#!/bin/sh\n"
+                      "here=$(dirname \"$0\")\n"
+                      "for last; do :; done\n"
+                      "echo \"$last\" >> \"$here/asked\"\n"
+                      "case \"$last\" in\n"
+                      "  *PLslow) sleep 3 ;;\n"
+                      "  *) [ -e \"$here/good\" ] || { echo 'ERROR: [youtube:tab] PLbroken: The playlist does not exist.' >&2; exit 1; } ;;\n"
+                      "esac\n"
+                      "echo '{\"id\":\"a\",\"title\":\"A\"}'\n"));
+        const QString program = data.path() + QStringLiteral("/bin/yt-dlp");
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        const QString broken = QStringLiteral("playlist/PLbroken");
+        QVERIFY(!youtube.listing(broken).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ broken }), 5000);
+        QCOMPARE(youtube.m_playlists.pending, 1);
+        QVERIFY(youtube.listing(broken).toList().isEmpty());
+        QCOMPARE(youtube.problem(), QStringLiteral("Could not load the playlists: The playlist does not exist."));
+        QTRY_COMPARE_WITH_TIMEOUT(youtube.m_playlists.pending, 0, 10000);
+        QCOMPARE(asked(), 2);
+
+        failedLongAgo(youtube.m_playlists);
+        QVERIFY(write(QStringLiteral("bin/good"), "\n"));
+        QVERIFY(youtube.listing(broken, true).isValid());
+        QTest::qWait(100);
+        QCOMPARE(asked(), 2);
+        ready.clear();
+        QVERIFY(!youtube.listing(broken).isValid());
+        QCOMPARE(youtube.problem(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(QVariantList{ broken }), 5000);
+        QCOMPARE(youtube.listing(broken).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(asked(), 3);
+
+        const QByteArray path = qgetenv("PATH");
+        const auto back = qScopeGuard([&path] { qputenv("PATH", path); });
+        qputenv("PATH", data.path().toUtf8());
+        QVERIFY(QFile::remove(program));
+        YouTubeBackend without(data.path(), data.path(), nullptr, nullptr);
+        if (!ytdlp::locate(data.path()).isEmpty())
+            QSKIP("yt-dlp is installed here where every PATH finds it");
+        QSignalSpy answered(&without, &YouTubeBackend::listingReady);
+        connect(&without, &YouTubeBackend::listingReady, this, [&without](const QString &folder) {
+            without.listing(folder);
+        });
+        QVERIFY(!without.listing(broken).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(answered.contains(QVariantList{ broken }), 5000);
+        QTest::qWait(200);
+        QCOMPARE(answered.count(QVariantList{ broken }), 1);
+        QVERIFY(without.listing(broken).toList().isEmpty());
+        QVERIFY(without.problem().startsWith(QStringLiteral("Could not load the playlists")));
     }
 
     // The two lists typed in Settings (modules.<id>.subscriptions and
@@ -733,6 +924,118 @@ private slots:
         QCOMPARE(lookups, 2);
     }
 
+    // A search TMDB turns away for asking too much (429): waited out as long
+    // as its answer says and asked again, and said meanwhile as what it is,
+    // not as a network that is down. A pause longer than anyone waits is said
+    // at once, with the titles that were answered for, and nothing more is
+    // asked while it lasts. A title answered for in one search isn't asked
+    // about in the next.
+    void webSearchKeepsWhatWasAnswered() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        // What the titles' requests are answered with, in the order they
+        // come, "" once these are through: "200 OK".
+        QByteArrayList answers;
+        QByteArray lookup;
+        int asked = 0;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                const QByteArray path = request.split(' ').value(1).split('?').value(0);
+                QByteArray status = "200 OK", body;
+                if (path == "/3/watch/providers/movie") {
+                    status = lookup;
+                    body = R"({"results":[{"provider_name":"Stand-in","provider_id":42}]})";
+                } else if (path == "/3/search/multi") {
+                    body = R"({"results":[{"id":1,"media_type":"movie","title":"One"},{"id":2,"media_type":"tv","name":"Two"},)"
+                           R"({"id":3,"media_type":"movie","title":"Three"}]})";
+                } else {
+                    ++asked;
+                    if (!answers.isEmpty())
+                        status = answers.takeFirst();
+                    // The third isn't on the service.
+                    body = "{\"id\":1,\"results\":{\"US\":{\"flatrate\":[{\"provider_id\":"
+                           + QByteArray(path == "/3/movie/3/watch/providers" ? "7" : "42") + "}]}}}";
+                }
+                socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        qputenv("OSDOS_TMDB_URL", QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort()) + "/3");
+        TmdbCatalog::Service service;
+        service.providerName       = QStringLiteral("Stand-in");
+        service.fallbackProviderId = 42;
+        service.homeLabel          = QStringLiteral("Home");
+        TmdbCatalog waited(data.path(), nullptr, service), turnedAway(data.path(), nullptr, service),
+            cutShort(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        const auto names = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("name")).toString();
+            return out;
+        };
+        const QStringList both{ QStringLiteral("One"), QStringLiteral("Two") };
+        const QString words = QStringLiteral("search/o"), other = QStringLiteral("search/t");
+
+        lookup = "200 OK";
+        answers = { "200 OK", "429 Too Many Requests\r\nRetry-After: 1", "429 Too Many Requests\r\nRetry-After: 1" };
+        {
+            QSignalSpy ready(&waited, &TmdbCatalog::listingReady);
+            QStringList said;
+            connect(&waited, &TmdbCatalog::problemChanged, &waited, [&] { said << waited.problem(); });
+            QVERIFY(!waited.listing(words).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 8000);
+            QCOMPARE(names(waited.listing(words)), both);
+            QCOMPARE(said, (QStringList{ QStringLiteral("TMDB is busy: waiting a few seconds"), QString() }));
+            QCOMPARE(asked, 5);
+        }
+
+        asked = 0;
+        answers = { "200 OK", "429 Too Many Requests\r\nRetry-After: 900", "429 Too Many Requests\r\nRetry-After: 900" };
+        {
+            QSignalSpy ready(&turnedAway, &TmdbCatalog::listingReady);
+            QVERIFY(!turnedAway.listing(words).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+            QVERIFY(names(turnedAway.listing(words)).size() <= 1);
+            QCOMPARE(turnedAway.problem(), QStringLiteral("TMDB is busy: try again in a minute"));
+            QCOMPARE(asked, 3);
+            QVERIFY(!turnedAway.listing(other).isValid());
+            QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
+            QCOMPARE(turnedAway.listing(other).toList().size(), 0);
+            QCOMPARE(asked, 3);
+        }
+
+        // One title's request fails, and so does the look for the service's
+        // id: the search goes by its usual one, and is complete with one
+        // request more.
+        asked = 0;
+        lookup = "500 Internal Server Error";
+        answers = { "200 OK", "200 OK", "500 Internal Server Error" };
+        QSignalSpy ready(&cutShort, &TmdbCatalog::listingReady);
+        QVERIFY(!cutShort.listing(words).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 3000);
+        QVERIFY(!names(cutShort.listing(words)).isEmpty());
+        QCOMPARE(cutShort.problem(), QStringLiteral("Could not reach TMDB: check the network"));
+        QCOMPARE(asked, 3);
+        QVERIFY(!cutShort.listing(other).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 3000);
+        QCOMPARE(names(cutShort.listing(other)), both);
+        QCOMPARE(asked, 4);
+    }
+
     // A web player's catalogue with no TMDB key says so, and says that it
     // is the key (keyMissing), for the browser to offer the module's
     // settings; a visit starting again clears both.
@@ -826,9 +1129,297 @@ private slots:
         QCOMPARE(names(youtube.listing(QStringLiteral("playlist/PLbroken"))), QStringList());
         QCOMPARE(names(youtube.listing(QStringLiteral("playlists"))),
                  QStringList({ QStringLiteral("Title PLfirst"), QStringLiteral("Mine"), QStringLiteral("PLbroken") }));
+        // The broken one, alone in failing, said so as it was opened.
+        QVERIFY(youtube.problem().startsWith(QStringLiteral("Could not load the playlists")));
+        youtube.listing(QStringLiteral("playlist/PLfirst"));
         QCOMPARE(youtube.problem(), QString());
         QTest::qWait(200);
         QCOMPARE(asked().size(), 3);
+    }
+
+    // The image's yt-dlp weeks old as YouTube opens (turned on long after the
+    // card was written): its update is waited for, the help line saying so,
+    // and a search and a playlist asked for meanwhile run with what it brought.
+    // Failed, or taking too long, they go on with the old one. Without a
+    // network there is nothing to wait for, nor with one updated lately: the
+    // update is only started. Against a stand-in for systemctl.
+    void outdatedYtDlpIsUpdatedFirst_data() {
+        QTest::addColumn<int>("days");
+        QTest::addColumn<bool>("network");
+        QTest::addColumn<QByteArray>("update");
+        QTest::addColumn<int>("waitMs");
+        QTest::addColumn<bool>("waits");
+        QTest::addColumn<QString>("found");
+        const QByteArray replaced = "mv \"$here/new\" \"$here/yt-dlp\"\n";
+        QTest::newRow("updated") << 60 << true << replaced << 60000 << true << QStringLiteral("new");
+        QTest::newRow("the update fails") << 60 << true << QByteArray("echo 'Job failed.' >&2; exit 1\n") << 60000
+                                          << true << QStringLiteral("old");
+        QTest::newRow("the update takes too long") << 60 << true << QByteArray("exec sleep 30\n") << 3000 << true
+                                                   << QStringLiteral("old");
+        QTest::newRow("no network") << 60 << false << QByteArray("exit 0\n") << 60000 << false << QStringLiteral("old");
+        QTest::newRow("updated lately") << 5 << true << QByteArray("exit 0\n") << 60000 << false << QStringLiteral("old");
+    }
+    void outdatedYtDlpIsUpdatedFirst() {
+        QFETCH(int, days);
+        QFETCH(bool, network);
+        QFETCH(QByteArray, update);
+        QFETCH(int, waitMs);
+        QFETCH(bool, waits);
+        QFETCH(QString, found);
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString bin = data.path() + QStringLiteral("/bin");
+        QVERIFY(QDir().mkpath(bin));
+        const auto script = [&bin](const QString &name, const QByteArray &text) {
+            QFile file(bin + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                   && file.write("#!/bin/sh\nhere=$(dirname \"$0\")\n" + text) > 0
+                   && file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        for (const char *which : { "old", "new" })
+            QVERIFY(script(which == QLatin1String("old") ? QStringLiteral("yt-dlp") : QStringLiteral("new"),
+                           QByteArray("echo run >> \"$here/runs\"\nprintf '{\"id\":\"") + which
+                               + "\",\"title\":\"A Talk\"}\\n'\n"));
+        // The stand-in for systemctl: held until the test lets it go, or
+        // ends, its folder removed (one only started isn't the test's child).
+        QVERIFY(script(QStringLiteral("systemctl"),
+                       "echo \"$*\" > \"$here/asked.tmp\" && mv \"$here/asked.tmp\" \"$here/asked\"\n"
+                       "while [ -d \"$here\" ] && [ ! -e \"$here/go\" ]; do sleep 0.05; done\n" + update));
+        QFile old(bin + QStringLiteral("/yt-dlp"));
+        QVERIFY(old.open(QIODevice::ReadWrite));
+        QVERIFY(old.setFileTime(QDateTime::currentDateTime().addDays(-days), QFileDevice::FileModificationTime));
+        old.close();
+        QFile unit(data.path() + QStringLiteral("/osdos-yt-dlp-update.service"));
+        QVERIFY(unit.open(QIODevice::WriteOnly));
+        unit.close();
+        QFile lists(data.path() + QStringLiteral("/youtube_playlists.txt"));
+        QVERIFY(lists.open(QIODevice::WriteOnly));
+        lists.write("PLone\n");
+        lists.close();
+        const auto let = [&bin]() {
+            QFile go(bin + QStringLiteral("/go"));
+            return go.open(QIODevice::WriteOnly);
+        };
+        const auto idOf = [](const QVariant &listing) {
+            return listing.toList().value(0).toMap().value(QStringLiteral("videoId")).toString();
+        };
+
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        youtube.m_systemctl  = bin + QStringLiteral("/systemctl");
+        youtube.m_updateUnit = unit.fileName();
+        youtube.m_updateWaitMs = waitMs;
+        youtube.m_onNetwork = [network]() { return network; };
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        QSignalSpy said(&youtube, &YouTubeBackend::problemChanged);
+        youtube.opened();
+        QCOMPARE(youtube.updating(), waits);
+        QCOMPARE(!youtube.problem().isEmpty(), waits);
+        if (waits)
+            QVERIFY(youtube.problem().startsWith(QStringLiteral("Updating yt-dlp")));
+        // The home folder, whose visit clears a problem, doesn't clear that.
+        youtube.listing(QStringLiteral("home"));
+        QCOMPARE(!youtube.problem().isEmpty(), waits);
+        QCOMPARE(said.isEmpty(), !waits);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(bin + QStringLiteral("/asked")), 5000);
+        QFile asked(bin + QStringLiteral("/asked"));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(asked.readAll()).trimmed(),
+                 (waits ? QString() : QStringLiteral("--no-block "))
+                     + QStringLiteral("--no-ask-password start osdos-yt-dlp-update.service"));
+
+        const QString cats = QStringLiteral("search/cats");
+        const QString list = QStringLiteral("playlist/PLone");
+        QVERIFY(!youtube.listing(cats).isValid());
+        QVERIFY(!youtube.listing(list).isValid());
+        if (waits) {
+            QTest::qWait(300);
+            QVERIFY(!QFile::exists(bin + QStringLiteral("/runs")));
+            QCOMPARE(ready.size(), 0);
+            QVERIFY(let());
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_searches.value(cats).requested > 0
+                                     && youtube.m_playlists.loadedMs > 0, 10000);
+        QVERIFY(!youtube.updating());
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(idOf(youtube.listing(cats)), found);
+        QCOMPARE(idOf(youtube.listing(list)), found);
+
+        // Once an app run.
+        youtube.opened();
+        QVERIFY(!youtube.updating());
+        QVERIFY(let());
+    }
+
+    // What yt-dlp said as a search or a list failed, on the help line: its
+    // last ERROR line's reason, cut at a word when it is long; the app's own
+    // line where yt-dlp says nothing. The same again while the failure is
+    // held (the folder asked for within seconds), and gone once one works.
+    void failuresSayWhatYtDlpSaid_data() {
+        QTest::addColumn<QByteArray>("errors");
+        QTest::addColumn<QString>("said");
+        QTest::newRow("a bot check")
+            << QByteArray("ERROR: [youtube:search] query \"two cats\" page 1: Sign in to confirm you\xE2\x80\x99re not a"
+                          " bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com"
+                          "/yt-dlp/yt-dlp/wiki/FAQ for how to manually pass cookies.\n")
+            << QStringLiteral("Sign in to confirm you\u2019re not a bot.");
+        QTest::newRow("the last of two")
+            << QByteArray("WARNING: [youtube] first\nERROR: [youtube] aBcD3fGh1jK: Video unavailable\n"
+                          "ERROR: [youtube:tab] PLx: Unable to download API page: HTTP Error 429: Too Many Requests"
+                          " (caused by <HTTPError 429: Too Many Requests>)\n")
+            << QStringLiteral("Unable to download API page: HTTP Error 429: Too Many Requests");
+        QTest::newRow("a long one")
+            << QByteArray("ERROR: " + QByteArray("word ").repeated(60) + "\n")
+            << QString(QStringLiteral("word ").repeated(24).trimmed() + QStringLiteral("…"));
+        QTest::newRow("nothing said") << QByteArray("Traceback\n") << QString();
+    }
+    void failuresSayWhatYtDlpSaid() {
+        QFETCH(QByteArray, errors);
+        QFETCH(QString, said);
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        const auto write = [&data](const QString &name, const QByteArray &text) {
+            QFile file(data.path() + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        QVERIFY(write(QStringLiteral("bin/errors"), errors));
+        QVERIFY(write(QStringLiteral("youtube_playlists.txt"), "PLone\nPLgood\n"));
+        QVERIFY(write(QStringLiteral("bin/yt-dlp"),
+                      "#!/bin/sh\n"
+                      "here=$(dirname \"$0\")\n"
+                      "for last; do :; done\n"
+                      "case \"$last\" in *PLgood) [ -e \"$here/good\" ] && echo '{\"id\":\"a\",\"title\":\"A\"}' && exit 0 ;; esac\n"
+                      "cat \"$here/errors\" >&2\n"
+                      "exit 1\n"));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/yt-dlp"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto line = [&said](const char *what, const char *otherwise) {
+            return QLatin1String(what) + (said.isEmpty() ? QString::fromLatin1(otherwise) : said);
+        };
+        const QString search = line("Could not search YouTube: ",
+                                    "check the network, and that yt-dlp is up to date");
+        const QString lists = line("Could not load the playlists: ",
+                                   "check the network, and that yt-dlp is installed");
+
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        QSignalSpy ready(&youtube, &YouTubeBackend::listingReady);
+        const QString cats = QStringLiteral("search/two cats");
+        QVERIFY(!youtube.listing(cats).isValid());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
+        QCOMPARE(youtube.problem(), search);
+        youtube.listing(QStringLiteral("home"));
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(cats).toList().isEmpty());
+        QCOMPARE(youtube.problem(), search);
+
+        // Every playlist failed, then one alone.
+        youtube.listing(QStringLiteral("home"));
+        QVERIFY(!youtube.listing(QStringLiteral("playlist/PLone")).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.failedMs > 0, 5000);
+        QCOMPARE(youtube.problem(), lists);
+        youtube.listing(QStringLiteral("home"));
+        QVERIFY(youtube.listing(QStringLiteral("playlist/PLone")).toList().isEmpty());
+        QCOMPARE(youtube.problem(), lists);
+        QVERIFY(write(QStringLiteral("bin/good"), QByteArray("\n")));
+        failedLongAgo(youtube.m_playlists);
+        QVERIFY(!youtube.listing(QStringLiteral("playlist/PLgood")).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.loadedMs > 0, 5000);
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(youtube.listing(QStringLiteral("playlist/PLgood")).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+        QVERIFY(youtube.listing(QStringLiteral("playlist/PLone")).toList().isEmpty());
+        QCOMPARE(youtube.problem(), lists);
+        QCOMPARE(youtube.listing(QStringLiteral("playlist/PLgood")).toList().size(), 1);
+        QCOMPARE(youtube.problem(), QString());
+    }
+
+    // A list or a search that comes slowly is read to its end, however long
+    // that takes in all, as long as videos keep coming; one that stops coming
+    // (the line gone, yt-dlp waiting on it) is given up after the silence, and
+    // what came is listed: a playlist says that it is only the first of them
+    // and why, a search's MORE goes on from the last match that came. A
+    // refresh cut short doesn't take the place of a longer list.
+    void listingsGivenUpOnSilenceOnly() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        const auto write = [&data](const QString &name, const QByteArray &text) {
+            QFile file(data.path() + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        QVERIFY(write(QStringLiteral("youtube_playlists.txt"), "PLslow\nPLcut\nPLfails\n"));
+        QVERIFY(write(QStringLiteral("bin/stops"), "3\n"));
+        // Prints a video every 0.3 s, of those the -I asks for: the slow list
+        // its nine; the others as many as "stops" says, then falls silent, or
+        // fails (PLfails).
+        QVERIFY(write(QStringLiteral("bin/yt-dlp"),
+                      "#!/bin/sh\n"
+                      "here=$(dirname \"$0\")\n"
+                      "echo \"$*\" >> \"$here/asked\"\n"
+                      "while [ \"$1\" != -I ]; do shift; done\n"
+                      "first=${2%%:*}\n"
+                      "for last; do :; done\n"
+                      "stops=9\n"
+                      "case \"$last\" in *PLslow) ;; *) stops=$(cat \"$here/stops\") ;; esac\n"
+                      "i=0\n"
+                      "while [ $i -lt $stops ]; do\n"
+                      "  printf '{\"id\":\"v%s\",\"title\":\"V%s\"}\\n' $((first + i)) $((first + i))\n"
+                      "  i=$((i + 1))\n"
+                      "  sleep 0.3\n"
+                      "done\n"
+                      "case \"$last\" in\n"
+                      "  *PLslow) exit 0 ;;\n"
+                      "  *PLfails) echo 'ERROR: [youtube:tab] PLfails: Unable to download API page: timed out' >&2; exit 1 ;;\n"
+                      "esac\n"
+                      "printf '{\"id\":\"half'\n"
+                      "exec sleep 60\n"));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/yt-dlp"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto ids = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("videoId")).toString();
+            return out.join(QLatin1Char(' '));
+        };
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        youtube.m_ytDlpSilenceMs = 2000;
+        const QString slow  = QStringLiteral("playlist/PLslow");
+        const QString cut   = QStringLiteral("playlist/PLcut");
+        const QString fails = QStringLiteral("playlist/PLfails");
+        QVERIFY(!youtube.listing(slow).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.loadedMs > 0, 20000);
+        QCOMPARE(ids(youtube.listing(slow)), QStringLiteral("v1 v2 v3 v4 v5 v6 v7 v8 v9"));
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(ids(youtube.listing(cut)), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.problem(), QStringLiteral("Only the first videos of the playlist came: check the network"));
+        QCOMPARE(ids(youtube.listing(fails)), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.problem(),
+                 QStringLiteral("Only the first videos of the playlist came: Unable to download API page: timed out"));
+
+        // Fetched again and cut short sooner: the longer list stays.
+        QVERIFY(write(QStringLiteral("bin/stops"), "1\n"));
+        youtube.ensurePlaylistsFresh(true);
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.pending == 0, 20000);
+        QCOMPARE(ids(youtube.listing(cut)), QStringLiteral("v1 v2 v3"));
+
+        // A search cut short after three of twenty, and MORE.
+        QVERIFY(write(QStringLiteral("bin/stops"), "3\n"));
+        const QString cats = QStringLiteral("search/cats");
+        QVERIFY(!youtube.listing(cats).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_searches.value(cats).requested > 0, 20000);
+        QCOMPARE(ids(youtube.listing(cats)).trimmed(), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.listing(cats).toList().last().toMap().value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("more"));
+        QCOMPARE(youtube.problem(), QString());
+        youtube.loadMore(cats);
+        QTRY_VERIFY_WITH_TIMEOUT(!youtube.m_searches.value(cats).loading, 20000);
+        QCOMPARE(ids(youtube.listing(cats)).trimmed(), QStringLiteral("v1 v2 v3 v4 v5 v6"));
+        QFile asked(data.path() + QStringLiteral("/bin/asked"));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        const QStringList runs = QString::fromUtf8(asked.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &run : runs)
+            QVERIFY2(run.contains(QStringLiteral("--lazy-playlist")), qPrintable(run));
+        QVERIFY2(runs.last().contains(QStringLiteral("-I 4:23 ")), qPrintable(runs.last()));
     }
 
     // The format each ADVANCED choice hands yt-dlp, character for character:

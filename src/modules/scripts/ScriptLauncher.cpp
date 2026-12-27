@@ -84,7 +84,6 @@ ScriptLauncher::ScriptLauncher(const QString &appRoot, const QString &dataRoot,
 {
     m_outputTimer = new QTimer(this);
     m_outputTimer->setSingleShot(true);
-    m_outputTimer->setInterval(100);
     connect(m_outputTimer, &QTimer::timeout, this, &ScriptLauncher::outputChanged);
 
     m_killTimer = new QTimer(this);
@@ -234,6 +233,24 @@ void ScriptLauncher::clearOutput() {
     emit outputChanged();
 }
 
+// Whether an executable file is started by its own name. Not a text without
+// a #! line: the kernel turns it away ("Exec format error"), where a shell
+// typed its name runs it itself, as /bin/sh does here. A program's own header
+// has a zero byte in it (ELF, Mach-O), a text none. On Windows the name's
+// ending says it.
+static bool runsByItself(const QString &path) {
+#ifdef Q_OS_UNIX
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return true;
+    const QByteArray head = file.read(256);
+    return head.startsWith("#!") || head.contains('\0');
+#else
+    Q_UNUSED(path)
+    return true;
+#endif
+}
+
 void ScriptLauncher::resetForNewRun() {
     // A stopped run's children still in their SIGTERM grace are not left
     // behind: what the grace would have done in a moment is done now.
@@ -260,6 +277,10 @@ void ScriptLauncher::resetForNewRun() {
     m_drainStartMs  = 0;
     m_warnedDrain   = false;
     m_decoder.resetState();   // don't carry a half-decoded character into a new run
+    // The run before's lines go from the screen with it: this one may say
+    // nothing for as long as it lasts.
+    m_outputTimer->stop();
+    emit outputChanged();
 }
 
 bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
@@ -287,9 +308,9 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     // pulled from a share loses the bit, and "not executable" is a terrible
     // error for an appliance. But when the bit IS set we exec directly, because
     // that is the only way a #!/usr/bin/env python3 shebang is honoured.
-    const bool direct = fi.isExecutable();
+    const bool direct = fi.isExecutable() && runsByItself(fi.absoluteFilePath());
     if (!direct && !QFileInfo::exists(QStringLiteral("/bin/sh")))
-        return fail(QStringLiteral("Not executable and /bin/sh is missing"));
+        return fail(QStringLiteral("It needs /bin/sh, which is missing"));
 
     resetForNewRun();
     m_runningName     = entry.meta.name;
@@ -601,8 +622,9 @@ void ScriptLauncher::trimOutput() {
 }
 
 void ScriptLauncher::scheduleOutputChanged() {
+    // A view lays all of the text out again each time: a long one less often.
     if (!m_outputTimer->isActive())
-        m_outputTimer->start();
+        m_outputTimer->start(m_bytes > kLongOutputBytes ? kLongOutputMs : kOutputMs);
 }
 
 QString ScriptLauncher::outputText() const {
@@ -735,6 +757,16 @@ void ScriptLauncher::releaseDisplayAndReport() {
         emit runningChanged();   // isBusy() finally false
         report();
     });
+}
+
+QString ScriptLauncher::ending() const {
+    if (m_pendingReason.isEmpty())
+        return {};
+    if (m_pendingReason == QLatin1String("stopped"))
+        return QStringLiteral("STOPPED");
+    if (m_pendingReason == QLatin1String("failed_to_start"))
+        return QStringLiteral("FAILED TO START");
+    return (m_lastCrashed ? QStringLiteral("KILLED BY SIGNAL %1") : QStringLiteral("EXIT %1")).arg(m_lastExitCode);
 }
 
 void ScriptLauncher::report() {

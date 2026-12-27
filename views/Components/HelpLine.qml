@@ -136,7 +136,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 color: help.ink
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0375 //18
+                font.pixelSize: root.helpText //18
             }
             // The start coming round again behind the end.
             Text {
@@ -145,7 +145,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 color: help.ink
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0375 //18
+                font.pixelSize: root.helpText //18
             }
         }
     }

@@ -3,6 +3,7 @@
 #include "../../util/DurableFile.h"
 #include "ArcadeDb.h"
 #include "Http.h"
+#include "ProgramInstaller.h"
 #include "RetroAchievements.h"
 #include <QDir>
 #include <QDirIterator>
@@ -40,6 +41,9 @@ constexpr int kRecordSaveDelayMs = 2000;
 // of ArcadeDB's in a step too), and how many looks in a row are made while
 // some game's pictures couldn't be had.
 constexpr int kSweepStepMs = 1000;
+// With no list of RetroAchievements' games to sweep by, and none to be had:
+// asked for again (it isn't within a minute of the last time).
+constexpr int kListAgainMs = 61 * 1000;
 constexpr int kSweepPasses = 3;
 // How long a set ArcadeDB had no pictures of is left before it is asked
 // about again: its pictures follow MAME's releases, a few a year.
@@ -123,6 +127,16 @@ QString savePicture(const QString &folder, const QString &name, const QByteArray
     }
     syncPath(folder, true);
     return path;
+}
+
+// Whether the disk a folder is on, or will be once it is made, is full: the
+// last of it is left to the app's own files, which are often on the same one.
+constexpr qint64 kRoomLeft = 50 * 1000 * 1000;
+bool noRoom(QString folder) {
+    while (!folder.isEmpty() && !QFileInfo::exists(folder) && QFileInfo(folder).path() != folder)
+        folder = QFileInfo(folder).path();
+    const qint64 free = ProgramInstaller::freeSpace(folder);
+    return free >= 0 && free < kRoomLeft;
 }
 
 // A picture of a folder of them by set (its name in lower case: the games
@@ -285,19 +299,24 @@ void ArcadePictures::place(const Saved &saved) {
 void ArcadePictures::save(Kind kind, const QString &set, const QString &folder, const QString &snapFolderThen,
                           const QByteArray &data, const std::function<void(const QString &file)> &done) {
     const bool numbered = kind == Kind::Numbered;
-    QtConcurrent::run(m_pictureSaves, savePicture, folder, set, data, numbered,
-                      numbered ? m_catalog->sets() : QHash<QString, QString>())
-        .then(this, [this, kind, set, snapFolderThen, done](const QString &file) {
-            if (!file.isEmpty() && snapFolderThen == m_catalog->snapFolder()) {
-                const Saved saved{ kind, set, file };
-                place(saved);
-                if (m_catalog->reading())
-                    m_savedDuringRead << saved;
-            }
-            done(file);
-            if (!file.isEmpty())
-                emit picturesChanged(set);
-        });
+    QtConcurrent::run(m_pictureSaves, [folder, set, data, numbered,
+                                       sets = numbered ? m_catalog->sets() : QHash<QString, QString>()] {
+        const bool full = noRoom(folder);
+        return std::pair(full ? QString() : savePicture(folder, set, data, numbered, sets), full);
+    }).then(this, [this, kind, set, snapFolderThen, done](const std::pair<QString, bool> &saving) {
+        const QString file = saving.first;
+        if (saving.second)
+            outOfRoom();
+        if (!file.isEmpty() && snapFolderThen == m_catalog->snapFolder()) {
+            const Saved saved{ kind, set, file };
+            place(saved);
+            if (m_catalog->reading())
+                m_savedDuringRead << saved;
+        }
+        done(file);
+        if (!file.isEmpty())
+            emit picturesChanged(set);
+    });
 }
 
 template <typename T>
@@ -622,12 +641,19 @@ void ArcadePictures::startPictureSweep() {
     m_sweepSnapsAsked = 0;
     m_sweepFailed = 0;
     m_sweepResult.clear();
+    m_sweepNoRoom = false;
+    m_sweepRoomAsked = false;
+    QtConcurrent::run(m_pictureSaves, noRoom, m_catalog->snapFolder()).then(this, [this](bool full) {
+        m_sweepRoomAsked = true;
+        if (full)
+            outOfRoom();
+    });
     m_sweepTimer->start();
     emit progressChanged();
 }
 
 void ArcadePictures::sweepPictures() {
-    if (m_catalog->running() || m_catalog->scanning())
+    if (m_catalog->running() || m_catalog->scanning() || !m_sweepRoomAsked)
         return;
     if (!m_catalog->snapWritable()) {
         stopPictureSweep();
@@ -644,11 +670,13 @@ void ArcadePictures::sweepPictures() {
         if (!m_retroAchievements->hasList() && !m_retroAchievements->listPending()
             && m_retroAchievements->listFailed()) {
             // None could be read (off line, say) and none is kept: nothing to
-            // sweep by. Wanted still, for the next read of the games, rather
-            // than asked for again every second until the app ends (asking,
-            // wantList(), would have it pending again at once).
+            // sweep by. Tried again in a minute (the network may still be on
+            // its way, as the app starts), rather than every second until the
+            // app ends (asking, wantList(), would have it pending again at
+            // once).
             stopPictureSweep();
             m_sweepWanted = true;
+            m_sweepAgain->start(kListAgainMs);
             return;
         }
         m_retroAchievements->wantList();
@@ -785,6 +813,17 @@ void ArcadePictures::stopPictureSweep() {
     emit progressChanged();
 }
 
+void ArcadePictures::outOfRoom() {
+    if (!m_sweepTimer->isActive())
+        return;
+    qWarning("[Arcade] Pictures no longer looked for: less than %lld MB free on the disk of %s",
+             static_cast<long long>(kRoomLeft / 1000000), qPrintable(m_catalog->snapFolder()));
+    m_sweepNoRoom = true;
+    m_sweepResult = QStringLiteral("Disk Full");
+    m_sweepPasses = 0;
+    stopPictureSweep();
+}
+
 void ArcadePictures::lookAgain() {
     stopPictureSweep();
     m_sweepAgain->stop();
@@ -820,6 +859,7 @@ QVariantMap ArcadePictures::progress() const {
              { QStringLiteral("asked"), m_sweepAsked + m_sweepSnapsAsked },
              { QStringLiteral("failed"), m_sweepFailed },
              { QStringLiteral("again"), m_sweepAgain->isActive() },
+             { QStringLiteral("noRoom"), m_sweepNoRoom },
              { QStringLiteral("result"), m_sweepResult } };
 }
 

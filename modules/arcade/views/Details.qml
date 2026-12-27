@@ -242,7 +242,7 @@ FocusScope {
             on: true
             resting: moduleRoot.away
             color: root.primaryColor
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
         Text {
             width: parent.width

@@ -8,6 +8,7 @@
 #include <QVariant>
 
 class AppCore;
+class AsyncDirectoryCache;
 class LocalFilesBackend;
 class MediaServer;
 class QProcess;
@@ -33,7 +34,10 @@ class YouTubeBackend;
 //   { "playlists": [ { id, name, kind: "online"|"offline", order: "inorder"|
 //                      "shuffle", items: [ { id, module, key, title, source } ],
 //                      resume: { itemId, positionMs } } ],
-//     "downloads": { key: { path, state: "done"|"failed", reason, folder } } }
+//     "downloads": { key: { path, state: "done"|"failed", reason, folder,
+//                           lasting, needs } } }
+// lasting (true) is a failure no later try would mend, and needs the bytes a
+// download there was no room for takes: both only on a failed one.
 // An item's key names the video whatever list it is on: "local:<path>",
 // "youtube:<videoId>", "jellyfin:<itemId>", "emby:<itemId>".
 class PlaylistsBackend : public QObject {
@@ -50,7 +54,10 @@ public:
     // { id, name, kind, order, items: [{ id, module, key, title, source,
     // state, percent, reason }] }, state being "ready", "queued",
     // "downloading", "failed" or "missing" (a file gone, a server signed out
-    // of); key names the download (downloadProgress).
+    // of); key names the download (downloadProgress). Whether a file is there
+    // is as it was last looked at, and there where it never was: asking has
+    // it looked at off the app's thread, and playlistsChanged comes where
+    // that found otherwise.
     Q_INVOKABLE QVariantMap playlist(const QString &id) const;
     Q_INVOKABLE QString createPlaylist(const QString &name, const QString &kind);
     Q_INVOKABLE void renamePlaylist(const QString &id, const QString &name);
@@ -76,7 +83,9 @@ public:
     // (where a list in order stopped, -1 / 0 for none or when played from
     // fromItemId) }. What can't play (a file gone, a server signed out of, a
     // download not done) is left out. { error } when the m3u couldn't be
-    // written (a full card): nothing is played.
+    // written (a full card): nothing is played. Nor with no file, where none
+    // of the list can play, or not fromItemId: nothing is written then, and
+    // the last m3u stays for a session that may be playing it.
     Q_INVOKABLE QVariantMap prepare(const QString &playlistId, const QString &fromItemId = QString());
     // Where a list stopped: a place in the m3u of the last prepare().
     Q_INVOKABLE void savePosition(const QString &playlistId, int index, int positionMs);
@@ -94,6 +103,9 @@ public:
     // serverListingReady. forgetListings() has them all asked for again.
     Q_INVOKABLE QVariant serverListing(const QString &moduleId, const QString &parentId,
                                        bool preview = false);
+    // Whether the server gave no answer to the last request for a folder,
+    // which is listed empty until it is asked for again.
+    Q_INVOKABLE bool serverListingFailed(const QString &moduleId, const QString &parentId) const;
     Q_INVOKABLE void forgetListings();
 
     // Held while a game plays: no download runs beside it (setHeld()).
@@ -129,6 +141,19 @@ private:
         // says: ServerDownload's mayPass, or yt-dlp's own): tried again
         // after a while (retryFailed()).
         bool mayPass = false;
+        // It fails so whatever is tried (ytdlp::lasting()): asked for again
+        // only by Retry Downloads.
+        bool lasting = false;
+        // The folder's volume had no room for it: it waits for some, and
+        // needs this many bytes in all, as far as is known.
+        bool noRoom = false;
+        qint64 needs = 0;
+        // yt-dlp's: whether ffmpeg puts its picture and sound together into
+        // a file of their size, and the size of the one it is fetching and
+        // of those it has.
+        bool merges = false;
+        qint64 stream = 0;
+        qint64 streamsDone = 0;
     };
 
     void load();
@@ -139,9 +164,27 @@ private:
     QString itemState(const QJsonObject &item, const QString &kind, int *percent,
                       QString *reason) const;
     QString playableUrl(const QJsonObject &item, const QString &kind) const;
+
+    // A file on the disk: there, gone from its folder, or away with its
+    // folder (the drive it is on taken out).
+    enum class Presence { There, Gone, Away };
+    static Presence presenceOf(const QString &path);
+    // As last looked at, for the pages: a disk that sleeps, or a share that
+    // doesn't answer, never holds the app up. Has it looked at again
+    // (lookAtFiles()).
+    Presence fileSeen(const QString &path) const;
+    // As it is, which may wait for the disk: for what is about to play, or to
+    // be fetched.
+    Presence fileNow(const QString &path) const;
+    void lookAtFiles();
+    void filesLookedAt(const QString &folder);
+
+    // A finished download's file, there or not; "" for one that isn't done.
+    QString finishedPath(const QString &key) const;
     // A download's file, once it is done and the file is there; "" otherwise.
-    bool    downloadAway(const QString &key) const;
     QString downloadedPath(const QString &key) const;
+    // A finished download whose folder isn't there: the drive it is on away.
+    bool    downloadAway(const QString &key) const;
     // Every item of every offline list, in the lists' order.
     QList<QJsonObject> offlineItems() const;
     bool referencedOffline(const QString &key) const;
@@ -151,14 +194,22 @@ private:
     void queueOfflineItems();
     // Queues again the downloads that failed in a way that may pass (no
     // network yet after a power cut, a server still starting), a while after
-    // they did. Not those that fail whatever the network does (refused,
-    // signed out, no yt-dlp, a folder or a card that can't be written).
+    // they did, or there was no room for (tried once there is). Not those
+    // that fail whatever the network does (refused, signed out, no yt-dlp, a
+    // video that is gone, a folder or a card that can't be written).
     void retryFailed();
     // Whether it is to be downloaded (not when on the device already).
     bool enqueue(const QString &key);
     void startNext();
     void startYouTube(const QString &key, const QJsonObject &item);
     void startServer(const QString &key, const QJsonObject &item);
+    // yt-dlp's progress on the file it is fetching, against the room left:
+    // the rest of it, and the file ffmpeg makes of picture and sound.
+    void watchRoom(const QString &folder, double percent, qint64 size);
+    // No room for the yt-dlp under way: ended, and why kept for finish().
+    void stopForRoom(const QString &why);
+    // What the failure of the yt-dlp under way means for a later try.
+    void judgeFailure(const QString &folder);
     // The download under way is over: its file flushed to the card, then
     // recorded (record), or its failure recorded at once.
     void finish(bool ok);
@@ -167,23 +218,26 @@ private:
     // not from inside whatever started it.
     void failLater(const QString &reason);
     void cancel(const QString &key);
-    void stopActive();
+    // Ends the download under way; for good, a server's leaves nothing
+    // (yt-dlp's files are cancel()'s to remove, once it has ended).
+    void stopActive(bool forGood = false);
     void pauseDownloads();
     bool m_held = false;     // a game is playing: no download starts (setHeld())
     bool moduleEnabled() const;
     QString sourceFolder(const QString &name) const;
     // Whether a download can go in the folder; if not, it fails, saying so.
     bool writable(const QString &folder);
-    // What a YouTube download cut short left in the download folder it ran
-    // in (Active's folder, a failed one's record's).
-    void removePartials(const QString &key, const QString &folder) const;
+    // What a download cut short left in the download folder it ran in
+    // (Active's folder, a failed one's record's); how many bytes it was.
+    qint64 removePartials(const QString &key, const QString &folder) const;
     // The download folder a failed download ran in, as its record has it;
     // the one now chosen for a record from before it was kept.
     QString failedFolder(const QString &key) const;
-    // The temporary files that servers' downloads cut short by the power
-    // going left in their folders: deleted as the lists are queued (15 s
-    // after the start, the module turned on, Retry Downloads), unless a
-    // server's download is under way.
+    // What servers' downloads cut short left in their folders for no one to
+    // carry on from: the part file of a film no offline list has any more,
+    // and temporary files the power going left. Deleted as the lists are
+    // queued (15 s after the start, the module turned on, Retry Downloads),
+    // unless a server's download is under way.
     void removeStaleTemporaries() const;
     // A list's m3us, all but the one named keep.
     void removeM3us(const QString &playlistId, const QString &keep = QString()) const;
@@ -197,6 +251,13 @@ private:
 
     QList<QJsonObject> m_playlists;
     QHash<QString, QJsonObject> m_downloads;
+    // The files the pages asked about: what was last found of each, those to
+    // look at again, by their folder, and the folders being looked in.
+    mutable QHash<QString, Presence> m_files;
+    mutable QHash<QString, QSet<QString>> m_toLookAt;
+    QSet<QString> m_lookingIn;
+    QTimer *m_lookTimer = nullptr;
+    AsyncDirectoryCache *m_looks = nullptr;
     // What the last prepare() put in each list's m3u, by item id.
     QHash<QString, QStringList> m_prepared;
     // Numbers each prepare()'s m3u.

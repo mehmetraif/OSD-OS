@@ -247,7 +247,7 @@ sequenceDiagram
 ```
 
 1. **The command line** comes from `sessionArgs()`. What plays comes last, after `--`.
-2. **Its scripts**: the deck's menu (`scripts/mpv-osc.lua`, or Ambient:Mode's own), `mpv-media-keys.lua` (media keys, the VOLUME bar), `mpv-logo.lua` (the channel logo), `mpv-screensaver.lua`, and for photos `mpv-slideshow-redraw.lua`. The menus, the bar and the saver draw with `osdos-osd.lua`, which they load from their own folder.
+2. **Its scripts**: the deck's menu (`scripts/mpv-osc.lua`, or Ambient:Mode's own), `mpv-media-keys.lua` (media keys, the VOLUME bar), `mpv-logo.lua` (the channel logo), `mpv-screensaver.lua`, for a video that resumes `mpv-start-once.lua` (the resume point is that video's alone), and for photos `mpv-slideshow-redraw.lua`. The menus, the bar and the saver draw with `osdos-osd.lua`, which they load from their own folder.
 3. **The old player** is told to quit (SIGTERM), killed a second later, and given up on after five seconds. The new one waits until it is gone.
 4. **The socket.** `MpvController` sends JSON commands over `osdos-mpv.sock`, in a folder only OSD/OS's user can open (`/tmp/runtime-pi` on the image; [Configuration files](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#logs-and-temporary-files)). `osdos-input.conf` beside it maps Escape and Backspace to `script-message osdos-menu` (back) and Enter to pause.
 5. **The end.** `playbackEnded(finalPos, finalDur, reason)` comes once mpv has exited and, on a Pi, the screen is the app's again:
@@ -342,7 +342,7 @@ flowchart LR
 - **Its uniforms**, 0 to 1: `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette` for the screen; `rainbow`, `shimmer`, `flicker`, `inkGlow` for the text.
 - **The background**: `BackgroundFx` draws its shader (`shaders/bg-*.frag`, or a theme's) at the size of the art pixels, scaled up without smoothing.
 - **The selector**: [`SelectorFx`](https://github.com/mehmetraif/OSD-OS/blob/main/src/fx/SelectorFx.cpp), a C++ item, draws sparks, bolts or a rainbow round the selected line.
-- **The transitions**: Fade and the cubes move pictures of the old and new window; Ripple, Wave and Drop are shaders (`ripple.frag`, `wave.frag`, `drop.frag`).
+- **The transitions**: Fade and the cubes move pictures of the old and new window; Ripple, Wave, Drop, Flames and Glitch are shaders (`ripple.frag`, `wave.frag`, `drop.frag`, `flames.frag`, `glitch.frag`).
 - **Time** counts every 33 ms, only while something moves.
 - **They rest around a video** (`root.effectsRest`): a video playing or loading, a player's view or menu, or another program with the screen. No video frame passes through a shader.
 - **The shaders are compiled into the app** by Qt Shader Tools (`qt_add_shaders`). Without it, or under Qt's software renderer, Settings doesn't offer them.

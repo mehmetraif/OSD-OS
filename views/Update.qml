@@ -21,10 +21,23 @@ FocusScope {
     // tears down; guarded bindings stay teardown-safe (see Main.qml mirrors).
     readonly property string updState: updateManager ? updateManager.state : "idle"
     readonly property string latestVersion: updateManager ? updateManager.latestVersion : ""
-    readonly property string releaseNotes: updateManager ? updateManager.releaseNotes : ""
+    readonly property string releaseNotes: plain(updateManager ? updateManager.releaseNotes : "")
     readonly property string errorMessage: updateManager ? updateManager.errorMessage : ""
     readonly property string applyHint: updateManager ? updateManager.applyHint : ""
     readonly property bool canApply: updateManager ? updateManager.canApply : false
+
+    // A release's notes as the box shows them: what changed, without
+    // Markdown's own signs, a heading in capitals. The table of downloads
+    // after it is for GitHub's page.
+    function plain(notes) {
+        return String(notes).replace(/\r\n?/g, "\n")
+            .replace(/(^|\n)#+[ \t]*Downloads[ \t]*(\n[\s\S]*|$)/i, "")
+            .replace(/^#+[ \t]*(.*)$/gm, function(line, heading) { return heading.toUpperCase() })
+            .replace(/\[([^\]\n]*)\]\(([^)\n]*)\)/g, "$1")
+            .replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/`([^`\n]+)`/g, "$1")
+            .replace(/^([ \t]*)[-*][ \t]+/gm, "$1• ")
+            .replace(/\n{3,}/g, "\n\n").trim()
+    }
 
     // Dev builds can check (to read the notes) but not download; on the Pi a
     // download is pointless unless the launcher can actually apply it. macOS
@@ -181,7 +194,7 @@ FocusScope {
                 font.family: root.globalFont
                 // As written: it holds a command or an address to type.
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
 
             // Download progress bar
@@ -234,7 +247,7 @@ FocusScope {
                         color: root.primaryColor
                         font.family: root.globalFont
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        font.pixelSize: root.sh * 0.0291667 //14
+                        font.pixelSize: root.smallText //14
                     }
                 }
             }

@@ -27,7 +27,8 @@
 #                     plays FinalBurn Neo's core (it comes with the app), the
 #                     module's engine for RetroAchievements and online play,
 #                     about 230 MB, at the versions scripts/engines.env pins
-#   OSDOS_ROOT_SIZE   GiB the system keeps of the card, 8 by default; the rest
+#   OSDOS_ROOT_SIZE   GiB the system keeps of the card, whatever its size; unset,
+#                     16, or 8 on a card smaller than 32 GB. The rest
 #                     becomes the exFAT film partition on the first boot. 0: no
 #                     film partition, the system takes the whole card
 #   TARGET_HOSTNAME   default "osdos"
@@ -116,7 +117,7 @@ CONFIG="${PIGEN}/config"
     # Read by the stage's own scripts, so they have to reach their environment.
     printf 'export OSDOS_DISPLAY=%q\n' "${OSDOS_DISPLAY:-hdmi}"
     printf 'export OSDOS_LOCK_FIRST_USER=%q\n' "${OSDOS_LOCK_FIRST_USER}"
-    printf 'export OSDOS_ROOT_SIZE=%q\n' "${OSDOS_ROOT_SIZE:-8}"
+    printf 'export OSDOS_ROOT_SIZE=%q\n' "${OSDOS_ROOT_SIZE:-}"
 } > "${CONFIG}"
 
 # ── Build ─────────────────────────────────────────────────────────────────────

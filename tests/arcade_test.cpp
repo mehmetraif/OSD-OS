@@ -15,6 +15,7 @@
 #include "modules/arcade/RetroAchievements.h"
 #include "modules/arcade/RomCheck.h"
 #include "modetest/GameMode.h"
+#include "range_server.h"
 #include "util/DisplayHandoff.h"
 #include "util/Flatpak.h"
 
@@ -43,6 +44,7 @@
 #include <QtEndian>
 #include <QtTest>
 
+#include <atomic>
 #include <csignal>
 #include <cstring>
 
@@ -1238,6 +1240,15 @@ private slots:
         QCOMPARE(joycodes("P2_BUTTON4"), QStringLiteral("JOYCODE_2_BUTTON1"));
         QCOMPARE(joycodes("P2_BUTTON6"), QStringLiteral("JOYCODE_2_SLIDER2_NEG_SWITCH"));
         QCOMPARE(joycodes("COIN2"), QStringLiteral("JOYCODE_2_SELECT"));
+        // A clone the list hasn't, as one newer than the MAME it was made
+        // from: as its parent, in it.
+        {
+            writeFiveButtonSets(m_data.path(), "puckman\n");
+            ArcadeBackend newer(m_data.path(), m_data.path(), nullptr, nullptr);
+            refreshed(newer);
+            QCOMPARE(played(newer, QStringLiteral("pacman")).at(1).toString(), QStringLiteral("ok"));
+            QCOMPARE(joycodes("P2_BUTTON1"), QStringLiteral("JOYCODE_2_BUTTON3"));
+        }
         controllers::setPlayerArcade({});
 
         // The module's settings: MAME's picture drawn another way, and no
@@ -1683,7 +1694,7 @@ private slots:
             return logLines(QStringLiteral("play ")).value(0) + QLatin1Char('\n') + logLines(QStringLiteral("preload ")).value(0);
         };
         const auto setting = [&arcade, module](bool on) {
-            arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), on ? QStringLiteral("ON") : QStringLiteral("OFF"));
+            arcade.onSettingChanged(module, QStringLiteral("own_video_mode"), on ? QStringLiteral("On") : QStringLiteral("Off"));
         };
         const auto capabilities = [&arcade] {
             QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
@@ -1693,8 +1704,8 @@ private slots:
         const QString arcade15 = QString::fromLatin1(modetest::kArcade15);
         const QByteArray line = "[Arcade] Game's own mode for mslug in MAME: ";
 
-        // Nothing saved: off, even where it can work. No mode is asked for
-        // and nothing is preloaded, as with the setting off.
+        // Nothing saved: Auto, which is the recomp engines' alone. No mode is
+        // asked for and nothing is preloaded, as with the setting off.
         arcade.setBoard(board::Family::Pi5);
         arcade.setMonitor(arcade15);
         const QString unset = run("mslug");
@@ -2341,12 +2352,14 @@ private slots:
         refreshed(arcade);
         QCOMPARE(played(arcade, QStringLiteral("mslug")),
                  QVariantList({ 2, QStringLiteral("failed"),
-                                QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip") }));
+                                QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip\n"
+                                               "Settings → Arcade → Check ROMs finds every game that lacks files") }));
         QVERIFY(arcade.output().contains(QStringLiteral("Required files are missing")));
         // A set as it is in the folder (a folder of files), one that isn't
         // there as a zip.
         QCOMPARE(played(arcade, QStringLiteral("kinst")).at(2).toString(),
-                 QStringLiteral("Missing kinst.u98, looked for in kinst/, kinstp.zip"));
+                 QStringLiteral("Missing kinst.u98, looked for in kinst/, kinstp.zip\n"
+                                "Settings → Arcade → Check ROMs finds every game that lacks files"));
         const QVariantList fatal = played(arcade, QStringLiteral("sf2"));
         QCOMPARE(fatal.at(0).toInt(), 3);
         QCOMPARE(fatal.at(2).toString(), QStringLiteral("MAME stopped: Fatal error: Could not create OpenGL context\n"
@@ -3080,6 +3093,9 @@ private slots:
                  QStringLiteral("Street Fighter II - The World Warrior (World 910522)"));
         QVERIFY(machines.contains(QStringLiteral("sf2ce")));
         QVERIFY(!machines.contains(QStringLiteral("neogeo")));
+        QSet<QString> bios;
+        QCOMPARE(libretro::readDat(dir.path() + QStringLiteral("/fbneo.dat"), &bios).size(), 8);
+        QCOMPARE(bios, QSet<QString>{ QStringLiteral("neogeo") });
         // Each game as MAME would describe it: its year and maker, a clone's
         // parent, its driver named as MAME's are, whether it works, and a
         // vertical one's rotation.
@@ -4980,6 +4996,70 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("Off"));
     }
 
+    // Auto and a game that doesn't work in one emulator, by its own word
+    // (its driver "preliminary"), and does in the other: the other's,
+    // RetroAchievements on or not, unless its files are missing there; an
+    // engine chosen for the game is kept.
+    void engineThatWorks() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        if (!libretro::corePath(data.path()).isEmpty() || !libretro::datPath(data.path()).isEmpty())
+            QSKIP("FinalBurn Neo is installed here");
+        // acefruit's zip without the file the list below has of it.
+        for (const char *set : { "acefruit.zip", "galaga.zip", "pacman.zip" })
+            writeFile(data.path() + QStringLiteral("/media/Games/Arcade/") + QLatin1String(set), zipOf({ { "another", "file" } }));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(libretro::downloadedCore(data.path()));
+        // The stand-in MAME says acefruit doesn't work, and the others do;
+        // this list that galaga doesn't.
+        writeFile(libretro::downloadedDat(data.path()), R"(<?xml version="1.0"?>
+<datafile>
+	<game name="acefruit" sourcefile="d_ace.cpp"><description>Ace (Cassette)</description><rom name="ace.1" size="4" crc="01234567"/><driver status="good"/></game>
+	<game name="galaga" sourcefile="d_galaga.cpp"><description>Galaga (Namco rev. B)</description><driver status="preliminary"/></game>
+	<game name="pacman" sourcefile="d_pacman.cpp"><description>Pac-Man (Midway)</description><driver status="imperfect"/></game>
+</datafile>
+)");
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        const QString module = QStringLiteral("com.osdos.arcade");
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        refreshed(arcade);
+        QVERIFY(arcade.fbneoReady());
+        const auto engines = [&arcade] {
+            return QStringList({ arcade.engineOf(QStringLiteral("acefruit")), arcade.engineOf(QStringLiteral("galaga")),
+                                 arcade.engineOf(QStringLiteral("pacman")) });
+        };
+        QCOMPARE(engines(), QStringList({ "fbneo", "mame", "mame" }));
+        QCOMPARE(arcade.engineChoices(QStringLiteral("acefruit")).value(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (FinalBurn Neo)"));
+        // With RetroAchievements on, FinalBurn Neo's but the one that
+        // doesn't work there.
+        arcade.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("RetroAchievements"));
+        QCOMPARE(engines(), QStringList({ "fbneo", "mame", "fbneo" }));
+        arcade.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("Off"));
+        // An engine chosen is played, whatever it says of the game.
+        arcade.onSettingChanged(module, QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("acefruit"), QStringLiteral("mame") },
+                                             { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
+        QCOMPARE(engines(), QStringList({ "mame", "fbneo", "mame" }));
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap());
+        // Check ROMs finds a file missing of acefruit's for FinalBurn Neo:
+        // MAME's again, whose files are whole.
+#ifdef OSDOS_MINIZIP
+        arcade.checkRoms();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.romCheckProgress().value(QStringLiteral("active")).toBool(), 10000);
+        QCOMPARE(arcade.engineOf(QStringLiteral("acefruit")), QStringLiteral("mame"));
+#endif
+    }
+
+    // The second engine, FinalBurn Neo in RetroArch, for a game it has.
     void fbneoEngine() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
@@ -5381,8 +5461,8 @@ private slots:
         qputenv("RA_SECONDS", "1.2");
         end = played(arcade, QStringLiteral("mslug"));
         QCOMPARE(end.value(1).toString(), QStringLiteral("failed"));
-        QVERIFY2(end.value(2).toString().startsWith(QStringLiteral("Missing 201-p1.p1, 201-s1.s1: FinalBurn Neo's sets")),
-                 qPrintable(end.value(2).toString()));
+        QCOMPARE(end.value(2).toString(), QStringLiteral("Missing 201-p1.p1, 201-s1.s1: FinalBurn Neo's sets aren't always MAME's\n"
+                                                         "Choose MAME for the game in its options"));
         QCOMPARE(arcade.gameDetails(QStringLiteral("mslug")).value(QStringLiteral("playTime")).toLongLong(), 0);
         const qint64 before = arcade.gameDetails(QStringLiteral("sf2")).value(QStringLiteral("playTime")).toLongLong();
         played(arcade, QStringLiteral("sf2"));
@@ -5392,8 +5472,15 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
         end = played(arcade, QStringLiteral("galaga"));
         QCOMPARE(end.value(1).toString(), QStringLiteral("failed"));
-        QVERIFY2(end.value(2).toString().startsWith(QStringLiteral("FinalBurn Neo could not start the game")),
-                 qPrintable(end.value(2).toString()));
+        QCOMPARE(end.value(2).toString(),
+                 QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version\n"
+                                "Choose MAME for the game in its options"));
+        // Missing files in MAME: FinalBurn Neo, which has the game too.
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("mslug"), QStringLiteral("mame") } });
+        QCOMPARE(played(arcade, QStringLiteral("mslug")).value(2).toString(),
+                 QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip\n"
+                                "Choose FinalBurn Neo for the game in its options"));
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
         // Galaga is vertical (3:4): its picture as narrow on the tube.
         QVERIFY(QString::fromUtf8(contents(configCopy)).contains(QStringLiteral("video_aspect_ratio = \"1.687500\"")));
         // On HDMI, the core's shape on square pixels.
@@ -6345,6 +6432,135 @@ private slots:
         QCOMPARE(download(QStringLiteral("/file"), QStringLiteral("/dev/full"), 4 * 1024 * 1024, nullptr), diskFull);
     }
 
+    // A download the network cut short: what came stays, noted for what it is
+    // of, and the next goes on from there, after a redirect too. All of it is
+    // asked for where the server knows no ranges, has another file since, or
+    // can't go on, where what came is another address's or over a week old;
+    // an error of the server's own leaves it, a file that is gone doesn't.
+    void downloadGoesOn() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RangeServer server;
+        for (int i = 0; server.body.size() < 1024 * 1024; ++i)
+            server.body += QByteArray::number(i) + '\n';
+        const QByteArray first = server.body;
+        QByteArray second = first;
+        second.replace('1', 'x');
+        const qint64 half = 400000;
+        const QByteArray rest = "bytes=" + QByteArray::number(half) + '-';
+        const QString file = dir.path() + QStringLiteral("/file.part");
+        QNetworkAccessManager nam;
+        QObject context;
+        qint64 least = -1;    // the first progress said
+        QList<std::pair<qint64, qint64>> answers;
+        QString stop;
+        const auto download = [&](const QString &path = QStringLiteral("/file")) {
+            QString result = QStringLiteral("not done");
+            bool done = false;
+            least = -1;
+            answers.clear();
+            server.asked.clear();
+            arcadehttp::downloadToFile(
+                &nam, server.url(path), file, 10000, 4 * 1024 * 1024, QStringLiteral("the test's file"), &context,
+                [&least](qint64 got, qint64 total) {
+                    if (least < 0 && total > 0)
+                        least = got;
+                },
+                [&](const QString &error) {
+                    result = error;
+                    done = true;
+                },
+                [&](qint64 size, qint64 here) {
+                    answers << std::pair(size, here);
+                    return stop;
+                });
+            if (!QTest::qWaitFor([&done] { return done; }, 10000))
+                result = QStringLiteral("timed out");
+            return result;
+        };
+        const auto cutShort = [&] {
+            partial::remove(file);
+            server.body = first;
+            server.etag = "\"first\"";
+            server.ranges = RangeServer::Ranges::Known;
+            server.breaksOff = half;
+            const bool failed = !download().isEmpty();
+            server.breaksOff = -1;
+            return failed && QFileInfo(file).size() == half && partial::kept(file, server.url(QStringLiteral("/file")));
+        };
+        const auto whole = [&](const QByteArray &body) { return contents(file) == body && !QFileInfo::exists(partial::noteOf(file)); };
+
+        QVERIFY(cutShort());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+        QCOMPARE(download(), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ rest });
+        QVERIFY(whole(first));
+        QVERIFY2(least >= half, qPrintable(QString::number(least)));
+        QCOMPARE(answers, (QList<std::pair<qint64, qint64>>{ { first.size(), half } }));
+        // Cut short again on the way.
+        QVERIFY(cutShort());
+        server.breaksOff = 100000;
+        QVERIFY(!download().isEmpty());
+        QCOMPARE(QFileInfo(file).size(), half + 100000);
+        server.breaksOff = -1;
+        QCOMPARE(download(), QString());
+        QVERIFY(whole(first));
+
+        // Another file there since: the whole of that one, from a server that
+        // goes by If-Range at once, from one that doesn't once its answer
+        // says so.
+        for (const auto ranges : { RangeServer::Ranges::Known, RangeServer::Ranges::Careless }) {
+            QVERIFY(cutShort());
+            server.body = second;
+            server.etag = "\"second\"";
+            server.ranges = ranges;
+            QCOMPARE(download(), QString());
+            QCOMPARE(server.asked, ranges == RangeServer::Ranges::Known ? QList<QByteArray>{ rest }
+                                                                       : (QList<QByteArray>{ rest, "" }));
+            QVERIFY(whole(second));
+        }
+        // No ranges, and one refused.
+        for (const auto ranges : { RangeServer::Ranges::Unknown, RangeServer::Ranges::Refused }) {
+            QVERIFY(cutShort());
+            server.ranges = ranges;
+            QCOMPARE(download(), QString());
+            QVERIFY(whole(first));
+        }
+
+        // Another address, and a part from over a week ago.
+        QVERIFY(cutShort());
+        QCOMPARE(download(QStringLiteral("/other")), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+        QVERIFY(whole(first));
+        QVERIFY(cutShort());
+        {
+            QFile part(file);
+            QVERIFY(part.open(QIODevice::ReadWrite));
+            QVERIFY(part.setFileTime(QDateTime::currentDateTime().addDays(-8), QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(download(), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+
+        // A server that is busy: nothing it says goes into the file.
+        QVERIFY(cutShort());
+        server.status = 503;
+        QCOMPARE(download(), QStringLiteral("127.0.0.1 answered 503"));
+        QCOMPARE(contents(file), first.left(half));
+        server.status = 200;
+        QCOMPARE(download(), QString());
+        QVERIFY(whole(first));
+        // One the file is gone from, and a download stopped for its size.
+        QVERIFY(cutShort());
+        server.status = 404;
+        QCOMPARE(download(), QStringLiteral("127.0.0.1 answered 404"));
+        QVERIFY(!QFileInfo::exists(file) && !QFileInfo::exists(partial::noteOf(file)));
+        server.status = 200;
+        QVERIFY(cutShort());
+        stop = QStringLiteral("No room");
+        QCOMPARE(download(), stop);
+        QVERIFY(!QFileInfo::exists(file) && !QFileInfo::exists(partial::noteOf(file)));
+    }
+
     // Settings → Arcade → Check ROMs, started by the user: FinalBurn Neo's
     // list's CRCs against the archives' tables (a BIOS set's too), MAME's
     // -verifyroms with the folder and its bios folder; what it found picks
@@ -6919,8 +7135,7 @@ private slots:
         QVERIFY(finished.wait(10000));
         QCOMPARE(finished.last().at(1).toString(), QString());
         QVERIFY(contents(program).startsWith("MZ a stand-in for RetroArch for Windows"));
-        // None known, as for libretro's builds: installed unchecked, and
-        // said so in the log.
+        // None known: installed unchecked, and said so in the log.
         writeFile(program, "the one before");
         ProgramInstaller::Source unchecked = source("/stable/1.20.0/windows/x86_64/RetroArch.7z");
         unchecked.sha256.clear();
@@ -6946,8 +7161,7 @@ private slots:
         QCOMPARE(pinned.version, QStringLiteral("1.20.0"));
         QCOMPARE(pinned.archive, QUrl(QStringLiteral("https://buildbot.libretro.com/stable/1.20.0/windows/x86_64/RetroArch.7z")));
         QCOMPARE(pinned.program, QStringLiteral("retroarch.exe"));
-        // libretro publishes no SHA-256 for it (scripts/engines.env).
-        QCOMPARE(pinned.sha256, QString());
+        QCOMPARE(pinned.sha256, QStringLiteral("968b5df7130ce9aabb45b41661e811a77eca983d78c1e1e1d4f5c14fcc58c979"));
         QCOMPARE(pinned.target, home);
     }
 
@@ -8349,6 +8563,83 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data.path() + QStringLiteral("/arcade/pictures-wanted")), 10000);
         QCOMPARE(arcade.picturesProgress().value(QStringLiteral("result")).toString(), QStringLiteral("Done"));
         QVERIFY(!arcade.picturesProgress().value(QStringLiteral("active")).toBool());
+    }
+
+    // A look for pictures with the disk full: said so before anything is
+    // asked for; filling up on the way, the look ends at the picture there is
+    // no room for. Either way it is wanted still, for the next start, and
+    // Download Pictures goes on with it once there is room.
+    void pictureSweepWithTheDiskFull() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        const QString snap = games + QStringLiteral("/snap");
+        const QString marker = data.path() + QStringLiteral("/arcade/pictures-wanted");
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        writeFile(games + QStringLiteral("/galaga.zip"));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        std::atomic<qint64> free{ 49'000'000 };
+        const auto restore = qScopeGuard([this, was = ProgramInstaller::freeSpace] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+            ProgramInstaller::freeSpace = was;
+        });
+        ProgramInstaller::freeSpace = [&free](const QString &) { return free.load(); };
+        StandIn standIn;
+        QVERIFY(serve(standIn));
+        const QString game = QStringLiteral("/API/API_GetGame.php?i=1"), picture = QStringLiteral("/media/Images/000101.png");
+        standIn.answers = {
+            { "/API/API_GetGameList.php?i=27&h=1",
+              "[{\"ID\": 1, \"NumAchievements\": 2, \"NumLeaderboards\": 0, \"Hashes\": [\"" + hashOf("sf2") + "\"]}]" },
+            { "/API/API_GetGame.php?i=1", R"({"ImageTitle": "/Images/000101.png"})" },
+            { "/API/API_GetConsoleIDs.php?", R"([{"ID": 27, "Name": "Arcade"}])" },
+            { "/media/Images/000101.png", png("sf2 title") },
+        };
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setAchievementsServers(standIn.api(), standIn.media());
+        arcade.setPictureServer(standIn.service());
+        arcade.setPictureSweepInterval(50);
+        arcade.setPictureRetryInterval(0);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("pictures_source"),
+                                QStringLiteral("RetroAchievements"));
+        arcade.setAchievementsKey(QStringLiteral("key1"));
+        refreshed(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.achievementsKeyWorks(), 5000);
+        const auto ended = [&arcade] {
+            const QVariantMap progress = arcade.picturesProgress();
+            return !progress.value(QStringLiteral("active")).toBool()
+                   && progress.value(QStringLiteral("result")).toString() == QLatin1String("Disk Full")
+                   && progress.value(QStringLiteral("noRoom")).toBool();
+        };
+        arcade.downloadPictures();
+        QTRY_VERIFY_WITH_TIMEOUT(ended(), 5000);
+        QVERIFY(!standIn.asked.contains(game));
+        QVERIFY(QFile::exists(marker));
+
+        // Full by the time the picture has come.
+        free = 60'000'000;
+        standIn.onAsk = [&](const QString &path) {
+            if (path == picture)
+                free = 49'000'000;
+        };
+        arcade.downloadPictures();
+        QVERIFY(!arcade.picturesProgress().value(QStringLiteral("noRoom")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(standIn.asked.contains(picture), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(ended(), 5000);
+        QCOMPARE(standIn.asked.count(picture), 1);
+        QVERIFY(!QFile::exists(snap + QStringLiteral("/sf2_1.png")));
+        QVERIFY(QFile::exists(marker));
+
+        standIn.onAsk = {};
+        free = 60'000'000;
+        arcade.downloadPictures();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(snap + QStringLiteral("/sf2_1.png")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(marker), 5000);
+        QCOMPARE(arcade.picturesProgress().value(QStringLiteral("result")).toString(), QStringLiteral("Done"));
     }
 
     // The Arcade screen's RetroAchievements filter: with Online High Scores
@@ -10846,6 +11137,87 @@ private slots:
         QCOMPARE(logLines(QStringLiteral("listxml")), QStringList({ QStringLiteral("listxml newgame") }));
     }
 
+    // Sets new to a folder whose games are known come into the list as MAME
+    // answers for them, and the games stay listed meanwhile, while the
+    // folder is read again too: none of the new ones under Not Recognized
+    // before MAME has said it has no such game.
+    void newSetsJoinTheList() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/pacman.zip"));
+        writeFile(games + QStringLiteral("/galaga.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        const auto countOf = [](ArcadeBackend &arcade, const char *id) {
+            for (const QVariant &f : arcade.filters()) {
+                if (f.toMap().value(QStringLiteral("id")) == QLatin1String(id))
+                    return f.toMap().value(QStringLiteral("count")).toInt();
+            }
+            return -1;
+        };
+        const QStringList known{ QStringLiteral("Galaga (Namco rev. B)"), QStringLiteral("Pac-Man (Midway)") };
+        {
+            // The first time, with nothing known: once MAME has answered.
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            QSignalSpy reading(&arcade, &ArcadeBackend::readingChanged);
+            arcade.refresh();
+            QVERIFY(reading.wait(10000));
+            QVERIFY(!arcade.reading() && arcade.scanning() && arcade.listHeld());
+            QCOMPARE(countOf(arcade, "all"), -1);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QCOMPARE(names(arcade.requestEntries(QStringLiteral("all"))), known);
+
+            // One more, with the module open.
+            writeFile(games + QStringLiteral("/a_slowlist.zip"));
+            writeFile(games + QStringLiteral("/sf2.zip"));
+            QStringList listed;
+            connect(&arcade, &ArcadeBackend::readingChanged, &arcade, [&] {
+                listed << QStringLiteral("%1 %2 %3").arg(arcade.reading()).arg(arcade.scanning()).arg(countOf(arcade, "all"));
+            });
+            arcade.refresh();
+            QTRY_COMPARE_WITH_TIMEOUT(listed, QStringList({ QStringLiteral("1 1 2"), QStringLiteral("0 1 2") }), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QCOMPARE(countOf(arcade, "all"), 3);
+            QCOMPARE(countOf(arcade, "unknown"), 1);
+        }
+        // More than MAME is asked about at a time, as OSD/OS starts: the
+        // first of them in while it is asked about the rest.
+        for (int i = 0; i < 300; ++i)
+            writeFile(games + QStringLiteral("/g%1.zip").arg(i, 3, 10, QLatin1Char('0')));
+        writeFile(games + QStringLiteral("/mslug.zip"));
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        QStringList meanwhile;
+        connect(&arcade, &ArcadeBackend::gamesChanged, &arcade, [&] {
+            if (arcade.scanning())
+                meanwhile << QStringLiteral("%1 %2").arg(countOf(arcade, "all")).arg(countOf(arcade, "unknown"));
+        });
+        QSignalSpy ready(&arcade, &ArcadeBackend::entriesReady);
+        arcade.refresh();
+        QVERIFY(arcade.listHeld());   // the folder not read yet
+        bool top = false;
+        QList<qsizetype> listed;
+        connect(&arcade, &ArcadeBackend::readingChanged, &arcade, [&] {
+            top = arcade.scanning() && names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("All Games"));
+            for (const char *folder : { "all", "unknown" })
+                listed << names(arcade.requestEntries(QLatin1String(folder))).size();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading(), 10000);
+        QVERIFY(top);
+        QCOMPARE(listed, QList<qsizetype>({ 3, 1 }));
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+        QCOMPARE(meanwhile, QStringList({ QStringLiteral("3 1"), QStringLiteral("3 301") }));
+        QVERIFY(ready.contains(QList<QVariant>{ QStringLiteral("all") }));
+        QCOMPARE(countOf(arcade, "all"), 4);
+        QCOMPARE(countOf(arcade, "unknown"), 301);
+    }
+
     // A set that comes into the folder while MAME is asked about the others
     // is asked about as that asking ends, not left for the next time the
     // list opens.
@@ -11025,6 +11397,77 @@ private slots:
                                        QStringLiteral("verifyroms") }));
     }
 
+    // A MAME downloaded before that is older than this OSD/OS's rises by
+    // itself. With no network the try isn't the run's only one: its page says
+    // that it is tried again, and it is, though not at once as MAME goes on
+    // being asked. One the server refuses is given up on after a few. One in
+    // place is the run's last, though the MAME there still says it is older.
+    void mameRaisedOnceTheNetworkIsUp() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString program = data.path() + QStringLiteral("/bin/mame");
+        writeFile(program, contents(mamePath()).replace("build=\"0.276 (test)\"", "build=\"0.270 (test)\""));
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(data.path() + QStringLiteral("/media/Games/Arcade/galaga.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        int asked = 0;
+        QByteArray archive;
+        QTcpServer server;
+        connect(&server, &QTcpServer::newConnection, &server, [&server, &asked, &archive] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &asked, &archive] {
+                socket->readAll();
+                ++asked;
+                socket->write(archive.isEmpty() ? QByteArray("HTTP/1.1 404 Not Found") : QByteArray("HTTP/1.1 200 OK"));
+                socket->write("\r\nContent-Length: " + QByteArray::number(archive.size()) + "\r\nConnection: close\r\n\r\n" + archive);
+                socket->disconnectFromHost();
+            });
+        });
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const quint16 port = server.serverPort();
+        server.close();
+
+        const QString again = QStringLiteral(" • It is tried again by itself in a while");
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setMameArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/mame.exe").arg(port)));
+        arcade.setRaiseRetry(400);
+        QSignalSpy downloads(&arcade, &ArcadeBackend::mameChanged);
+        refreshed(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.mameMessage().endsWith(again), 5000);
+        QVERIFY(arcade.mameMessage().startsWith(QStringLiteral("Not updated to %1: ")
+                                                    .arg(arcade.mameInfo().value(QStringLiteral("downloadVersion")).toString())));
+        // Its start and its end, once.
+        QTest::qWait(150);
+        QCOMPARE(downloads.size(), 2);
+        QVERIFY(server.listen(QHostAddress::LocalHost, port));
+        QTRY_COMPARE_WITH_TIMEOUT(asked, 3, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.mameDownloading(), 5000);
+        QVERIFY(arcade.mameMessage().startsWith(QStringLiteral("Not updated to ")));
+        QVERIFY(!arcade.mameMessage().endsWith(again));
+        arcade.rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading() && !arcade.scanning(), 10000);
+        QTest::qWait(300);
+        QCOMPARE(asked, 3);
+
+        asked = 0;
+        archive = fixture("mame-sfx.bin");
+        ArcadeBackend next(data.path(), data.path(), nullptr, nullptr);
+        next.setMameArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/mame.exe").arg(port)),
+                            QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex()));
+        next.setRaiseRetry(50);
+        refreshed(next);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(mame::downloadedMame(data.path())), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!next.mameDownloading() && !next.reading() && !next.scanning(), 10000);
+        QCOMPARE(next.mameMessage(), QString());
+        next.rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!next.reading() && !next.scanning(), 10000);
+        QTest::qWait(300);
+        QCOMPARE(asked, 1);
+    }
+
     // Nor is a FinalBurn Neo game started beside the download of its core
     // (or of RetroArch, on Windows), which replaces what it plays from: it
     // is refused, saying why, and plays once the download has ended; and
@@ -11192,6 +11635,24 @@ private slots:
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
                                 QVariantMap{ { QStringLiteral("pacman"), QStringLiteral("fbneo") } });
         QCOMPARE(arcade.engineOf(QStringLiteral("pacman")), QStringLiteral("mame"));
+        // Said while a game needs MAME: not where FinalBurn Neo plays every
+        // game there, a BIOS set beside them being none, and again as MAME
+        // is chosen for one.
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+        writeFile(arcade.gamesFolder() + QStringLiteral("/neogeo.zip"));
+        QVERIFY(QFile::remove(arcade.gamesFolder() + QStringLiteral("/pacman.zip")));
+        refreshed(arcade);
+        QCOMPARE(names(arcade.requestEntries(QStringLiteral("all"))).size(), 1);
+        QCOMPARE(arcade.problem(), QString());
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("sf2"), QStringLiteral("mame") } });
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"), QVariantMap());
+        QCOMPARE(arcade.problem(), QString());
+        // Nor any game there: how to put MAME on.
+        QVERIFY(QFile::remove(arcade.gamesFolder() + QStringLiteral("/sf2.zip")));
+        refreshed(arcade);
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
     }
     // ── The Arcade screen ────────────────────────────────────────────────
 
@@ -11559,6 +12020,19 @@ private slots:
             }
             return ids;
         };
+        // What Menu Filters says in the genres' place.
+        const auto note = [](ArcadeBackend &arcade) {
+            QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+            arcade.menuFilterOptions();
+            if (options.isEmpty() && !options.wait(5000))
+                return QVariantMap{ { QStringLiteral("value"), QStringLiteral("no answer") } };
+            const QVariantList all = options.last().at(1).toList();
+            for (const QVariant &v : all) {
+                if (v.toMap().value(QStringLiteral("note")).toBool())
+                    return v.toMap();
+            }
+            return QVariantMap();
+        };
 
         AppCore core(m_data.path(), m_data.path());
         {
@@ -11573,6 +12047,28 @@ private slots:
             refreshed(arcade);
             QTest::qWait(300);
             QVERIFY(standIn.asked.isEmpty());
+            QCOMPARE(note(arcade).value(QStringLiteral("value")).toString(), QStringLiteral("Not Downloaded"));
+            QVERIFY(note(arcade).value(QStringLiteral("help")).toString().contains(QStringLiteral("127.0.0.1 did not give it")));
+        }
+
+        // The network not up yet: said in Menu Filters, and asked again by
+        // itself, with no read of the folder in between.
+        {
+            const quint16 port = standIn.server.serverPort();
+            standIn.server.close();
+            standIn.asked.clear();
+            ArcadeBackend arcade(m_data.path(), m_data.path(), &core, nullptr);
+            arcade.setGenresUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/media/catver.ini").arg(port)));
+            arcade.setGenresRetry(300);
+            refreshed(arcade);
+            QTRY_VERIFY_WITH_TIMEOUT(note(arcade).value(QStringLiteral("help")).toString()
+                                         .startsWith(QStringLiteral("The list of genres could not be downloaded: check the network")), 5000);
+            QCOMPARE(note(arcade).value(QStringLiteral("value")).toString(), QStringLiteral("Not Downloaded"));
+            QVERIFY(standIn.server.listen(QHostAddress::LocalHost, port));
+            QTRY_COMPARE_WITH_TIMEOUT(genres(arcade).size(), 2, 10000);
+            QCOMPARE(standIn.asked, QStringList({ QStringLiteral("/media/catver.ini") }));
+            QVERIFY(note(arcade).isEmpty());
+            QVERIFY(QFile::remove(kept));
         }
 
         ArcadeBackend arcade(m_data.path(), m_data.path(), &core, nullptr);
@@ -11793,22 +12289,24 @@ private slots:
         QCOMPARE(named, QStringList({ "cpu_full_speed", "frame_buffers" }));
         QCOMPARE(QString::fromLatin1(GameSystem::kFullSpeedKey), QStringLiteral("cpu_full_speed"));
 
-        // Emulator Video → Game's Own Mode: a row of Emulator Video's, off
-        // unless turned on, which waits for a capability of its own from the
+        // Emulator Video → Game's Own Mode: a row of Emulator Video's, Auto
+        // (the recomp engines' alone) unless set, which waits for a capability of its own from the
         // same slot. That comes only on a Raspberry Pi 5 or a PC on a display
         // output that names its monitor's ranges, with osdos_keepmode.so
         // there: never on a Pi 4, whatever the display output.
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
-        QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("toggle"));
-        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("OFF"));
+        QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("list_single"));
+        QCOMPARE(ownMode.value(QLatin1String("options")).toArray(), QJsonArray({ "Auto", "On", "Off" }));
+        QCOMPARE(ownMode.value(QLatin1String("default")).toString(), QStringLiteral("Auto"));
         const QJsonObject need = ownMode.value(QLatin1String("requires_capability")).toObject();
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QCOMPARE(need.value(QLatin1String("reason")).toString(),
                  QStringLiteral("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor"));
         const QString help = ownMode.value(QLatin1String("description")).toString();
-        QVERIFY2(help.contains(QStringLiteral("\n[ON] ")) && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
+        QVERIFY2(help.contains(QStringLiteral("\n[AUTO] ")) && help.contains(QStringLiteral("  [ON] "))
+                     && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
         arcade.setKeepModeLibrary(QStringLiteral(KEEPMODE_LIBRARY));
         const auto offered = [&](board::Family family, const QString &monitor) {
             arcade.setBoard(family);

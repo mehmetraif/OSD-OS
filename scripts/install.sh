@@ -73,6 +73,13 @@ esac
 # is checked against, as the in-app updater checks its own. The latest is read
 # from the website's copy of that record when the API doesn't answer: it takes
 # 60 requests an hour from an address, which everything behind it shares.
+#
+# What it downloads is given up on after 30 seconds without a connection, or a
+# minute at less than a kilobyte a second: a line that dropped says nothing
+# itself.
+fetch() {
+    curl -fsSL --connect-timeout 30 --speed-limit 1000 --speed-time 60 "$@"
+}
 VERSION="${1:-latest}"
 if [ "$VERSION" = "latest" ]; then
     echo "Fetching the latest release..."
@@ -80,8 +87,8 @@ if [ "$VERSION" = "latest" ]; then
 else
     RELEASE_URL="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
 fi
-RELEASE_JSON=$(curl -fsSL "${RELEASE_URL}") \
-    || { [ "$VERSION" = latest ] && RELEASE_JSON=$(curl -fsSL https://osdos.tv/release.json); } \
+RELEASE_JSON=$(fetch --retry 3 "${RELEASE_URL}") \
+    || { [ "$VERSION" = latest ] && RELEASE_JSON=$(fetch --retry 3 https://osdos.tv/release.json); } \
     || { echo "Error: couldn't read the OSD/OS release ${VERSION} from GitHub." >&2; exit 1; }
 VERSION=$(printf '%s' "${RELEASE_JSON}" | python3 -c "import sys, json; print(json.load(sys.stdin)['tag_name'])")
 echo "Installing OSD/OS ${VERSION}"
@@ -93,6 +100,11 @@ import sys, json
 for asset in json.load(sys.stdin).get('assets', []):
     if asset.get('name') == sys.argv[1]:
         print(asset.get('digest') or '')" "${TARBALL}")
+# Its size in MB, rounded up; 0 where the record has none.
+TARBALL_MB=$(printf '%s' "${RELEASE_JSON}" | python3 -c "
+import sys, json
+print(sum(asset.get('size') or 0 for asset in json.load(sys.stdin).get('assets', [])
+          if asset.get('name') == sys.argv[1]) // -1000000 * -1)" "${TARBALL}")
 
 # ── Install runtime dependencies ──────────────────────────────────────────────
 echo "Installing runtime dependencies..."
@@ -234,18 +246,67 @@ fi
 # ── Download tarball ───────────────────────────────────────────────────────────
 # The app, stopped below for the release's swap, starts again as the script
 # ends, however it ends: on the new release, or on the one before.
+#
+# The room first. The release takes some three and a half times the tarball
+# unpacked, beside the one there. The tarball goes to a disk rather than to a
+# /tmp kept in memory, as Debian 13's is, where that has room for it: a small
+# machine's memory is needed for the rest.
+disk_of() {  # the MB free on the disk a folder is on, or would be, and where it is mounted
+    local place="$1"
+    while [ ! -d "$place" ]; do place=$(dirname "$place"); done
+    df -Pk "$place" 2> /dev/null | awk 'NR == 2 { printf "%d %s", $4 * 1.024 / 1000, $6 }'
+}
+enough_in() {  # a folder and the MB it needs; so where df can't say
+    local disk
+    disk=$(disk_of "$1")
+    disk=${disk%% *}
+    [ "${disk:-$2}" -ge "$2" ]
+}
+DOWNLOAD_TO=""
+for dir in "${TMPDIR:-/tmp}" /var/tmp; do
+    if [ -w "$dir" ] && enough_in "$dir" "${TARBALL_MB}"; then
+        DOWNLOAD_TO="$dir"
+        [ "$(stat -f -c %T "$dir" 2> /dev/null)" = tmpfs ] || break
+    fi
+done
+if [ -z "${DOWNLOAD_TO}" ]; then
+    echo "Error: there isn't enough room to download OSD/OS: it needs ${TARBALL_MB} MB free in /tmp or /var/tmp. Make room, then run this again." >&2
+    exit 1
+fi
+INSTALL_DISK=$(disk_of "${INSTALL_DIR}") || true
+DOWNLOAD_DISK=$(disk_of "${DOWNLOAD_TO}") || true
+NEEDED_MB=$((TARBALL_MB * 4))
+if [ "${INSTALL_DISK#* }" = "${DOWNLOAD_DISK#* }" ]; then
+    NEEDED_MB=$((TARBALL_MB * 5))
+fi
+if ! enough_in "${INSTALL_DIR}" "${NEEDED_MB}"; then
+    echo "Error: there isn't enough room for OSD/OS: ${INSTALL_DIR} needs ${NEEDED_MB} MB free, and ${INSTALL_DISK%% *} MB are. Make room, then run this again." >&2
+    exit 1
+fi
+
 echo "Downloading ${TARBALL}..."
 # The release's folders unpacked for the swap go too, should the script end
 # before the swap begins: the launcher, which runs as the app's user, finds
 # none left in its way.
-TMP_DIR=$(mktemp -d)
+TMP_DIR=$(mktemp -d -p "${DOWNLOAD_TO}")
 APP_WAS_RUNNING=""
 UNPACKED=""
 trap 'rm -rf "$TMP_DIR"
       if [ -n "$UNPACKED" ]; then sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" || true; fi
       if [ -n "$APP_WAS_RUNNING" ]; then sudo systemctl start osdos.service; fi' EXIT
 
-curl -fsSL -o "${TMP_DIR}/${TARBALL}" "${DOWNLOAD_URL}"
+# Each try goes on from where the one before was cut short, or from the start
+# where the server can't (curl's 33).
+for try in 1 2 3 4; do
+    fetch -C - -o "${TMP_DIR}/${TARBALL}" "${DOWNLOAD_URL}" && break
+    if [ $? = 33 ]; then rm -f "${TMP_DIR}/${TARBALL}"; fi
+    if [ "$try" = 4 ]; then
+        echo "Error: ${TARBALL} couldn't be downloaded; nothing was installed. Check the network, then run this again." >&2
+        exit 1
+    fi
+    echo "The download was cut short; trying again in 5 seconds..."
+    sleep 5
+done
 # Checked against the SHA-256 GitHub keeps for it before anything changes; a
 # release with none is taken as it came.
 case "${DIGEST}" in
@@ -439,7 +500,11 @@ elif [ -f "$UPDATES_DIR/staged.sha256" ] && [ -w "$INSTALL_DIR" ]; then
     if ( cd "$UPDATES_DIR" && sha256sum -c --status staged.sha256 ); then
         STAGED_TARBALL=$(awk '{print $2}' "$UPDATES_DIR/staged.sha256")
         rm -rf "$INSTALL_DIR/.new" "$INSTALL_DIR/.old"
-        mkdir -p "$INSTALL_DIR/.new" "$INSTALL_DIR/.old"
+        # The room it takes unpacked beside the release there, in KB: its size
+        # unpacked, which a gzip file ends with, and a twentieth more for the
+        # disk's own blocks; and what is free.
+        NEEDED_KB=$(tail -c 4 "$UPDATES_DIR/$STAGED_TARBALL" | od -An -tu4 | awk '{ printf "%d", $1 / 1024 * 1.05 }')
+        FREE_KB=$(df -Pk "$INSTALL_DIR" 2> /dev/null | awk 'NR == 2 { print $4 }')
         # Extract fully, then swap top-level dirs (bin, lib, share) via rename —
         # shrinks the power-loss window from the whole extraction to two mv's,
         # and drops files that no longer exist in the new release. The new
@@ -447,8 +512,17 @@ elif [ -f "$UPDATES_DIR/staged.sha256" ] && [ -w "$INSTALL_DIR" ]; then
         # before the stage that would apply them again goes: a Pi switched off
         # at the wall meanwhile starts on the release before, or applies it
         # again, never on a file half written.
-        if tar -xzf "$UPDATES_DIR/$STAGED_TARBALL" --strip-components=3 -C "$INSTALL_DIR/.new" \
-           && [ -x "$INSTALL_DIR/.new/bin/osdos" ]; then
+        if [ "${NEEDED_KB:-0}" -gt "${FREE_KB:-${NEEDED_KB:-0}}" ]; then
+            # No room for it: nothing is unpacked, and the tarball, a good one,
+            # stays with its staged.json, so that the app says why and installs
+            # it without another download once there is room.
+            awk -v needed="$NEEDED_KB" -v free="$FREE_KB" \
+                'BEGIN { printf "not enough room (%d MB needed, %d MB free)\n", needed * 1.024 / 1000 + 1, free * 1.024 / 1000 }' \
+                > "$UPDATES_DIR/staged.sha256.failed"
+            rm -f "$UPDATES_DIR/staged.sha256"
+        elif mkdir -p "$INSTALL_DIR/.new" "$INSTALL_DIR/.old" \
+             && tar -xzf "$UPDATES_DIR/$STAGED_TARBALL" --strip-components=3 -C "$INSTALL_DIR/.new" \
+             && [ -x "$INSTALL_DIR/.new/bin/osdos" ]; then
             sync -f "$INSTALL_DIR" 2> /dev/null || sync
             for d in "$INSTALL_DIR"/.new/*; do
                 name=$(basename "$d")

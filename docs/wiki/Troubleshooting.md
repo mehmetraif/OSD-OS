@@ -204,11 +204,12 @@ YouTube searches, lists and plays through yt-dlp. A problem shows in the help li
 | What the help line says | Cause | Fix |
 |---|---|---|
 | **Searching needs yt-dlp, which is not installed**, then how to install it | No yt-dlp at `bin/yt-dlp` in the data folder, beside OSD/OS's binary, or on the `PATH` | Install it as the line says (`sudo apt install yt-dlp` on Raspberry Pi OS). On the AppImage, put it at `~/.local/share/OSD-OS/bin/yt-dlp` and `chmod +x` it, which is what the line says on SteamOS and on Fedora's Atomic desktops |
-| **Could not search YouTube: check the network, and that yt-dlp is up to date** | No network, or a yt-dlp too old | Update yt-dlp (below) |
+| **Could not search YouTube: check the network, and that yt-dlp is up to date** | No network, or a yt-dlp too old. Where yt-dlp gave a reason, it stands here instead: **Could not search YouTube: Sign in to confirm you're not a bot.** | Update yt-dlp (below), or see to the reason |
 | **Could not load the playlists: check the network, and that yt-dlp is installed** | The same, for the playlists in Settings and in `youtube_playlists.txt` | The same |
+| **YouTube found no channel …: check its ID in the subscriptions**, or **Could not load the channel …** and why | One channel's feed didn't come | Its line in Settings' Subscriptions or in `youtube_subscriptions.txt`, or open it again a little later |
 | **Could not load the subscriptions: check the network** | The channels' feeds didn't come | Check the network, and the channel ids in Settings' Subscriptions and in `youtube_subscriptions.txt` |
 
-- **Updating yt-dlp.** The image updates its own after each boot, once a day, and as the YouTube module opens; `sudo systemctl start osdos-yt-dlp-update` updates it now (on a copy, put in place once no yt-dlp runs from the file, with its bytecode put in), and `journalctl -u osdos-yt-dlp-update` shows the last update. `~/.local/share/OSD-OS/bin/yt-dlp --update` works too, but writes over the file at once: a video or search under way then fails, and the next update puts the bytecode back in. Elsewhere: `sudo yt-dlp -U` for a copy in `/usr/local/bin`, `brew upgrade yt-dlp` on a Mac.
+- **Updating yt-dlp.** The image updates its own after each boot, once a day, and as the YouTube module opens (one two weeks old before it is first used: **Updating yt-dlp first**), and tries a failed update again every ten minutes, five times; `sudo systemctl start osdos-yt-dlp-update` updates it now (on a copy, put in place once no yt-dlp runs from the file, with its bytecode put in), and `journalctl -u osdos-yt-dlp-update` shows the last update. `~/.local/share/OSD-OS/bin/yt-dlp --update` works too, but writes over the file at once: a video or search under way then fails, and the next update puts the bytecode back in. Elsewhere: `sudo yt-dlp -U` for a copy in `/usr/local/bin`, `brew upgrade yt-dlp` on a Mac.
 - **Deno.** yt-dlp needs a JavaScript runtime for YouTube; without one, a video plays in few formats or none ([yt-dlp's EJS notes](https://github.com/yt-dlp/yt-dlp/wiki/EJS)). Deno must be on the `PATH` of the user or service that runs OSD/OS, such as `/usr/local/bin`. The image has it; `brew install deno` on a Mac.
 - **"Sign in to confirm you're not a bot".** Sign in under YouTube's settings → **Sign in**, with a spare account: YouTube can block one used through yt-dlp. Or compare IPv4 and IPv6; if only IPv4 gets the check, the cause is the IPv4 route:
 
@@ -228,10 +229,12 @@ The catalogue comes from TMDB. A title plays in the service's own web player, in
 | **No TMDB API key: type one in this module's settings, TMDB Key (free from themoviedb.org, Settings, API)** | No key | Select (`[ENTER]:SETTINGS`) opens the module's settings on **TMDB Key**: type a TMDB v3 key there (Settings → TV / Movie → NETFLIX or PRIME VIDEO → TMDB Key). A v4 read access token (it starts `eyJ`) is too long to type: put it on the first line of `tmdb_api_key.txt` |
 | **TMDB turned the API key down: check the TMDB Key in Settings** | TMDB answered 401 | The key was copied short, or shares its line with something else |
 | **Could not reach TMDB: check the network** | No network, or TMDB unreachable | Check the network |
+| **TMDB is busy: …** | TMDB asked for fewer requests | None: OSD/OS waits a few seconds and goes on, or says to try again in a minute |
 | **Chromium is not installed** | No Chromium or Chrome on the `PATH`, nor Flathub's | `sudo apt install chromium libwidevinecdm0 cage wtype` on Raspberry Pi OS (the image has it). On SteamOS, Google Chrome (`com.google.Chrome`) from Flathub, in Discover. Not on Windows; on a Mac it plays in Chrome |
 | **cage is not installed** | No desktop, and no kiosk compositor for the browser | `sudo apt install cage wtype` |
 | **Google Chrome is not installed** (a Mac, YouTube's sign-in) | YouTube's sign-in needs Chrome or Chromium on a Mac, in `/Applications` or `~/Applications` | Install Google Chrome |
-| The service's page says it can't play protected video | No Widevine | `sudo apt install libwidevinecdm0` |
+| The service's page says it can't play protected video | No Widevine | `sudo apt install libwidevinecdm0`. On a PC, open the service again: OSD/OS asks for Widevine each time it isn't there |
+| **Widevine could not be downloaded: …**, on a PC | Neither of Google's addresses gave it, for the reason shown | Check the network and open it again. **OPEN ANYWAY** opens the service without it, where its videos may not play |
 | The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave. On a Linux desktop, close the browser with `Ctrl+W` |
 | Back does nothing in the browser | Back must be held for two seconds there, and Backspace doesn't count | Hold back for two seconds, or close the browser with Ctrl+W |
 
@@ -261,11 +264,11 @@ A problem with the list shows under the tree, or on the screen itself when there
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `MAME is not installed`, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On SteamOS, Flathub's app from Discover in Desktop Mode (`org.mamedev.MAME`, `org.libretro.RetroArch`); on Fedora's Atomic desktops and Bazzite, `flatpak install flathub` with the same id. On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
+| `MAME is not installed` where a game in the folder needs MAME, or `RetroArch is not installed` for a game FinalBurn Neo plays | The emulator isn't where the module looks ([Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#setting-it-up)) | Install it as the screen says (`sudo apt install mame`, `sudo apt install retroarch`). On SteamOS, Flathub's app from Discover in Desktop Mode (`org.mamedev.MAME`, `org.libretro.RetroArch`); on Fedora's Atomic desktops and Bazzite, `flatpak install flathub` with the same id. On Windows: **Settings → Arcade → MAME → Download MAME**, or **FinalBurn Neo → Download RetroArch** |
 | `No games found` | The sets aren't straight in the games folder, as zip or 7z files | Move them there; the screen names the folder |
 | `The games folder can't be read: …` | A drive not plugged in, or a Games Folder that is gone | Plug the drive in, or choose **Settings → Arcade → Games Folder** again |
 | A game under **Not Recognized** | Its file isn't named as MAME names the game (`pacman.zip`, not `Pac-Man.zip`), or neither this MAME nor FinalBurn Neo plays it | Use a set made for this MAME (the image's is 0.276), or one FinalBurn Neo has |
-| `Missing …, looked for in …` | The set lacks files this MAME needs: a clone's parent set, or a BIOS set such as `neogeo.zip` | Put the sets it names in the games folder; a BIOS set there or in its `bios` folder |
+| `Missing …, looked for in …` | The set lacks files this MAME needs: a clone's parent set, or a BIOS set such as `neogeo.zip` | Put the sets it names in the games folder; a BIOS set there or in its `bios` folder. The line under it says what else plays the game (`Choose FinalBurn Neo for the game in its options`: its **Engine**), or that **Settings → Arcade → Check ROMs** finds every game that lacks files |
 | `MAME stopped: …` about OpenGL, video or a window, or `MAME closed unexpectedly` | MAME couldn't draw the way it was asked, or crashed | Try another **Settings → Arcade → Emulator Video → MAME Video** |
 | A pad's Game Buttons are back on Auto or Engine's, or a game doesn't play the buttons chosen | In earlier releases the settings went by SDL's whole ID for the pad, which on Windows changes with its XInput slot, its driver (XInput, Raw Input) and its connection (USB, Bluetooth) | Update OSD/OS: settings saved before are found again. The log says what each pad was found as (`[input] controller added: … settings found; Game Buttons …`) and what each player played with as a game started (`[Arcade] game starts in …`); include both lines when you report it |
 | On Windows, a lone pad plays a FinalBurn Neo game as player 2, on RetroArch's own buttons | Earlier releases kept the pad for player 1 by a name SDL gives none (`*`) | Update OSD/OS. The log's `[Arcade] game starts in FinalBurn Neo` line names the device kept for each player |
@@ -397,7 +400,7 @@ A video on a drive that was pulled out drops out of Recently Watched and Favorit
 
 | What you see | Cause | Fix |
 |---|---|---|
-| No **OSD-OS** drive on the card | The first boot keeps 8 GiB for the system and makes the rest the exFAT **OSD-OS** partition. A card with less than 2 GiB to spare gets none | Use a bigger card |
+| No **OSD-OS** drive on the card | The first boot keeps 16 GiB for the system (8 GiB on a card smaller than 32 GB) and makes the rest the exFAT **OSD-OS** partition. A card with less than 2 GiB to spare gets none | Use a bigger card |
 | No **OSD-OS** drive after a first boot that was cut short | The partition was made but not yet formatted | Switch the Pi on again: the next boot formats it |
 | Windows offers to format a drive | It can't read the system's partition | Always **Cancel**: formatting it erases the system |
 | Films copied on, not in Local Files | Local Files opens the partition's **Movies** folder (`/media/OSD-OS/Movies`), unless its Media Folder names another | Move them into **Movies**, or choose Settings → TV / Movie → Local Files → Media Folder → Default Folder |
@@ -482,7 +485,7 @@ Settings never hides a row. One that can't be used is dimmed, a checkerboard ove
 | Logo Image (TV / Movie) | Channel Logo isn't Off |
 | Orb Fog (Look → Effects) | The theme has the Arcade screen's Orb look |
 | OSD Frame (Look) | OSD Background is Box |
-| Text Effect, Background Effect, Screen Effect (Look → Effects) | The build has Qt Shader Tools and Qt draws on a GPU, not with its software renderer. Without them Transition lists no Ripple, Wave or Drop |
+| Text Effect, Background Effect, Screen Effect (Look → Effects) | The build has Qt Shader Tools and Qt draws on a GPU, not with its software renderer. Without them Transition lists no Ripple, Wave, Drop, Flames or Glitch |
 | Selector Effect, and Fade and Cube (Look → Effects) | Always |
 | Display Output (Screen) | On the OSD/OS image, started by its service, on a Pi with more than one output |
 | Window Mode (Screen) | On Windows, or a Linux or BSD desktop (X11 or Wayland) |

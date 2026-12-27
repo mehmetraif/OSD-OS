@@ -23,6 +23,9 @@ FocusScope {
     property string mediaSourceId:  navParams.mediaSourceId  || itemId
     property string itemTitle:      navParams.title          || ""
     property int    viewOffset:     navParams.viewOffset     || 0
+    // The item's own resume point, which a stop before the first picture is
+    // reported at: autoplay starts its episodes at 0 whatever it is.
+    property int    resumePoint:    viewOffset
     // How long it is, from the server, and where the last start began: the
     // loading screen's counters.
     property int    itemDurationMs: navParams.duration       || 0
@@ -53,8 +56,8 @@ FocusScope {
     property string carryAudioLang:     ""
     property string carrySubLang:       "__off__"
     // Full stream metadata used to disambiguate when several streams share a language.
-    // These are runtime carry-over hints for autoplay; the persisted backend cache
-    // stores the language plus its position within the language group.
+    // These are runtime carry-over hints for autoplay; the backend keeps a track the
+    // user chose for the next item's page (remember_audio, remember_subtitle).
     property var carryAudioPrefs: ({ language: "", title: "", displayTitle: "", codec: "", channels: "" })
     property var carrySubPrefs:   ({ language: "__off__", title: "", displayTitle: "", codec: "", forced: false })
 
@@ -96,10 +99,26 @@ FocusScope {
         goBack()
     }
 
+    // A transcode of it asked for, the loading screen up while the server is
+    // waited for: onStreamUrlReady starts it where it got to.
+    function requestTranscode() {
+        playbackStarted = false
+        pendingRetryTranscode = true
+        backend.get_playback_url(itemId, mediaSourceId,
+                                 selectedAudioId ? parseInt(selectedAudioId) : -1,
+                                 selectedSubtitleId ? parseInt(selectedSubtitleId) : -1, true)
+    }
+
     // The video that failed, again where it got to (the notice's RETRY), as
     // it was played: direct, or the transcode a failed direct play fell back
-    // to. Reported as playing again from there.
+    // to, a new one, its session over with the stop reported as it failed:
+    // the server is told by its id which transcode to end. Reported as
+    // playing again from there.
     function retryPlayback() {
+        if (isTranscoding) {
+            requestTranscode()
+            return
+        }
         stoppedReported = false
         playbackStarted = false
         doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : lastStartMs)
@@ -146,13 +165,16 @@ FocusScope {
         for (var j = 0; j < subtitleStreams.length; j++) {
             if (String(subtitleStreams[j].id || "") === selSub) { subtitleIdx = j; break }
         }
-        captureCarryLanguages()
+        captureCarryAudio()
+        captureCarrySubtitle()
     }
 
-    // Record the language and metadata of the current audio/subtitle selection
-    // so the next episode (which has different per-file stream IDs) can be matched
-    // by language, with title/codec/channels used to disambiguate duplicates.
-    function captureCarryLanguages() {
+    // Record the language and metadata of the audio track, or the subtitles, this
+    // was opened with or switched to, so the next episodes (which have different
+    // per-file stream IDs) can be matched by language, with title/codec/channels
+    // used to disambiguate duplicates. Not of what an episode without that
+    // language plays with instead: the one after it may have it again.
+    function captureCarryAudio() {
         var a = audioStreams[audioIdx]
         carryAudioLang = (a && a.language) ? a.language : ""
         carryAudioPrefs = a ? {
@@ -162,7 +184,8 @@ FocusScope {
             codec: a.codec || "",
             channels: a.channels !== undefined ? a.channels : ""
         } : { language: "", title: "", displayTitle: "", codec: "", channels: "" }
-
+    }
+    function captureCarrySubtitle() {
         var s = subtitleStreams[subtitleIdx]
         carrySubLang = (subtitleIdx === -1 || !s) ? "__off__" : (s.language || "")
         carrySubPrefs = (subtitleIdx === -1 || !s)
@@ -255,10 +278,10 @@ FocusScope {
     function reportStopped(finalPositionMs, finalDurationMs, failed) {
         if (stoppedReported) return
         stoppedReported = true
-        // Fall back to viewOffset when playback never reported a position
+        // Fall back to resumePoint when playback never reported a position
         // (canceled resume overlay, back during LOADING): Stopped with
         // PositionTicks=0 would wipe the server-side resume point.
-        var pos = lastKnownPositionMs || finalPositionMs || viewOffset
+        var pos = lastKnownPositionMs || finalPositionMs || resumePoint
         backend.report_playback_stopped(itemId, mediaSourceId, msToTicks(pos), failed || false)
     }
 
@@ -274,6 +297,7 @@ FocusScope {
 
         // Fresh-start state for the new episode
         viewOffset           = 0
+        resumePoint          = detail.viewOffset || 0
         stoppedReported      = false
         playbackStarted      = false
         lastKnownPositionMs  = 0
@@ -287,45 +311,23 @@ FocusScope {
         outroAutoSkipped = false
         mpvController.clearOsdPrompt()
 
-        // Repoint the BACK target so exiting returns to THIS episode's detail
+        // Match the carried languages onto this episode's stream lists
+        applyCarryLanguages()
+        selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
+        selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
+
+        // Repoint the BACK target so exiting returns to THIS episode's detail, on
+        // the tracks it plays with
         updateBackItem({
             itemId: detail.itemId,
             type: detail.type || "episode",
             title: detail.title || "",
             grandparentTitle: detail.grandparentTitle || "",
             parentIndex: detail.parentIndex,
-            index: detail.index
+            index: detail.index,
+            playedAudioId: selectedAudioId,
+            playedSubtitleId: selectedSubtitleId
         })
-
-        // Match the carried languages onto this episode's stream lists
-        applyCarryLanguages()
-        selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
-        selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
-        captureCarryLanguages()
-        // Compute same-language index for the cache so menu navigation can
-        // restore the exact track, not just the first stream with that language.
-        var aLangIdx = -1
-        if (carryAudioLang && audioStreams && audioStreams.length > 0) {
-            var found = -1
-            for (var ai2 = 0; ai2 < audioStreams.length; ai2++) {
-                if (audioStreams[ai2].language === carryAudioLang) {
-                    found++
-                    if (ai2 === audioIdx) { aLangIdx = found; break }
-                }
-            }
-        }
-        var sLangIdx = -1
-        if (carrySubLang !== "__off__" && carrySubLang !== "" && subtitleStreams && subtitleStreams.length > 0) {
-            var sfound = -1
-            for (var si2 = 0; si2 < subtitleStreams.length; si2++) {
-                if (subtitleStreams[si2].language === carrySubLang) {
-                    sfound++
-                    if (si2 === subtitleIdx) { sLangIdx = sfound; break }
-                }
-            }
-        }
-        backend.set_last_track_langs(carryAudioLang, carrySubLang === "__off__" ? "" : carrySubLang,
-                                     aLangIdx, sLangIdx)
 
         // Request the new stream URL — get_playback_url() reports the playback
         // Start to the server once PlaybackInfo resolves (correct session/method).
@@ -515,6 +517,7 @@ FocusScope {
                 // covers the full timeline from 0, so seek mpv to where we left
                 // off.
                 pendingRetryTranscode = false
+                stoppedReported = false
                 playerRoot.streamUrl = url
                 playerRoot.isTranscoding = playMethod === "Transcode"
                 playerRoot.subtitlesBeside = subtitlesBeside
@@ -627,42 +630,34 @@ FocusScope {
                 reportStopped(finalPositionMs, finalDurationMs)
                 stoppedReported = false
 
+                // Kept for the next item's page, and carried to the next episode.
                 if (which === "audio") {
                     // No "off" stop in the audio cycle: silence isn't worth a
                     // transcode restart, and direct play still gets mpv's own
                     // no-audio step from `cycle audio`.
                     audioIdx = (audioIdx + 1) % audioStreams.length
                     selectedAudioId = String(audioStreams[audioIdx].id || "")
+                    backend.remember_audio(audioStreams, audioIdx)
+                    captureCarryAudio()
                 } else {
                     subtitleIdx++
                     if (subtitleIdx >= subtitleStreams.length) subtitleIdx = -1
                     selectedSubtitleId = subtitleIdx >= 0 ? subtitleStreams[subtitleIdx].id : ""
+                    backend.remember_subtitle(subtitleStreams, subtitleIdx)
+                    captureCarrySubtitle()
                 }
-                // Keep the autoplay carry-over hints in step with the new choice so
-                // the next episode inherits it.
-                captureCarryLanguages()
 
-                // The loading screen up while the server is waited for.
-                playbackStarted = false
-                pendingRetryTranscode = true
-                var newAIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
-                var newSIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1
-                backend.get_playback_url(itemId, mediaSourceId, newAIdx, newSIdx, true)
+                requestTranscode()
                 return
             }
             if (reason === "failed") {
                 if (!isTranscoding && !mpvController.playerFailed) {
                     // Direct play failed (e.g. a codec mpv couldn't handle, or a
                     // network drop). Retry transparently with a transcode, resuming
-                    // at the last known position. Mirrors the Plex module. The
-                    // loading screen is up while the server is waited for.
+                    // at the last known position. Mirrors the Plex module.
                     reportStopped(finalPositionMs, finalDurationMs, true)
                     stoppedReported = false
-                    playbackStarted = false
-                    pendingRetryTranscode = true
-                    var aIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
-                    var sIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1
-                    backend.get_playback_url(itemId, mediaSourceId, aIdx, sIdx, true)
+                    requestTranscode()
                     return
                 }
                 // mpv exited with an error, the transcode's too, or mpv itself

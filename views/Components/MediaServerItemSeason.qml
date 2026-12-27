@@ -32,6 +32,8 @@ FocusScope {
         target: backend
 
         function onEpisodesLoaded(loadedItems) {
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             seasonRoot.isLoading = false
             seasonRoot.episodes = loadedItems
             if (loadedItems.length > 0) {
@@ -203,7 +205,7 @@ FocusScope {
                     font.capitalization: Font.AllUppercase
                     elide: Text.ElideRight
                     width: parent.width
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
             }
         }
@@ -219,7 +221,7 @@ FocusScope {
             anchors.topMargin: root.sh * 0.0145833 //7
             leftPadding: root.sw * 0.009375 //6
             rightPadding: root.sw * 0.009375 //6
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
         }
 
         ListView {

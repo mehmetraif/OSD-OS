@@ -97,7 +97,7 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             width: parent.width
             wrapMode: Text.WordWrap
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
         FolderPath {
             objectName: "emptyFolder"

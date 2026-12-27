@@ -51,7 +51,7 @@ Column {
         font.family: root.globalFont
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
     }
     // Or downloaded from here: select starts it, and the line follows it.
     Text {

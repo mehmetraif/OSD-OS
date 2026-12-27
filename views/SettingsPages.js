@@ -226,6 +226,20 @@ function lookRows(items) {
         description: "What is on, at the top right of the title bar and the bottom right of the Arcade screen: Wi-Fi's signal, Bluetooth, and the Arcade's HI (Save High Scores), trophy (RetroAchievements), globe (Online Play) and network (LAN Play)\n[OFF] None",
         moduleId: ""
     })
+
+    // SETTINGS IN MENU — Settings' row at the end of the main menu, its icon
+    // in Camcorder and Studio Monitor (ModuleList.qml). Flat Panel's menu
+    // has none. Read in Main.qml.
+    items.push({
+        type: "list_single",
+        key: "menu_settings",
+        label: "Settings in Menu",
+        options: ["On", "Off"],
+        value: appSettings["menu_settings"] === "Off" ? "Off" : "On",
+        description: "Settings' row, or its icon, at the end of the main menu\n[OFF] None: back on the main menu opens Settings, as it always does",
+        shownWith: { key: "menu_layout", not: "Flat Panel" },
+        moduleId: ""
+    })
 }
 
 // The loading screen a video loads behind and the image's boot screen,
@@ -283,7 +297,7 @@ function effectRows(items) {
     text.unavailable = noGpu
     items.push(text)
     var background = partRow("background_effect", "Background Effect", Object.keys(root.backgroundPresets), true,
-        "What goes on behind the menus, in the window, on the GPU\n[THEME] The theme's  [MATRIX] A rain of glyphs  [FIRE] Pixel flames burning up from under the window  [STARS] A starfield drifting by  [SNOW] Snow falling  [FLAG] A racing flag waving in the window  [PLASMA] An old demo's plasma drifting, dithered in pixels")
+        "What goes on behind the menus, in the window, on the GPU\n[THEME] The theme's  [MATRIX] A rain of glyphs  [FIRE] Pixel flames burning up from under the window  [STARS] A starfield drifting by  [SNOW] Snow falling  [FLAG] A racing flag waving in the window  [PLASMA] An old demo's plasma drifting, dithered in pixels  [DEMO] A small demoscene demo: raster bars, a neon stair, the logo, turning solids, glass cubes and stardust, one becoming the next  [NEON ROAD] A stair of neon bars coming out of the dark, turning  [HONEYCOMB] Hexagons lit from behind  [PHOSPHOR] Data running over a picture tube, seen dot by dot  [GLASS CUBES] Rows of glass cubes without end, pulses of light going down them  [STARDUST] A cloud of glowing dust turning in space  [AURORA] A layer of light folding over the horizon  [CLOUDS SUNSET] Clouds at sunset, violet and pink  [CLOUDS GOLDEN] Clouds in the last gold of the day  [CLOUD FLIGHT] Low over a deck of clouds, weaving between them  [CLOUD TOWER] Past towers of cloud with the sun behind them  [SEA SUNSET] Waves under a setting sun  [SEA NIGHT] Waves at night, blue  [DATA CITY] A flight through a city of glass towers with assembly code running up them")
     background.unavailable = noGpu
     items.push(background)
     items.push(partRow("selector_effect", "Selector Effect", root.selectorPresets, true,
@@ -293,7 +307,7 @@ function effectRows(items) {
     screenFx.unavailable = noGpu
     items.push(screenFx)
     items.push(partRow("transition", "Transition", root.transitionPresets.filter(root.transitionUsable), true,
-        "How one window gives way to the next\n[THEME] The theme's  [FADE] The old fades away  [CUBE] The window turns over like a cube, the next on a face at random  [RIPPLE] The old ripples out as the new ripples in  [WAVE] A wave runs out from a corner and dies away, the new one behind it  [DROP] A drop falls in a corner, the new one inside its spreading ring"))
+        "How one window gives way to the next\n[THEME] The theme's  [FADE] The old fades away  [CUBE] The window turns over like a cube, the next on a face at random  [RIPPLE] The old ripples out as the new ripples in  [WAVE] A wave runs out from a corner and dies away, the new one behind it  [DROP] A drop falls in a corner, the new one inside its spreading ring  [FLAMES] Flames climb until they cover the old, and sink back from the new  [GLITCH] The old one's signal breaks up, the new one coming in by blocks"))
 
     // Orb Fog, the last — the fog behind the panels of the Arcade screen's Orb look
     // (OrbLook.qml; Main.qml's orbFogLive), for a theme with that look:
@@ -363,7 +377,9 @@ function screenRows(items) {
     var displayOpts = []
     var displayVals = []
     for (var d = 0; d < displays.length; d++) {
-        displayOpts.push((d + 1) + ": " + (displays[d].name || "Display") + " " + displays[d].width + "x" + displays[d].height)
+        // A JAMMA board's, and others Linux has no name for, are "Unknown1".
+        var displayName = /^unknown[\s-]*\d*$/i.test(displays[d].name) ? "" : displays[d].name
+        displayOpts.push((d + 1) + ": " + (displayName || "Display") + " " + displays[d].width + "x" + displays[d].height)
         displayVals.push(String(d))
     }
     var displayAt = displayVals.indexOf(String(parseInt(appSettings["display_index"]) || 0))

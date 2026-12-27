@@ -12,10 +12,9 @@ FocusScope {
 
     signal goBack()
 
-    // "" while running, then the finish reason. Kept separate from the backend's
+    // "" while running, then how it ended. Kept separate from the backend's
     // running flag so the view can hold the result on screen after exit.
-    property string finishReason: ""
-    property int    finishExitCode: 0
+    property string ending: ""
     property string startError: ""
 
     readonly property bool running: scriptsBackend.scriptRunning
@@ -31,8 +30,7 @@ FocusScope {
     Connections {
         target: scriptsBackend
         function onScriptFinished(exitCode, reason) {
-            consoleRoot.finishExitCode = exitCode
-            consoleRoot.finishReason = reason
+            consoleRoot.ending = scriptsBackend.lastEnding()
         }
         function onConsoleOutputChanged() {
             // Follow the tail only while the user hasn't scrolled up.
@@ -81,21 +79,12 @@ FocusScope {
         text: {
             if (consoleRoot.startError !== "") return "COULD NOT START: " + consoleRoot.startError
             if (consoleRoot.running)           return "RUNNING…"
-            if (consoleRoot.finishReason === "stopped")         return "STOPPED"
-            if (consoleRoot.finishReason === "failed_to_start") return "FAILED TO START"
-            if (consoleRoot.finishReason !== "")                return "EXIT " + consoleRoot.finishExitCode
-            return ""
+            return consoleRoot.ending
         }
-        color: {
-            if (consoleRoot.startError !== "") return root.primaryColor
-            if (consoleRoot.running)           return root.primaryColor
-            if (consoleRoot.finishReason === "ok") return root.primaryColor
-            if (consoleRoot.finishReason === "")   return root.primaryColor
-            return root.primaryColor
-        }
+        color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
         // A long error cut short at the window's edge, not run off the screen.
         width: root.sw * 0.75 //480
         elide: Text.ElideRight
@@ -149,7 +138,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
     }

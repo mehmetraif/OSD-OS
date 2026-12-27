@@ -23,6 +23,9 @@
 #include <QRandomGenerator>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <memory>
+#include <utility>
+
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
@@ -62,6 +65,16 @@ static QString midTail(const QString &mid) {
     return QStringLiteral("…") + mid.right(4);
 }
 
+// Whether plex.tv itself turned a request down: a 4xx, but for the two that
+// ask for another try later (408, 429). No answer, a 5xx or a rate limit says
+// nothing of the sign-in.
+static bool refused(const QNetworkReply *reply) {
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    return status >= 400 && status < 500 && status != 408 && status != 429;
+}
+
+static const QString kPlexTvUnreached = QStringLiteral("PLEX.TV CAN'T BE REACHED: ");
+
 static const QSet<QString> kSupportedLibraryTypes = {"movie", "show", "clip"};
 
 #ifdef Q_OS_MAC
@@ -81,7 +94,11 @@ PlexBackend::PlexBackend(const QString &, const QString &dataRoot, AppCore *appC
     , m_appCore(appCore)
     , m_nam(new QNetworkAccessManager(this))
     , m_pollTimer(new QTimer(this))
+    , m_trackWait(new QTimer(this))
 {
+    m_trackWait->setSingleShot(true);
+    m_trackWait->setInterval(kTrackWriteWaitMs);
+    connect(m_trackWait, &QTimer::timeout, this, &PlexBackend::trackWritesOver);
     m_pollTimer->setInterval(2000);
     connect(m_pollTimer, &QTimer::timeout, this, &PlexBackend::pollPinTick);
     // A reply the server stops sending (a sleeping NAS, Wi-Fi gone) fails
@@ -115,10 +132,10 @@ QJsonObject PlexBackend::loadAuth() const {
     return {};
 }
 
-void PlexBackend::saveAuth(const QJsonObject &auth) const {
+bool PlexBackend::saveAuth(const QJsonObject &auth) const {
     m_authCacheValid = false;
-    writeFileAtomically(m_dataRoot + "/plex_auth.json", QJsonDocument(auth).toJson(QJsonDocument::Indented),
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return writeFileAtomically(m_dataRoot + "/plex_auth.json", QJsonDocument(auth).toJson(QJsonDocument::Indented),
+                               QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 }
 
 // ---------------------------------------------------------------------------
@@ -212,23 +229,20 @@ QNetworkReply *PlexBackend::plexPostJson(const QUrl &url, const QString &token,
 // JWT key management
 // ---------------------------------------------------------------------------
 
-QByteArray PlexBackend::generateAndSaveKeyPair(const QString &keyId) {
+QByteArray PlexBackend::generateKeyPair(const QString &keyId, QByteArray *pem) {
     EVP_PKEY_CTX *pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, nullptr);
     EVP_PKEY_keygen_init(pctx);
     EVP_PKEY *pkey = nullptr;
     EVP_PKEY_keygen(pctx, &pkey);
     EVP_PKEY_CTX_free(pctx);
 
-    // Save private key as PEM
+    // Private key as PEM
     BIO *bio = BIO_new(BIO_s_mem());
     PEM_write_bio_PrivateKey(bio, pkey, nullptr, nullptr, 0, nullptr, nullptr);
     BUF_MEM *bptr = nullptr;
     BIO_get_mem_ptr(bio, &bptr);
-    QByteArray pemData(bptr->data, static_cast<int>(bptr->length));
+    *pem = QByteArray(bptr->data, static_cast<int>(bptr->length));
     BIO_free(bio);
-
-    writeFileAtomically(m_dataRoot + "/plex_key.pem", pemData,
-                        QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     // Export 32-byte raw public key for JWK
     size_t pubLen = 32;
@@ -251,10 +265,18 @@ QByteArray PlexBackend::generateAndSaveKeyPair(const QString &keyId) {
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
-EVP_PKEY *PlexBackend::loadPrivateKey() const {
+bool PlexBackend::savePrivateKey(const QByteArray &pem) const {
+    return writeFileAtomically(m_dataRoot + "/plex_key.pem", pem,
+                               QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+QByteArray PlexBackend::loadPrivateKey() const {
     QFile f(m_dataRoot + "/plex_key.pem");
-    if (!f.open(QIODevice::ReadOnly)) return nullptr;
-    QByteArray pem = f.readAll();
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+EVP_PKEY *PlexBackend::readPrivateKey(const QByteArray &pem) {
+    if (pem.isEmpty()) return nullptr;
     BIO *bio = BIO_new_mem_buf(pem.constData(), pem.size());
     EVP_PKEY *pkey = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
     BIO_free(bio);
@@ -329,8 +351,8 @@ QString PlexBackend::jwtUserIdClaim(const QString &jwt) {
 // JWT refresh + startup check
 // ---------------------------------------------------------------------------
 
-void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
-    if (m_refreshInFlight) { callback(false); return; }
+void PlexBackend::refreshJwt(std::function<void(Refresh result)> callback) {
+    if (m_refreshInFlight) { callback(Refresh::Unreached); return; }
     m_refreshInFlight = true;
 
     // Step 1: get nonce
@@ -338,26 +360,28 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
     connect(nonceReply, &QNetworkReply::finished, this, [this, nonceReply, callback]() {
         nonceReply->deleteLater();
         if (nonceReply->error() != QNetworkReply::NoError) {
-            qWarning("[PlexBackend] JWT refresh: nonce request failed");
-            finishRefresh(false, callback);
+            const QString why = serverlog::why(nonceReply);
+            qWarning("[PlexBackend] JWT refresh: nonce request failed: %s", qPrintable(why));
+            // Whatever plex.tv says here, it hasn't been shown the sign-in yet.
+            finishRefresh(Refresh::Unreached, callback, why);
             return;
         }
         QString nonce = QJsonDocument::fromJson(nonceReply->readAll())
                         .object()["nonce"].toString();
         if (nonce.isEmpty()) {
             qWarning("[PlexBackend] JWT refresh: empty nonce");
-            finishRefresh(false, callback);
+            finishRefresh(Refresh::Unreached, callback, QStringLiteral("ANSWER NOT UNDERSTOOD"));
             return;
         }
 
         // Step 2: sign device JWT with nonce
         QJsonObject auth = loadAuth();
         QString kid = auth["jwt_key_id"].toString();
-        EVP_PKEY *pkey = loadPrivateKey();
+        EVP_PKEY *pkey = readPrivateKey(loadPrivateKey());
         if (!pkey || kid.isEmpty()) {
             qWarning("[PlexBackend] JWT refresh: no private key or key ID");
             if (pkey) EVP_PKEY_free(pkey);
-            finishRefresh(false, callback);
+            finishRefresh(Refresh::Refused, callback);
             return;
         }
         QString deviceJwt = buildDeviceJwt(pkey, kid, nonce);
@@ -372,16 +396,16 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
         connect(tokenReply, &QNetworkReply::finished, this, [this, tokenReply, callback]() {
             tokenReply->deleteLater();
             if (tokenReply->error() != QNetworkReply::NoError) {
-                qWarning("[PlexBackend] JWT refresh: token exchange failed: %s",
-                         qPrintable(serverlog::why(tokenReply)));
-                finishRefresh(false, callback);
+                const QString why = serverlog::why(tokenReply);
+                qWarning("[PlexBackend] JWT refresh: token exchange failed: %s", qPrintable(why));
+                finishRefresh(refused(tokenReply) ? Refresh::Refused : Refresh::Unreached, callback, why);
                 return;
             }
             QString newJwt = QJsonDocument::fromJson(tokenReply->readAll())
                              .object()["auth_token"].toString();
             if (newJwt.isEmpty()) {
                 qWarning("[PlexBackend] JWT refresh: empty token in response");
-                finishRefresh(false, callback);
+                finishRefresh(Refresh::Unreached, callback, QStringLiteral("ANSWER NOT UNDERSTOOD"));
                 return;
             }
             qint64 exp = jwtExpClaim(newJwt);
@@ -392,7 +416,7 @@ void PlexBackend::refreshJwt(std::function<void(bool ok)> callback) {
             if (!uid.isEmpty()) a["account_user_id"] = uid;
             saveAuth(a);
             qDebug("[PlexBackend] JWT refreshed, exp=%lld", static_cast<long long>(exp));
-            finishRefresh(true, callback);
+            finishRefresh(Refresh::Renewed, callback);
         });
     });
 }
@@ -435,8 +459,16 @@ void PlexBackend::checkAndRefreshOnStartup(std::function<void()> callback) {
     };
 
     if (jwtStale()) {
-        // Expired or within 24h — refresh proactively, then verify
-        refreshJwt([proceed](bool) { proceed(); });
+        // Expired or within 24h — refresh proactively, then verify. Not with
+        // plex.tv out of reach: there is nothing to verify with, and the
+        // 401 an expired token gets would be taken for a device removed.
+        // The server's own token may still be good: its answer decides.
+        refreshJwt([proceed, callback](Refresh result) {
+            if (result == Refresh::Unreached)
+                callback();
+            else
+                proceed();
+        });
     } else {
         proceed();
     }
@@ -448,7 +480,9 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
 
     qDebug("[PlexBackend] Migrating legacy token to JWT");
     QString kid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QByteArray jwkBody = generateAndSaveKeyPair(kid);
+    QByteArray key;
+    QByteArray jwkBody = generateKeyPair(kid, &key);
+    savePrivateKey(key);
 
     // Save kid immediately so refreshJwt can find it even if we restart
     QJsonObject auth = loadAuth();
@@ -474,7 +508,7 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
             return;
         }
         qDebug("[PlexBackend] Migration: JWK registered, fetching first JWT");
-        refreshJwt([callback](bool) { callback(); });
+        refreshJwt([callback](Refresh) { callback(); });
     });
 }
 
@@ -482,31 +516,46 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
 // 498 retry helper
 // ---------------------------------------------------------------------------
 
-void PlexBackend::handle498(std::function<void()> retryOp) {
+void PlexBackend::handle498(std::function<void()> retryOp, std::function<void()> failed) {
     // Every request the server turned away with a 498 while one refresh runs
     // waits for it (finishRefresh()): two views asking together (a show's
     // seasons and its extras) both get their answer, not the first alone.
-    m_pendingRetries.append(std::move(retryOp));
+    m_pendingRetries.append({ std::move(retryOp), std::move(failed) });
     if (!m_refreshInFlight)
-        refreshJwt([](bool) {});
+        refreshJwt([](Refresh) {});
 }
 
 // A refresh over, whoever started it: its caller told, then every request
-// kept for it retried with the new token, or, with none, the sign-in given
-// up (authRevoked).
-void PlexBackend::finishRefresh(bool ok, const std::function<void(bool)> &callback) {
+// kept for it retried with the new token. With none, only plex.tv's own
+// refusal gives the sign-in up (authRevoked); a plex.tv out of reach is an
+// error, said to whichever view waits, and the sign-in stays for the next try.
+void PlexBackend::finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why) {
     m_refreshInFlight = false;
-    callback(ok);
-    const QList<std::function<void()>> retries = m_pendingRetries;
-    m_pendingRetries.clear();
-    if (retries.isEmpty())
-        return;
-    if (!ok) {
+    callback(result);
+    const QList<PendingRetry> retries = std::exchange(m_pendingRetries, {});
+    if (result != Refresh::Renewed) {
+        // The view that waits is told, but not of a request that has its own
+        // way to say it failed.
+        bool waited = false;
+        for (const auto &pending : retries) {
+            if (pending.failed)
+                pending.failed();
+            else
+                waited = true;
+        }
+        if (!waited)
+            return;
+    }
+    if (result == Refresh::Refused) {
         emit authRevoked();
         return;
     }
-    for (const auto &retry : retries)
-        retry();
+    if (result == Refresh::Unreached) {
+        emit errorOccurred(kPlexTvUnreached + why);
+        return;
+    }
+    for (const auto &pending : retries)
+        pending.retry();
 }
 
 // ---------------------------------------------------------------------------
@@ -596,8 +645,15 @@ static bool switchNeedsPin(int status, const QByteArray &body) {
 //
 // pin is empty on the first attempt and only set when the caller is retrying after
 // userPinRequired.  It goes on the wire and is never written to disk.
+//
+// The profile chosen last is the one switched to: a switch another was asked
+// for after, or one given up (cancel_user_switch), is dropped at whichever
+// answer it waits for (m_switchRequest), and changes nothing: neither who is
+// active nor whose PIN is waited for, and its caller isn't called.
 void PlexBackend::activateUser(const QString &userId, const QString &pin,
                                 std::function<void(const QVariantList &)> callback) {
+    const int request = ++m_switchRequest;
+    m_pendingPinUserId.clear();   // re-armed if this switch is refused for want of a PIN
     if (cachedUser(userId).isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
     // The account's token is a JWT good for a week, refreshed as the
     // libraries load. A profile chosen first, before any library (the
@@ -605,10 +661,13 @@ void PlexBackend::activateUser(const QString &userId, const QString &pin,
     // on a token a week old, refused, and the switch failed every time:
     // refreshed first, then.
     if (jwtStale()) {
-        refreshJwt([this, userId, pin, callback](bool) { activateUserNow(userId, pin, callback); });
+        refreshJwt([this, request, userId, pin, callback](Refresh) {
+            if (request == m_switchRequest)
+                activateUserNow(request, userId, pin, callback);
+        });
         return;
     }
-    activateUserNow(userId, pin, callback);
+    activateUserNow(request, userId, pin, callback);
 }
 
 // The account's JWT is out of date, or will be within a day.
@@ -622,15 +681,13 @@ bool PlexBackend::jwtStale() const {
     return exp == 0 || QDateTime::currentSecsSinceEpoch() >= exp - 86400;
 }
 
-void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
+void PlexBackend::activateUserNow(int request, const QString &userId, const QString &pin,
                                    std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
 
-    m_pendingPinUserId.clear();   // re-armed below if this attempt is refused
-
     // Retrying with a PIN in hand: the gate has already been answered.
-    if (!pin.isEmpty()) { performUserSwitch(userId, pin, callback); return; }
+    if (!pin.isEmpty()) { performUserSwitch(request, userId, pin, callback); return; }
 
     // Honour the profile's own PIN gate before asking plex.tv to switch. plex.tv
     // only *validates* a PIN when one is supplied — on many accounts it will
@@ -647,8 +704,10 @@ void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
     // the cached flag, and the 1041 refusal path still backstops us either way.
     auto *usersReply = plexGet(QUrl(PLEX_TV + "/api/v2/home/users"), accountToken());
     connect(usersReply, &QNetworkReply::finished, this,
-            [this, usersReply, userId, user, callback]() {
+            [this, request, usersReply, userId, user, callback]() {
         usersReply->deleteLater();
+        if (request != m_switchRequest)
+            return;
 
         bool isProtected = user["protected"].toBool();
         if (usersReply->error() == QNetworkReply::NoError) {
@@ -679,12 +738,12 @@ void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
             emit userPinRequired(userId, false);
             return;
         }
-        performUserSwitch(userId, QString(), callback);
+        performUserSwitch(request, userId, QString(), callback);
     });
 }
 
 // The switch itself, split out so activateUser can gate on the PIN flag first.
-void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
+void PlexBackend::performUserSwitch(int request, const QString &userId, const QString &pin,
                                      std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
@@ -704,8 +763,10 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
 
     auto *switchReply = plexPost(switchUrl, masterToken);
     connect(switchReply, &QNetworkReply::finished, this,
-            [this, switchReply, userId, masterToken, owner, hadPin, callback]() mutable {
+            [this, request, switchReply, userId, masterToken, owner, hadPin, callback]() mutable {
         switchReply->deleteLater();
+        if (request != m_switchRequest)
+            return;
         int switchStatus = switchReply->attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QByteArray switchBody = switchReply->readAll();
@@ -732,36 +793,46 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
         // PIN-protected owner's profile opened on any PIN, and a managed
         // profile was shown while every request stayed the owner's. Refused,
         // then, wherever it would change who watches in a home of several
-        // profiles. The profile already active goes on as before (its tokens
-        // refreshed where they can be), and so does an account of one profile,
-        // which plex.tv has no switch for.
+        // profiles. The profile already active goes on as before, on the
+        // tokens it has, and so does an account of one profile, which plex.tv
+        // has no switch for.
+        const QString token = switchReply->error() == QNetworkReply::NoError
+            ? QJsonDocument::fromJson(switchBody).object()["authToken"].toString() : QString();
         const QJsonObject before = loadAuth();
         const bool sameUser = before["active_user_id"].toString() == userId;
         const bool severalProfiles = before["users"].toArray().size() > 1;
-        if (switchReply->error() != QNetworkReply::NoError && !sameUser && severalProfiles) {
+        const bool failed = switchReply->error() != QNetworkReply::NoError || (!owner && token.isEmpty());
+        if (failed && !sameUser && severalProfiles) {
             qWarning().noquote() << "[PlexAuth] switch failed, profile not changed — status=" << switchStatus
                                  << serverlog::why(switchReply);
             profileNotSwitched();
             return;
         }
 
-        QString switchToken = masterToken;
-        if (switchReply->error() == QNetworkReply::NoError) {
-            QString t = QJsonDocument::fromJson(switchBody).object()["authToken"].toString();
-            if (!t.isEmpty()) switchToken = t;
+        // Its servers aren't asked for on the account's token: that would
+        // bring the owner's tokens, kept as the managed profile's own.
+        if (failed && !owner && severalProfiles) {
+            callback(accessibleServers(before));
+            return;
         }
+
+        const QString switchToken = token.isEmpty() ? masterToken : token;
         qWarning().noquote() << "[PlexAuth] switch status=" << switchStatus
                              << "token=" << tokenShape(switchToken)
                              << "differsFromMaster=" << (switchToken != masterToken);
 
         auto *resReply = plexGet(serverResourcesUrl(), owner ? masterToken : switchToken);
         connect(resReply, &QNetworkReply::finished, this,
-                [this, resReply, userId, masterToken, switchToken, owner, sameUser, callback]() {
+                [this, request, resReply, userId, masterToken, switchToken, owner, sameUser, callback]() {
             resReply->deleteLater();
+            if (request != m_switchRequest)
+                return;
 
+            QJsonArray resources;
             QJsonObject tokenMap;
             if (resReply->error() == QNetworkReply::NoError) {
-                for (const auto &rv : QJsonDocument::fromJson(resReply->readAll()).array()) {
+                resources = QJsonDocument::fromJson(resReply->readAll()).array();
+                for (const auto &rv : resources) {
                     QJsonObject r = rv.toObject();
                     if (!r["provides"].toString().contains("server")) continue;
                     QString mid = r["clientIdentifier"].toString();
@@ -778,16 +849,18 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
                 return;
             }
 
-            QJsonObject a = loadAuth();
-            a["active_user_id"]    = userId;
-
             if (owner) {
-                // Swap JWT-bearing entries for the legacy switch token so PMS accepts them
-                if (!switchToken.isEmpty() && switchToken != masterToken) {
-                    for (auto it = tokenMap.begin(); it != tokenMap.end(); ++it) {
-                        if (it.value().toString().startsWith(QLatin1String("eyJ")))
-                            tokenMap[it.key()] = switchToken;
-                    }
+                // Swap JWT-bearing entries for the legacy switch token so PMS accepts
+                // them, or, with no switch token to be had, for the one kept from the
+                // last switch: it is still good, and all there is to open the server with.
+                const bool switched = !switchToken.isEmpty() && switchToken != masterToken;
+                const QJsonObject kept = loadAuth()["user_server_tokens"].toObject();
+                for (auto it = tokenMap.begin(); it != tokenMap.end(); ++it) {
+                    if (!it.value().toString().startsWith(QLatin1String("eyJ"))) continue;
+                    if (switched)
+                        it.value() = switchToken;
+                    else if (kept.contains(it.key()))
+                        it.value() = kept[it.key()];
                 }
             }
 
@@ -815,42 +888,88 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
                 return;
             }
 
-            if (owner) {
-                if (!tokenMap.isEmpty())
-                    a["user_server_tokens"] = tokenMap;
-                a["managed_user_tokens"] = QJsonObject{}; // cleared on owner switch
-            } else {
-                // Managed user: store their tokens; leave owner's user_server_tokens intact
-                if (!tokenMap.isEmpty())
-                    a["managed_user_tokens"] = tokenMap;
-                // else: preserve existing managed_user_tokens if fetch failed
-            }
-
-            // Build the accessible server list for this user
-            QJsonArray allServers = a["servers"].toArray();
-            QJsonObject effectiveManaged = a["managed_user_tokens"].toObject();
-            QVariantList accessible;
-            if (!owner) {
-                for (const auto &sv : allServers) {
-                    QJsonObject s = sv.toObject();
-                    if (effectiveManaged.contains(s["machineId"].toString()))
-                        accessible.append(s.toVariantMap());
+            // What is kept with the profile the active one, and with the servers
+            // found for it since the sign-in.
+            const auto switchedTo = [userId, owner, tokenMap, this](const QJsonArray &found) {
+                QJsonObject a = loadAuth();
+                a["active_user_id"] = userId;
+                if (owner) {
+                    if (!tokenMap.isEmpty())
+                        a["user_server_tokens"] = tokenMap;
+                    a["managed_user_tokens"] = QJsonObject{}; // cleared on owner switch
+                } else {
+                    // Managed user: store their tokens; leave owner's user_server_tokens intact
+                    if (!tokenMap.isEmpty())
+                        a["managed_user_tokens"] = tokenMap;
+                    // else: preserve existing managed_user_tokens if fetch failed
                 }
-                // A managed profile none of whose servers this device knows
+                withServers(a, found);
+                return a;
+            };
+
+            // The sign-in keeps the servers it finds. One added or shared since,
+            // or that had no address then, is in this answer alone: probed as
+            // at the sign-in and kept with the others. A profile with none
+            // but such waits for it; for any other it goes on behind the
+            // switch, and those who show a server list are told.
+            const QJsonObject a = switchedTo({});
+            const QJsonArray known = a["servers"].toArray();
+            const QVariantList accessible = accessibleServers(a);
+            if (!accessible.isEmpty()) {
+                saveAuth(a);
+                callback(accessible);
+                probeServers(resources, known, [this, request](const QJsonArray &found) {
+                    if (found.isEmpty() || request != m_switchRequest) return;
+                    QJsonObject auth = loadAuth();
+                    withServers(auth, found);
+                    saveAuth(auth);
+                    getServers();
+                    emit serversFound(accessibleServers(auth));
+                });
+                return;
+            }
+            probeServers(resources, known, [this, request, switchedTo, owner, sameUser, callback](const QJsonArray &found) {
+                if (request != m_switchRequest) return;
+                const QJsonObject auth = switchedTo(found);
+                const QVariantList servers = accessibleServers(auth);
+                // A managed profile none of whose servers this device can find
                 // would be left on the server active before it, for which it
                 // has no token: nothing it could watch. Not switched to.
-                if (accessible.isEmpty() && !sameUser) {
+                if (!owner && servers.isEmpty() && !sameUser) {
                     profileNotSwitched(QStringLiteral("COULD NOT SWITCH PROFILE: IT HAS NO SERVER ON THIS DEVICE"));
                     return;
                 }
-            } else {
-                for (const auto &sv : allServers) accessible.append(sv.toObject().toVariantMap());
-            }
-
-            saveAuth(a);
-            callback(accessible);
+                saveAuth(auth);
+                callback(servers);
+            });
         });
     });
+}
+
+// The servers the profile active in auth can use, of those this device knows:
+// all of them for the account's owner, those it has a token for otherwise.
+QVariantList PlexBackend::accessibleServers(const QJsonObject &auth) {
+    const bool owner = auth["active_user_id"] == auth["account_user_id"];
+    const QJsonObject managed = auth["managed_user_tokens"].toObject();
+    QVariantList out;
+    for (const auto &sv : auth["servers"].toArray()) {
+        const QJsonObject s = sv.toObject();
+        if (owner || managed.contains(s["machineId"].toString()))
+            out.append(s.toVariantMap());
+    }
+    return out;
+}
+
+// auth with the servers found added to those it has.
+void PlexBackend::withServers(QJsonObject &auth, const QJsonArray &found) {
+    QJsonArray servers = auth["servers"].toArray();
+    for (const auto &fv : found) {
+        const bool kept = std::any_of(servers.cbegin(), servers.cend(), [&fv](const QJsonValue &sv) {
+            return sv.toObject()["machineId"] == fv.toObject()["machineId"];
+        });
+        if (!kept) servers.append(fv);
+    }
+    auth["servers"] = servers;
 }
 
 QString PlexBackend::accountToken() const {
@@ -914,10 +1033,12 @@ struct PlexBackend::Flattening {
     // Seasons whose episodes could not be had: their slots stay empty.
     int failed = 0;
     std::function<void(const QVariantList &, bool)> callback;
+    std::function<bool()> wanted;
 };
 
 void PlexBackend::flattenSeasons(const QVariantList &rawItems,
-                                  std::function<void(const QVariantList &, bool)> callback) {
+                                  std::function<void(const QVariantList &, bool)> callback,
+                                  std::function<bool()> wanted) {
     int seasonCount = 0;
     for (const auto &v : rawItems) {
         if (v.toMap()["type"].toString() == "season") seasonCount++;
@@ -930,6 +1051,7 @@ void PlexBackend::flattenSeasons(const QVariantList &rawItems,
     flattening->itemSlots.resize(rawItems.size());
     flattening->pending = seasonCount;
     flattening->callback = std::move(callback);
+    flattening->wanted = std::move(wanted);
 
     for (int i = 0; i < rawItems.size(); i++) {
         QVariantMap item = rawItems[i].toMap();
@@ -944,7 +1066,10 @@ void PlexBackend::flattenSeason(const std::shared_ptr<Flattening> &flattening, i
                                 const QString &ratingKey) {
     queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
               [this, flattening, slot, ratingKey](QNetworkReply *reply) {
-        if (reply->error() != QNetworkReply::NoError) {
+        if (!reply) {
+            // The list or the card left: not asked for.
+            ++flattening->failed;
+        } else if (reply->error() != QNetworkReply::NoError) {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                 handle498([this, flattening, slot, ratingKey] {
                     flattenSeason(flattening, slot, ratingKey);
@@ -963,7 +1088,7 @@ void PlexBackend::flattenSeason(const std::shared_ptr<Flattening> &flattening, i
             for (const auto &bucket : flattening->itemSlots) result.append(bucket);
             flattening->callback(result, flattening->failed == 0);
         }
-    });
+    }, flattening->wanted);
 }
 
 QVariantList PlexBackend::formatItems(const QJsonArray &metadata) {
@@ -1050,7 +1175,7 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
                 emit (this->*answer)(rows);
             };
             if (flatten)
-                flattenSeasons(watcher->result(), tell);
+                flattenSeasons(watcher->result(), tell, [this, request] { return request == m_listRequest; });
             else
                 tell(watcher->result(), true);
         });
@@ -1161,14 +1286,12 @@ void PlexBackend::cancel_stream() {
 // ---------------------------------------------------------------------------
 
 int PlexBackend::start_pin_auth() {
-    // Generate a fresh ED25519 key pair for this registration
-    QString kid = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QByteArray body = generateAndSaveKeyPair(kid);
-
-    // Persist the key ID so pollPinTick can find it
-    QJsonObject auth = loadAuth();
-    auth["jwt_key_id"] = kid;
-    saveAuth(auth);
+    // Generate a fresh ED25519 key pair for this registration. Kept aside
+    // until the code is claimed (pollPinTick()): a sign-in there still is
+    // can only be renewed with the key it was made with, and the code may
+    // never come, or never be entered.
+    m_pinKeyId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QByteArray body = generateKeyPair(m_pinKeyId, &m_pinKey);
 
     QUrl url(PLEX_TV + "/api/v2/pins");
     const int request = ++m_pinRequest;
@@ -1178,7 +1301,8 @@ int PlexBackend::start_pin_auth() {
         if (request != m_pinRequest)
             return;    // backed out of the sign-in meanwhile (cancel_pin_auth)
         if (reply->error() != QNetworkReply::NoError) {
-            emit errorOccurred("PIN REQUEST FAILED: " + serverlog::why(reply));
+            emit errorOccurred((refused(reply) ? QStringLiteral("PIN REQUEST FAILED: ") : kPlexTvUnreached)
+                               + serverlog::why(reply));
             return;
         }
         QJsonObject data = QJsonDocument::fromJson(reply->readAll()).object();
@@ -1193,25 +1317,24 @@ int PlexBackend::start_pin_auth() {
 void PlexBackend::pollPinTick() {
     if (m_pendingPinId.isEmpty()) { m_pollTimer->stop(); return; }
 
-    QJsonObject auth = loadAuth();
-    QString kid = auth["jwt_key_id"].toString();
-    EVP_PKEY *pkey = loadPrivateKey();
-
     QUrl url(PLEX_TV + "/api/v2/pins/" + m_pendingPinId);
-    if (pkey && !kid.isEmpty()) {
+    if (EVP_PKEY *pkey = readPrivateKey(m_pinKey)) {
         // JWT flow: sign a device JWT and include it as a query param
-        QString deviceJwt = buildDeviceJwt(pkey, kid);
+        QString deviceJwt = buildDeviceJwt(pkey, m_pinKeyId);
         EVP_PKEY_free(pkey);
         QUrlQuery q;
         q.addQueryItem("deviceJWT", deviceJwt);
         url.setQuery(q);
-    } else {
-        if (pkey) EVP_PKEY_free(pkey);
     }
 
+    const int request = m_pinRequest;
     auto *reply = plexGet(url, {});
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request]() {
         reply->deleteLater();
+        // Backed out of the sign-in meanwhile (cancel_pin_auth), or an
+        // earlier poll has answered.
+        if (request != m_pinRequest || m_pendingPinId.isEmpty())
+            return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 404 || status == 410) {
             // plex.tv forgets a PIN left unclaimed: nothing to poll for any more.
@@ -1226,19 +1349,33 @@ void PlexBackend::pollPinTick() {
         if (token.isEmpty()) return;
         m_pollTimer->stop();
         m_pendingPinId.clear();
+        // Claimed: the key takes the place of the one before, with the
+        // token that goes with it. Where it can't be written (a full disk),
+        // the sign-in before stays whole.
+        if (!savePrivateKey(m_pinKey)) {
+            emit errorOccurred("THE SIGN-IN COULD NOT BE SAVED");
+            return;
+        }
         QJsonObject a = loadAuth();
+        a["jwt_key_id"] = m_pinKeyId;
         a["auth_token"] = token;
         qint64 exp = jwtExpClaim(token);
         if (exp > 0) a["jwt_exp"] = exp;
         QString uid = jwtUserIdClaim(token);
         if (!uid.isEmpty()) a["account_user_id"] = uid;
-        saveAuth(a);
+        if (!saveAuth(a)) {
+            emit errorOccurred("THE SIGN-IN COULD NOT BE SAVED");
+            return;
+        }
+        m_pinKey.clear();
+        m_pinKeyId.clear();
         fetchUsersAndServers(token);
     });
 }
 
-// The sign-in left (back on its screen): the PIN is polled for no longer, and
-// an answer to the PIN asked for, still on its way, is dropped.
+// The sign-in left (back on its screen): the PIN is polled for no longer, an
+// answer still on its way is dropped, and with it the key made for it. A
+// sign-in there was before is as it was.
 void PlexBackend::cancel_pin_auth(int request) {
     // A sign-in screen replaced by another: the one going is destroyed after
     // the new one has asked for its code, and must not take that one with it.
@@ -1247,6 +1384,8 @@ void PlexBackend::cancel_pin_auth(int request) {
     ++m_pinRequest;
     m_pollTimer->stop();
     m_pendingPinId.clear();
+    m_pinKey.clear();
+    m_pinKeyId.clear();
 }
 
 // ---------------------------------------------------------------------------
@@ -1283,101 +1422,29 @@ void PlexBackend::fetchUsersAndServers(const QString &token) {
             }
             QJsonArray resources = QJsonDocument::fromJson(resReply->readAll()).array();
 
-            // Collect all connections to probe
-            struct ServerInfo {
-                QString clientIdentifier;
-                QString name;
-                QJsonArray connections;
-                QString accessToken;
-            };
-            QList<ServerInfo> pending;
+            // Per-server access tokens for all discovered servers, so
+            // serverToken() can use the right token for each server (critical
+            // for shared/friend servers whose token differs from the account JWT).
+            QJsonObject serverTokens;
             for (const auto &rv : resources) {
-                QJsonObject res = rv.toObject();
+                const QJsonObject res = rv.toObject();
                 if (!res["provides"].toString().contains("server")) continue;
-                pending.append({
-                    res["clientIdentifier"].toString(),
-                    res["name"].toString().toUpper(),
-                    res["connections"].toArray(),
-                    res["accessToken"].toString(token)
-                });
+                const QString accessToken = res["accessToken"].toString(token);
+                if (!accessToken.isEmpty())
+                    serverTokens[res["clientIdentifier"].toString()] = accessToken;
             }
 
-            // Every server probed at once, each its connections in turn; the list
-            // saved and emitted once the last has answered
-            auto *serverList = new QJsonArray();
-            auto *remaining  = new int(pending.size());
-
-            if (pending.isEmpty()) {
+            probeServers(resources, {}, [this, users, serverTokens](const QJsonArray &servers) {
                 QJsonObject auth = loadAuth();
                 auth["users"]   = users;
-                auth["servers"] = QJsonArray{};
+                auth["servers"] = servers;
+                if (!serverTokens.isEmpty())
+                    auth["user_server_tokens"] = serverTokens;
                 saveAuth(auth);
                 QVariantList ul;
                 for (const auto &v : users) ul.append(v.toObject().toVariantMap());
                 emit usersLoaded(ul);
-                delete serverList;
-                delete remaining;
-                return;
-            }
-
-            // Collect per-server access tokens for all discovered servers so
-            // serverToken() can use the right token for each server (critical
-            // for shared/friend servers whose token differs from the account JWT).
-            auto *allServerTokens = new QJsonObject();
-            for (const auto &si : pending) {
-                if (!si.accessToken.isEmpty())
-                    (*allServerTokens)[si.clientIdentifier] = si.accessToken;
-            }
-
-            for (const auto &si : pending) {
-                probeConnections(si.connections, [this, si, serverList, remaining, users, allServerTokens](QString uri) {
-                    if (uri.isEmpty()) {
-                        // No local connection found. Prefer relay (Plex's own proxy,
-                        // works for both API calls and file streaming from WAN).
-                        for (const auto &cv : si.connections) {
-                            QJsonObject c = cv.toObject();
-                            if (c["relay"].toBool()) { uri = c["uri"].toString(); break; }
-                        }
-                        // Owned servers often have no relay entry — fall back to a
-                        // WAN IPv4 direct URL so the server still appears in the list.
-                        // Skip IPv6-encoded plex.direct addresses (ULA range, local-only):
-                        // IPv4 hostnames contain only digits+dashes; IPv6 contain hex letters.
-                        if (uri.isEmpty()) {
-                            for (const auto &cv : si.connections) {
-                                QJsonObject c = cv.toObject();
-                                if (c["relay"].toBool() || c["local"].toBool()) continue;
-                                QString host = QUrl(c["uri"].toString()).host();
-                                QString encoded = host.left(host.indexOf('.'));
-                                bool isIpv6 = std::any_of(encoded.cbegin(), encoded.cend(),
-                                                           [](QChar ch){ return ch.isLetter(); });
-                                if (!isIpv6) { uri = c["uri"].toString(); break; }
-                            }
-                        }
-                    }
-                    if (!uri.isEmpty()) {
-                        QJsonObject s;
-                        s["machineId"] = si.clientIdentifier;
-                        s["name"]      = si.name;
-                        s["uri"]       = uri;
-                        serverList->append(s);
-                    }
-                    (*remaining)--;
-                    if (*remaining == 0) {
-                        QJsonObject auth = loadAuth();
-                        auth["users"]   = users;
-                        auth["servers"] = *serverList;
-                        if (!allServerTokens->isEmpty())
-                            auth["user_server_tokens"] = *allServerTokens;
-                        saveAuth(auth);
-                        QVariantList ul;
-                        for (const auto &v : users) ul.append(v.toObject().toVariantMap());
-                        emit usersLoaded(ul);
-                        delete serverList;
-                        delete remaining;
-                        delete allServerTokens;
-                    }
-                });
-            }
+            });
         });
     });
 }
@@ -1385,6 +1452,60 @@ void PlexBackend::fetchUsersAndServers(const QString &token) {
 // ---------------------------------------------------------------------------
 // Connection probing
 // ---------------------------------------------------------------------------
+
+// Every server of plex.tv's resources not in known, probed at once, each its
+// connections in turn: done gets those there is an address for, as servers[]
+// keeps them, once the last has answered (at once when there is none to probe).
+void PlexBackend::probeServers(const QJsonArray &resources, const QJsonArray &known,
+                               std::function<void(const QJsonArray &found)> done) {
+    QSet<QString> skip;
+    for (const auto &kv : known) skip.insert(kv.toObject()["machineId"].toString());
+
+    QList<QJsonObject> pending;
+    for (const auto &rv : resources) {
+        const QJsonObject res = rv.toObject();
+        if (res["provides"].toString().contains("server")
+            && !skip.contains(res["clientIdentifier"].toString()))
+            pending.append(res);
+    }
+    if (pending.isEmpty()) { done({}); return; }
+
+    auto found = std::make_shared<QJsonArray>();
+    auto remaining = std::make_shared<int>(pending.size());
+    for (const QJsonObject &res : pending) {
+        const QJsonArray connections = res["connections"].toArray();
+        probeConnections(connections, [res, connections, found, remaining, done](QString uri) {
+            if (uri.isEmpty()) {
+                // No local connection found. Prefer relay (Plex's own proxy,
+                // works for both API calls and file streaming from WAN).
+                for (const auto &cv : connections) {
+                    QJsonObject c = cv.toObject();
+                    if (c["relay"].toBool()) { uri = c["uri"].toString(); break; }
+                }
+                // Owned servers often have no relay entry — fall back to a
+                // WAN IPv4 direct URL so the server still appears in the list.
+                // Skip IPv6-encoded plex.direct addresses (ULA range, local-only):
+                // IPv4 hostnames contain only digits+dashes; IPv6 contain hex letters.
+                if (uri.isEmpty()) {
+                    for (const auto &cv : connections) {
+                        QJsonObject c = cv.toObject();
+                        if (c["relay"].toBool() || c["local"].toBool()) continue;
+                        QString host = QUrl(c["uri"].toString()).host();
+                        QString encoded = host.left(host.indexOf('.'));
+                        bool isIpv6 = std::any_of(encoded.cbegin(), encoded.cend(),
+                                                   [](QChar ch){ return ch.isLetter(); });
+                        if (!isIpv6) { uri = c["uri"].toString(); break; }
+                    }
+                }
+            }
+            if (!uri.isEmpty())
+                found->append(QJsonObject{{"machineId", res["clientIdentifier"]},
+                                          {"name", res["name"].toString().toUpper()},
+                                          {"uri", uri}});
+            if (--*remaining == 0) done(*found);
+        });
+    }
+}
 
 void PlexBackend::probeConnections(const QJsonArray &connections,
                                    std::function<void(QString)> callback) {
@@ -1571,6 +1692,8 @@ void PlexBackend::select_server(const QString &machineId) {
 void PlexBackend::logout() {
     QString token = accountToken();
     auto finish = [this]() {
+        ++m_switchRequest;    // a switch under way would write the file again
+        m_pendingPinUserId.clear();
         QFile::remove(m_dataRoot + "/plex_auth.json");
         QFile::remove(m_dataRoot + "/plex_key.pem");
         m_clientId.clear();
@@ -1623,12 +1746,24 @@ void PlexBackend::deleteDeviceThenAuth(const QString &token, std::function<void(
 // ---------------------------------------------------------------------------
 
 void PlexBackend::load_libraries() {
-    checkAndRefreshOnStartup([this]() {
-        load_libraries_impl();
+    const int request = ++m_librariesRequest;
+    m_serverAuthRetried = false;
+    m_serverProbeRetried = false;
+    checkAndRefreshOnStartup([this, request]() {
+        load_libraries_impl(request);
     });
 }
 
-void PlexBackend::load_libraries_impl() {
+void PlexBackend::load_libraries_impl(int request) {
+    // A server slow to answer, left for another or its profile for another's,
+    // doesn't put its libraries, nor why they didn't come, in the next one's
+    // place: opened there, a library would be the other server's by its number.
+    const int switches = m_switchRequest;
+    const auto wanted = [this, request, switches] {
+        return request == m_librariesRequest && switches == m_switchRequest;
+    };
+    if (!wanted()) return;
+
     QString uri   = serverUrl();
     QString token = serverToken();
     if (uri.isEmpty()) { emit errorOccurred("NO SERVER CONFIGURED"); return; }
@@ -1644,8 +1779,9 @@ void PlexBackend::load_libraries_impl() {
     QUrlQuery cwq; cwq.addQueryItem("limit","1");
     cwUrl.setQuery(cwq);
     auto *cwReply = plexGet(cwUrl, token);
-    connect(cwReply, &QNetworkReply::finished, this, [this, cwReply, uri, token]() {
+    connect(cwReply, &QNetworkReply::finished, this, [this, request, wanted, cwReply, uri, token]() {
         cwReply->deleteLater();
+        if (!wanted()) return;
         bool hasCw = false;
         if (cwReply->error() == QNetworkReply::NoError) {
             QJsonArray hubs = QJsonDocument::fromJson(cwReply->readAll())
@@ -1654,14 +1790,15 @@ void PlexBackend::load_libraries_impl() {
         }
 
         auto *secReply = plexGet(QUrl(uri + "/library/sections"), token);
-        connect(secReply, &QNetworkReply::finished, this, [this, secReply, hasCw]() {
+        connect(secReply, &QNetworkReply::finished, this, [this, request, wanted, secReply, hasCw]() {
             secReply->deleteLater();
+            if (!wanted()) return;
             int secStatus = secReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (secReply->error() != QNetworkReply::NoError) {
                 const bool probed = m_serverProbeRetried;
                 m_serverProbeRetried = false;
                 if (secStatus == 498) {
-                    handle498([this]{ load_libraries_impl(); });
+                    handle498([this, request]{ load_libraries_impl(request); });
                 } else if (secStatus == 401) {
                     // 401 from PMS means this server rejected our token — the plex.tv account
                     // auth is NOT invalidated. Do not delete plex_auth.json.
@@ -1690,7 +1827,7 @@ void PlexBackend::load_libraries_impl() {
                         // No PIN here: if the profile needs one, activateUser emits
                         // userPinRequired and the view prompts.
                         activateUser(uid, QString(),
-                                     [this](const QVariantList &) { load_libraries_impl(); });
+                                     [this, request](const QVariantList &) { load_libraries_impl(request); });
                     } else {
                         m_serverAuthRetried = false;
                         // A JWT-shaped token means plex.tv never issued a server
@@ -1711,9 +1848,10 @@ void PlexBackend::load_libraries_impl() {
                     m_serverProbeRetried = true;
                     const QString failure = serverlog::why(secReply);
                     qWarning("[PlexBackend] server not reached — probing its connections again");
-                    probeActiveServer([this, failure](bool found) {
+                    probeActiveServer([this, request, wanted, failure](bool found) {
+                        if (!wanted()) return;
                         if (found) {
-                            load_libraries_impl();
+                            load_libraries_impl(request);
                             return;
                         }
                         m_serverProbeRetried = false;
@@ -1759,8 +1897,9 @@ void PlexBackend::load_libraries_impl() {
             bool hadCw = hasCw;
             auto *dvrReply = plexGet(QUrl(uri + "/livetv/dvrs"), token);
             connect(dvrReply, &QNetworkReply::finished, this,
-                    [this, dvrReply, items, hadCw]() mutable {
+                    [this, wanted, dvrReply, items, hadCw]() mutable {
                 dvrReply->deleteLater();
+                if (!wanted()) return;
                 bool hasLive = false;
                 if (dvrReply->error() == QNetworkReply::NoError) {
                     QJsonArray dvrs = QJsonDocument::fromJson(dvrReply->readAll())
@@ -2159,10 +2298,9 @@ void PlexBackend::load_item_detail(const QString &ratingKey) {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                 handle498([this, ratingKey]{ load_item_detail(ratingKey); }); return;
             }
-            // The detail page shows nothing of an item that didn't come, so
-            // the log says which and why (serverlog): here, for an answer
-            // without the item, and for an item with nothing to play, which
-            // the page drops as it does another's.
+            // The detail page says that its item didn't come, the log which
+            // and from where (serverlog): here, for an answer without the
+            // item, and for an item with nothing to play.
             serverlog::loadFailed("Plex", "item " + ratingKey, reply);
             emit errorOccurred("LOAD DETAIL FAILED: " + serverlog::why(reply)); return;
         }
@@ -2193,7 +2331,7 @@ void PlexBackend::load_children(const QString &ratingKey) {
                 handle498([this, ratingKey]{ load_children(ratingKey); }); return;
             }
             // As the detail page's item: a show's page without its seasons,
-            // or a season's without its episodes, says nothing, the log does.
+            // or a season's without its episodes, is said and logged.
             serverlog::loadFailed("Plex", "the seasons or episodes of item " + ratingKey, reply);
             emit errorOccurred("LOAD CHILDREN FAILED: " + serverlog::why(reply)); return;
         }
@@ -2313,7 +2451,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                 });
                 return;
             }
-            answerNext(request, {}); return;
+            nextFailed(request, reply); return;
         }
         QJsonArray metaArr = QJsonDocument::fromJson(reply->readAll())
                              .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2350,7 +2488,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     });
                     return;
                 }
-                answerNext(request, {}); return;
+                nextFailed(request, childReply); return;
             }
             QJsonArray eps = QJsonDocument::fromJson(childReply->readAll())
                              .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2387,7 +2525,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                         });
                         return;
                     }
-                    answerNext(request, {}); return;
+                    nextFailed(request, leavesReply); return;
                 }
                 const QJsonArray leaves = QJsonDocument::fromJson(leavesReply->readAll())
                                           .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2428,7 +2566,7 @@ void PlexBackend::nextEpisodeDetail(int request, const QString &currentRatingKey
                 });
                 return;
             }
-            answerNext(request, {}); return;
+            nextFailed(request, detailReply); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2543,11 +2681,18 @@ void PlexBackend::emitCardDetail(int request, const QString &ratingKey, bool tra
                                  const QString &scopeRatingKey) {
     auto *reply = plexGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey), serverToken());
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, request, trackProgress, scopeRatingKey]() {
+            [this, reply, request, ratingKey, trackProgress, scopeRatingKey]() {
         reply->deleteLater();
         // The card given up, or another tapped, as its item came.
         if (request != m_cardRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                handle498([this, request, ratingKey, trackProgress, scopeRatingKey] {
+                    if (request == m_cardRequest)
+                        emitCardDetail(request, ratingKey, trackProgress, scopeRatingKey);
+                });
+                return;
+            }
             emit cardError(QStringLiteral("COULD NOT LOAD ITEM")); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(reply->readAll())
@@ -2570,10 +2715,18 @@ void PlexBackend::emitCardDetail(int request, const QString &ratingKey, bool tra
 void PlexBackend::emitNextEpisode(int request, const QString &ratingKey) {
     if (ratingKey.isEmpty()) { answerNext(request, {}); return; }
     auto *reply = plexGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey), serverToken());
-    connect(reply, &QNetworkReply::finished, this, [this, reply, request]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request, ratingKey]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            answerNext(request, {}); return;
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                // A lookup given up meanwhile isn't tried again.
+                handle498([this, request, ratingKey] {
+                    if (request == m_nextRequest)
+                        emitNextEpisode(request, ratingKey);
+                });
+                return;
+            }
+            nextFailed(request, reply); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(reply->readAll())
                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2585,6 +2738,20 @@ void PlexBackend::emitNextEpisode(int request, const QString &ratingKey) {
 void PlexBackend::answerNext(int request, const QVariantMap &detail) {
     if (request == m_nextRequest)
         emit nextEpisodeReady(detail);
+}
+
+// A request for the next item failed. One the server turns down (gone from
+// it, or not for this profile) is an item to pass over. Anything else, the
+// network gone or the server restarting, or the server taking none of this
+// device's requests (401), says nothing of the item: told as an error, or a
+// queue would run through every item it has left.
+void PlexBackend::nextFailed(int request, const QNetworkReply *reply) {
+    if (request != m_nextRequest)
+        return;
+    if (refused(reply) && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 401)
+        emit nextEpisodeReady(QVariantMap{});
+    else
+        emit errorOccurred("LOAD NEXT VIDEO FAILED: " + serverlog::why(reply));
 }
 
 void PlexBackend::load_random_episode(const QString &scopeRatingKey) {
@@ -2837,7 +3004,7 @@ void PlexBackend::resolve_card_queue(const QString &ref) {
             if (!complete) { emit cardError(QStringLiteral("PLEX SERVER UNREACHABLE")); return; }
             qDebug() << "[Plex] Card resolved — set of" << flat.size() << "rows";
             emit cardQueueReady(flat);
-        });
+        }, [this, request] { return request == m_cardRequest; });
     });
 }
 
@@ -2899,6 +3066,30 @@ void PlexBackend::request_transcode(const QString &ratingKey, const QString &par
                                     const QString &sessionId,
                                     const QString &audioId, const QString &subtitleId,
                                     int offsetMs) {
+    const int request = ++m_streamRequest;
+    m_afterTracks = [this, request, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs] {
+        // Not wanted any more, as below.
+        if (request == m_streamRequest)
+            requestTranscodeNow(request, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs);
+    };
+    if (m_trackWrites > 0)
+        m_trackWait->start();
+    else
+        trackWritesOver();
+}
+
+// The tracks are written, or not waited for any longer: the transcode that
+// waits for them, if any, goes on.
+void PlexBackend::trackWritesOver() {
+    m_trackWait->stop();
+    if (const auto go = std::exchange(m_afterTracks, nullptr))
+        go();
+}
+
+void PlexBackend::requestTranscodeNow(int request, const QString &ratingKey, const QString &partKey,
+                                      const QString &sessionId,
+                                      const QString &audioId, const QString &subtitleId,
+                                      int offsetMs) {
     QString token = serverToken();
 
     qDebug() << "[Plex] Playback: TRANSCODE — full re-encode, quality cap:" << videoQuality() << "kbps";
@@ -2912,7 +3103,6 @@ void PlexBackend::request_transcode(const QString &ratingKey, const QString &par
         q.addQueryItem("subtitles", "burn");
     }
 
-    const int request = ++m_streamRequest;
     auto *reply = startTranscode(q, token);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, request, token, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs]() {
@@ -2948,30 +3138,44 @@ void PlexBackend::update_timeline(const QString &ratingKey, const QString &partK
     q.addQueryItem("hasMDE",    "1");
     q.addQueryItem("X-Plex-Client-Identifier", clientId());
     url.setQuery(q);
-    // Fire-and-forget
+    // Fire-and-forget. Turned away with a 498, where it plays is told again in
+    // ten seconds; where it stopped, its resume point, is told this once, so
+    // again after the token is refreshed. No view waits for either.
+    const bool stopped = state == QLatin1String("stopped");
     auto *reply = plexGet(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, stopped]() {
+        reply->deleteLater();
+        if (!stopped || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 498)
+            return;
+        handle498([this, url] {
+            auto *again = plexGet(url, serverToken());
+            connect(again, &QNetworkReply::finished, again, &QNetworkReply::deleteLater);
+        }, [] {});
+    });
     // What was played is watched, or partly, now: the lists kept show it as
     // it was.
-    if (state == QLatin1String("stopped")) {
+    if (stopped)
         m_keptLists.clear();
-    }
 }
 
 void PlexBackend::set_audio_stream(const QString &streamId, const QString &partId) {
-    QString uri = serverUrl(), token = serverToken();
-    QUrl url(uri + "/library/parts/" + partId);
-    QUrlQuery q; q.addQueryItem("audioStreamID", streamId); url.setQuery(q);
-    auto *reply = plexPut(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    writeTrack(QStringLiteral("audioStreamID"), streamId, partId);
 }
 
 void PlexBackend::set_subtitle_stream(const QString &streamId, const QString &partId) {
-    QString uri = serverUrl(), token = serverToken();
-    QUrl url(uri + "/library/parts/" + partId);
-    QUrlQuery q; q.addQueryItem("subtitleStreamID", streamId); url.setQuery(q);
-    auto *reply = plexPut(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    writeTrack(QStringLiteral("subtitleStreamID"), streamId, partId);
+}
+
+void PlexBackend::writeTrack(const QString &kind, const QString &streamId, const QString &partId) {
+    QUrl url(serverUrl() + "/library/parts/" + partId);
+    QUrlQuery q; q.addQueryItem(kind, streamId); url.setQuery(q);
+    ++m_trackWrites;
+    auto *reply = plexPut(url, serverToken());
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (--m_trackWrites == 0)
+            trackWritesOver();
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -3026,6 +3230,9 @@ void PlexBackend::load_live_channels() {
         connect(provReply, &QNetworkReply::finished, this, [this, uri, token, provReply]() {
             provReply->deleteLater();
             if (provReply->error() != QNetworkReply::NoError) {
+                if (provReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                    handle498([this]{ load_live_channels(); }); return;
+                }
                 emit errorOccurred("LOAD PROVIDERS FAILED: " + serverlog::why(provReply)); return;
             }
             QJsonArray providers = QJsonDocument::fromJson(provReply->readAll())
@@ -3048,6 +3255,9 @@ void PlexBackend::load_live_channels() {
             connect(chReply, &QNetworkReply::finished, this, [this, chReply]() {
                 chReply->deleteLater();
                 if (chReply->error() != QNetworkReply::NoError) {
+                    if (chReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                        handle498([this]{ load_live_channels(); }); return;
+                    }
                     emit errorOccurred("LOAD CHANNELS FAILED: " + serverlog::why(chReply)); return;
                 }
                 QByteArray body = chReply->readAll();
@@ -3272,30 +3482,40 @@ void PlexBackend::get_account() {
 }
 
 void PlexBackend::getLibraries() {
+    askLibraryChoices(true);
+}
+
+// renew: a token turned away with a 498 is refreshed and the server asked
+// once more.
+void PlexBackend::askLibraryChoices(bool renew) {
     QString uri = serverUrl(), token = serverToken();
     if (uri.isEmpty()) { emit dynamicOptionsReady("libraries", QVariantList{}); return; }
     QString machineId = loadAuth()["active_server_machine_id"].toString();
     auto *reply = plexGet(QUrl(uri + "/library/sections"), token);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, machineId]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, machineId, renew]() {
         reply->deleteLater();
-        QVariantList options;
-        if (reply->error() == QNetworkReply::NoError) {
-            QJsonArray sections = QJsonDocument::fromJson(reply->readAll())
-                                  .object()["MediaContainer"].toObject()["Directory"].toArray();
-            for (const auto &sv : sections) {
-                QJsonObject s = sv.toObject();
-                if (!kSupportedLibraryTypes.contains(s["type"].toString())) continue;
-                QString key = s["key"].toString();
-                QString id = machineId.isEmpty() ? key : machineId + "_" + key;
-                options.append(QVariantMap{{"id",id},{"label",s["title"].toString().toUpper()}});
-            }
-        } else {
-            // No libraries, and why: one entry that is no choice, which the
-            // page says in their place (MultiSelectSettings.qml).
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            options.append(QVariantMap{{"problem", status > 0
+        // No libraries, and why: one entry that is no choice, which the page
+        // says in their place (MultiSelectSettings.qml).
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto failed = [this, status] {
+            emit dynamicOptionsReady("libraries", QVariantList{ QVariantMap{{"problem", status > 0
                 ? QStringLiteral("The server answered with an error (HTTP %1)").arg(status)
-                : QStringLiteral("The server could not be reached")}});
+                : QStringLiteral("The server could not be reached")}} });
+        };
+        if (status == 498 && renew) {
+            handle498([this] { askLibraryChoices(false); }, failed);
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) { failed(); return; }
+        QVariantList options;
+        QJsonArray sections = QJsonDocument::fromJson(reply->readAll())
+                              .object()["MediaContainer"].toObject()["Directory"].toArray();
+        for (const auto &sv : sections) {
+            QJsonObject s = sv.toObject();
+            if (!kSupportedLibraryTypes.contains(s["type"].toString())) continue;
+            QString key = s["key"].toString();
+            QString id = machineId.isEmpty() ? key : machineId + "_" + key;
+            options.append(QVariantMap{{"id",id},{"label",s["title"].toString().toUpper()}});
         }
         emit dynamicOptionsReady("libraries", options);
     });
@@ -3308,7 +3528,8 @@ void PlexBackend::applyCurrentUserSetting() {
     // This runs from the app Settings screen, where the Plex views are not loaded
     // and so cannot prompt.  activateUser parks the user in m_pendingPinUserId and
     // Root.qml drains it on the next module entry, ahead of the auto_sign_in branch.
-    activateUser(userId, QString(), [this](const QVariantList &accessibleServers) {
+    const int libraries = m_librariesRequest;
+    activateUser(userId, QString(), [this, libraries](const QVariantList &accessibleServers) {
         QJsonObject a = loadAuth();
         QString curMid = a["active_server_machine_id"].toString();
         bool curAccessible = false;
@@ -3327,6 +3548,10 @@ void PlexBackend::applyCurrentUserSetting() {
             serverOptions.append(QVariantMap{{"id", sv.toMap()["machineId"]},
                                              {"label", sv.toMap()["name"]}});
         emit dynamicOptionsReady("server_machine_id", serverOptions);
+
+        // Plex opened before the switch was over: the libraries it asked for
+        // are the profile's before.
+        if (m_librariesRequest != libraries) load_libraries();
     });
 }
 
@@ -3346,10 +3571,12 @@ void PlexBackend::applyCurrentServerSetting() {
 // reauth_select_user
 // ---------------------------------------------------------------------------
 
-// Backing out of a PIN prompt.  The current_user_id setting may already name the
+// Backing out of a PIN prompt, or of the profiles while one is switched to: a
+// switch under way is dropped.  The current_user_id setting may already name the
 // user we failed to switch to, so put it back to whoever is actually active —
 // otherwise config claims a user the app never activated.
-void PlexBackend::cancel_pending_pin() {
+void PlexBackend::cancel_user_switch() {
+    ++m_switchRequest;
     m_pendingPinUserId.clear();
 
     const QString activeId = loadAuth()["active_user_id"].toString();

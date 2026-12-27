@@ -96,7 +96,7 @@ jobs:
     name: Recomp programs
     needs: recomp-engines
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +177,7 @@ jobs:
     # The virtual machine's host named, as the other workflows' are:
     # ubuntu-latest moves to a newer Ubuntu under the jobs.
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     outputs:
       release: ${{ steps.release.outputs.release }}
 

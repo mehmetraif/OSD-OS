@@ -1,11 +1,13 @@
 // The preview's picture on the GPU (WebGL 2), put together as Main.qml puts
 // the app's together, with the app's own shaders (glsl.mjs makes them WebGL's):
 //   the window, its face: the ground (OsdGround), the background effect over
-//     it (BackgroundFx: shaders/bg-*.frag drawn in art pixels and scaled up),
+//     it (BackgroundFx: shaders/bg-*.frag, and the Demo's demo-*.frag, drawn
+//     in art pixels and scaled up),
 //     the rainbow selector behind the view, the view, the other selectors;
 //   a window change between the face caught a moment before and the new
-//     one: Fade, the Cube's turn (its matrices), or Ripple, Wave and Drop
-//     (shaders/ripple.frag, wave.frag, drop.frag);
+//     one: Fade, the Cube's turn (its matrices), or Ripple, Wave, Drop,
+//     Flames and Glitch (shaders/ripple.frag, wave.frag, drop.frag,
+//     flames.frag, glitch.frag);
 //   the screen's and the text's effects over all of it (shaders/effects.frag).
 // Each pass sets its shader's uniforms by the names the app's ShaderEffects
 // set them by. The Orb look's scene (orb.mjs) is drawn with it too, its own
@@ -117,14 +119,14 @@ export class Renderer {
         return this.programs.get(name);
     }
 
-    texture(filter) {
+    texture(filter, wrap = this.gl.CLAMP_TO_EDGE) {
         const gl = this.gl;
         const texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
         return texture;
     }
 
@@ -166,10 +168,10 @@ export class Renderer {
 
     // A canvas (premultiplied as it is drawn) or a frame of premultiplied
     // pixels into the texture of that name.
-    upload(name, source, width, height, filter) {
+    upload(name, source, width, height, filter, wrap) {
         const gl = this.gl;
         if (!this.textures[name])
-            this.textures[name] = this.texture(filter);
+            this.textures[name] = this.texture(filter, wrap);
         gl.bindTexture(gl.TEXTURE_2D, this.textures[name]);
         if (source instanceof Uint8Array) {
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);

@@ -5,10 +5,11 @@ import "EntryFavorites.js" as EntryFavorites
 // it on the module's FAVORITES, or take it off, make it the favourite the
 // app plays straight after the boot screen (PLAY AT STARTUP), and put it on a
 // playlist (ADD TO PLAYLIST, where the Playlists module takes the module's
-// videos: PlaylistAdder, over these options, which close with it, closed()
-// once). A host can offer its own as well, ahead of these (firstChoices) or
-// after them (moreChoices), acted on in onActivated as with any
-// ChoiceOverlay, and refreshes its FAVORITES folder on favoritesEdited.
+// videos: PlaylistAdder, over these options: back from it is the options
+// again, and once a video is added they close with it, closed() once). A
+// host can offer its own as well, ahead of these (firstChoices) or after
+// them (moreChoices), acted on in onActivated as with any ChoiceOverlay, and
+// refreshes its FAVORITES folder on favoritesEdited.
 // FAVORITES and the startup favourite are EntryFavorites.js's, the entries
 // kept as offer() was given them.
 //
@@ -34,7 +35,9 @@ ChoiceOverlay {
     // The host's own, before FAVORITES' and after them: [{ label, action }].
     // Those with starts: true start the entry (a game played, hosted): they
     // come first, whichever list they are in, a ▶ before each and a line
-    // under them (PromptScreen), the rest under the line.
+    // under them (PromptScreen), the rest under the line. One with stays:
+    // true opens a page over the view the options are in (the Arcade's Game
+    // Details): they stay under it, for back from it.
     property var firstChoices: []
     property var moreChoices: []
 
@@ -63,14 +66,15 @@ ChoiceOverlay {
     }
 
     // ADD TO PLAYLIST opens the adder over these options, which stay under
-    // it and close with it; any other choice closes them first, as a
-    // ChoiceOverlay's does.
+    // it, as they do under a page a choice opens (stays); any other choice
+    // closes them first, as a ChoiceOverlay's does.
     function choose(action) {
         if (action === "playlist") {
             adder.offer(moduleId, entry)
             return
         }
-        close()
+        if (!(choices[choiceIndex] || {}).stays)
+            close()
         activated(action)
     }
 
@@ -89,6 +93,11 @@ ChoiceOverlay {
     PlaylistAdder {
         id: adder
         anchors.fill: parent
-        onClosed: options.close()
+        onClosed: {
+            if (outcome)
+                options.close()
+            else
+                options.forceActiveFocus()
+        }
     }
 }

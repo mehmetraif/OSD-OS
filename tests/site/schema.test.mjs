@@ -146,9 +146,19 @@ test("the live preview draws with the app's own shaders, as they are", () => {
         assert.equal(readFileSync(join(setup, "shaders", file), "utf8"), read(`shaders/${file}`), file);
     // Each background's and window change's shader, by the names Main.qml
     // gives them.
-    for (const name of [...Object.values(schema.looks.background), ...Object.values(schema.looks.transitionShaders)])
+    const backgrounds = Object.values(schema.looks.background).flatMap(effect => [effect, ...(effect.parts || [])]);
+    for (const name of [...backgrounds.map(effect => effect.shader), ...Object.values(schema.looks.transitionShaders)])
         assert.ok(schema.looks.shaders.includes(name), name);
     assert.ok(schema.looks.shaders.includes("effects"));
+    // What the clouds and the seas are made of and the code on Data City's
+    // towers, and the Demo's parts, each with its seconds: a whole number of
+    // times in the effects' clock's hour.
+    for (const name of ["fx-noise.png", "fx-code.png"])
+        assert.ok(readFileSync(join(setup, "shaders", name)).equals(readFileSync(join(root, "assets/images", name))), name);
+    const { parts } = schema.looks.background.Demo;
+    assert.ok(parts.length >= 6 && parts.every(part => part.span > 0));
+    assert.equal(3600 % parts.reduce((sum, part) => sum + part.span, 0), 0);
+    assert.equal(schema.looks.background["Sea Night"].look, 1);
 });
 
 test("the looks the preview draws are Main.qml's, each theme's and each skin's", () => {
@@ -442,9 +452,10 @@ test("Arcade's emulator and network rows in their groups, with the backend's def
     assert.deepEqual([row("show_ping").type, row("show_ping").default], ["toggle", false]);
     assert.deepEqual(row("show_ping").shown_with, [{ key: "online_play", value: "On" }, { key: "lan_play", value: "On" }]);
     assert.deepEqual([row("cpu_full_speed").type, row("cpu_full_speed").default], ["toggle", true]);
-    // Game's Own Mode: off unless it is turned on, on the page as on the device.
-    assert.deepEqual([row("own_video_mode").type, row("own_video_mode").default], ["toggle", false]);
-    // Integer Scale likewise: Off unless it is set.
+    // Game's Own Mode: Auto unless it is set, on the page as on the device.
+    assert.equal(row("own_video_mode").default, "Auto");
+    assert.deepEqual(valuesOf(row("own_video_mode")), ["Auto", "On", "Off"]);
+    // Integer Scale: Off unless it is set.
     assert.equal(row("integer_scale").default, "Off");
     assert.equal(row("own_video_mode").label, "Game's Own Mode");
     assert.deepEqual(valuesOf(row("mame_vsync")), ["Auto", "On", "Off"]);

@@ -67,7 +67,7 @@ Item {
         width: parent.width - 2 * x
         sourceComponent: OsdTapeBar {
             changes: true
-            fontSize: root.sh * 0.0333333 //16
+            fontSize: root.noteText //16
             value: settingRow.barValue
             startText: settingRow.startText
             endText: settingRow.endText

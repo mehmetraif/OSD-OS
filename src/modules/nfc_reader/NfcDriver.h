@@ -35,6 +35,11 @@ public:
     // closed.
     virtual QString deviceName() const = 0;
 
+    // Whether the open device is known to read NFC cards. False for one that is
+    // only the best this transport has (a smart card slot): the worker then
+    // looks at the other drivers first, and goes on looking.
+    virtual bool readsNfc() const { return true; }
+
     // What kept the last detection from opening a device it found, where that
     // is the user's to fix, shown in the UI in place of "connect a reader": a
     // reader the user has no permission on. Empty otherwise.

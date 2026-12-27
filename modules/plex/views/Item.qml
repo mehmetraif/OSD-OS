@@ -124,8 +124,16 @@ FocusScope {
         }
 
         function onItemLoaded(d) {
+            // The last item asked for, this one, has nothing to play (a file
+            // the server has lost): asking again would bring the same.
+            if (!d.ratingKey && !detailRoot.detail) {
+                loadFailed.show("The server has nothing of it to play", "", false)
+                return
+            }
             // The item left for this one, answering late: not this screen's.
             if (d.ratingKey !== detailRoot.item.ratingKey) return
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             detailRoot.detail = d
             // The list row may not have carried grandparentRatingKey; the detail does.
             detailRoot.showYearRequest()
@@ -167,9 +175,13 @@ FocusScope {
 
         function onErrorOccurred(msg) {
             console.log("[Item] Error: " + msg)
-            // The stream PLAY asked for won't come: said so.
+            // The stream PLAY asked for won't come: said so. Nor will the
+            // page, with nothing of it come yet (a server restarting): said
+            // so too, where it read LOADING... for good.
             if (detailRoot.isLaunching)
                 failure.show("The server could not stream it", msg, false)
+            else if (!detailRoot.detail && !loadFailed.visible)
+                loadFailed.show("The server did not send its details", msg, true)
             detailRoot.isLaunching = false
         }
     }
@@ -333,7 +345,7 @@ FocusScope {
                         color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
                         anchors.centerIn: parent
-                        font.pixelSize: root.sh * 0.025 //12
+                        font.pixelSize: root.tinyText //12
                     }
                 }
 
@@ -356,7 +368,7 @@ FocusScope {
                         color: focusRow === 4 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
                         anchors.centerIn: parent
-                        font.pixelSize: root.sh * 0.025 //12
+                        font.pixelSize: root.tinyText //12
                     }
                 }
             }
@@ -397,7 +409,7 @@ FocusScope {
                     font.capitalization: Font.AllUppercase
                     elide: Text.ElideRight
                     width: parent.width
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
 
                 // Summary
@@ -408,7 +420,7 @@ FocusScope {
                     height: root.sh * 0.1375 //66
                     text: detail ? detail.summary : ""
                     color: root.primaryColor
-                    font.pixelSize: root.sh * 0.0291667 //14
+                    font.pixelSize: root.smallText //14
                 }
             }
         }
@@ -424,7 +436,7 @@ FocusScope {
             anchors.topMargin: root.sh * 0.0145833 //7
             leftPadding: root.sw * 0.009375 //6
             rightPadding: root.sw * 0.009375 //6
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
         }
 
         // AUDIO row
@@ -594,5 +606,16 @@ FocusScope {
     PlaybackNotice {
         id: failure
         z: 101
+    }
+
+    // The item's details didn't come: why, select to ask again, back to
+    // where it was opened from.
+    PlaybackNotice {
+        id: loadFailed
+        objectName: "loadFailed"
+        title: "Can't load it"
+        z: 101
+        onRetried: plexBackend.load_item_detail(detailRoot.item.ratingKey)
+        onDismissed: detailRoot.goBack()
     }
 }

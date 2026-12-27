@@ -368,20 +368,9 @@ void EmbyBackend::persistConnectAuthAndFinish() {
     // on authStateChanged — same funnel as the direct sign-in path.
 
     // Fetch the display name of the local user (the exchange only returns an id).
-    {
-        QUrl userUrl(m_serverUrl + "/Users/" + m_userId);
-        auto *userReply = serverGet(userUrl);
-        connect(userReply, &QNetworkReply::finished, this, [this, userReply]() {
-            userReply->deleteLater();
-            if (userReply->error() == QNetworkReply::NoError) {
-                QString name = QJsonDocument::fromJson(userReply->readAll()).object()["Name"].toString();
-                if (!name.isEmpty()) {
-                    m_userName = name;
-                    saveAuthState();
-                }
-            }
-        });
-    }
+    // Not had now, it is asked for again as Emby or its settings are opened
+    // (check_auth, get_account).
+    fetchUserName();
 
     // Fetch the friendly server name for the header.
     fetchServerName();

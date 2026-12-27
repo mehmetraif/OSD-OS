@@ -131,6 +131,9 @@ function bareVersion(v) { return String(v || "").replace(/^v/, "") }
 // Whether its host's engine is the version installed here, which alone
 // plays with it.
 function sameVersion(r) { return bareVersion(r.version) === bareVersion(r.yourVersion) }
+// Whether its engine is installed here: a room of the local network is
+// listed without it too, saying what it needs.
+function engineHere(r) { return r.engineHere !== false }
 // Whether it is watched rather than joined: under way, its host letting
 // viewers in.
 function watched(r) { return r.action === "watch" }
@@ -139,7 +142,8 @@ function watched(r) { return r.action === "watch" }
 // against yours, who hosts it and where (its lobby and its code, or its
 // address on the local network), and whether it can be joined or watched.
 function recompAbout(r) {
-    var parts = [r.core + " " + r.version + (sameVersion(r) ? " (yours too)" : " (yours " + r.yourVersion + ")")]
+    var parts = [r.core + " " + r.version + (!engineHere(r) ? " (not installed here)"
+                                             : sameVersion(r) ? " (yours too)" : " (yours " + r.yourVersion + ")")]
     parts.push(r.lan ? "Hosted by " + r.host + " at " + r.address + " on this network"
                      : "Hosted by " + r.host + " in " + r.core + "'s lobby • Code " + r.code)
     parts.push(!r.joinable ? r.why : watched(r) ? "Under way: select to watch it" : "Select to join it")
@@ -165,8 +169,9 @@ function recompLines(r) {
                 description: r.hostTitle && r.hostTitle !== r.title ? "As its host's program names it: " + r.hostTitle
                                                                     : r.title })
     made.push({ label: "File", value: r.file || "?", description: "The game's file in your folder, which you play it from" })
-    made.push({ label: "Engine", value: r.core, icons: ["ok"],
-                description: "The recomp engine it is played in, a native port of the game: yours too" })
+    made.push({ label: "Engine", value: r.core, icons: engineHere(r) ? ["ok"] : ["no"],
+                description: "The recomp engine it is played in, a native port of the game: "
+                             + (engineHere(r) ? "yours too" : "not installed here") })
     if (!r.lan)
         made.push({ label: "Code", value: r.code,
                     description: "Its code in " + r.core + "'s lobby, which its program joins it by" })
@@ -175,8 +180,9 @@ function recompLines(r) {
         made.push({ label: "Address", value: r.address || "?", description: "Its host's address on this network" })
         made.push({ label: "Port", value: String(r.port), description: "The UDP port its host's program plays at" })
     }
-    made.push({ label: "Version", value: r.version || "?", icons: sameVersion(r) ? ["ok"] : ["no"],
-                description: sameVersion(r) ? "The same as yours: " + r.core + " " + r.yourVersion
+    made.push({ label: "Version", value: r.version || "?", icons: !engineHere(r) ? [] : sameVersion(r) ? ["ok"] : ["no"],
+                description: !engineHere(r) ? "Its host's version: yours has to be the same to play together"
+                             : sameVersion(r) ? "The same as yours: " + r.core + " " + r.yourVersion
                                             : "Yours is " + r.yourVersion + ": the two can't play together" })
     made.push({ label: "Players", value: String(r.players), description: "The players a match of it is for" })
     made.push({ label: "Match", value: watch ? "Under Way" : "Waiting",

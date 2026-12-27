@@ -45,12 +45,14 @@ StandInRoot {
     monitorInk: monitorFramed
     // The loading screen without the tape's effects.
     loadingEffect: false
-    function dismissScreenSaver() {}
+    property int saversDismissed: 0
+    function dismissScreenSaver() { saversDismissed++ }
 
     // What the views asked of their router: views over the one shown, back,
     // and leaving the module at once (leaveModule).
     property var navigations: []
     property var replaced: []
+    property var replacedParams: ({})
     property int backs: 0
     property int leaves: 0
 
@@ -82,9 +84,11 @@ StandInRoot {
         property var otherLocations: []
         property string tempUnitLabel: "°C"
         property int utcOffsetSeconds: 0
+        property string musicProblem: ""
         signal dataChanged()
         signal locationError(string reason)
-        function start() {}
+        property int starts: 0
+        function start() { starts++ }
         function stop() {}
         function startMusic() {}
         function stopMusic() {}
@@ -108,7 +112,8 @@ StandInRoot {
             return { modules: modules }
         }
         function get_module_info(id) { return { name: moduleRoot.moduleName, icon: "" } }
-        function is_module_enabled(id) { return false }
+        property var modulesOn: []
+        function is_module_enabled(id) { return modulesOn.indexOf(id) >= 0 }
         // The video's menu (PlayerMenu): the module's rows, none unless a
         // test gives some.
         property var schema: []
@@ -133,6 +138,7 @@ StandInRoot {
         property var folder: []          // /films' entries
         property var positions: ({})     // path → { pos, plPos }
         signal dynamicOptionsReady(string key, var options)
+        signal drivesChanged(var gone)
         // The folder read on the app's thread (entries()), counted, and in
         // the background (requestEntries(), undefined until it is in).
         property int synced: 0
@@ -142,7 +148,7 @@ StandInRoot {
         function mediaRoot() { return "/films" }
         function clearDirectoryCache() {}
         function requestEntries(path) {
-            asked = asked.concat([path])
+            asked.push(path)  // no change told: the tree asks from its bindings
             return pending ? undefined : (path === "/films" ? folder : [])
         }
         // Shuffle Playback and Auto Show Subtitles as the backend reads them
@@ -200,6 +206,7 @@ StandInRoot {
         property var shuffles: []
         property var loops: []
         property var keys: []
+        signal pictureShown()
         signal playbackEnded(int finalPositionMs, int finalDurationMs, string reason)
         signal playlistPosChanged(int pos)
         signal playerMenuRequested()
@@ -263,6 +270,7 @@ StandInRoot {
         signal authSuccess()
         signal usersLoaded(var users)
         signal serversLoaded(var servers)
+        signal serversFound(var servers)
         signal cardItemReady(var detail)
         signal cardQueueReady(var items)
         signal cardError(string message)
@@ -271,7 +279,8 @@ StandInRoot {
         function resolve_card(ref, mode) { cardAsks++ }
         function resolve_card_queue(ref) { cardAsks++ }
         function expand_queue(items) { queueAsks++ }
-        function request_transcode() { transcodes++ }
+        property string transcodeSession: ""
+        function request_transcode(ratingKey, partKey, sessionId) { transcodes++; transcodeSession = sessionId }
         function build_stream_url(ratingKey, partKey, sessionId) { streamUrlReady("http://plex/" + ratingKey, "token") }
         // The backend's: a transcode where the detail must be transcoded,
         // else direct play.
@@ -288,14 +297,18 @@ StandInRoot {
         function update_timeline(ratingKey, partKey, state, timeMs, durationMs) {
             timelines = timelines.concat([[ratingKey, state, timeMs]])
         }
-        function load_next_episode(ratingKey) { nextAsks++ }
-        function load_queue_item(ratingKey) {}
-        function load_random_episode(scope) {}
+        // The next videos looked for: ["next", "queue" or "random", key].
+        property var lookups: []
+        function load_next_episode(ratingKey) { nextAsks++; lookups = lookups.concat([["next", ratingKey]]) }
+        function load_queue_item(ratingKey) { lookups = lookups.concat([["queue", ratingKey]]) }
+        function load_random_episode(scope) { lookups = lookups.concat([["random", scope]]) }
         // The tracks written to the server as an item's own: [kind, stream, part].
         property var trackWrites: []
         function set_audio_stream(streamId, partId) { trackWrites = trackWrites.concat([["audio", streamId, partId]]) }
         function set_subtitle_stream(streamId, partId) { trackWrites = trackWrites.concat([["subtitle", streamId, partId]]) }
-        function load_item_detail(ratingKey) {}
+        // The items' pages (Item.qml) asked for, answered by the test.
+        property var detailAsks: []
+        function load_item_detail(ratingKey) { detailAsks = detailAsks.concat([ratingKey]) }
         function load_extras(ratingKey) {}
         function load_show_year(ratingKey) {}
         // A show's page: its seasons, and what PLAY looks for.
@@ -311,12 +324,22 @@ StandInRoot {
         // The users asked for: answered by the test (usersLoaded).
         property int userAsks: 0
         function load_users_from_cache() { userAsks++ }
+        // The profiles switched to ([id, pin]), answered by the test, and the
+        // switches given up.
+        property var userSwitches: []
+        property int switchCancels: 0
+        function select_user(userId, pin) { userSwitches = userSwitches.concat([[userId, pin || ""]]) }
+        function reauth_select_user(userId, pin) { select_user(userId, pin) }
+        function cancel_user_switch() { switchCancels++ }
         property int pinStarts: 0
         function start_pin_auth() { pinStarts++; return pinStarts }
         function cancel_pin_auth(request) {}
         function get_active_server_name() { return "Server" }
         function get_active_user_name() { return "User" }
-        function get_switchable_servers() { return [] }
+        property var switchable: []
+        property var serverSelects: []
+        function select_server(machineId) { serverSelects = serverSelects.concat([machineId]) }
+        function get_switchable_servers() { return switchable }
         function load_libraries() {}
         // A live channel: tuned, its tuner let go of, its timeline kept.
         property int tunes: 0
@@ -353,6 +376,16 @@ StandInRoot {
         id: youtubeBackend
         // Where the video was left: { pos }.
         property var saved: ({})
+        // yt-dlp's update is waited for.
+        property bool updating: false
+        // Its tree's folders as Add Videos asks for them (null while one is
+        // on its way), and why one didn't come.
+        property var folders: ({})
+        property string problem: ""
+        signal listingReady(string path)
+        function entries(path, preview) {
+            return folders[path] === null ? undefined : folders[path] || []
+        }
         function playbackArgs(settings) { return [] }
         // The ADVANCED settings as the backend reads them, each at its
         // manifest default until set.
@@ -426,6 +459,32 @@ StandInRoot {
         property int favoriteAsks: 0
         function setFavorite(basename, favorite) { favoriteAsks++; return false }
         function scriptsFolder() { return "/home/pi/Scripts" }
+        // A run (Console.qml, Takeover.qml): started, and over as a test says.
+        property var runs: []
+        property bool scriptRunning: false
+        property bool scriptBusy: false
+        property bool scriptDraining: false
+        property string consoleOutput: ""
+        property string ended: ""
+        signal scriptFinished(int exitCode, string reason)
+        function modeFor(basename) { return basename === "game.sh" ? "takeover" : "console" }
+        function nameFor(basename) { return basename }
+        function confirmFor(basename) { return false }
+        function runScript(basename) {
+            runs = runs.concat([basename])
+            ended = ""
+            scriptRunning = scriptBusy = true
+            return true
+        }
+        function stopScript() { finish(15, "stopped", "STOPPED") }
+        function lastError() { return "" }
+        function wasDowngraded() { return false }
+        function lastEnding() { return ended }
+        function finish(code, reason, ending) {
+            ended = ending
+            scriptRunning = scriptBusy = false
+            scriptFinished(code, reason)
+        }
     }
 
     // JellyfinBackend and EmbyBackend (the same) as the views use them:
@@ -433,6 +492,7 @@ StandInRoot {
     component ServerBackend: QtObject {
         property int cancels: 0
         property int asks: 0
+        property bool forced: false
         property int nextAsks: 0
         property int stops: 0
         // The sign-ins asked for: [kind, ...what they were given].
@@ -477,16 +537,30 @@ StandInRoot {
         property var lastAsk: []
         function get_playback_url(itemId, mediaSourceId, audioIndex, subtitleIndex, forceTranscode) {
             asks++
+            forced = !!forceTranscode
             lastAsk = [itemId, mediaSourceId, audioIndex, subtitleIndex, forceTranscode === true]
         }
         function get_access_token() { return "" }
         function load_next_episode(itemId) { nextAsks++ }
-        function report_playback_stopped() { stops++ }
+        // Reported stopped: how many, and where the last was ([item, ms]).
+        property var lastStop: []
+        function report_playback_stopped(itemId, mediaSourceId, ticks) { stops++; lastStop = [itemId, ticks / 10000] }
         function update_playback_progress() {}
-        function set_last_track_langs() {}
+        // The tracks kept as the user's own choice ([kind, language]), which
+        // lead over the server's preference (its audio's language, of a user
+        // who has one) as the backend's do.
+        property var remembered: []
+        function remember(kind, streams, index) {
+            remembered = remembered.concat([[kind, index >= 0 ? streams[index].language : "off"]])
+        }
+        function remember_audio(streams, index) { remember("audio", streams, index) }
+        function remember_subtitle(streams, index) { remember("subtitle", streams, index) }
+        function get_last_audio_lang_idx() { return -1 }
+        function get_last_sub_lang_idx() { return -1 }
         function fetchSegments(itemId) {}
         // The home screen's libraries (Libraries.qml), answered by the test.
         signal librariesLoaded(var libraries)
+        function has_auth() { return true }
         function get_server_name() { return "Server" }
         function get_user_name() { return "User" }
         function load_libraries() {}
@@ -525,6 +599,16 @@ StandInRoot {
         }
         function downloadFolder() { return "/media/Playlists" }
         function supports(module) { return true }
+        // A server's folders (Add Videos), none in by itself.
+        property var failedListings: []
+        signal serverListingReady(string moduleId, string parentId)
+        function serverListing(moduleId, parentId, preview) {
+            return failedListings.indexOf(moduleId + "|" + parentId) >= 0 ? [] : undefined
+        }
+        function serverListingFailed(moduleId, parentId) {
+            return failedListings.indexOf(moduleId + "|" + parentId) >= 0
+        }
+        function forgetListings() {}
         function addEntry(playlistId, module, entry) { return { ok: true, title: entry.title } }
         function indexOfItem(itemId) {
             for (var i = 0; i < items.length; i++) {
@@ -553,9 +637,16 @@ StandInRoot {
         // The videos that can't play, left out of the m3u as the backend
         // does.
         property var unplayable: []
+        // A picture among them.
+        property bool images: false
+        // The videos' states prepare() finds otherwise, their files looked at.
+        property var foundStates: ({})
         function prepare(id, fromItemId) {
+            items = items.map(function(item) {
+                return foundStates[item.id] ? Object.assign({}, item, { state: foundStates[item.id] }) : item
+            })
             var from = fromItemId === "" || unplayable.indexOf(fromItemId) >= 0 ? -1 : indexOfItem(fromItemId)
-            return { file: "/data/" + id + ".m3u", count: 2, youtube: false, images: false,
+            return { file: "/data/" + id + ".m3u", count: 2 - unplayable.length, youtube: false, images: images,
                      startIndex: from, resumeIndex: resumeIndex, resumeMs: resumeMs }
         }
         function savedPositionMs(id) { return 0 }
@@ -575,6 +666,7 @@ StandInRoot {
         ignoreUnknownSignals: true
         function onGoBack() { root.backs++ }
         function onReplaceWith(path, params) { root.replaced = root.replaced.concat([path]) }
+        function onReplaceCurrent(path, params) { root.replaced = root.replaced.concat([path]); root.replacedParams = params }
         function onNavigateTo(path, params, listState) {
             root.navigations = root.navigations.concat([{ path: path, params: params, listState: listState }])
         }
@@ -599,6 +691,7 @@ StandInRoot {
             root.videoBehind = false
             root.takeBackNote = ({})
             appCore.settings = {}
+            appCore.modulesOn = []
             appCore.schema = []
             TypedFields.clear()
             appCore.lists = {}
@@ -627,17 +720,29 @@ StandInRoot {
             plexBackend.cardAsks = 0
             plexBackend.queueAsks = 0
             plexBackend.userAsks = 0
+            plexBackend.userSwitches = []
+            plexBackend.switchCancels = 0
             plexBackend.authState = "authed"
             plexBackend.pinStarts = 0
             plexBackend.tunes = 0
             plexBackend.liveStops = 0
             plexBackend.timelines = []
             plexBackend.trackWrites = []
+            plexBackend.detailAsks = []
+            plexBackend.lookups = []
+            plexBackend.switchable = []
+            plexBackend.serverSelects = []
+            plexBackend.childrenAsks = []
             ambientModeBackend.audioStarts = 0
             ambientModeBackend.audioStops = 0
             ambientModeBackend.videos = []
             ambientModeBackend.audios = []
             scriptsBackend.none = false
+            scriptsBackend.runs = []
+            scriptsBackend.scriptRunning = scriptsBackend.scriptBusy = false
+            root.leavingBarred = false
+            root.saversDismissed = 0
+            weatherBackend.starts = 0
             playlistsBackend.kind = "online"
             playlistsBackend.items = [{ id: "v1" }, { id: "v2" }]
             playlistsBackend.lists = []
@@ -645,7 +750,13 @@ StandInRoot {
             playlistsBackend.resumeMs = 0
             playlistsBackend.saves = []
             playlistsBackend.unplayable = []
+            playlistsBackend.images = false
+            playlistsBackend.foundStates = {}
             youtubeBackend.saved = {}
+            youtubeBackend.updating = false
+            youtubeBackend.folders = {}
+            youtubeBackend.problem = ""
+            playlistsBackend.failedListings = []
             nfcReaderBackend.saved = {}
             nfcReaderBackend.saves = []
             nfcReaderBackend.readerConnected = false
@@ -659,8 +770,10 @@ StandInRoot {
                 backend.asks = 0
                 backend.nextAsks = 0
                 backend.stops = 0
+                backend.lastStop = []
                 backend.signIns = []
                 backend.lastAsk = []
+                backend.remembered = []
             }
         }
 
@@ -714,7 +827,8 @@ StandInRoot {
         }
 
         // Direct play fails, and the transcode it falls back to fails too:
-        // why, the stream dropped, and back from it to the detail screen.
+        // why, the stream dropped, RETRY asking for it again, and back from it
+        // to the detail screen.
         function test_plexFallbackFailureSaysWhy() {
             var player = openPlexPlayer()
             compare(mpvController.loads, 1)
@@ -729,9 +843,94 @@ StandInRoot {
             verify(!player.waiting)
             compare(plexBackend.cancels, 1)
             compare(root.backs, 0)
-            keyClick(Qt.Key_Return)  // nothing to retry: back too
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.transcodes, 2)
+            verify(player.waiting)
+            compare(root.backs, 0)
+            plexBackend.errorOccurred("TRANSCODE FAILED: Host unreachable")
+            verify(notice.visible)
+            keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             compare(mpvController.loads, 1)
+        }
+
+        // The network gone as a PLAY ALL goes on, a shuffle draws, or
+        // autoplay looks for the next episode: said, and RETRY asks for the
+        // same one again, a queue not a step further. Found, but its stream
+        // refused, that is asked for again, and plays from the beginning. An
+        // item the server has nothing of is passed over, without a word.
+        function test_plexNextVideoIsAskedForAgain_data() {
+            return [{ tag: "queue", params: { queue: ["1", "2", "3"], queueIndex: 0, allowAutoplay: false },
+                      ask: ["queue", "2"] },
+                    { tag: "shuffle", params: { shuffleScope: "show", trackProgress: false }, ask: ["random", "show"] },
+                    { tag: "autoplay", params: {}, ask: ["next", "1"] }]
+        }
+        function test_plexNextVideoIsAskedForAgain(data) {
+            appCore.settings = { autoplay_next_episode: true }
+            var player = open("plex", "Player.qml", Object.assign({
+                streamUrl: "http://plex/1", plexToken: "token", ratingKey: "1", partKey: "/library/parts/1",
+                title: "One" }, data.params))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            compare(plexBackend.lookups, [data.ask])
+            var reported = plexBackend.timelines
+            for (var i = 2; i < 4; i++) {
+                plexBackend.errorOccurred("LOAD NEXT VIDEO FAILED: Host unreachable")
+                var notice = noticeOf(player)
+                verify(notice.visible && notice.canRetry)
+                compare(notice.reason, "The next video could not be started")
+                compare(notice.detail, "LOAD NEXT VIDEO FAILED: Host unreachable")
+                keyClick(Qt.Key_Return)
+                verify(!notice.visible)
+                verify(tapeOf(player).visible)
+                compare(plexBackend.lookups.length, i)
+                compare(plexBackend.lookups[i - 1], data.ask)
+            }
+            plexBackend.nextEpisodeReady({ ratingKey: "2", partKey: "/library/parts/2", title: "Two", viewOffset: 9000,
+                                           forceTranscode: true, audioStreams: [], subtitleStreams: [] })
+            compare(plexBackend.transcodes, 1)
+            var refusedIn = plexBackend.transcodeSession
+            plexBackend.errorOccurred("TRANSCODE FAILED: Host unreachable")
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.lookups.length, 3)
+            compare(plexBackend.transcodes, 2)
+            verify(plexBackend.transcodeSession !== refusedIn)
+            // Nothing of a video that never played is reported.
+            compare(plexBackend.timelines, reported)
+            plexBackend.streamUrlReady("http://plex/2", "token")
+            compare(mpvController.urls, ["http://plex/1", "http://plex/2"])
+            compare(mpvController.starts, [0, 0])
+            mpvController.playbackEnded(3000, 60000, "stopped")
+            compare(plexBackend.timelines.length, reported.length + (data.tag === "shuffle" ? 0 : 1))
+            compare(root.backs, 1)
+
+            if (data.tag !== "queue")
+                return
+            plexBackend.lookups = []
+            player = open("plex", "Player.qml", Object.assign({ streamUrl: "http://plex/1", ratingKey: "1" }, data.params))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            plexBackend.nextEpisodeReady({})
+            compare(plexBackend.lookups, [["queue", "2"], ["queue", "3"]])
+            verify(!noticeOf(player).visible)
+        }
+
+        // The same as a PLAY ALL starts: RETRY goes on from the item it was
+        // at, not from a set made and shuffled again. Once nothing of the set
+        // could be played, it makes it again.
+        function test_plexQueueStartKeepsItsPlace() {
+            var page = open("plex", "QueuePlay.qml", { queueItems: [{ ratingKey: "s", type: "show" }], title: "Set" })
+            compare(plexBackend.queueAsks, 1)
+            plexBackend.queueReady(["1", "2"])
+            plexBackend.nextEpisodeReady({})
+            plexBackend.errorOccurred("LOAD NEXT VIDEO FAILED: Host unreachable")
+            compare(page.errorMessage, "LOAD NEXT VIDEO FAILED: Host unreachable")
+            keyClick(Qt.Key_Return)
+            compare(page.errorMessage, "")
+            compare(plexBackend.queueAsks, 1)
+            compare(plexBackend.lookups, [["queue", "1"], ["queue", "2"], ["queue", "2"]])
+            plexBackend.nextEpisodeReady({})
+            compare(page.errorMessage, "COULD NOT LOAD THIS ITEM")
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.queueAsks, 2)
         }
 
         // Back while the fallback is on its way: the player leaves, nothing
@@ -822,10 +1021,24 @@ StandInRoot {
                 mpvController.playbackEnded(0, 0, "failed")
                 verify(noticeOf(player).visible)
                 compare(plexBackend.timelines, stopped)
+                // RETRY: the session reported stopped is over, so a new
+                // transcode is asked for, nothing reported until it plays.
+                var ended = plexBackend.transcodeSession
                 keyClick(Qt.Key_Return)
+                compare(plexBackend.transcodes, 2)
+                verify(plexBackend.transcodeSession !== "" && plexBackend.transcodeSession !== ended)
+                compare(mpvController.loads, 2)
+                compare(plexBackend.timelines, stopped)
+                plexBackend.streamUrlReady("http://plex/transcode/2", "token")
                 compare(mpvController.loads, 3)
+                compare(mpvController.urls[2], "http://plex/transcode/2")
+                compare(mpvController.starts[2], 5)
                 mpvController.playbackEnded(0, 0, "failed")
                 stopped = stopped.concat(stopped)
+                // Given up while the new one comes: stopped was said already.
+                keyClick(Qt.Key_Return)
+                keyClick(Qt.Key_Escape)
+                compare(root.backs, 1)
             }
             compare(plexBackend.timelines, stopped)
             loader.source = ""
@@ -884,8 +1097,16 @@ StandInRoot {
             var notice = noticeOf(player)
             compare(notice.reason, "mpv could not play it")
             compare(notice.detail, "[ffmpeg] http: HTTP error 500 Internal Server Error")
+            // RETRY: a new transcode, that session being over, and the server
+            // told which one stopped as it stops in its turn.
             keyClick(Qt.Key_Return)
-            compare(mpvController.urls[2], "http://server/videos/e1/master.m3u8")
+            compare(jellyfinBackend.asks, 2)
+            verify(jellyfinBackend.forced)
+            compare(mpvController.loads, 2)
+            jellyfinBackend.streamUrlReady("http://server/videos/e1/master.m3u8?PlaySessionId=2", "Transcode", false)
+            compare(mpvController.urls[2], "http://server/videos/e1/master.m3u8?PlaySessionId=2")
+            mpvController.playbackEnded(0, 0, "stopped")
+            compare(jellyfinBackend.stops, stops + 2)
         }
 
         // While a video plays, nothing is waited for: an error elsewhere
@@ -919,6 +1140,253 @@ StandInRoot {
             compare(root.navigations.length, 1)
             compare(root.navigations[0].path, "Player.qml")
             compare(root.navigations[0].params.streamUrl, "http://plex/film")
+        }
+
+        // A track's language, as the servers' details give it.
+        function track(id, language) {
+            return { id: String(id), language: language, displayTitle: language }
+        }
+
+        // Jellyfin and Emby keep a track for the next item only as the
+        // user's own choice: a film without the preferred language, opened,
+        // played or left, keeps nothing, so the preference still leads on
+        // the next one; the one kind of track the user changed is kept, not
+        // the other. A next episode's tracks are no choice either; one
+        // switched to during a transcode is.
+        function test_mediaServerKeepsOnlyChosenTracks_data() {
+            return [{ tag: "jellyfin", module: "jellyfin" }, { tag: "emby", module: "emby" }]
+        }
+        function test_mediaServerKeepsOnlyChosenTracks(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            var film = { itemId: "f1", title: "Film", audioStreams: [track(1, "eng"), track(2, "fra")],
+                         subtitleStreams: [track(3, "eng"), track(4, "spa")] }
+            var opened = function() {
+                var page = open(data.module, "Item.qml", { item: { itemId: "f1", title: "Film" } })
+                backend.itemLoaded(film)
+                backend.serverLanguagePreferencesReady("jpn", "", "Default")
+                return page
+            }
+            opened()
+            keyClick(Qt.Key_Escape)
+            loader.source = ""
+            opened()
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(backend.remembered, [])
+
+            // Subtitles changed: they alone; then Off, a choice too.
+            opened()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Escape)
+            verify(backend.remembered.length > 0)
+            for (var kept of backend.remembered)
+                compare(kept, ["subtitle", "spa"])
+            loader.source = ""
+            backend.remembered = []
+            opened()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            loader.source = ""
+            compare(backend.remembered, [["audio", "fra"]])
+
+            // The player: the next episode keeps nothing, a track switched to does.
+            backend.remembered = []
+            appCore.settings = { autoplay_next_episode: true }
+            open(data.module, "Player.qml", Object.assign({ streamUrl: "http://server/f1" }, film))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            backend.nextEpisodeReady(Object.assign({}, film, { itemId: "f2", audioStreams: [track(5, "eng")] }))
+            compare(backend.remembered, [])
+            backend.streamUrlReady("http://server/f2", "Transcode", false)
+            mpvController.subtitleCycleRequested()
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            compare(backend.remembered, [["subtitle", "eng"]])
+        }
+
+        // Autoplay's next episodes keep the languages the first was started
+        // with over an episode that lacks them: it plays its first audio
+        // track without subtitles, and the one after it, which has them
+        // again, plays in them. On Plex the episode without them has no
+        // track written to the server as its own either; one with them does.
+        // Subtitles off is a choice like the others, and stays off.
+        function test_carriedLanguagesOutlastAnEpisodeWithoutThem_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }]
+        }
+        function test_carriedLanguagesOutlastAnEpisodeWithoutThem(data) {
+            appCore.settings = { autoplay_next_episode: true }
+            var plex = data.module === "plex"
+            var backend = plex ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var off = plex ? [track("0", "")] : []
+            var episode = function(n, audio, subtitles) {
+                return { ratingKey: "e" + n, partKey: "/library/parts/" + n, partId: "p" + n, itemId: "e" + n,
+                         mediaSourceId: "e" + n, title: "E" + n,
+                         audioStreams: audio.map(function(l, i) { return track(n + "0" + i, l) }),
+                         subtitleStreams: off.concat(subtitles.map(function(l, i) { return track(n + "1" + i, l) })) }
+            }
+            var playing = function(player) {
+                var sub = player.subtitleStreams[player.subtitleIdx]
+                return [player.audioStreams[player.audioIdx].language, sub && sub.language ? sub.language : "off"]
+            }
+            var next = function(detail) {
+                mpvController.playbackEnded(60000, 60000, "eof")
+                backend.nextEpisodeReady(detail)
+                if (!plex)
+                    backend.streamUrlReady("http://server/" + detail.itemId, "DirectPlay", true)
+            }
+            var first = episode(1, ["eng", "jpn"], ["spa", "eng"])
+            var player = open(data.module, "Player.qml", Object.assign({
+                streamUrl: "http://server/e1", plexToken: "token",
+                selectedAudioId: "101", selectedSubtitleId: "111" }, first))
+            compare(playing(player), ["jpn", "eng"])
+            next(episode(2, ["ger"], ["spa"]))
+            compare(playing(player), ["ger", "off"])
+            compare(plexBackend.trackWrites, [])
+            next(episode(3, ["eng", "jpn"], ["spa", "eng"]))
+            compare(playing(player), ["jpn", "eng"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "301", "p3"], ["subtitle", "311", "p3"]] : [])
+            compare(mpvController.loads, 3)
+
+            // One of the two lacking: the other is carried all the same.
+            plexBackend.trackWrites = []
+            next(episode(4, ["eng", "jpn"], []))
+            compare(playing(player), ["jpn", "off"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "401", "p4"]] : [])
+
+            // A track switched to during a transcode (Jellyfin and Emby) is
+            // carried from there on, and leaves the other kind's as it was.
+            if (!plex) {
+                mpvController.playbackEnded(60000, 60000, "eof")
+                backend.nextEpisodeReady(episode(5, ["eng", "jpn"], ["spa"]))
+                backend.streamUrlReady("http://server/e5", "Transcode", false)
+                compare(playing(player), ["jpn", "off"])
+                mpvController.audioCycleRequested()
+                mpvController.playbackEnded(1000, 60000, "stopped")
+                backend.streamUrlReady("http://server/e5", "Transcode", false)
+                compare(playing(player), ["eng", "off"])
+                next(episode(6, ["jpn", "eng"], ["spa", "eng"]))
+                compare(playing(player), ["eng", "eng"])
+            }
+
+            // Off stays off.
+            loader.source = ""
+            plexBackend.trackWrites = []
+            player = open(data.module, "Player.qml", Object.assign({
+                streamUrl: "http://server/e1", plexToken: "token", selectedAudioId: "100",
+                selectedSubtitleId: plex ? "0" : "" }, first))
+            next(episode(2, ["eng"], ["eng"]))
+            compare(playing(player), ["eng", "off"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "200", "p2"], ["subtitle", "0", "p2"]] : [])
+        }
+
+        // A next episode watched in part before, left before its first
+        // picture: it starts from the beginning, and is reported stopped at
+        // its own resume point, not at 0, which would wipe it. So are a
+        // queue's items, the first one too, started at 0 as they all are.
+        function test_autoplayedEpisodeKeepsItsResumePoint_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }, { tag: "plex queue", module: "plex", queue: true }]
+        }
+        function test_autoplayedEpisodeKeepsItsResumePoint(data) {
+            appCore.settings = { autoplay_next_episode: true, resume_playback: "always" }
+            var plex = data.module === "plex"
+            var backend = plex ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var episode = function(n, resume) {
+                return { ratingKey: "e" + n, partKey: "/library/parts/" + n, itemId: "e" + n, title: "E" + n,
+                         viewOffset: resume, duration: 2700000 }
+            }
+            var stoppedAt = function() {
+                if (!plex)
+                    return backend.lastStop
+                var last = plexBackend.timelines[plexBackend.timelines.length - 1]
+                return [last[0], last[2]]
+            }
+            if (data.queue) {
+                open("plex", "QueuePlay.qml", { queueItems: [{ ratingKey: "e1", type: "episode" }] })
+                plexBackend.queueReady(["e1", "e2"])
+                plexBackend.nextEpisodeReady(episode(1, 600000))
+                compare(root.replaced, ["Player.qml"])
+                open("plex", "Player.qml", root.replacedParams)
+                compare(mpvController.starts, [0])
+                loader.source = ""
+                compare(stoppedAt(), ["e1", 600000])
+                mpvController.starts = []
+                open("plex", "Player.qml", root.replacedParams)
+            } else {
+                open(data.module, "Player.qml", Object.assign({ streamUrl: "http://server/e1" }, episode(1, 0)))
+            }
+            mpvController.playbackEnded(2700000, 2700000, "eof")
+            backend.nextEpisodeReady(episode(2, 900000))
+            if (!plex)
+                backend.streamUrlReady("http://server/e2", "DirectPlay", true)
+            compare(mpvController.starts, [0, 0])
+            mpvController.playbackEnded(0, 0, "stopped")
+            compare(stoppedAt(), ["e2", 900000])
+        }
+
+        // Back from Jellyfin's and Emby's player: the page of the item it was
+        // opened from has the tracks it had, and that of an episode autoplay
+        // went on to, whose tracks are in another order, those it played with.
+        function test_mediaServerBackShowsTheTracksPlayed_data() {
+            return [{ tag: "jellyfin", module: "jellyfin" }, { tag: "emby", module: "emby" }]
+        }
+        function test_mediaServerBackShowsTheTracksPlayed(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            appCore.settings = { autoplay_next_episode: true }
+            var e1 = { itemId: "e1", title: "E1", audioStreams: [track(1, "eng"), track(2, "jpn")],
+                       subtitleStreams: [track(3, "eng"), track(4, "spa")] }
+            var e2 = { itemId: "e2", title: "E2", audioStreams: [track(1, "jpn"), track(2, "eng")],
+                       subtitleStreams: [track(3, "spa"), track(4, "eng")] }
+            var router = open(data.module, "Root.qml", {})
+            var view = function() { return router.currentView }
+            router.navigateToView("Item.qml", { item: { itemId: "e1", title: "E1" } })
+            backend.itemLoaded(e1)
+            view().forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            var shown = function() {
+                var page = view()
+                return [page.detail.itemId, page.detail.audioStreams[page.audioIdx].language,
+                        page.subtitleIdx > 0 ? page.detail.subtitleStreams[page.subtitleIdx - 1].language : "off"]
+            }
+            compare(shown(), ["e1", "jpn", "spa"])
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            var play = function(url) {
+                keyClick(Qt.Key_Return)
+                backend.streamUrlReady(url, "DirectPlay", true)
+                verify(view().streamUrl !== undefined, "the player")
+                view().forceActiveFocus()
+            }
+            play("http://server/e1")
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e1)
+            compare(shown(), ["e1", "jpn", "spa"])
+
+            view().forceActiveFocus()
+            play("http://server/e1")
+            mpvController.playbackEnded(60000, 60000, "eof")
+            backend.nextEpisodeReady(e2)
+            backend.streamUrlReady("http://server/e2", "DirectPlay", true)
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e2)
+            backend.serverLanguagePreferencesReady("eng", "", "Default")
+            compare(shown(), ["e2", "jpn", "spa"])
+
+            // The tracks changed on that page are its own from then on.
+            view().forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Up)
+            play("http://server/e2")
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e2)
+            compare(shown(), ["e2", "eng", "spa"])
         }
 
         // The server refuses the stream PLAY asked for: why, and back from
@@ -1037,6 +1505,81 @@ StandInRoot {
             page = open("plex", "UserSelect.qml", { users: [{ id: "1", title: "OWNER" }] })
             compare(plexBackend.userAsks, 2)
             verify(said().indexOf("LOADING...") < 0, said())
+        }
+
+        // A profile chosen on the users page: the page says who is switched
+        // to and takes no other choice until plex.tv has answered; a failure
+        // says why, and the page takes a choice again. The page left, back or
+        // any other way, gives the switch up; done, or its PIN asked for, it
+        // is not given up as the page goes.
+        function test_plexUsersPageWhileSwitching() {
+            var users = [{ id: "1", title: "ANN" }, { id: "2", title: "BOB" }]
+            var page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+            var said = function() {
+                return shownTexts(page).map(function(t) { return t.text }).join("|")
+            }
+            keyClick(Qt.Key_Down)
+            verify(said().indexOf("Switching") < 0, said())
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["2", ""]])
+            verify(said().indexOf("Switching to BOB...") >= 0, said())
+            verify(said().indexOf("NAVIGATE") < 0, said())
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches.length, 1)
+            plexBackend.errorOccurred("COULD NOT SWITCH PROFILE: PLEX DID NOT ANSWER")
+            verify(said().indexOf("Switching") < 0, said())
+            verify(said().indexOf("COULD NOT SWITCH PROFILE") >= 0, said())
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["2", ""], ["1", ""]])
+            verify(said().indexOf("COULD NOT SWITCH PROFILE") < 0, said())
+            compare(plexBackend.switchCancels, 0)
+            keyClick(Qt.Key_Escape)
+            compare(plexBackend.switchCancels, 1)
+            compare(root.backs, 1)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 1)
+
+            // Left with no back (a card on the reader), and left once done.
+            page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
+            for (var done of ["authSuccess", "userPinRequired"]) {
+                page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+                keyClick(Qt.Key_Return)
+                if (done === "authSuccess")
+                    plexBackend.authSuccess()
+                else
+                    plexBackend.userPinRequired("1", false)
+                loader.source = ""
+                compare(plexBackend.switchCancels, 2, done)
+            }
+        }
+
+        // The PIN page left while its PIN is checked gives the switch up,
+        // by back or any other way; one that let the profile in doesn't.
+        function test_plexPinPageLeftWhileChecking() {
+            var params = { userId: "7", title: "CAT", reauth: true }
+            var page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["7", "0000"]])
+            verify(page.submitting)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+            compare(plexBackend.switchCancels, 1)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 1)
+            page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
+            page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            plexBackend.authSuccess()
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
         }
 
         // A card never prompts: signed out (the token refused and not
@@ -2235,6 +2778,36 @@ StandInRoot {
             root.hints = root.keyboardHints
         }
 
+        // With no network, Weather's setup screen looks again by itself,
+        // without going back to LOADING: the weather opens once it has come,
+        // over a screen saver that came up meanwhile, and what else is wrong
+        // shows once it is known. With no place there is nothing to look for.
+        function test_weatherSetupLooksAgainByItself() {
+            var page = open("weather", "Setup.qml", { reason: "network" })
+            var timer = findChild(page, "retryTimer")
+            verify(timer.running && timer.repeat)
+            compare(timer.interval, 60000)
+            timer.interval = 20
+            tryVerify(function() { return weatherBackend.starts >= 2 })
+            compare(root.replaced, [])
+            // Asked, and still nothing: data that has gone, not come.
+            weatherBackend.dataChanged()
+            compare(root.replaced, [])
+            weatherBackend.hasData = true
+            weatherBackend.dataChanged()
+            weatherBackend.dataChanged()
+            compare(root.replaced, ["Weather.qml"])
+            compare(root.saversDismissed, 1)
+
+            weatherBackend.hasData = false
+            root.replaced = []
+            page = open("weather", "Setup.qml", { reason: "network" })
+            weatherBackend.locationError("notfound")
+            verify(!findChild(page, "retryTimer").running)
+            keyClick(Qt.Key_Return)
+            compare(moduleRoot.settingsOpened, ["location"])
+        }
+
         // Weather's display: its screens go round in their order, Other
         // Locations before the Almanac once the other places' weather has
         // come. As it comes into the ring, or leaves it, the screen shown
@@ -2335,6 +2908,32 @@ StandInRoot {
             verify(!paused.visible)
             weatherBackend.otherLocations = []
             weatherBackend.hasOtherLocations = false
+        }
+
+        // Music that can't be reached is said among the status bar's
+        // readings, inside the bar, and goes once the music plays.
+        function test_weatherSaysItsMusicCantBeReached() {
+            moduleRoot.moduleId = "com.osdos.weather"
+            weatherBackend.hasData = true
+            var view = open("weather", "Weather.qml", {})
+            var reading = findChild(view, "weatherReading")
+            verify(reading)
+            compare(reading.text, "Home")
+            weatherBackend.musicProblem = "MUSIC: CAN'T BE REACHED"
+            var seen = []
+            var bar = reading.parent
+            for (var i = 0; i < bar.lines.length; i++) {
+                bar._lineIndex = i
+                seen.push(reading.text)
+                verify(!reading.truncated)
+            }
+            compare(seen.length, 8)
+            compare(seen[0], "Home")
+            compare(seen[1], "MUSIC: CAN'T BE REACHED")
+            weatherBackend.musicProblem = ""
+            compare(bar.lines.indexOf("MUSIC: CAN'T BE REACHED"), -1)
+            compare(bar.lines.length, 7)
+            weatherBackend.hasData = false
         }
 
         // A sign-in that failed offers TRY AGAIN on select, which asks
@@ -2599,6 +3198,30 @@ StandInRoot {
             compare(findText(list, "No items found"), null)
         }
 
+        // The media folder on a drive pulled out as a folder in it is open,
+        // and plugged in again: No items found, back alone in the hints, then
+        // its films, the keys moving in them as before.
+        function test_localFilesMediaFoldersOwnDrive() {
+            var films = [{ name: "More", path: "/films/More", isFolder: true },
+                         { name: "A.mkv", path: "/films/A.mkv", isFolder: false }]
+            localFilesBackend.folder = films
+            var list = open("local_files", "Items.qml", {})
+            var bar = findChild(list, "hintBar")
+            tryVerify(function() { return bar.text.indexOf(":OPEN") > 0 }, 1000)
+            keyClick(Qt.Key_Return)
+            localFilesBackend.folder = []
+            localFilesBackend.drivesChanged(["/films"])
+            verify(findChild(list, "emptyFolder").visible)
+            compare(bar.text, root.hints.back + ":BACK")
+            localFilesBackend.folder = films
+            localFilesBackend.drivesChanged([])
+            verify(!findChild(list, "emptyFolder").visible)
+            verify(bar.text.indexOf(":OPEN") > 0)
+            keyClick(Qt.Key_Down)
+            verify(bar.text.indexOf(":PLAY") > 0)
+            compare(root.backs, 0)
+        }
+
         // Local Files: Page Up or Channel + plays the folder's next film,
         // Page Down or Channel − the previous one, round the folder's end,
         // its images, playlists, folders and the tree's own entries passed
@@ -2741,6 +3364,23 @@ StandInRoot {
             compare(session.playlistPos, -1)
             mpvController.playlistPosChanged(0)
             compare([session.positionMs, session.playlistPos], [30000, 0])
+
+            // Begun at its third video, mpv says 0 while it reads the list,
+            // the playlist's own file: the point and the place stay, and once
+            // it is there the list goes on, and round to its first, as ever.
+            session.begin(90000, 2)
+            mpvController.playlistPosChanged(0)
+            compare([session.positionMs, session.playlistPos], [90000, 2])
+            mpvController.playlistPosChanged(2)
+            compare([session.positionMs, session.playlistPos], [90000, 2])
+            session.mpv.onPositionChanged(95000)
+            mpvController.playlistPosChanged(0)
+            compare([session.positionMs, session.playlistPos], [0, 0])
+            // One whose third video is gone plays from its first after all.
+            session.begin(90000, 2)
+            mpvController.playlistPosChanged(0)
+            session.mpv.onPositionChanged(4000)
+            compare([session.positionMs, session.playlistPos], [4000, 0])
 
             var single = createTemporaryObject(lonelySession, root)
             single.begin(30000)
@@ -3024,7 +3664,9 @@ StandInRoot {
                       settings: { resume_playback: "yes", shuffle_playback: "no" },
                       params: { filePath: "/films/list.m3u", title: "list.m3u" } },
                     { tag: "playlists", module: "playlists", playlist: true, settings: {},
-                      params: { playlistId: "p1" } }]
+                      params: { playlistId: "p1" } },
+                    { tag: "playlists, still reading the list", module: "playlists", playlist: true, reading: true,
+                      settings: {}, params: { playlistId: "p1" } }]
         }
         function test_backBeforeThePictureKeepsTheResumePoint(data) {
             appCore.settings = data.settings
@@ -3040,7 +3682,10 @@ StandInRoot {
             compare(mpvController.starts[0], 90)
             if (data.playlist) {
                 compare(mpvController.playlistStarts[0], 2)
-                mpvController.playlistPosChanged(2)
+                // 0 while mpv reads the list, whose file it is then on.
+                mpvController.playlistPosChanged(0)
+                if (!data.reading)
+                    mpvController.playlistPosChanged(2)
             }
             mpvController.playbackEnded(0, 0, "menu")
             if (data.module === "local_files")
@@ -3073,6 +3718,7 @@ StandInRoot {
             compare(mpvController.loads, 1)
             compare(mpvController.starts[0], 720)
             compare(mpvController.playlistStarts[0], 2)
+            mpvController.playlistPosChanged(0)   // reading the list
             mpvController.playlistPosChanged(2)
             compare(player.lastKnownPositionMs, 720000)
             mpvController.playbackEnded(0, 0, "quit")
@@ -3280,6 +3926,58 @@ StandInRoot {
             compare(root.backs, 0)
         }
 
+        // A video that fails to start while its menu is up (back over the
+        // loading screen): the menu gives way to the reason, and RETRY plays
+        // it with the menu gone, not under it.
+        function test_aFailureTakesTheMenuDown_data() { return test_closeVideoLeavesTheModule_data() }
+        function test_aFailureTakesTheMenuDown(data) {
+            var player = open(data.module, "Player.qml", data.params)
+            player.openMenu()
+            var menu = null
+            for (var i = 0; i < player.children.length; i++) {
+                if (typeof player.children[i].exits === "function")
+                    menu = player.children[i]
+            }
+            verify(menu !== null && menu.visible)
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(!menu.visible)
+            verify(noticeOf(player).visible)
+            keyClick(Qt.Key_Return)
+            compare(mpvController.loads, 2)
+            verify(!menu.visible)
+            verify(!noticeOf(player).visible)
+            verify(tapeOf(player).visible)
+        }
+
+        // A video chosen while yt-dlp, too old for YouTube, is updated: the
+        // loading screen says so, mpv is started once the update is over, at
+        // the point asked for, and back meanwhile leaves the player, none of
+        // its keys reaching mpv.
+        function test_youtubeWaitsForYtDlpsUpdate() {
+            var talk = { item: { url: "https://www.youtube.com/watch?v=abc123", videoId: "abc123", title: "A Talk" } }
+            appCore.settings = { resume_playback: "Always" }
+            youtubeBackend.saved = { pos: 90000 }
+            youtubeBackend.updating = true
+            var player = open("youtube", "Player.qml", talk)
+            compare(mpvController.loads, 0)
+            var tape = tapeOf(player)
+            verify(tape.visible)
+            verify(tape.title.indexOf("Updating yt-dlp") === 0)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+            compare(mpvController.keys, [])
+
+            player = open("youtube", "Player.qml", talk)
+            compare(mpvController.loads, 0)
+            youtubeBackend.updating = false
+            compare(mpvController.loads, 1)
+            compare(player.lastStartMs, 90000)
+            compare(tapeOf(player).title, "")
+            keyClick(Qt.Key_Escape)
+            compare(mpvController.keys, ["ESC"])
+            compare(root.backs, 1)
+        }
+
         // YouTube's player hands mpv the subtitle language of Subtitles In
         // while Subtitles is on, none on Subtitles In's Any (saved "-", and
         // where nothing is saved), and none with Subtitles off.
@@ -3460,6 +4158,65 @@ StandInRoot {
             root.hints = root.keyboardHints
         }
 
+        // A script run at start ends on its last view, with nothing behind it.
+        // Back leaves the module; on a locked cabinet, which it can't leave,
+        // it goes to the scripts' list, where it then stays. Run again from
+        // the list, back is the list as ever.
+        function test_scriptsRunAtStart_data() {
+            return [{ tag: "console", script: "backup.sh", view: "Console.qml", locked: true },
+                    { tag: "takeover", script: "game.sh", view: "Takeover.qml", locked: true },
+                    { tag: "not locked", script: "backup.sh", view: "Console.qml", locked: false }]
+        }
+        function test_scriptsRunAtStart(data) {
+            root.leavingBarred = data.locked
+            appCore.settings = { startup_script: data.script }
+            var backs = 0
+            var left = function() { backs++ }
+            var router = open("scripts", "Root.qml", { fromAppStartup: true })
+            router.goBack.connect(left)
+            var shown = function() {
+                var inner = null
+                for (var i = 0; i < router.children.length; i++) {
+                    if (router.children[i].source !== undefined && router.children[i].item)
+                        inner = router.children[i]
+                }
+                return inner ? String(inner.source).split("/").pop() : ""
+            }
+            tryCompare(scriptsBackend, "runs", [data.script], 3000)
+            compare(shown(), data.view)
+            scriptsBackend.finish(11, "failed", "KILLED BY SIGNAL 11")
+            compare(shown(), data.view)
+            verify(hasText(router, "KILLED BY SIGNAL 11"))
+            keyClick(Qt.Key_Escape)
+            if (!data.locked) {
+                compare(backs, 1)
+                return
+            }
+            tryVerify(function() { return shown() === "Items.qml" })
+            compare(backs, 0)
+            compare(scriptsBackend.runs.length, 1)
+            keyClick(Qt.Key_Escape)
+            compare(shown(), "Items.qml")
+            compare(backs, 1)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return shown() === "Console.qml" })
+            compare(scriptsBackend.runs, [data.script, "hello.sh"])
+            scriptsBackend.finish(0, "ok", "EXIT 0")
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return shown() === "Items.qml" })
+            compare(backs, 1)
+        }
+        function hasText(item, text) {
+            if (item.text === text)
+                return true
+            for (var i = 0; i < item.children.length; i++) {
+                if (hasText(item.children[i], text))
+                    return true
+            }
+            return false
+        }
+
         // ► that couldn't be saved says so; OK gives the list the keys back.
         function test_scriptsFavoriteNotSaved() {
             var items = open("scripts", "Items.qml", {})
@@ -3545,6 +4302,37 @@ StandInRoot {
             compare(mpvController.loads, 2)
         }
 
+        // A still picture never moves mpv's clock: with one in what plays,
+        // the loading screen stands until mpv shows its first picture, and a
+        // playlist none of whose videos would play says so.
+        function test_stillPicturesLoadToo_data() {
+            return [{ tag: "playlists", params: { playlistId: "p1" } },
+                    { tag: "local_files", params: { filePath: "/films/cover.jpg", title: "cover.jpg" } }]
+        }
+        function test_stillPicturesLoadToo(data) {
+            playlistsBackend.images = true
+            var player = open(data.tag, "Player.qml", data.params)
+            compare(mpvController.loads, 1)
+            verify(tapeOf(player).visible)
+            mpvController.playbackEnded(0, 0, "failed")
+            verify(noticeOf(player).visible)
+            compare(root.backs, 0)
+            keyClick(Qt.Key_Return)
+            compare(mpvController.loads, 2)
+            verify(tapeOf(player).visible)
+            mpvController.pictureShown()
+            verify(!tapeOf(player).visible)
+            mpvController.playbackEnded(0, 0, "eof")
+            compare(root.backs, 1)
+        }
+        // A film's stands until its first position, as before.
+        function test_aFilmLoadsUntilItsFirstPosition() {
+            var player = open("local_files", "Player.qml", { filePath: "/films/A.mkv", title: "A.mkv" })
+            mpvController.pictureShown()
+            verify(!player.playbackStarted)
+            verify(tapeOf(player).visible)
+        }
+
         // PLAY FROM HERE on a video that can't play yet (not downloaded, its
         // download failed, its file or server gone) says why, and plays
         // nothing, not the list from its first video; on one that can, the
@@ -3552,8 +4340,13 @@ StandInRoot {
         function test_playlistsPlayFromHereOnAVideoThatCannotPlay_data() {
             return [{ tag: "queued", item: { id: "v2", state: "queued" }, why: "It is not on the device yet" },
                     { tag: "downloading", item: { id: "v2", state: "downloading" }, why: "It is not on the device yet" },
-                    { tag: "failed", item: { id: "v2", state: "failed" }, why: "Its download failed" },
+                    { tag: "failed", item: { id: "v2", state: "failed", reason: "Private video." },
+                      why: "Its download failed", detail: "Private video." },
+                    { tag: "refused", item: { id: "v2", state: "failed", reason: "not allowed" },
+                      why: "Its download failed", detail: "The server doesn't let this user download it" },
                     { tag: "file gone", item: { id: "v2", state: "missing" }, why: "Its file is not there" },
+                    { tag: "file gone since", item: { id: "v2", state: "ready" }, found: { v2: "missing" },
+                      why: "Its file is not there" },
                     { tag: "signed out", item: { id: "v2", state: "missing", reason: "signed out" },
                       why: "Its server is signed out" }]
         }
@@ -3561,12 +4354,14 @@ StandInRoot {
             playlistsBackend.kind = "offline"
             playlistsBackend.items = [{ id: "v1", state: "ready" }, data.item]
             playlistsBackend.unplayable = ["v2"]
+            playlistsBackend.foundStates = data.found || {}
             var player = open("playlists", "Player.qml", { playlistId: "p1", fromItemId: "v2" })
             compare(mpvController.loads, 0)
             var notice = noticeOf(player)
             verify(notice.visible)
             compare(notice.title, "Could not play")
             compare(notice.reason, data.why)
+            compare(notice.detail, data.detail || "")
             keyClick(Qt.Key_Return)
             compare(root.backs, 1)
             compare(mpvController.loads, 0)
@@ -3574,6 +4369,23 @@ StandInRoot {
             open("playlists", "Player.qml", { playlistId: "p1", fromItemId: "v1" })
             compare(mpvController.loads, 1)
             compare(mpvController.playlistStarts, [0])
+        }
+
+        // An offline list with nothing on the device yet says so, and what
+        // the first of its downloads that failed said.
+        function test_playlistsNothingOnTheDevice() {
+            playlistsBackend.kind = "offline"
+            playlistsBackend.items = [{ id: "v1", title: "A", state: "queued" },
+                                      { id: "v2", title: "B", state: "failed",
+                                        reason: "not enough free space: less than 200 MB would be left" }]
+            playlistsBackend.unplayable = ["v1", "v2"]
+            var player = open("playlists", "Player.qml", { playlistId: "p1" })
+            compare(mpvController.loads, 0)
+            var notice = noticeOf(player)
+            verify(notice.visible)
+            compare(notice.title, "Nothing to play")
+            compare(notice.reason, "None of its videos is on the device yet")
+            compare(notice.detail, "B: not enough free space: less than 200 MB would be left")
         }
 
         // The players that go back without a word when their video fails
@@ -3840,13 +4652,22 @@ StandInRoot {
             verify(menu.contentY <= page.rows.length * root.menuRowHeight - menu.height + 0.5)
         }
 
-        // Plex's main menu: back brings the cursor to the row it left by
-        // the row's key, as CONTINUE WATCHING comes or goes at the top in
-        // the meantime, not to the row now in its place.
-        function test_plexLibrariesCursorBackOnItsRow() {
-            var films = { key: "1", title: "FILMS", sectionId: "1", sectionType: "movie" }
-            var shows = { key: "2", title: "SHOWS", sectionId: "2", sectionType: "show" }
+        // Plex's, Jellyfin's and Emby's main menu: back brings the cursor to
+        // the row it left by the row's key, as CONTINUE WATCHING and NEXT UP
+        // come or go at the top in the meantime, not to the row now in its
+        // place. Every kind of row leaves its key.
+        function test_librariesCursorBackOnItsRow_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }]
+        }
+        function test_librariesCursorBackOnItsRow(data) {
+            var backend = data.module === "plex" ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var library = function(key, title, type) {
+                return { key: key, title: title, sectionId: key, sectionType: type, itemId: key, collectionType: type }
+            }
+            var films = library("1", "FILMS", "movies"), shows = library("2", "SHOWS", "tvshows")
             var watching = { key: "continue_watching", title: "CONTINUE WATCHING" }
+            var nextUp = { key: "up_next", title: "NEXT UP" }
             var listOf = function(page) {
                 for (var i = 0; i < page.children.length; i++) {
                     if (typeof page.children[i].positionViewAtIndex === "function")
@@ -3854,19 +4675,35 @@ StandInRoot {
                 }
                 return null
             }
-            var page = open("plex", "Libraries.qml", {})
-            plexBackend.librariesLoaded([films, shows])
+            var page = open(data.module, "Libraries.qml", {})
+            backend.librariesLoaded([films, shows])
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             var left = root.navigations[root.navigations.length - 1].listState
             compare(left.currentKey, "2")
 
-            page = open("plex", "Libraries.qml", { navListState: left })
-            plexBackend.librariesLoaded([watching, films, shows])
-            compare(listOf(page).currentIndex, 2)
-            page = open("plex", "Libraries.qml", { navListState: { currentIndex: 2, currentKey: "2" } })
-            plexBackend.librariesLoaded([films, shows])
+            page = open(data.module, "Libraries.qml", { navListState: left })
+            backend.librariesLoaded([watching, nextUp, films, shows])
+            compare(listOf(page).currentIndex, 3)
+            page = open(data.module, "Libraries.qml", { navListState: { currentIndex: 3, currentKey: "2" } })
+            backend.librariesLoaded([films, shows])
             compare(listOf(page).currentIndex, 1)
+            // The row left gone: its place.
+            page = open(data.module, "Libraries.qml", { navListState: { currentIndex: 0, currentKey: "continue_watching" } })
+            backend.librariesLoaded([films, shows])
+            compare(listOf(page).currentIndex, 0)
+
+            if (data.module === "plex")
+                return
+            var rows = [watching, nextUp, films, shows, library("3", "SETS", "boxsets"),
+                        library("4", "HOME", "homevideos")]
+            page = open(data.module, "Libraries.qml", {})
+            backend.librariesLoaded(rows)
+            for (var i = 0; i < rows.length; i++) {
+                keyClick(Qt.Key_Return)
+                compare(root.navigations[root.navigations.length - 1].listState.currentKey, rows[i].key)
+                keyClick(Qt.Key_Down)
+            }
         }
 
         // Plex's show page: PLAY's Play Next Episode asks for the show's On
@@ -3919,6 +4756,95 @@ StandInRoot {
             compare(plexBackend.childrenAsks[plexBackend.childrenAsks.length - 1], "s0")
         }
 
+        // Select Server with no server to choose says so, and lists those
+        // found later, the cursor staying on its row; so does the main menu,
+        // which offers the switch once there are two.
+        function test_plexServerSelectListsServersFoundLater() {
+            var page = open("plex", "ServerSelect.qml", { servers: [] })
+            var listed = function() { return shownTexts(page).map(function(t) { return t.text }) }
+            var none = function() { return listed().some(function(t) { return t.indexOf("NO SERVERS") === 0 }) }
+            verify(none())
+            var b = { machineId: "b", name: "Beta" }, c = { machineId: "c", name: "Gamma" }
+            plexBackend.serversFound([b, c])
+            verify(!none())
+            verify(listed().indexOf("Beta") >= 0 && listed().indexOf("Gamma") >= 0)
+            keyClick(Qt.Key_Down)
+            plexBackend.serversFound([{ machineId: "a", name: "Alpha" }, b, c])
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.serverSelects, ["c"])
+
+            page = open("plex", "Libraries.qml", {})
+            plexBackend.librariesLoaded([{ key: "1", title: "FILMS" }])
+            verify(!page.canSwitchServer)
+            plexBackend.switchable = [b, c]
+            plexBackend.serversFound([b, c])
+            verify(page.canSwitchServer)
+        }
+
+        // Plex's item and season pages say what didn't come: the item's
+        // details, where it read LOADING... for good, or a season's episodes,
+        // where PLAY did nothing. Select asks again, back leaves, and the
+        // answer coming after all takes the notice off the page. An item with
+        // nothing to play says so with nothing to ask again, and so does the
+        // PLAY of a season without episodes, which stays.
+        function test_plexPagesSayWhatDidNotCome() {
+            var pages = [
+                { view: "Item.qml", item: { ratingKey: "f1", type: "movie", title: "Film" }, title: "Can't load it",
+                  asks: function() { return plexBackend.detailAsks },
+                  answer: function() { plexBackend.itemLoaded({ ratingKey: "f1", title: "Film", audioStreams: [],
+                                                                subtitleStreams: [] }) } },
+                { view: "ItemSeason.qml", item: { ratingKey: "s1", title: "Season 1", index: 1 },
+                  title: "Can't load the season", asks: function() { return plexBackend.childrenAsks },
+                  answer: function() { plexBackend.childrenLoaded([{ ratingKey: "e1", title: "Pilot", index: 1 }]) } }]
+            for (var at of pages) {
+                var key = at.item.ratingKey
+                var page = open("plex", at.view, { item: at.item })
+                var failed = findChild(page, "loadFailed")
+                compare(at.asks(), [key])
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible, at.view)
+                compare(failed.title, at.title)
+                compare(failed.detail, "LOAD FAILED: Connection refused")
+                keyClick(Qt.Key_Return)
+                verify(!failed.visible)
+                compare(at.asks(), [key, key])
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible)
+                at.answer()
+                verify(!failed.visible, at.view)
+                verify(page.activeFocus)
+                // Shown, the page takes no other request's error for its own.
+                plexBackend.errorOccurred("LOAD HUBS FAILED: timeout")
+                verify(!failed.visible)
+                page = open("plex", at.view, { item: at.item })
+                plexBackend.errorOccurred("LOAD FAILED: Connection refused")
+                compare(root.backs, 0)
+                keyClick(Qt.Key_Escape)
+                compare(root.backs, 1)
+                root.backs = 0
+            }
+
+            page = open("plex", "Item.qml", { item: pages[0].item })
+            plexBackend.itemLoaded({})
+            failed = findChild(page, "loadFailed")
+            verify(failed.visible)
+            compare(failed.reason, "The server has nothing of it to play")
+            verify(!failed.canRetry)
+            keyClick(Qt.Key_Return)
+            compare(root.backs, 1)
+
+            page = open("plex", "ItemSeason.qml", { item: pages[1].item })
+            plexBackend.childrenLoaded([])
+            keyClick(Qt.Key_Return)
+            var played = findChild(page, "playFailed")
+            verify(played.visible)
+            compare(played.reason, "This season has no episodes")
+            keyClick(Qt.Key_Return)
+            verify(!played.visible)
+            verify(page.activeFocus)
+            compare(root.backs, 1)
+        }
+
         // Jellyfin's and Emby's pages say what didn't come, where they read
         // LOADING... for good: an item's details, a show's seasons, a
         // season's episodes; select asks again, back leaves. A show's PLAY
@@ -3930,11 +4856,14 @@ StandInRoot {
             var backend = data.module === "emby" ? embyBackend : jellyfinBackend
             var pages = [
                 { view: "Item.qml", params: { item: { itemId: "f1", title: "Film" } },
-                  title: "Can't load it", ask: ["detail", "f1"] },
+                  title: "Can't load it", ask: ["detail", "f1"],
+                  answer: function() { backend.itemLoaded({ itemId: "f1", title: "Film" }) } },
                 { view: "ItemShow.qml", params: { item: { itemId: "sh1", title: "Show" } },
-                  title: "Can't load the show", ask: ["seasons", "sh1"] },
+                  title: "Can't load the show", ask: ["seasons", "sh1"],
+                  answer: function() { backend.seasonsLoaded([{ itemId: "se1", title: "Season 1", index: 1 }]) } },
                 { view: "ItemSeason.qml", params: { item: { itemId: "se1", title: "Season 1" }, seriesId: "sh1" },
-                  title: "Can't load the season", ask: ["episodes", "sh1", "se1"] }
+                  title: "Can't load the season", ask: ["episodes", "sh1", "se1"],
+                  answer: function() { backend.episodesLoaded([{ itemId: "e1", title: "Pilot", index: 1 }]) } }
             ]
             for (var i = 0; i < pages.length; i++) {
                 backend.loads = []
@@ -3955,7 +4884,22 @@ StandInRoot {
                 keyClick(Qt.Key_Escape)
                 compare(root.backs, 1, pages[i].view)
                 root.backs = 0
+
+                // The answer after an error that was another request's: the
+                // page, with no notice over it.
+                page = open(data.module, pages[i].view, pages[i].params)
+                failed = findChild(page, "loadFailed")
+                backend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible)
+                pages[i].answer()
+                verify(!failed.visible, pages[i].view)
+                verify(page.activeFocus)
             }
+
+            // An answer that isn't the item (a proxy's sign-in page).
+            page = open(data.module, "Item.qml", pages[0].params)
+            backend.itemLoaded({ itemId: "" })
+            verify(findChild(page, "loadFailed").visible)
 
             // A show's PLAY: the next episode that didn't come, and a show
             // with no episodes.
@@ -4003,6 +4947,49 @@ StandInRoot {
             } finally {
                 root.helpLine = true
             }
+        }
+
+        // Add Videos: a folder its source couldn't list says why on the help
+        // line, as the source's own module does: YouTube's in yt-dlp's words
+        // (YouTubeBackend.problem) in any of its folders, a server's in the
+        // one it gave no answer for, by the server's kind. What became of a
+        // video selected goes before it, and elsewhere the line is as ever.
+        function test_addVideosSaysWhyASourceFailed() {
+            appCore.modulesOn = ["com.osdos.youtube", "com.osdos.jellyfin"]
+            youtubeBackend.folders = { home: [{ name: "Playlists", path: "playlists", isFolder: true }],
+                                       playlists: null }
+            var page = open("playlists", "AddVideos.qml", { playlistId: "p1", playlistName: "Night" })
+            var help = null
+            for (var i = 0; i < page.children.length; i++) {
+                if (page.children[i].frameRole === "help")
+                    help = page.children[i]
+            }
+            compare(help.text, "Choose the videos to add")
+            // YouTube, then its playlists, which don't come.
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            youtubeBackend.folders = { home: youtubeBackend.folders.home, playlists: [] }
+            youtubeBackend.problem = "Could not load the playlists: The playlist does not exist"
+            youtubeBackend.listingReady("playlists")
+            compare(help.text, youtubeBackend.problem)
+            page.outcome = "Added: Film A"
+            compare(help.text, "Added: Film A")
+            page.outcome = ""
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Escape)
+            compare(help.text, "Choose the videos to add")
+            // Jellyfin, whose libraries don't come; its Continue Watching,
+            // still on its way, says nothing of them.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
+            playlistsBackend.failedListings = ["com.osdos.jellyfin|"]
+            playlistsBackend.serverListingReady("com.osdos.jellyfin", "")
+            compare(help.text, "Could not load this from Jellyfin: check its server, and the network")
+            keyClick(Qt.Key_Return)
+            compare(help.text, "Choose the videos to add")
         }
 
         // Remove from Playlist asks first, Cancel under the cursor: back

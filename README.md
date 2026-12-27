@@ -11,7 +11,7 @@
 
 <p align="center"><img src="docs/images/default-look.gif" width="640" alt="OSD/OS as it comes, in two colors: the main menu, Local Files' tree, the Arcade screen's games on a 3D wheel, its filters and the games others host online, and Settings" /></p>
 
-Out of the box it is plain: two colors, and nothing moving but the cursor. A theme changes the whole look at once. Nine come with it:
+Out of the box it is plain: two colors, and nothing moving but the cursor. A theme changes the whole look at once. Ten come with it:
 
 <table>
 <tr>
@@ -30,7 +30,13 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
 <tr><td align="center">Late Show</td><td align="center">Green Screen</td><td align="center">Arcade</td><td align="center">Winter</td></tr>
 </table>
 
-<p align="center"><img src="docs/images/orb-look.gif" width="640" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></p>
+<table>
+<tr>
+<td width="50%"><img src="docs/images/orb-look.gif" width="100%" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></td>
+<td width="50%"><img src="docs/images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td>
+</tr>
+<tr><td align="center">Orb</td><td align="center">Cyberspace</td></tr>
+</table>
 
 ## What it does
 
@@ -83,7 +89,7 @@ Tested on a Raspberry Pi 4, a Raspberry Pi 5 (8 GB) and a Windows 11 PC. On anot
 ## Learn more
 
 - **[The website](https://osdos.tv/)** and **[the screen tour](docs/TOUR.md)**.
-- **[The wiki](https://github.com/mehmetraif/OSD-OS/wiki)**: [installing](https://github.com/mehmetraif/OSD-OS/wiki/Installation), [using it](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS), [controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls), [the Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade), [settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings), [the image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image), [display](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output) and [audio](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output) outputs, [modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules), [themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes), [troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting) and the [FAQ](https://github.com/mehmetraif/OSD-OS/wiki/FAQ).
+- **[The wiki](https://github.com/mehmetraif/OSD-OS/wiki)**: [installing](https://github.com/mehmetraif/OSD-OS/wiki/Installation), [using it](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS), [the buttons on one page](https://github.com/mehmetraif/OSD-OS/wiki/Cheat-Sheet), [controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls), [the Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade), [settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings), [the image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image), [display](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output) and [audio](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output) outputs, [modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules), [themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes), [troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting) and the [FAQ](https://github.com/mehmetraif/OSD-OS/wiki/FAQ).
 - **For developers**: [how it works](https://github.com/mehmetraif/OSD-OS/wiki/How-It-Works), [writing a module](https://github.com/mehmetraif/OSD-OS/wiki/Writing-a-Module), [building](BUILDING.md), [architecture](ARCHITECTURE.md) and [contributing](CONTRIBUTING.md).
 
 ## Credits and license

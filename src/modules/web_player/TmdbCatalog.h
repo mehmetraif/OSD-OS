@@ -1,11 +1,13 @@
 #pragma once
 #include <QHash>
 #include <QNetworkAccessManager>
+#include <QNetworkRequest>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QList>
 #include <QPair>
+#include <QTimer>
 #include <QVariant>
 #include <functional>
 
@@ -89,14 +91,29 @@ private:
         bool loading    = false;
     };
 
+    // One request, as it is asked again after a pause TMDB asked for.
+    struct Request {
+        QNetworkRequest request;
+        std::function<void(const QVariantMap &)> done;
+        bool waits      = true;
+        int  generation = 0;
+        int  turnedAway = 0;   // so many times
+    };
+
     QString apiKey() const;
     void    setProblem(const QString &problem, bool keyMissing = false);
     void    forget();
     bool    failedRecently(const QString &path) const;
     // GETs a TMDB endpoint and hands its JSON to done: empty when it failed,
-    // with the problem set.
+    // with the problem set. Told there were too many requests, it asks again
+    // once the pause TMDB asks for is over, as whatever else is asked
+    // meanwhile waits for it; not one that is long, nor where waits is false.
     void    get(const QString &endpoint, QList<QPair<QString, QString>> query,
-                std::function<void(const QVariantMap &)> done);
+                std::function<void(const QVariantMap &)> done, bool waits = true);
+    void    send(const Request &asked);
+    // The request put off till the pause is over, or given up on.
+    void    putOff(const Request &asked);
+    void    fail(const QString &why, const std::function<void(const QVariantMap &)> &done);
     // Runs then() once the service's TMDB id for the region is known.
     void    withProvider(std::function<void()> then);
     void    fetchGenres(const QString &type);
@@ -129,8 +146,12 @@ private:
     QHash<QString, QVariantList> m_genres;   // "movie"/"tv" -> folder entries
     QStringList m_genresLoading;
     QHash<QString, TitleList> m_lists;       // path -> titles
-    QHash<QString, QVariantList> m_searches; // path -> titles on the service
+    QHash<QString, QVariantList> m_searches; // path -> titles on the service, those known so far of one that failed
+    QHash<QString, bool> m_carried;          // title path -> whether the service has it here
     QStringList m_searching;
     QHash<QString, qint64> m_failedAt;       // path -> when it last failed
     QHash<QString, QVariantMap> m_details;   // title path -> its info screen
+    qint64 m_pausedUntil = 0;                // TMDB asked for no more requests until then
+    QTimer m_pause;
+    QList<Request> m_putOff;
 };

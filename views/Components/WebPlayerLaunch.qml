@@ -46,7 +46,8 @@ FocusScope {
     // of one once it has.
     property bool backHeld: false
     property string message: ""
-    // The error is the download's: no package to install for it.
+    // The error is the download's: no package to install for it, and SELECT
+    // opens the service without it, which signs in, or plays what it can.
     property bool downloadFailed: false
     property string output: ""
     readonly property bool running: backend ? backend.running : false
@@ -57,8 +58,8 @@ FocusScope {
         return key === Qt.Key_Escape || key === Qt.Key_Back
     }
 
-    function launch() {
-        if (launchRoot.phase !== "preparing" && !launchRoot.backend.prepare()) {
+    function launch(asItIs) {
+        if (!asItIs && launchRoot.phase !== "preparing" && !launchRoot.backend.prepare()) {
             launchRoot.phase = "preparing"
             return
         }
@@ -182,6 +183,12 @@ FocusScope {
                 launchRoot.backHeld = true
                 holdTimer.restart()
             }
+            return
+        }
+        if (launchRoot.downloadFailed && !event.isAutoRepeat
+                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            launchRoot.downloadFailed = false
+            launchRoot.launch(true)
             return
         }
         if (!root.isBack(event)) return
@@ -331,6 +338,16 @@ FocusScope {
             font.pixelSize: root.sh * 0.0375 //18
             wrapMode: Text.WordWrap
         }
+        Text {
+            visible: launchRoot.downloadFailed
+            width: parent.width
+            text: "Opened without it, " + launchRoot.serviceName + " may not play"
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            font.pixelSize: root.sh * 0.0375 //18
+            wrapMode: Text.WordWrap
+        }
         // How to put the browser on, or its screen without a desktop (cage),
         // for this system (AppCore::installHint()).
         Text {
@@ -341,7 +358,7 @@ FocusScope {
             text: hint
             color: root.primaryColor
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
             wrapMode: Text.WordWrap
         }
         Rectangle {
@@ -362,7 +379,7 @@ FocusScope {
                 verticalAlignment: Text.AlignBottom
                 color: root.primaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
         }
@@ -370,6 +387,7 @@ FocusScope {
 
     HintBar {
         text: launchRoot.phase === "ready" ? root.hintLine(["back:BACK", "select:SIGN IN"])
+            : launchRoot.downloadFailed ? root.hintLine(["back:BACK", "select:OPEN ANYWAY"])
             : launchRoot.phase === "error" || launchRoot.phase === "failed" || launchRoot.phase === "closed"
               || launchRoot.phase === "preparing"
             ? root.hints.back + ":BACK"

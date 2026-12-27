@@ -42,7 +42,7 @@ The image is Raspberry Pi OS Lite (64-bit) that boots straight into OSD/OS, with
 ### What you need
 
 - A Raspberry Pi 4 or 5 ([Supported hardware](https://github.com/mehmetraif/OSD-OS/wiki/Installation#supported-hardware)).
-- A microSD card. The system keeps 8 GiB, and the rest holds films: about 6 GiB on a 16 GB card, none on an 8 GB card.
+- A microSD card. 32 GB or more is best: the system, with the Arcade engines you download, keeps 16 GiB, and the rest holds films. On a smaller card it keeps 8 GiB, which leaves about 6 GiB for films on a 16 GB card, none on an 8 GB card.
 - A TV. The image starts on HDMI; for a CRT, see [below](https://github.com/mehmetraif/OSD-OS/wiki/Installation#composite-or-scart-from-the-first-boot).
 - A USB keyboard, remote or gamepad. A Bluetooth one pairs later ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#bluetooth)).
 
@@ -211,7 +211,7 @@ cp /Volumes/bootfs/osdos-display-crt-pal.txt /Volumes/bootfs/osdos-display.txt  
 
 Put the card in the Pi, connect the TV and the keyboard, remote or gamepad, and switch it on:
 
-1. **The card is split**, once. The system keeps 8 GiB, and the rest becomes an exFAT partition labelled **OSD-OS**.
+1. **The card is split**, once. The system keeps 16 GiB (8 GiB on a card smaller than 32 GB), and the rest becomes an exFAT partition labelled **OSD-OS**.
 2. **The boot screen** shows a line per service, `[ OK ]` once it has started: `SETTINGS` (only with OSD/OS Setup's file), `WI-FI`, `BLUETOOTH`, `LOCAL NETWORK`, `SSH` (only when built with it) and `ONLINE`. It closes by itself, after a minute at most.
 3. **The main menu** lists **Local Files** and **Playlists**, the modules on by default. Turn the others on in Settings ([Modules](https://github.com/mehmetraif/OSD-OS/wiki/Modules)).
 
@@ -432,7 +432,7 @@ On the OSD/OS image it asks neither, and keeps the image's own service. The inst
 | The `bluetooth` group | Adds the user OSD/OS runs as |
 | A polkit rule | With a service: `/etc/polkit-1/rules.d/50-osdos-networkmanager.rules`, for Settings → Network → Wi-Fi |
 | The network, as the image has it | The image's own files, from the release's tarball (`share/osdos/system`, checked against GitHub's SHA-256 with the rest of it; nothing of them is downloaded apart): `/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf` (Wi-Fi without power saving, from the next connection), and `osdos-netplay-priority.service` with `/usr/lib/osdos/netplay-priority.nft` and `nftables` (a network game's packets marked CS4 for Wi-Fi's video queue), and the firewall, `osdos-firewall.service` with `/usr/lib/osdos/firewall.nft`, installed but left off: only the home network's addresses may connect once Settings → System → Firewall turns it on, and one turned on stays on. A release whose tarball has none of them (one from before) leaves the system as it is, and says so |
-| The app | `OSD-OS-<version>-linux-arm64.tar.gz`, checked against its SHA-256, into `/opt/osdos` (`bin`, `lib`, `share`), owned by the user OSD/OS runs as |
+| The app | `OSD-OS-<version>-linux-arm64.tar.gz`, checked against its SHA-256, into `/opt/osdos` (`bin`, `lib`, `share`), owned by the user OSD/OS runs as. It needs five times the file's size free, some 410 MB, asked for before the download, which goes to `/var/tmp` where `/tmp` is in memory. A download the network cuts short goes on from where it was, four tries in all |
 | 240-MP | A 240-MP install (`/opt/240mp`, `240mp.service`) is removed. OSD/OS moves its data folder over on its first start |
 | The launcher | `/usr/local/bin/osdos`: applies a downloaded update, then starts OSD/OS on Wayland, X11, or straight on the screen (Qt's EGLFS) |
 | The service | After **y**: `/etc/systemd/system/osdos.service`, the login on `tty1` masked (`getty@tty1`, `autovt@`), and `/etc/systemd/logind.conf.d/osdos.conf`. With any service: `/usr/local/bin/osdos-stop`, `osdos-terminal.service`, and `osdos-display.socket`, `osdos-wifi.socket`, `osdos-name.socket`, `osdos-system.socket` and `osdos-game.socket` with their `@.service` units |
@@ -633,8 +633,8 @@ OSD/OS keeps your settings apart from the app, so reinstalling or updating never
 Settings → System → **Update** checks GitHub for the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest) and installs it. Select does each step:
 
 - **CHECK** offers the latest release only when it is newer than the installed version (**You're up to date** otherwise). Pre-releases are never offered.
-- **DOWNLOAD** fetches the file into the data folder's `updates` folder and checks its SHA-256. It needs three times the file's size free.
-- **INSTALL** asks **Install update?**. Back, or **Discard Update**, leaves the installed version as it is.
+- **DOWNLOAD** fetches the file into the data folder's `updates` folder and checks its SHA-256. Linux's `.tar.gz` needs five times its size free, some 410 MB on a Raspberry Pi, as it is unpacked beside the version there; an AppImage and a Mac's disk image three times. With less, the page says how much it needs and how much is free.
+- **INSTALL** asks **Install update?**. Back, or **Discard Update**, leaves the installed version as it is. Where the room has gone since, the page says so and keeps the download: make room, then **RETRY** offers **INSTALL** again.
 
 | System | The choice | What happens |
 |---|---|---|

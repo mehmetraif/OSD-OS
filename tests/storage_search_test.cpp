@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -70,6 +71,90 @@ private slots:
         QTRY_COMPARE(ready.count(), 2);
         QCOMPARE(backend.requestEntries(media), backend.entries(media));
     }
+
+#ifdef Q_OS_LINUX
+    // The drives plugged in, from a stand-in for the mount table: listed
+    // above the media folder, and told of as they come and go. One that holds
+    // the media folder is never listed, whatever mounts it, but its coming
+    // and going is told all the same, the folder read afresh; so is that of
+    // one mounted in the media folder. Another media folder chosen is no
+    // drive that came or went.
+    void drivesComeAndGo() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString table = tmp.path() + "/mountinfo";
+        const QString drive = tmp.path() + "/disk", media = drive + "/Films";
+        // Written over rather than replaced, as it is watched.
+        const auto mount = [&table](const QStringList &points) {
+            QByteArray text = "22 1 0:21 / /proc rw - proc proc rw\n"
+                              "25 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n";
+            for (const QString &point : points)
+                text += "36 25 8:1 / " + point.toUtf8() + " ro shared:1 - exfat /dev/sda1 ro\n";
+            QFile file(table);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        QVERIFY(mount({}));
+        qputenv("OSDOS_MOUNTINFO", table.toUtf8());
+        const auto away = qScopeGuard([] { qunsetenv("OSDOS_MOUNTINFO"); });
+        LocalFilesBackend backend(tmp.path(), tmp.path(), nullptr);
+        backend.setMediaRoot(media);
+        QSignalSpy changed(&backend, &LocalFilesBackend::drivesChanged);
+        QSignalSpy ready(&backend, &LocalFilesBackend::entriesReady);
+        const auto names = [&backend, &media] {
+            QStringList out;
+            for (const QVariant &entry : backend.requestEntries(media).toList())
+                if (const QString name = entry.toMap().value("name").toString();
+                    name.startsWith("USB: ") || name.endsWith(".mp4"))
+                    out << name;
+            return out;
+        };
+        const auto told = [&changed] { return changed.last().at(0).toStringList(); };
+
+        // Not in yet: nothing there, and that is what is kept.
+        QVERIFY(!backend.requestEntries(media).isValid());
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(names(), QStringList());
+        QVERIFY(writeFileAtomically(media + "/Film.mp4", "film"));
+        QCOMPARE(names(), QStringList());
+        QVERIFY(mount({ drive }));
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(told(), QStringList());
+        QVERIFY(!backend.requestEntries(media).isValid());
+        QTRY_COMPARE(ready.count(), 2);
+        QCOMPARE(names(), QStringList({ "Film.mp4" }));
+
+        // Another beside it, under its label.
+        QVERIFY(mount({ drive, "/media/usb/KINGSTON\\0402" }));
+        QTRY_COMPARE(changed.count(), 2);
+        QCOMPARE(told(), QStringList());
+        backend.requestEntries(media);
+        QTRY_COMPARE(ready.count(), 3);
+        QCOMPARE(names(), QStringList({ "USB: KINGSTON 2", "Film.mp4" }));
+
+        // One in the media folder, then both out: what was held is read
+        // again as the folder's own drive goes.
+        QVERIFY(mount({ drive, "/media/usb/KINGSTON\\0402", media + "/More" }));
+        QTRY_COMPARE(changed.count(), 3);
+        QVERIFY(mount({ drive, media + "/More" }));
+        QTRY_COMPARE(changed.count(), 4);
+        QCOMPARE(told(), QStringList({ "/media/usb/KINGSTON 2" }));
+        QVERIFY(QFile::remove(media + "/Film.mp4"));
+        QVERIFY(mount({}));
+        QTRY_COMPARE(changed.count(), 5);
+        QCOMPARE(told(), QStringList({ drive, media + "/More" }));
+        backend.requestEntries(media);
+        QTRY_COMPARE(ready.count(), 4);
+        QCOMPARE(names(), QStringList());
+
+        QVERIFY(mount({ drive }));
+        QTRY_COMPARE(changed.count(), 6);
+        backend.setMediaRoot(tmp.path() + "/elsewhere");
+        backend.setMediaRoot(media);
+        QTest::qWait(400);
+        QCOMPARE(changed.count(), 6);
+    }
+#endif
+
     void first200SortedMatches() {
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

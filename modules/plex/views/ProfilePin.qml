@@ -52,9 +52,13 @@ FocusScope {
     }
 
     function cancel() {
-        plexBackend.cancel_pending_pin()
+        submitting = false
+        plexBackend.cancel_user_switch()
         goBack()
     }
+    // Left any other way while the PIN is checked (a card on the reader):
+    // the switch doesn't go on without the page.
+    Component.onDestruction: if (submitting) plexBackend.cancel_user_switch()
 
     Connections {
         target: plexBackend
@@ -62,11 +66,13 @@ FocusScope {
         // Routing continues from here, mirroring UserSelect.qml — this view is on
         // screen when the retry lands, so it owns the handoff.
         function onServersLoaded(servers) {
+            profilePinRoot.submitting = false
             if (!profilePinRoot.reauth)
                 profilePinRoot.replaceCurrent("ServerSelect.qml", { servers: servers })
         }
 
         function onAuthSuccess() {
+            profilePinRoot.submitting = false
             if (profilePinRoot.reauth)
                 profilePinRoot.replaceCurrent("Libraries.qml", {})
         }
@@ -142,7 +148,7 @@ FocusScope {
             font.capitalization: Font.AllUppercase
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
 
         Row {
@@ -181,7 +187,7 @@ FocusScope {
             font.capitalization: Font.AllUppercase
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
 
         Text {

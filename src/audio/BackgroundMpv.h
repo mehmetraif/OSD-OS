@@ -53,6 +53,10 @@ public:
 signals:
     // Started, ended, paused or played on.
     void stateChanged();
+    // Its mpv ended on its own, or couldn't be started, after the
+    // stateChanged() of that end: a list looped for ever ends only where
+    // nothing on it can be played.
+    void gaveUp();
 
 private:
     QString            m_tag;

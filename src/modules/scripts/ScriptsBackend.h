@@ -111,6 +111,9 @@ public:
     // case lastError() says why and nothing was spawned.
     Q_INVOKABLE bool runScript(const QString &basename);
     Q_INVOKABLE void stopScript();
+    // How the last run ended (ScriptLauncher::ending()), for the line above
+    // its output, once scriptFinished() has come.
+    Q_INVOKABLE QString lastEnding() const;
     Q_INVOKABLE QString lastError() const { return m_lastError; }
     // Where the scripts are read from, for the list's empty screen.
     Q_INVOKABLE QString scriptsFolder() const { return m_scriptsDir; }

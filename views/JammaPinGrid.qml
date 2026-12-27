@@ -125,7 +125,7 @@ Item {
                     text: modelData.label
                     color: root.primaryColor
                     font.family: root.globalFont
-                    font.pixelSize: root.sh * 0.0291667 //14
+                    font.pixelSize: root.smallText //14
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: root.sh * 0.0166667 //8
                     elide: Text.ElideRight
@@ -194,7 +194,7 @@ Item {
                                 text: cellItem.cell.pins.join(" ")
                                 color: cellItem.cell.held ? root.surfaceColor : root.primaryColor
                                 font.family: root.globalFont
-                                font.pixelSize: root.sh * 0.025 //12
+                                font.pixelSize: root.tinyText //12
                                 fontSizeMode: Text.HorizontalFit
                                 minimumPixelSize: root.sh * 0.0166667 //8
                                 elide: Text.ElideRight
@@ -214,7 +214,7 @@ Item {
             color: root.primaryColor
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
             wrapMode: Text.WordWrap
             maximumLineCount: 2
             elide: Text.ElideRight

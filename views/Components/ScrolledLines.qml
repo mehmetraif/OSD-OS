@@ -13,7 +13,7 @@ import QtQuick
 //         anchors.left: parent.left; anchors.right: parent.right
 //         height: root.sh * 0.1375 //66
 //         text: detail ? detail.summary : ""
-//         font.pixelSize: root.sh * 0.0291667 //14
+//         font.pixelSize: root.smallText //14
 //     }
 //
 // The lines wrap at its width, in the app's font, a third again as far

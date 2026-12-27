@@ -95,6 +95,9 @@ constexpr int kWatchdogSilenceMs = 30000;
 // hear it at most this often (reportPosition()), at once where it must be
 // exact.
 constexpr int kPositionReportMs = 250;
+// Loaded with a --start, in the app's folder: only the first video asked for
+// starts there, also when it ends before it plays.
+const char kStartOnceScript[] = "/scripts/mpv-start-once.lua";
 // The key bindings every session's mpv gets, a process's and an embedded
 // session's alike (--input-conf). Back ends the video (backFromProcess), and
 // opens its player's menu if it has one; with Transparent Background it
@@ -881,8 +884,14 @@ QStringList MpvController::trackArgs(const PlaybackRequest &request, bool embedd
     QStringList args;
     if (request.playlistStart >= 0)
         args << QString("--playlist-start=%1").arg(request.playlistStart);
-    if (request.startSeconds > 0.5f)
+    if (request.startSeconds > 0.5f) {
         args << QString("--start=%1").arg(double(request.startSeconds), 0, 'f', 3);
+        // For the first video alone, though it may not open: the script
+        // clears it for the next.
+        const QString startScript = m_appRoot + QLatin1String(kStartOnceScript);
+        if (QFile::exists(startScript))
+            args << QString("--script=%1").arg(startScript);
+    }
     if (request.audioTrack > 0)
         args << QString("--aid=%1").arg(request.audioTrack);
     for (const QString &sf : request.subFiles)
@@ -1105,6 +1114,7 @@ void MpvController::play(const PlaybackRequest &request) {
         auto comparable = [&drawing](QStringList a) {
             a.erase(std::remove_if(a.begin(), a.end(), [&drawing](const QString &x) {
                         return x.startsWith(QLatin1String("--start="))
+                            || (x.startsWith(QLatin1String("--script=")) && x.endsWith(QLatin1String(kStartOnceScript)))
                             || x.startsWith(QLatin1String("--audio-device="))
                             || presentationOption(x) || drawing.contains(x);
                     }), a.end());
@@ -1138,6 +1148,7 @@ void MpvController::play(const PlaybackRequest &request) {
     m_softwareRetry = false;
     m_startFailed = false;
     m_started = false;
+    m_pictureShown = false;
     m_startClock.invalidate();
     m_ipcWanted = false;
     endEmbedded();
@@ -1413,6 +1424,7 @@ QString MpvController::startFailureDetail(const QString &mpvSaid) const {
 // (file-loaded) to the first picture.
 void MpvController::watchStart() {
     m_started = false;
+    m_pictureShown = false;
     m_softwareAsked = false;
     m_startClock.start();
     m_startTimer->start(startTimeoutMs(m_launchMedia, m_launchArgs, false));
@@ -1426,6 +1438,17 @@ void MpvController::noteStarted() {
     if (m_softwareAsked || m_softwareRetry)
         qWarning("[MpvController] The video plays without the hardware decoder, %.1f s after its mpv started",
                  m_startClock.elapsed() / 1000.0);
+}
+
+// The session's first picture is up, and its player told, unless it plays on
+// behind the menus with no player (reattach() tells the one that takes it).
+void MpvController::notePicture() {
+    noteStarted();
+    if (m_pictureShown)
+        return;
+    m_pictureShown = true;
+    if (!m_background || m_playerMenu)
+        emit pictureShown();
 }
 
 // The watch's time is up with nothing shown. What the mpv was doing goes to
@@ -1577,7 +1600,7 @@ void MpvController::startProcess(QStringList args, const QStringList &media) {
         // does with the first frame in hand: started, whatever becomes of
         // its control connection (watchStart()).
         if (out.contains(QLatin1String("VO: [")))
-            noteStarted();
+            notePicture();
     });
     m_headlessMode = DisplayHandoff::isHeadless();
     if (m_headlessMode && !(m_handoff && m_handoff->isHeldBy(QLatin1String(kHandoffOwner)))) {
@@ -1899,7 +1922,7 @@ void MpvController::onIpcReadyRead() {
             if (event == "file-loaded" && !m_started && m_startTimer->isActive())
                 m_startTimer->start(startTimeoutMs(m_launchMedia, m_launchArgs, true));
             else if (event == "playback-restart")
-                noteStarted();
+                notePicture();
             // A seek's result is shown at once: the position as it lands
             // (playback-restart), and the next that comes from either.
             if (event == "seek" || event == "playback-restart") {
@@ -1928,6 +1951,8 @@ void MpvController::onIpcReadyRead() {
                 // playback-restart means the initial seek is already done — so clearing
                 // it here leaves the current playback alone while every subsequent load
                 // begins at 0. Guarded so it fires once per session, not on every seek.
+                // An entry that ends before it plays is mpv-start-once.lua's to clear it
+                // after: from here it would come too late for the next one.
                 m_pendingStartClear = false;
                 sendCommand({"set_property", "start", "none"});
             } else if (event == "client-message") {
@@ -1969,7 +1994,7 @@ void MpvController::onIpcReadyRead() {
         if (name == "core-idle") {
             // Playing: its first picture is up (or its sound, with none).
             if (!data.toBool())
-                noteStarted();
+                notePicture();
             continue;
         }
         const double val = data.toDouble();
@@ -1983,7 +2008,7 @@ void MpvController::onIpcReadyRead() {
         if (name == "time-pos") {
             m_position = ms(val);
             if (m_position > 0)
-                noteStarted();
+                notePicture();
             if (report)
                 reportPosition();
         } else if (name == "duration") {
@@ -2754,6 +2779,8 @@ void MpvController::reattach(float startSeconds) {
     if (m_playlistPos >= 0)
         emit playlistPosChanged(m_playlistPos);
     emitPosition();
+    if (m_pictureShown)
+        emit pictureShown();
 }
 
 bool MpvController::takeBack() {

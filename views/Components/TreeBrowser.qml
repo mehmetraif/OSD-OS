@@ -65,7 +65,18 @@ FocusScope {
     // Opens a folder that isn't an entry of the current one, like a search's
     // results: { name, path }.
     function openItem(item) {
-        trail.append({ path: item.path, sel: remembered[item.path] || 0, name: item.name, pushed: true })
+        enter(item.path, item.name, true)
+    }
+
+    // One more folder open, the cursor in it. One found empty before is asked
+    // for again as it opens: its source may have been out of reach then (no
+    // network), which it answers with an empty folder too, and it is the
+    // source that says how soon it tries again.
+    function enter(path, name, pushed) {
+        var before = listings[path]
+        if (before && !before.pending && before.items.length === 0)
+            delete listings[path]
+        trail.append({ path: path, sel: remembered[path] || 0, name: name, pushed: pushed })
         relayout()
     }
 
@@ -268,7 +279,8 @@ FocusScope {
     // called), pushed (opened with openItem rather than from its parent).
     ListModel { id: trail }
     readonly property int active: trail.count - 1
-    // Each folder is listed once per visit of this view, until refresh().
+    // Each folder is listed once per visit of this view, until refresh(); one
+    // that was empty, each time it is opened (enter()).
     property var listings: ({})
     // Bumped by refresh(), so the columns list their folders again.
     property int revision: 0
@@ -290,7 +302,9 @@ FocusScope {
     // Open folders left of this one are off to the left: their names are
     // hidden and the spine runs on through them from the screen's edge.
     property int firstShown: 0
+    // The open folder's name ("" for the root's) and path.
     property string folderName: ""
+    property string openPath: ""
     // The top folder has nothing in it (once it has come in). Not asked
     // before the tree is ready: a listing is measured once and kept, and until
     // then the measuring font may not be set yet.
@@ -416,6 +430,7 @@ FocusScope {
                 firstShown++
         }
         folderName = active > 0 ? (trail.get(active).name || baseName(trail.get(active).path)) : ""
+        openPath = active >= 0 ? trail.get(active).path : ""
     }
 
     // A block of a folder's entries for a branch: a window of anchorRows
@@ -682,8 +697,7 @@ FocusScope {
     function openFolder() {
         var item = selectedItem()
         if (!item || !item.isFolder) return false
-        trail.append({ path: item.path, sel: remembered[item.path] || 0, name: displayName(item), pushed: false })
-        relayout()
+        enter(item.path, displayName(item), false)
         return true
     }
 

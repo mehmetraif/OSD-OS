@@ -48,6 +48,10 @@ class WeatherBackend : public QObject {
     // Nothing binds it yet; it exists so an on-screen indicator is a QML-only
     // change.
     Q_PROPERTY(bool musicPlaying READ musicPlaying NOTIFY musicStateChanged)
+    // Why there is no music though the Music setting is on, a line for the
+    // status bar ("MUSIC: CAN'T BE REACHED"): empty while it plays, and
+    // while there is to be none.
+    Q_PROPERTY(QString musicProblem READ musicProblem NOTIFY musicStateChanged)
 
 public:
     // The module's settings are read through appCore; without one (the
@@ -67,6 +71,7 @@ public:
     int         utcOffsetSeconds() const { return m_utcOffset; }
 
     bool musicPlaying() const;
+    QString musicProblem() const { return m_musicProblem; }
 
     // Absolute path to weather_location.txt, so the setup screen can say exactly
     // where to put it.
@@ -87,6 +92,7 @@ public:
     Q_INVOKABLE void stopMusic();
     // Pause/resume in place over mpv's IPC socket, so the current track survives
     // the toggle. Session-only: it deliberately does not write the setting.
+    // Music that couldn't be played (musicProblem) is tried again.
     Q_INVOKABLE void toggleMusic();
 
     // options_slot for the "displays" multiselect. Ids match Weather.qml's
@@ -127,6 +133,7 @@ private:
     void geocodeLine(const QString &line,
                      const std::function<void(bool, QString, double, double)> &done);
     void resolveOthers(const QStringList &lines);
+    void refreshOthers();
     void fetchOthers();
     void fetchWeather();
 
@@ -225,6 +232,7 @@ private:
     // Background music. Its own mpv, its own socket — entirely separate from
     // MpvController's, which owns the screen and must not be disturbed by it.
     BackgroundMpv *m_music = nullptr;
+    QString        m_musicProblem;
 
     QVariantMap  m_current;
     QVariantList m_forecast;
@@ -233,6 +241,12 @@ private:
     // Extra places from weather_location.txt, resolved once: {name, lat, lon}.
     QVariantList m_otherPoints;
     int          m_pendingOthers = 0;
+    // The lines they came from, the places found by name so far, by their
+    // lines, and whether the geocoder couldn't be asked for one of them
+    // (refreshOthers()).
+    QStringList  m_otherLines;
+    QHash<QString, QVariantMap> m_otherPlaces;
+    bool         m_otherLinesUnasked = false;
     bool        m_hasData   = false;
     int         m_utcOffset = 0;
 };

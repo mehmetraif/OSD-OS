@@ -31,9 +31,11 @@ The Plex module plays films and series from a [Plex Media Server](https://www.pl
 OSD/OS plays as one Plex Home profile at a time.
 
 - **Auto Sign In** off (the default): **Select User** comes up every time you open Plex. On: Plex opens on the libraries as the profile chosen last.
-- **Settings → TV / Movie → Plex → Current User** also switches profile. A profile with a PIN asks for it the next time you open Plex.
-- **A PIN** is four digits: ▲ ▼ change the digit under the cursor, ◄ ► move between the four, select submits. A keyboard's digit keys work too. A wrong PIN shows **INCORRECT PIN**. Back cancels. The PIN is never saved.
+- **Settings → TV / Movie → Plex → Current User** also switches profile, to the one it is left on. A profile with a PIN asks for it the next time you open Plex.
+- **Select User** says **Switching to …** while plex.tv is asked, and takes no other choice until it has answered. Back gives the switch up: the profile that was in use stays.
+- **A PIN** is four digits: ▲ ▼ change the digit under the cursor, ◄ ► move between the four, select submits. A keyboard's digit keys work too. A wrong PIN shows **INCORRECT PIN**. Back cancels, while the PIN is checked too. The PIN is never saved.
 - **Managed users** see only the servers shared with them.
+- When plex.tv can't be reached, the profile in use opens as it was; changing to another says **COULD NOT SWITCH PROFILE: PLEX DID NOT ANSWER**.
 - **NFC cards never switch profiles** ([Writing an NFC card](#writing-an-nfc-card)).
 
 ## Servers
@@ -43,6 +45,8 @@ At sign-in OSD/OS tries each server's addresses in this order, 3 seconds each, a
 1. local addresses (on your network);
 2. remote addresses (the server's own address on the internet);
 3. relay addresses (Plex's relay service).
+
+A server added or shared since the sign-in is looked for the same way when a profile is chosen, on **Select User** or with **Current User** in Settings, and joins the others once one of its addresses answers.
 
 The address that answers is saved with the sign-in. If the server no longer answers there as its libraries are read (a new IP address, a new router), OSD/OS asks plex.tv for its addresses again and keeps the first that answers.
 
@@ -94,7 +98,7 @@ A collection or playlist with more than one title, or a single show, starts with
 | **~ SHUFFLE** | The same, shuffled, with episodes of different shows mixed |
 | **@ WRITE NFC CARD** | Writes a card that plays the set ([below](#writing-an-nfc-card)) |
 
-Every title starts from its beginning. The queue goes on to the next title whatever Autoplay Next Episode says, and is cut at 2000 episodes.
+Every title starts from its beginning. The queue goes on to the next title whatever Autoplay Next Episode says, and is cut at 2000 episodes. A title the server no longer has is passed over. When the server or the network fails, **The next video could not be started** comes up instead: select tries the same title again, and back leaves the queue.
 
 ## Shows and seasons
 
@@ -143,7 +147,7 @@ Resume points are Plex's own, shared with every Plex app.
 
 ### Autoplay Next Episode
 
-With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one, with the same audio and subtitle languages: the next of its season, and after a season's last the first of the next season (Specials passed over). After the show's last episode, or a special, the page returns.
+With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one, with the same audio and subtitle languages: the next of its season, and after a season's last the first of the next season (Specials passed over). An episode without one of them plays its first audio track, or no subtitles, and the one after it has them again. It starts from its beginning, even with a resume point of its own, which stays if you leave before its picture comes. After the show's last episode, or a special, the page returns.
 
 ### Audio and subtitles during playback
 
@@ -250,7 +254,7 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 | File | What it holds |
 |---|---|
 | `plex_key.pem` | A private key made for this device at sign-in. It renews the sign-in without your password |
-| `plex_auth.json` | The account's token, the profiles, the servers found at sign-in and the profile and server in use |
+| `plex_auth.json` | The account's token, the profiles, the servers found at sign-in and since, and the profile and server in use |
 
 **Sign Out** asks plex.tv to forget the device, then deletes both files. Profile PINs and your Plex password are never stored.
 
@@ -258,15 +262,18 @@ Two files in the data folder (`~/.local/share/OSD-OS/` on Linux and the image, `
 
 | Problem | What to do |
 |---|---|
-| **Requesting Pin…** stays, or **PIN REQUEST FAILED: …** | The device can't reach plex.tv: check the network, then select (`[ENTER]:TRY AGAIN`) |
+| **Requesting Pin…** stays, or **PIN REQUEST FAILED: …** | plex.tv turned the request down, with its reason: select (`[ENTER]:TRY AGAIN`) in a few minutes |
+| **PLEX.TV CAN'T BE REACHED: …** | The network is down or plex.tv has a fault: check the network, then open the page again. The sign-in is kept |
 | The code was entered but it still says **Waiting…** | The code may have expired. Back out, open Plex again and enter the fresh code |
 | **FAILED TO LOAD ACCOUNT: …** | plex.tv did not return the account's profiles; try again |
-| **Select Server** is empty | Check the server is running and signed in to the same account (or shared with it) |
+| **NO SERVERS** on **Select Server** | None was found for the profile: check the server is running and signed in to the same account (or shared with it), then go back and choose the profile again |
+| A server added or shared since the sign-in isn't listed | Choose the profile on **Select User** again (turn **Auto Sign In** off if Plex opens on the libraries): plex.tv is asked for its servers then |
 | **NO SERVER CONFIGURED**, or **LOAD LIBRARIES FAILED: …** | The server is off or out of reach: its saved address and those plex.tv has for it now were tried. Check the server and the network and open Plex again; if it stays, **Settings → TV / Movie → Plex → Sign out**, then sign in again |
 | **SERVER REJECTED THIS DEVICE. PLEASE TRY AGAIN.** | Try again; if it stays, sign out and in |
 | **LOADING...** for half a minute, then an error such as **LOAD LIBRARY FAILED: …** | The server stopped answering (a NAS asleep, the Wi-Fi dropped); a request is given up after 30 seconds. Wake the server or check the network, then open the list again |
+| **Can't load it** or **Can't load the season** | The server didn't send the page, for the reason under it (a server restarting, the network gone). Select asks again, back leaves. **The server has nothing of it to play**: its file is gone from the server, or can't be read there |
 | **PLEX DID NOT ISSUE A SERVER TOKEN FOR THIS DEVICE…** | Sign out and sign in again |
-| Back on the sign-in screen by itself | The device was removed from your Plex account, or its sign-in couldn't be renewed. Sign in again |
+| Back on the sign-in screen by itself | plex.tv refused to renew the sign-in: the device was most likely removed from your Plex account. Sign in again. A network failure never brings it up, and backing out of it changes nothing of the sign-in there was |
 | A library is missing | Settings → TV / Movie → Plex → Libraries; music and photo libraries are never listed |
 | A video stutters or buffers | On a weak or remote connection, pick a lower **Video Quality**. With a transcode, the server's processor may be the limit: try **Direct Play**. See [Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv) |
 | Certificate errors | Plex's own `*.plex.direct` certificates are accepted. With any other HTTPS address, check the server's certificate |

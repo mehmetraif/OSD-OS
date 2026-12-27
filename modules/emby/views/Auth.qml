@@ -262,7 +262,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
 
             Rectangle {
@@ -319,7 +319,7 @@ FocusScope {
                      : root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
 
@@ -340,7 +340,7 @@ FocusScope {
                         color: root.primaryColor
                         font.family: root.globalFont
                         font.capitalization: Font.AllUppercase
-                        font.pixelSize: root.sh * 0.0291667 //14
+                        font.pixelSize: root.smallText //14
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     MethodOption { label: "Emby Connect";   value: 1 }
@@ -419,7 +419,7 @@ FocusScope {
                     color: focusIndex === idxSubmit ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
                     font.capitalization: Font.AllUppercase
-                    font.pixelSize: root.sh * 0.0291667 //14
+                    font.pixelSize: root.smallText //14
                 }
             }
         }
@@ -451,10 +451,13 @@ FocusScope {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignTop
         wrapMode: Text.Wrap
-        maximumLineCount: Math.max(1, Math.floor(height / (font.pixelSize * 1.2)))
+        // A long one on a screen of few lines is drawn smaller, to fit.
+        fontSizeMode: Text.VerticalFit
+        minimumPixelSize: root.sh * 0.0291667 //14
+        maximumLineCount: Math.max(1, Math.floor(height / (minimumPixelSize * 1.2)))
         elide: Text.ElideRight
         clip: true
-        font.pixelSize: root.sh * 0.0291667 //14
+        font.pixelSize: root.smallText //14
     }
 
     // Footer: on the method row ◄ ► choose and select goes on to the form.

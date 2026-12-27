@@ -290,6 +290,50 @@ private slots:
         writeFile(QStringLiteral("/proc/meminfo"), "MemTotal:        8245100 kB\nMemAvailable:    6291456 kB\n");
     }
 
+    // The web players' browser's version, asked of a stand-in for it once,
+    // and only when the page asks; no row for none, nor for a program that
+    // doesn't say one.
+    void browser() {
+        const QString program = m_data.path() + QStringLiteral("/chromium");
+        const QString log = m_data.path() + QStringLiteral("/asked");
+        const auto standIn = [&program, &log](const QByteArray &says) {
+            QFile file(program);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("#!/bin/sh\necho \"$1\" >> '" + log.toUtf8() + "'\n" + says + "\n");
+            file.close();
+            QVERIFY(file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        };
+        standIn("echo 'Chromium 148.0.7778.56 built on Debian GNU/Linux 13 (trixie)'");
+        SystemInfo info(m_data.path());
+        info.setBrowser([&program] { return program; });
+        info.refresh();
+        QVERIFY(rowOf(info.rows(), "browser").isEmpty());
+        QVERIFY(!QFile::exists(log));
+        info.askBrowser();
+        QTRY_COMPARE_WITH_TIMEOUT(valueOf(info.rows(), "browser"), QStringLiteral("Chromium 148.0.7778.56"), 5000);
+        QCOMPARE(keys(info.rows()).indexOf(QStringLiteral("browser")), keys(info.rows()).indexOf(QStringLiteral("system")) + 1);
+        info.askBrowser();
+        info.refresh();
+        QTest::qWait(200);
+        QFile asked(log);
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        QCOMPARE(asked.readAll(), QByteArray("--version\n"));
+
+        for (const char *says : { "echo 'cannot open display'", "exit 1" }) {
+            standIn(says);
+            SystemInfo silent(m_data.path());
+            silent.setBrowser([&program] { return program; });
+            QSignalSpy changed(&silent, &SystemInfo::changed);
+            silent.askBrowser();
+            QVERIFY(!changed.wait(300));
+        }
+        SystemInfo none(m_data.path());
+        none.setBrowser([] { return QString(); });
+        none.askBrowser();
+        none.refresh();
+        QVERIFY(rowOf(none.rows(), "browser").isEmpty());
+    }
+
     // A name the network takes of what was typed: in small letters, spaces
     // as hyphens; why not, for one it can't take.
     void names() {

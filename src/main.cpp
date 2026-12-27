@@ -424,6 +424,7 @@ int main(int argc, char *argv[]) {
     // Settings → System → System Information, the films' drive Local Files'
     // folder's.
     SystemInfo          systemInfo(dataRoot, [&localFiles] { return localFiles.mediaRoot(); });
+    systemInfo.setBrowser(&WebPlayerBackend::browserProgram);
     SystemSettings      systemSettings;
     DiskInstall         diskInstall;       // Settings → System → Install to Disk (the PC image, from its stick)
     NvidiaDriver        nvidiaDriver;      // Settings → System → NVIDIA Driver (the PC image, on an NVIDIA card)
