@@ -377,7 +377,9 @@ function screenRows(items) {
     var displayOpts = []
     var displayVals = []
     for (var d = 0; d < displays.length; d++) {
-        displayOpts.push((d + 1) + ": " + (displays[d].name || "Display") + " " + displays[d].width + "x" + displays[d].height)
+        // A JAMMA board's, and others Linux has no name for, are "Unknown1".
+        var displayName = /^unknown[\s-]*\d*$/i.test(displays[d].name) ? "" : displays[d].name
+        displayOpts.push((d + 1) + ": " + (displayName || "Display") + " " + displays[d].width + "x" + displays[d].height)
         displayVals.push(String(d))
     }
     var displayAt = displayVals.indexOf(String(parseInt(appSettings["display_index"]) || 0))
