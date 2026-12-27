@@ -217,7 +217,7 @@
       "type": "list_single",
       "options": ["Off", "RetroAchievements"],
       "default": "Off",
-      "description": "High scores from the internet beside this machine's own\n[OFF] This machine's own alone  [RETROACHIEVEMENTS] A game FinalBurn Neo has plays in it in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those: its scores go to RetroAchievements, and the Arcade screen shows its leaderboard's top three"
+      "description": "High scores from the internet beside this machine's own\n[OFF] This machine's own alone  [RETROACHIEVEMENTS] A game FinalBurn Neo has plays in it in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those: its scores go to RetroAchievements, and the Arcade screen shows its leaderboard's top three. A game a recomp engine plays stays in it, without them, until FinalBurn Neo is chosen as its Engine in the game's options"
     },
     {
       "key": "achievements_account",
@@ -253,7 +253,7 @@
       "type": "list_single",
       "options": ["Off", "On"],
       "default": "Off",
-      "description": "Playing a game with someone over the internet, in FinalBurn Neo, or a recomp engine's game in its own program\n[ON] Online Games lists the rooms RetroArch's lobby has of your games beside the matches the recomp engines' lobbies have, each marked with its engine, RetroArch Lobby every room of RetroArch's, Playable Online the games that can be played online, and a game's options can host one. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
+      "description": "Playing a game with someone over the internet, in FinalBurn Neo, or a recomp engine's game in its own program\n[ON] Online Games lists the rooms RetroArch's lobby has of your games beside the matches the recomp engines' lobbies have, each marked with its engine, RetroArch Lobby every room of RetroArch's, Playable Online the games that can be played online, and a game's options can host one. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto and no recomp engine plays it"
     },
     {
       "key": "relay_server",
@@ -271,7 +271,7 @@
       "type": "list_single",
       "options": ["Off", "On"],
       "default": "Off",
-      "description": "Playing a game with someone on the same network, in FinalBurn Neo, or a recomp engine's game in its own program: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network that you have, each marked with its engine, and a game's options can host one. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto"
+      "description": "Playing a game with someone on the same network, in FinalBurn Neo, or a recomp engine's game in its own program: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network that you have, each marked with its engine, and a game's options can host one. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto and no recomp engine plays it"
     },
     {
       "key": "lan_sync",

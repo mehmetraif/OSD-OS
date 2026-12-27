@@ -2700,6 +2700,42 @@ private slots:
         }
     }
 
+    // Online High Scores, Online Play and LAN Play, which have Auto play a
+    // game of MAME's in FinalBurn Neo: one a recomp engine plays stays in it,
+    // FinalBurn Neo's, and so with achievements, once that is chosen for it.
+    void onlineSettingsKeepEngine() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup setup(true);
+        const QString data = setup.data.path();
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        writeFile(data + QStringLiteral("/bin/retroarch"), "#!/bin/sh\nexit 0\n");
+        QFile::setPermissions(data + QStringLiteral("/bin/retroarch"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        writeFile(libretro::downloadedCore(data));
+        writeFile(libretro::downloadedDat(data),
+                  "<datafile><game name=\"tfightu\"><description>Test Fighter</description></game>"
+                  "<game name=\"galaga\"><description>Galaga</description></game></datafile>");
+        ArcadeBackend arcade(data, data, nullptr, nullptr);
+        readAll(arcade);
+        QVERIFY(arcade.fbneoReady());
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString fighter = QStringLiteral("tfightu");
+        const std::pair<const char *, const char *> settings[] = { { "online_high_scores", "RetroAchievements" },
+                                                                   { "online_play", "On" }, { "lan_play", "On" } };
+        for (const auto &[key, on] : settings) {
+            QCOMPARE(arcade.engineOf(QStringLiteral("galaga")), QStringLiteral("mame"));
+            arcade.onSettingChanged(module, QLatin1String(key), QLatin1String(on));
+            QCOMPARE(arcade.engineOf(QStringLiteral("galaga")), QStringLiteral("fbneo"));
+            QCOMPARE(arcade.engineOf(fighter), kCps2);
+            arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { fighter, QStringLiteral("fbneo") } });
+            QCOMPARE(arcade.engineOf(fighter), QStringLiteral("fbneo"));
+            arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap());
+            arcade.onSettingChanged(module, QLatin1String(key), QStringLiteral("Off"));
+        }
+    }
+
     // As the folder has been read, whether a recomp engine plays a set is
     // still awaited, which Play at Startup waits for, until its check ends;
     // not for one it doesn't know, nor where MAME was chosen.

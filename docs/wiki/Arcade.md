@@ -485,9 +485,12 @@ FinalBurn Neo is a second arcade emulator, played here in RetroArch as a libretr
 
 | Engine | The game plays in |
 |---|---|
-| **Auto** (the default) | FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. A game one of the two says doesn't work in it plays in the other, where it works. The option names its pick: `Engine: Auto (MAME)` |
+| **Auto** (the default) | The recomp engine that plays its set, where one is installed ([CPS-2 Recomp](#cps-2-recomp) and those after it). Else FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. A game one of the two says doesn't work in it plays in the other, where it works. The option names its pick: `Engine: Auto (MAME)` |
 | **MAME** | MAME, always. With none installed the option reads `MAME (Not Installed)` |
 | **FinalBurn Neo** | FinalBurn Neo. MAME where FinalBurn Neo isn't installed or hasn't the set |
+| **TAD reComp**, **CPS-2 Recomp**, **SF3comp**... | That recomp engine, offered for the sets it plays |
+
+**Online High Scores**, **Online Play** and **LAN Play** don't take a game out of its recomp engine: it plays over the network there too ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)). It has no RetroAchievements there: for them, set the game's **Engine** to **FinalBurn Neo**.
 
 **Its sets**
 
@@ -745,7 +748,7 @@ Settings → Arcade. Enabled comes first, then the rows in groups under headings
 | Play at Startup | None, then the favorites | None | A favorite started as OSD/OS starts: the same setting as Settings → Startup → Play at Startup, one for the whole of OSD/OS | `modules.com.osdos.arcade.play_at_startup` |
 | **SCORES AND PICTURES** | | | | |
 | Save High Scores | ON, OFF | ON | Keeps the games' high score tables ([High scores](#high-scores)) | `modules.com.osdos.arcade.high_scores` |
-| Online High Scores | Off, RetroAchievements | Off | FinalBurn Neo's games play in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those; their scores go to RetroAchievements | `modules.com.osdos.arcade.online_high_scores` |
+| Online High Scores | Off, RetroAchievements | Off | FinalBurn Neo's games play in hardcore mode, with no save states, as RetroAchievements' leaderboards take only those; their scores go to RetroAchievements. Not a recomp engine's, unless the game's **Engine** is set to **FinalBurn Neo** | `modules.com.osdos.arcade.online_high_scores` |
 | RetroAchievements Account | (page) | | Sign in and out, and the Web API key ([FinalBurn Neo](#finalburn-neo)) | |
 | Game Pictures | (page) | | Source, Download Pictures, and how many games have a picture | |
 | Source (on Game Pictures' page) | Both, RetroAchievements, progetto-SNAPS, Off | Both | Where pictures are downloaded from. **Both** is saved as `"RetroAchievements, then progetto-SNAPS"` | `modules.com.osdos.arcade.pictures_source` |

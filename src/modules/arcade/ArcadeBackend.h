@@ -1652,7 +1652,8 @@ private:
     // 16:9, or 0 for its pixels as square.
     double screenGlass() const;
     // A setting only FinalBurn Neo serves is on (Online High Scores, Online
-    // Play, LAN Play): Auto then plays a game it has in it.
+    // Play, LAN Play): Auto then plays a game it has in it, but one a recomp
+    // engine plays (engineFor()).
     bool fbneoWanted() const { return m_achievements || m_onlinePlay || m_lanPlay; }
     // What Check ROMs last found of a set, while it holds: its archives, its
     // parent's and those it takes ROMs from as they were (m_stamps); nullptr
