@@ -177,6 +177,8 @@ org.chromium.Chromium
 --kiosk
 --user-data-dir=$work/data/netflix/browser" "$(head -n 5 "$work/started")"
 check "Flathub's Chromium: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+check "its cache kept to 128 MB, and an older one's of video and sound to 64" \
+    "--disk-cache-size=134217728 --media-cache-size=67108864" "$(grep -e '-cache-size=' "$work/started" | paste -sd' ' -)"
 check "Flathub's Chromium: on a PC, not asked its version" 0 \
     "$([ -f "$work/asked-launcher" ] && wc -l < "$work/asked-launcher" | tr -d ' ' || echo 0)"
 
@@ -249,6 +251,7 @@ check "Mac: Safari, a new instance waited for" "-W -n -a Safari https://accounts
 check "Mac: Safari's run keeps no pid" no "$([ -e "$work/data/youtube/pid" ] && echo yes || echo no)"
 check "Mac: --close can't ask Safari" 1 "$(mac --close youtube >/dev/null 2>&1; echo $?)"
 # Chromium's app in ~/Applications: run as the run itself.
+caches="--disk-cache-size=134217728 --media-cache-size=67108864"
 chromium_app="$work/home/Applications/Chromium.app/Contents/MacOS/Chromium"
 mkdir -p "$(dirname "$chromium_app")"
 cat > "$chromium_app" << EOF
@@ -259,7 +262,7 @@ chmod +x "$chromium_app"
 rm -f "$work/started"
 mac youtube https://accounts.google.com/ || true
 check "Mac: Chromium's app, on the service's profile" \
-    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser https://accounts.google.com/" \
+    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser $caches https://accounts.google.com/" \
     "$(tr '\n' ' ' < "$work/started" | sed 's/ $//')"
 # Google Chrome's before it, which stays open until it is asked to quit.
 chrome_app="$work/home/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -280,7 +283,7 @@ for _ in $(seq 50); do
     sleep 0.1
 done
 check "Mac: Google Chrome's app before Chromium's" \
-    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser https://accounts.google.com/" \
+    "--kiosk --no-first-run --user-data-dir=$work/data/youtube/browser $caches https://accounts.google.com/" \
     "$(tr '\n' ' ' < "$work/started" | sed 's/ $//')"
 check "Mac: the run's pid is the browser's, kept" "$run" "$(cat "$work/data/youtube/pid")"
 # Another service's --close asks nothing of it.
