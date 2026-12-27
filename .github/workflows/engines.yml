@@ -212,8 +212,9 @@ jobs:
       # sets made again from the tag's games/*/game.cfg and dat/*.dat
       # (scripts/make-recomp-sets.py, on a checkout of those files alone:
       # Neogecomp's DAT names the files its game.cfg doesn't),
-      # and the protocol its service lists matches by (netplay.protocol,
-      # from the tag's netplay.h).
+      # the protocol its service lists matches by (netplay.protocol, from
+      # the tag's netplay.h), and how big its download is (size, its page's
+      # words: the Linux x86_64 archive's).
       # A release that can't be taken leaves its project as it was, the rest
       # are raised, and the run fails at its end (recomp_failed). Then the
       # SDL 3 OSD/OS brings for their games on a console: their programs take
@@ -412,9 +413,29 @@ jobs:
                 protocol_line=" Its service lists matches by protocol ${protocol} now, ${protocol_old} before (netplay.protocol in ${projects})."
               fi
             fi
-            # Taken: engines.env, the list of sets, the protocol, and the
-            # credits' links to the tag.
+            # Taken: engines.env, the list of sets, the protocol, the size,
+            # and the credits' links to the tag.
             sed -i "${edits[@]}" scripts/engines.env
+            # Its download's size as its page says it, "some 700 MB" or "some
+            # 1.1 GB"; as it was, with a warning, where GitHub doesn't say.
+            bytes=$(gh api "repos/${repo}/releases/tags/${tag}" \
+                      --jq ".assets[] | select(.name == \"${archive}-linux-x86_64.tar.gz\") | .size" || true)
+            if [[ "$bytes" =~ ^[0-9]+$ ]]; then
+              size=$(awk -v b="$bytes" 'BEGIN {
+                       if (b >= 995000000) printf "some %.1f GB", b / 1e9
+                       else printf "some %d MB", int(b / 1e7 + 0.5) * 10 }')
+              awk -v id="$id" -v s="$size" '
+                index($0, "\"id\": \"" id "\"") { row = 1 }
+                row && /"size": *"[^"]*"/ { sub(/"size": *"[^"]*"/, "\"size\": \"" s "\""); row = 0 }
+                { print }' "$projects" > "$RUNNER_TEMP/projects.json"
+              if [ "$(jq -r --arg id "$id" '.projects[] | select(.id == $id) | .size' "$RUNNER_TEMP/projects.json")" = "$size" ]; then
+                mv "$RUNNER_TEMP/projects.json" "$projects"
+              else
+                echo "::warning::${name}'s size could not be set to \"${size}\" in ${projects}"
+              fi
+            else
+              echo "::warning::GitHub gave no size of ${archive}-linux-x86_64.tar.gz: check ${name}'s size in ${projects} by hand"
+            fi
             if [ -n "$protocol" ] && [ "$protocol" != "$protocol_old" ]; then
               awk -v id="$id" -v p="$protocol" '
                 index($0, "\"id\": \"" id "\"") { row = 1 }
