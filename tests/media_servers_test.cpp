@@ -2484,6 +2484,76 @@ private slots:
         QCOMPARE(next.first().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("1"));
     }
 
+    // The next video of a queue, a shuffle or autoplay whose request fails:
+    // one the server turns down is one to pass over (no detail), and what
+    // says nothing of the item, the network gone or the server refusing the
+    // device, is an error, so a queue doesn't run through all it has left.
+    // One no longer waited for tells no one.
+    void plexNextItemFailingIsNotAnUnplayableOne() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        const QByteArray playing = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "1" }, { "type", "episode" }, { "index", 1 }, { "parentIndex", 1 },
+            { "parentRatingKey", "season" }, { "grandparentRatingKey", "show" } } } } });
+        const QByteArray season = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "2" }, { "type", "episode" }, { "index", 2 } } } } });
+        const QByteArray last = plexContainer({ { "Metadata", QJsonArray() } });
+        // Each request on the way to the next video, up to the one that fails.
+        const QList<std::function<void()>> askers = {
+            [&] { backend.load_queue_item(QStringLiteral("7")); },
+            [&] {
+                backend.m_shuffleScope = QStringLiteral("show");
+                backend.m_shuffleBag = QStringList{ QStringLiteral("7") };
+                backend.load_random_episode(QStringLiteral("show"));
+            },
+            [&] { backend.load_next_episode(QStringLiteral("1")); },
+            [&] { backend.load_next_episode(QStringLiteral("1")); network->last()->complete(playing); },
+            [&] {
+                backend.load_next_episode(QStringLiteral("1"));
+                network->last()->complete(playing);
+                network->last()->complete(season);
+            },
+            [&] {
+                backend.load_next_episode(QStringLiteral("1"));
+                network->last()->complete(playing);
+                network->last()->complete(last);
+            },
+        };
+        for (const auto &ask : askers) {
+            for (const int status : { 0, 401, 408, 429, 500, 503 }) {
+                next.clear();
+                errors.clear();
+                ask();
+                if (status)
+                    network->last()->fail(status);
+                else
+                    network->last()->drop();
+                QCOMPARE(next.count(), 0);
+                QCOMPARE(errors.count(), 1);
+                QVERIFY(errors.first().first().toString().startsWith(QLatin1String("LOAD NEXT VIDEO FAILED: ")));
+            }
+            for (const int status : { 400, 403, 404 }) {
+                next.clear();
+                errors.clear();
+                ask();
+                network->last()->fail(status);
+                QCOMPARE(next.count(), 1);
+                QVERIFY(next.first().first().toMap().isEmpty());
+                QCOMPARE(errors.count(), 0);
+            }
+            next.clear();
+            ask();
+            Reply *left = network->last();
+            backend.cancel_stream();
+            left->drop();
+            QCOMPARE(next.count() + errors.count(), 0);
+        }
+    }
+
     // A live channel left while it tuned (back, then another channel): its
     // answer, coming late, starts no transcode and reaches no player, and
     // the tuner it took is let go of; the channel asked for after it plays.

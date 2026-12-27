@@ -98,7 +98,7 @@ A collection or playlist with more than one title, or a single show, starts with
 | **~ SHUFFLE** | The same, shuffled, with episodes of different shows mixed |
 | **@ WRITE NFC CARD** | Writes a card that plays the set ([below](#writing-an-nfc-card)) |
 
-Every title starts from its beginning. The queue goes on to the next title whatever Autoplay Next Episode says, and is cut at 2000 episodes.
+Every title starts from its beginning. The queue goes on to the next title whatever Autoplay Next Episode says, and is cut at 2000 episodes. A title the server no longer has is passed over. When the server or the network fails, **The next video could not be started** comes up instead: select tries the same title again, and back leaves the queue.
 
 ## Shows and seasons
 

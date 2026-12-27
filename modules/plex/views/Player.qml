@@ -65,6 +65,13 @@ FocusScope {
     // next episode in the same season, carrying over the audio/subtitle language.
     property bool   autoplayNext:       false
     property bool   pendingNextEpisode: false
+    // The next video's details have come (advanceToEpisode): what it waits
+    // for is its stream.
+    property bool   nextFound:          false
+    // The wait the server failed, for RETRY to go back to: "next" (the video
+    // looked for), "stream" (its stream), "transcode" (the one a failed
+    // direct play falls back to), "" for none.
+    property string failedWait:         ""
     property string carryAudioLang:     ""        // language code of the chosen audio track
     property string carrySubLang:       "__off__" // language code, or "__off__" when subtitles are off
 
@@ -109,9 +116,23 @@ FocusScope {
     // The video that failed, again where it got to (the notice's RETRY), as
     // it was played: direct, or the transcode a failed direct play fell back
     // to, a new one, its session over with the stop reported as it failed.
-    // Reported as playing again from there.
+    // Reported as playing again from there. What the server failed is asked
+    // for again: a queue stays on the item it was at.
     function retryPlayback() {
-        if (isTranscoding) {
+        var again = failedWait
+        failedWait = ""
+        if (again === "next") {
+            askForNext()
+            return
+        }
+        if (again === "stream") {
+            pendingNextEpisode = true
+            sessionId = plexBackend.new_session_id()
+            plexBackend.start_stream({ ratingKey: ratingKey, partKey: partKey, forceTranscode: isTranscoding },
+                                     sessionId, selectedAudioId, selectedSubtitleId)
+            return
+        }
+        if (again === "transcode" || isTranscoding) {
             sessionId = plexBackend.new_session_id()
             requestTranscode()
             return
@@ -253,13 +274,14 @@ FocusScope {
         }
     }
 
-    // The stream it waited for won't come: said so, and back from it to the
-    // detail screen, not a black screen with no mpv to take a key.
-    function waitFailed(msg) {
+    // The stream it waited for won't come: said so, with RETRY, and back from
+    // it to the detail screen, not a black screen with no mpv to take a key.
+    function waitFailed(msg, retry) {
         var next = pendingNextEpisode
+        failedWait = !next ? "transcode" : nextFound ? "stream" : "next"
         endWait()
         failure.show(next ? "The next video could not be started" : "The server could not stream it",
-                     msg, false)
+                     msg, retry)
     }
 
     Connections {
@@ -267,7 +289,7 @@ FocusScope {
         function onErrorOccurred(msg) {
             console.log("[Player] Backend error: " + msg)
             if (waiting)
-                waitFailed(msg)
+                waitFailed(msg, true)
         }
         // Signed out as a card's player waits for a stream (its token refused
         // and not renewed, so the stream never comes): Root.qml shows no
@@ -281,6 +303,7 @@ FocusScope {
             if (pendingNextEpisode) {
                 // Stream URL for the auto-advanced next episode just arrived.
                 pendingNextEpisode = false
+                stoppedReported = false
                 playerRoot.streamUrl = url
                 playerRoot.plexToken = plexToken
                 doStartPlayback(0)
@@ -302,8 +325,9 @@ FocusScope {
 
         function onNextEpisodeReady(detail) {
             if (!pendingNextEpisode) return
-            // Empty detail → no next episode in the season (or a lookup failure).
-            // Fall back to the standard behavior: return to the detail view.
+            // Empty detail → no next episode in the season (a lookup that
+            // failed is an error, onErrorOccurred). Fall back to the standard
+            // behavior: return to the detail view.
             if (!detail || !detail.ratingKey) {
                 // Inside a queue an unplayable entry is skipped instead: one bad
                 // item must not end a playlist the user asked to play in full.
@@ -318,20 +342,32 @@ FocusScope {
 
     function signedOut() {
         if (moduleRoot.forCard === true && waiting)
-            waitFailed("SIGNED OUT OF PLEX: OPEN THE PLEX MODULE TO SIGN IN")
+            waitFailed("SIGNED OUT OF PLEX: OPEN THE PLEX MODULE TO SIGN IN", false)
     }
 
-    // Ask the backend for the next item of the queue, if there is one. Reports
-    // through nextEpisodeReady, so the advance is the same code path as autoplay.
+    // Ask the backend for the next item of the queue, if there is one.
     // Returns false when there is no queue or it is exhausted.
     function requestNextQueueItem() {
         if (queue.length === 0 || queueIndex + 1 >= queue.length) return false
         queueIndex++
-        // The loading screen while it is looked for, not the black under it.
-        playbackStarted = false
-        pendingNextEpisode = true
-        plexBackend.load_queue_item(queue[queueIndex])
+        askForNext()
         return true
+    }
+
+    // The next video looked for: the queue's item at queueIndex, one drawn from
+    // the show or season shuffled, or the episode after this one. All three
+    // report through nextEpisodeReady, so the advance is the same code path.
+    // The loading screen while it is looked for, not the black under it.
+    function askForNext() {
+        playbackStarted = false
+        nextFound = false
+        pendingNextEpisode = true
+        if (queue.length > 0)
+            plexBackend.load_queue_item(queue[queueIndex])
+        else if (shuffleScope !== "")
+            plexBackend.load_random_episode(shuffleScope)
+        else
+            plexBackend.load_next_episode(ratingKey)
     }
 
     // Swap the player's context to the next episode in place (no navigation) and
@@ -395,6 +431,7 @@ FocusScope {
 
         // Both paths resolve through onStreamUrlReady, which checks this flag.
         // Direct play answers at once, so the flag must be set first.
+        nextFound = true
         pendingNextEpisode = true
         plexBackend.start_stream(detail, sessionId, audioId, subId)
     }
@@ -435,16 +472,7 @@ FocusScope {
                 return
             }
             if (reason === "eof" && autoplayNext) {
-                // The loading screen while the next episode is looked for,
-                // not the black under it.
-                playbackStarted = false
-                pendingNextEpisode = true
-                // Same advance machinery either way — only the source of the next
-                // episode differs, and both report through nextEpisodeReady.
-                if (shuffleScope !== "")
-                    plexBackend.load_random_episode(shuffleScope)
-                else
-                    plexBackend.load_next_episode(ratingKey)
+                askForNext()
                 return
             }
             goBack()

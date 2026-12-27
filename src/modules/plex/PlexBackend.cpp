@@ -2451,7 +2451,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                 });
                 return;
             }
-            answerNext(request, {}); return;
+            nextFailed(request, reply); return;
         }
         QJsonArray metaArr = QJsonDocument::fromJson(reply->readAll())
                              .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2488,7 +2488,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     });
                     return;
                 }
-                answerNext(request, {}); return;
+                nextFailed(request, childReply); return;
             }
             QJsonArray eps = QJsonDocument::fromJson(childReply->readAll())
                              .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2525,7 +2525,7 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                         });
                         return;
                     }
-                    answerNext(request, {}); return;
+                    nextFailed(request, leavesReply); return;
                 }
                 const QJsonArray leaves = QJsonDocument::fromJson(leavesReply->readAll())
                                           .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2566,7 +2566,7 @@ void PlexBackend::nextEpisodeDetail(int request, const QString &currentRatingKey
                 });
                 return;
             }
-            answerNext(request, {}); return;
+            nextFailed(request, detailReply); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(detailReply->readAll())
                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2726,7 +2726,7 @@ void PlexBackend::emitNextEpisode(int request, const QString &ratingKey) {
                 });
                 return;
             }
-            answerNext(request, {}); return;
+            nextFailed(request, reply); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(reply->readAll())
                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
@@ -2738,6 +2738,20 @@ void PlexBackend::emitNextEpisode(int request, const QString &ratingKey) {
 void PlexBackend::answerNext(int request, const QVariantMap &detail) {
     if (request == m_nextRequest)
         emit nextEpisodeReady(detail);
+}
+
+// A request for the next item failed. One the server turns down (gone from
+// it, or not for this profile) is an item to pass over. Anything else, the
+// network gone or the server restarting, or the server taking none of this
+// device's requests (401), says nothing of the item: told as an error, or a
+// queue would run through every item it has left.
+void PlexBackend::nextFailed(int request, const QNetworkReply *reply) {
+    if (request != m_nextRequest)
+        return;
+    if (refused(reply) && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 401)
+        emit nextEpisodeReady(QVariantMap{});
+    else
+        emit errorOccurred("LOAD NEXT VIDEO FAILED: " + serverlog::why(reply));
 }
 
 void PlexBackend::load_random_episode(const QString &scopeRatingKey) {

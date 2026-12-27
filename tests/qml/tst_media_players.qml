@@ -294,9 +294,11 @@ StandInRoot {
         function update_timeline(ratingKey, partKey, state, timeMs, durationMs) {
             timelines = timelines.concat([[ratingKey, state, timeMs]])
         }
-        function load_next_episode(ratingKey) { nextAsks++ }
-        function load_queue_item(ratingKey) {}
-        function load_random_episode(scope) {}
+        // The next videos looked for: ["next", "queue" or "random", key].
+        property var lookups: []
+        function load_next_episode(ratingKey) { nextAsks++; lookups = lookups.concat([["next", ratingKey]]) }
+        function load_queue_item(ratingKey) { lookups = lookups.concat([["queue", ratingKey]]) }
+        function load_random_episode(scope) { lookups = lookups.concat([["random", scope]]) }
         // The tracks written to the server as an item's own: [kind, stream, part].
         property var trackWrites: []
         function set_audio_stream(streamId, partId) { trackWrites = trackWrites.concat([["audio", streamId, partId]]) }
@@ -697,6 +699,7 @@ StandInRoot {
             plexBackend.timelines = []
             plexBackend.trackWrites = []
             plexBackend.detailAsks = []
+            plexBackend.lookups = []
             plexBackend.switchable = []
             plexBackend.serverSelects = []
             plexBackend.childrenAsks = []
@@ -789,7 +792,8 @@ StandInRoot {
         }
 
         // Direct play fails, and the transcode it falls back to fails too:
-        // why, the stream dropped, and back from it to the detail screen.
+        // why, the stream dropped, RETRY asking for it again, and back from it
+        // to the detail screen.
         function test_plexFallbackFailureSaysWhy() {
             var player = openPlexPlayer()
             compare(mpvController.loads, 1)
@@ -804,9 +808,94 @@ StandInRoot {
             verify(!player.waiting)
             compare(plexBackend.cancels, 1)
             compare(root.backs, 0)
-            keyClick(Qt.Key_Return)  // nothing to retry: back too
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.transcodes, 2)
+            verify(player.waiting)
+            compare(root.backs, 0)
+            plexBackend.errorOccurred("TRANSCODE FAILED: Host unreachable")
+            verify(notice.visible)
+            keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
             compare(mpvController.loads, 1)
+        }
+
+        // The network gone as a PLAY ALL goes on, a shuffle draws, or
+        // autoplay looks for the next episode: said, and RETRY asks for the
+        // same one again, a queue not a step further. Found, but its stream
+        // refused, that is asked for again, and plays from the beginning. An
+        // item the server has nothing of is passed over, without a word.
+        function test_plexNextVideoIsAskedForAgain_data() {
+            return [{ tag: "queue", params: { queue: ["1", "2", "3"], queueIndex: 0, allowAutoplay: false },
+                      ask: ["queue", "2"] },
+                    { tag: "shuffle", params: { shuffleScope: "show", trackProgress: false }, ask: ["random", "show"] },
+                    { tag: "autoplay", params: {}, ask: ["next", "1"] }]
+        }
+        function test_plexNextVideoIsAskedForAgain(data) {
+            appCore.settings = { autoplay_next_episode: true }
+            var player = open("plex", "Player.qml", Object.assign({
+                streamUrl: "http://plex/1", plexToken: "token", ratingKey: "1", partKey: "/library/parts/1",
+                title: "One" }, data.params))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            compare(plexBackend.lookups, [data.ask])
+            var reported = plexBackend.timelines
+            for (var i = 2; i < 4; i++) {
+                plexBackend.errorOccurred("LOAD NEXT VIDEO FAILED: Host unreachable")
+                var notice = noticeOf(player)
+                verify(notice.visible && notice.canRetry)
+                compare(notice.reason, "The next video could not be started")
+                compare(notice.detail, "LOAD NEXT VIDEO FAILED: Host unreachable")
+                keyClick(Qt.Key_Return)
+                verify(!notice.visible)
+                verify(tapeOf(player).visible)
+                compare(plexBackend.lookups.length, i)
+                compare(plexBackend.lookups[i - 1], data.ask)
+            }
+            plexBackend.nextEpisodeReady({ ratingKey: "2", partKey: "/library/parts/2", title: "Two", viewOffset: 9000,
+                                           forceTranscode: true, audioStreams: [], subtitleStreams: [] })
+            compare(plexBackend.transcodes, 1)
+            var refusedIn = plexBackend.transcodeSession
+            plexBackend.errorOccurred("TRANSCODE FAILED: Host unreachable")
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.lookups.length, 3)
+            compare(plexBackend.transcodes, 2)
+            verify(plexBackend.transcodeSession !== refusedIn)
+            // Nothing of a video that never played is reported.
+            compare(plexBackend.timelines, reported)
+            plexBackend.streamUrlReady("http://plex/2", "token")
+            compare(mpvController.urls, ["http://plex/1", "http://plex/2"])
+            compare(mpvController.starts, [0, 0])
+            mpvController.playbackEnded(3000, 60000, "stopped")
+            compare(plexBackend.timelines.length, reported.length + (data.tag === "shuffle" ? 0 : 1))
+            compare(root.backs, 1)
+
+            if (data.tag !== "queue")
+                return
+            plexBackend.lookups = []
+            player = open("plex", "Player.qml", Object.assign({ streamUrl: "http://plex/1", ratingKey: "1" }, data.params))
+            mpvController.playbackEnded(60000, 60000, "eof")
+            plexBackend.nextEpisodeReady({})
+            compare(plexBackend.lookups, [["queue", "2"], ["queue", "3"]])
+            verify(!noticeOf(player).visible)
+        }
+
+        // The same as a PLAY ALL starts: RETRY goes on from the item it was
+        // at, not from a set made and shuffled again. Once nothing of the set
+        // could be played, it makes it again.
+        function test_plexQueueStartKeepsItsPlace() {
+            var page = open("plex", "QueuePlay.qml", { queueItems: [{ ratingKey: "s", type: "show" }], title: "Set" })
+            compare(plexBackend.queueAsks, 1)
+            plexBackend.queueReady(["1", "2"])
+            plexBackend.nextEpisodeReady({})
+            plexBackend.errorOccurred("LOAD NEXT VIDEO FAILED: Host unreachable")
+            compare(page.errorMessage, "LOAD NEXT VIDEO FAILED: Host unreachable")
+            keyClick(Qt.Key_Return)
+            compare(page.errorMessage, "")
+            compare(plexBackend.queueAsks, 1)
+            compare(plexBackend.lookups, [["queue", "1"], ["queue", "2"], ["queue", "2"]])
+            plexBackend.nextEpisodeReady({})
+            compare(page.errorMessage, "COULD NOT LOAD THIS ITEM")
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.queueAsks, 2)
         }
 
         // Back while the fallback is on its way: the player leaves, nothing

@@ -72,6 +72,19 @@ FocusScope {
         plexBackend.expand_queue(queueItems)
     }
 
+    // Select on the notice: the item the queue was at, where the server failed
+    // it, not the set made and shuffled again from its first; that, once no
+    // item of it could be played.
+    function retry() {
+        if (shuffleScope !== "" || queueIndex >= queue.length) {
+            start()
+            return
+        }
+        errorMessage = ""
+        launching = true
+        plexBackend.load_queue_item(queue[queueIndex])
+    }
+
     // Play the expanded queue from its first entry, in order or shuffled. The
     // shuffle happens here, after expansion, so it interleaves episodes across
     // shows rather than merely reordering the shows themselves.
@@ -104,7 +117,7 @@ FocusScope {
             goBack()
             event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            start()
+            retry()
             event.accepted = true
         }
     }

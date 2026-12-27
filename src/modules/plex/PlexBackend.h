@@ -337,6 +337,7 @@ private:
     int m_nextRequest = 0;
     void nextEpisodeDetail(int request, const QString &currentRatingKey, const QString &nextKey);
     void answerNext(int request, const QVariantMap &detail);
+    void nextFailed(int request, const QNetworkReply *reply);
     // The item's detail and the children asked for last (load_item_detail,
     // load_children): one answering after another was asked for is dropped,
     // so that the item left for another never shows up in its place.
