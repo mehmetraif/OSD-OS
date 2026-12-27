@@ -10,6 +10,7 @@ OSD/OS makes a TV, preferably a CRT, a smart TV with the look of a VCR. On a Ras
 |---|---|
 | [Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation) | The Raspberry Pi image; the app on Raspberry Pi OS, macOS, SteamOS, Windows and the BSDs; updating; hardware |
 | [Using OSD/OS](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS) | Every screen, from the main menu to quitting |
+| [Cheat sheet](https://github.com/mehmetraif/OSD-OS/wiki/Cheat-Sheet) | Every button and combination on one page: a game's menu, the way out of it, coins, the menus |
 | [Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls) | Keyboards, remotes, gamepads, the mouse, remapping, Bluetooth |
 | [Features](https://github.com/mehmetraif/OSD-OS/wiki/Features) | Everything it does, at a glance |
 

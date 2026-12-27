@@ -1,6 +1,6 @@
 # Controls
 
-What each key and button does on a keyboard, a remote, a gamepad or a mouse, and how Settings → Controls, `input.cfg` and Bluetooth set them up.
+What each key and button does on a keyboard, a remote, a gamepad or a mouse, and how Settings → Controls, `input.cfg` and Bluetooth set them up. The short version, on one page: the [cheat sheet](https://github.com/mehmetraif/OSD-OS/wiki/Cheat-Sheet).
 
 <img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/controls.png" width="100%" alt="Settings → Controls: 8BITDO PRO 2 PLAYER 3, marked as the one used last and selected, OSD/OS JAMMA P1 PLAYER 1, OSD/OS JAMMA P2 PLAYER 2, KEYBOARDS & REMOTES, NOT CONNECTED 1" />
 
