@@ -2350,12 +2350,14 @@ private slots:
         refreshed(arcade);
         QCOMPARE(played(arcade, QStringLiteral("mslug")),
                  QVariantList({ 2, QStringLiteral("failed"),
-                                QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip") }));
+                                QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip\n"
+                                               "Settings → Arcade → Check ROMs finds every game that lacks files") }));
         QVERIFY(arcade.output().contains(QStringLiteral("Required files are missing")));
         // A set as it is in the folder (a folder of files), one that isn't
         // there as a zip.
         QCOMPARE(played(arcade, QStringLiteral("kinst")).at(2).toString(),
-                 QStringLiteral("Missing kinst.u98, looked for in kinst/, kinstp.zip"));
+                 QStringLiteral("Missing kinst.u98, looked for in kinst/, kinstp.zip\n"
+                                "Settings → Arcade → Check ROMs finds every game that lacks files"));
         const QVariantList fatal = played(arcade, QStringLiteral("sf2"));
         QCOMPARE(fatal.at(0).toInt(), 3);
         QCOMPARE(fatal.at(2).toString(), QStringLiteral("MAME stopped: Fatal error: Could not create OpenGL context\n"
@@ -5454,8 +5456,8 @@ private slots:
         qputenv("RA_SECONDS", "1.2");
         end = played(arcade, QStringLiteral("mslug"));
         QCOMPARE(end.value(1).toString(), QStringLiteral("failed"));
-        QVERIFY2(end.value(2).toString().startsWith(QStringLiteral("Missing 201-p1.p1, 201-s1.s1: FinalBurn Neo's sets")),
-                 qPrintable(end.value(2).toString()));
+        QCOMPARE(end.value(2).toString(), QStringLiteral("Missing 201-p1.p1, 201-s1.s1: FinalBurn Neo's sets aren't always MAME's\n"
+                                                         "Choose MAME for the game in its options"));
         QCOMPARE(arcade.gameDetails(QStringLiteral("mslug")).value(QStringLiteral("playTime")).toLongLong(), 0);
         const qint64 before = arcade.gameDetails(QStringLiteral("sf2")).value(QStringLiteral("playTime")).toLongLong();
         played(arcade, QStringLiteral("sf2"));
@@ -5465,8 +5467,15 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
         end = played(arcade, QStringLiteral("galaga"));
         QCOMPARE(end.value(1).toString(), QStringLiteral("failed"));
-        QVERIFY2(end.value(2).toString().startsWith(QStringLiteral("FinalBurn Neo could not start the game")),
-                 qPrintable(end.value(2).toString()));
+        QCOMPARE(end.value(2).toString(),
+                 QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version\n"
+                                "Choose MAME for the game in its options"));
+        // Missing files in MAME: FinalBurn Neo, which has the game too.
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("mslug"), QStringLiteral("mame") } });
+        QCOMPARE(played(arcade, QStringLiteral("mslug")).value(2).toString(),
+                 QStringLiteral("Missing sp-s2.sp1, 000-lo.lo, looked for in mslug.zip, neogeo.zip\n"
+                                "Choose FinalBurn Neo for the game in its options"));
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap{ { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
         // Galaga is vertical (3:4): its picture as narrow on the tube.
         QVERIFY(QString::fromUtf8(contents(configCopy)).contains(QStringLiteral("video_aspect_ratio = \"1.687500\"")));
         // On HDMI, the core's shape on square pixels.

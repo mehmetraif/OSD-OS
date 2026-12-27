@@ -2860,17 +2860,29 @@ private slots:
         QCOMPARE(linesOf(log).value(7), QStringLiteral("pads none none"));
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
         QCOMPARE(finished.first().at(2).toString(),
-                 QStringLiteral("CPS-2 Recomp stopped: the set has no tfu.03 (CRC32 0000abcd)"));
+                 QStringLiteral("CPS-2 Recomp stopped: the set has no tfu.03 (CRC32 0000abcd)\n"
+                                "Choose MAME for the game in its options"));
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         // A crash.
         QVERIFY(play("crash"));
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed"));
-        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp closed unexpectedly (signal 11)"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp closed unexpectedly (signal 11)\n"
+                                                                   "Choose MAME for the game in its options"));
         // A program that can't be run: it never started.
         writeFile(program, QByteArray("\x01\x02 not a program", 17));
         QVERIFY(play(""));
         QCOMPARE(finished.first().at(1).toString(), QStringLiteral("failed_to_start"));
-        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp's program did not start"));
+        QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp's program did not start\n"
+                                                                   "Choose MAME for the game in its options"));
+        // And with no MAME: its programs downloaded again.
+        const QString mame = setup.data.path() + QStringLiteral("/bin/mame");
+        if (mame::programPath(QStringLiteral("/nowhere")).isEmpty()) {
+            QVERIFY(QFile::rename(mame, mame + QStringLiteral(".off")));
+            QVERIFY(play(""));
+            QCOMPARE(finished.first().at(2).toString(), QStringLiteral("CPS-2 Recomp's program did not start\n"
+                                                                       "Download it again in Settings → Arcade → CPS-2 Recomp"));
+            QVERIFY(QFile::rename(mame + QStringLiteral(".off"), mame));
+        }
         QCOMPARE(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong(), 1);
         // Gone, as from an engine of a version that hasn't the game: MAME
         // plays it on Auto, and in the engine chosen too.

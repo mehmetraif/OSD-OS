@@ -93,6 +93,10 @@ constexpr int kDeviceError = 4;
 constexpr int kNoSuchSystem = 5;
 constexpr int kInvalidConfig = 6;
 
+// The last line of a game's notice whose set lacks files, where no other
+// engine plays it.
+const QString kCheckRoms = QStringLiteral("\nSettings → Arcade → Check ROMs finds every game that lacks files");
+
 // Settings → Arcade → Relay Server's choices, by RetroArch's names.
 const QHash<QString, QString> kRelays = {
     { QStringLiteral("New York"), QStringLiteral("nyc") },
@@ -4421,21 +4425,45 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     return true;
 }
 
+QString ArcadeBackend::otherEngines(const QString &engine) const {
+    if (m_playingNetplay != libretro::Launch::Netplay::None || m_playingRecompNet)
+        return QString();
+    QStringList names;
+    for (const QVariant &choice : engineChoices(m_playing)) {
+        const QString id = choice.toMap().value(QStringLiteral("id")).toString();
+        const bool plays = id == QLatin1String("mame")
+                               ? !mamePath().isEmpty() && !mameLacks(m_playing) && mameWorks(m_playing) && mameRoms(m_playing) != -1
+                           : id == QLatin1String("fbneo") ? fbneoPlays(m_playing) && fbneoWorks(m_playing) && fbneoRoms(m_playing) != -1
+                                                          : id != QLatin1String("auto");
+        if (plays && id != engine)
+            names << engineName(id);
+    }
+    return names.isEmpty() ? QString()
+                           : QStringLiteral("\nChoose %1 for the game in its options").arg(names.join(QStringLiteral(" or ")));
+}
+
 QString ArcadeBackend::recompNotice(const RecompEngine &engine, int exitCode, const QString &reason) const {
     const QString &name = engine.project.name;
     if (reason == QLatin1String("ok"))
         return QString();
-    if (reason == QLatin1String("failed_to_start"))
-        return QStringLiteral("%1's program did not start").arg(name);
     if (reason == QLatin1String("stopped"))
         return QStringLiteral("The game was stopped");
+    // What to do next: another engine that plays it, else its programs
+    // downloaded again.
+    const QString other = otherEngines(engine.project.id);
+    const QString next = !other.isEmpty() ? other
+                         : recompDownloadable(engine) && !programs().recompPackaged.contains(engine.project.id)
+                             ? QStringLiteral("\nDownload it again in Settings → Arcade → %1").arg(name)
+                             : QString();
+    if (reason == QLatin1String("failed_to_start"))
+        return QStringLiteral("%1's program did not start").arg(name) + next;
     if (m_launcher->lastRunCrashed())
-        return QStringLiteral("%1 closed unexpectedly (signal %2)").arg(name).arg(exitCode);
+        return QStringLiteral("%1 closed unexpectedly (signal %2)").arg(name).arg(exitCode) + next;
     const recomp::Game *game = recompCatalog(engine.project.id).gameOf(m_playing);
     const QString line = recomp::lastError(m_launcher->outputText(), game ? game->name : QString());
     if (line.isEmpty())
-        return QStringLiteral("%1 closed with error %2").arg(name).arg(exitCode);
-    return QStringLiteral("%1 stopped: %2").arg(name, line);
+        return QStringLiteral("%1 closed with error %2").arg(name).arg(exitCode) + next;
+    return QStringLiteral("%1 stopped: %2").arg(name, line) + other;
 }
 
 bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay netplay, const QString &joinAddress,
@@ -6719,8 +6747,10 @@ void ArcadeBackend::watchNetplay() {
 QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const libretro::Run &run) const {
     if (reason == QLatin1String("ok"))
         return QString();
+    // What to do next, where another engine plays it.
+    const QString other = otherEngines(m_playingEngine);
     if (reason == QLatin1String("failed_to_start"))
-        return QStringLiteral("RetroArch did not start");
+        return QStringLiteral("RetroArch did not start") + other;
     // Over the network, the game RetroArch couldn't set up and went on with
     // alone: why, in its words.
     if (m_playingNetplay != libretro::Launch::Netplay::None && !run.netplayFailure.isEmpty()) {
@@ -6744,27 +6774,27 @@ QString ArcadeBackend::fbneoNotice(int exitCode, const QString &reason, const li
     if (reason == QLatin1String("stopped"))
         return QStringLiteral("The game was stopped");
     if (m_launcher->lastRunCrashed())
-        return QStringLiteral("RetroArch closed unexpectedly (signal %1)").arg(exitCode);
+        return QStringLiteral("RetroArch closed unexpectedly (signal %1)").arg(exitCode) + other;
     if (!run.missing.isEmpty()) {
         QString files = run.missing.mid(0, 3).join(QStringLiteral(", "));
         if (run.missing.size() > 3)
             files += QStringLiteral(" and %1 more").arg(run.missing.size() - 3);
         // No other engine to play it in: one MAME doesn't know, one played
         // online, or with no MAME.
-        if (fbneoOnly(m_playing) || m_playingNetplay != libretro::Launch::Netplay::None || mamePath().isEmpty())
+        if (other.isEmpty())
             return QStringLiteral("Missing %1: the set may be for another version of FinalBurn Neo\n"
                                   "Or a BIOS set it needs isn't in the games folder").arg(files);
-        return QStringLiteral("Missing %1: FinalBurn Neo's sets aren't always MAME's\n"
-                              "Choose MAME for the game in its options").arg(files);
+        return QStringLiteral("Missing %1: FinalBurn Neo's sets aren't always MAME's").arg(files) + other;
     }
     if (!run.started && exitCode == 0 && m_playingCore == libretro::Core::Tad)
-        return run.coreError.isEmpty() ? QStringLiteral("TAD reComp could not start the game")
-                                       : QStringLiteral("TAD reComp could not start the game: ") + run.coreError;
+        return (run.coreError.isEmpty() ? QStringLiteral("TAD reComp could not start the game")
+                                        : QStringLiteral("TAD reComp could not start the game: ") + run.coreError) + other;
     if (!run.started && exitCode == 0)
-        return QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version");
+        return QStringLiteral("FinalBurn Neo could not start the game: its set may be for another version")
+               + (other.isEmpty() ? kCheckRoms : other);
     if (!run.error.isEmpty())
-        return QStringLiteral("RetroArch stopped: ") + run.error;
-    return QStringLiteral("RetroArch closed with error %1").arg(exitCode);
+        return QStringLiteral("RetroArch stopped: ") + run.error + other;
+    return QStringLiteral("RetroArch closed with error %1").arg(exitCode) + other;
 }
 
 QVariantMap ArcadeBackend::fbneoInfo() const {
@@ -7478,8 +7508,10 @@ QString ArcadeBackend::noticeFor(int exitCode, const QString &reason) const {
     switch (exitCode) {
     case kMissingFiles: {
         const mame::Missing missing = mame::missingFiles(output);
+        const QString other = otherEngines(QStringLiteral("mame"));
+        const QString next = other.isEmpty() ? kCheckRoms : other;
         if (missing.files.isEmpty())
-            return QStringLiteral("Files the game needs are missing");
+            return QStringLiteral("Files the game needs are missing") + next;
         QString files = missing.files.mid(0, 3).join(QStringLiteral(", "));
         if (missing.files.size() > 3)
             files += QStringLiteral(" and %1 more").arg(missing.files.size() - 3);
@@ -7491,8 +7523,8 @@ QString ArcadeBackend::noticeFor(int exitCode, const QString &reason) const {
                      : m_folders.contains(set) ? m_sets.value(set) + QLatin1Char('/')
                                                : m_sets.value(set));
         }
-        return sets.isEmpty() ? QStringLiteral("Missing %1").arg(files)
-                              : QStringLiteral("Missing %1, looked for in %2").arg(files, sets.join(QStringLiteral(", ")));
+        return (sets.isEmpty() ? QStringLiteral("Missing %1").arg(files)
+                               : QStringLiteral("Missing %1, looked for in %2").arg(files, sets.join(QStringLiteral(", ")))) + next;
     }
     case kNoSuchSystem:
         return QStringLiteral("MAME has no game called ") + m_playing;

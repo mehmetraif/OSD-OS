@@ -1198,6 +1198,12 @@ private:
     QString ownFolder() const;
     QString noticeFor(int exitCode, const QString &reason) const;
     QString fbneoNotice(int exitCode, const QString &reason, const libretro::Run &run) const;
+    // A notice's last line after the game failed in `engine`: the others
+    // that play it, to choose under Engine in its options, but one not
+    // installed, one it doesn't work in and one Check ROMs found files
+    // missing for; "" for none, or over the network, which its engine is
+    // chosen for.
+    QString otherEngines(const QString &engine) const;
     // Emulator Video → Screen Shape as it stands (mame::screenShapeFor()):
     // "4:3" or "16:9", Auto a tube's 4:3, 4:3 on HDMI's HD frame its own
     // 16:9; "" for square pixels, the screen's own. Integer Scale:
