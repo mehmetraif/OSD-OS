@@ -52,4 +52,18 @@ bool isKeyboard() {
         || m.startsWith(QLatin1String("Raspberry Pi 500"));
 }
 
+int gpuPowerOf(Family family, bool armBoard) {
+    if (family == Family::Pi3 || family == Family::Pi4)
+        return 0;
+    return armBoard ? 1 : 2;
+}
+
+int gpuPower() {
+#if defined(Q_OS_MACOS) || !(defined(Q_PROCESSOR_ARM))
+    return gpuPowerOf(family(), false);
+#else
+    return gpuPowerOf(family(), true);
+#endif
+}
+
 } // namespace board

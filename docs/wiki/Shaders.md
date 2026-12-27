@@ -9,7 +9,7 @@ A [theme](https://github.com/mehmetraif/OSD-OS/wiki/Themes) can bring two kinds 
 | In `theme.json` | `"screen": { "shader": "tube.frag.qsb", "animate": true }` | `"background": { "shader": "plasma.frag.qsb", "area": "foot" }` |
 | What it draws | The whole screen, from a picture of it given as `source` | Itself only, over the window's ground and under the menus |
 | How often it runs | For every screen pixel, each time the screen is drawn | For every art pixel of its area, each time the screen is drawn |
-| What it is given | `source`, `resolution`, `px`, `time`, the six screen numbers, the four text numbers, `ink`, `paper` | `size`, `origin`, `time`, `ink`, `paper` |
+| What it is given | `source`, `resolution`, `px`, `time`, the six screen numbers, the four text numbers, `ink`, `paper` | `size`, `origin`, `stage`, `time`, `ink`, `paper`, `noiseMap` |
 | Its clock | Counts with `"animate": true` | Always counts while it shows |
 | What it replaces | OSD/OS's screen shader, which also draws the text effects | OSD/OS's background effect |
 
@@ -73,8 +73,10 @@ Settings can overrule either: Screen Effect or Background Effect set to a name r
 |---|---|---|
 | `size` | `vec2` | The area it draws, in art pixels |
 | `origin` | `vec2` | Where that area's top left is on the screen, in art pixels |
+| `stage` | `vec2` | The whole screen's size, in art pixels |
 | `time` | `float` | Seconds, counting while it shows. It starts over at 3600 |
 | `ink`, `paper` | `vec4` | The colours in force, as for the screen |
+| `noiseMap` | `sampler2D` | 128 × 128 of noise in red, green, blue and alpha, which joins on to itself: `texture(noiseMap, p)` at any `p` ([made by a script](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/make-fx-noise.py)) |
 
 - **One pixel per art pixel.** `floor(qt_TexCoord0 * size)` is the art pixel in the area, and adding `origin` makes it the art pixel on the screen.
 - **The area** is the window inside its frame, or, with `"area": "foot"`, from the window's top down to the screen's foot. With OSD Background Full or Off it is the whole screen ([Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects#background-effects)).

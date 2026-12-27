@@ -7,7 +7,7 @@ OSD/OS has five kinds of effect: on the text, behind the menus, round the select
 | Kind | Settings row | Choices | Drawn by | Theme key | Config key |
 |---|---|---|---|---|---|
 | Text | Text Effect | Rainbow, Shimmer, Glow, Flicker | the GPU | `effects.text` | `app.text_effect` |
-| Background | Background Effect | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma | the GPU | `effects.background` | `app.background_effect` |
+| Background | Background Effect | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night | the GPU | `effects.background` | `app.background_effect` |
 | Selector | Selector Effect | Sparkles, Welding, Lightning, Rainbow, Snow | the CPU | `effects.selector` | `app.selector_effect` |
 | Screen | Screen Effect | Scanlines, CRT, VHS | the GPU | `effects.screen` | `app.screen_effect` |
 | Transition | Transition | Fade, Cube, Ripple, Wave, Drop | Qt Quick; Ripple, Wave and Drop the GPU | `effects.transition` | `app.transition` |
@@ -99,10 +99,33 @@ They are drawn behind the menus.
 | **Snow** | Snow falling in three layers, swaying |
 | **Checkered Flag** | A racing flag of 16-art-pixel squares, waving |
 | **Plasma** | An old demo's plasma, dithered and drifting slowly ([its shader](https://github.com/mehmetraif/OSD-OS/wiki/Shaders#plasmafrag-a-background)) |
+| **Demo** | A small demoscene demo, two minutes and 24 seconds, over and over ([below](#the-demo)) |
+| **Neon Road** | A stair of neon bars coming out of the dark, turning round itself |
+| **Honeycomb** | A dome of hexagons, lit from behind in electric blue |
+| **Phosphor** | Data running over a picture tube seen from close by, its red, green and blue dots one by one |
+| **Glass Cubes** | Down the middle of rows of glass cubes without end, orange pulses of light running down them |
+| **Stardust** | A cloud of glowing dust turning in space, its rim blowing away |
+| **Aurora** | A layer of light folding over the horizon, from blue to red |
+| **Clouds Sunset**, **Clouds Golden** | Clouds going by at sunset, violet and pink, or in the last gold of the day |
+| **Cloud Flight** | Low over a deck of clouds, weaving between the tall ones |
+| **Cloud Tower** | Past towers of cloud, the sun behind them burning along their edges |
+| **Sea Sunset**, **Sea Night** | Waves under a setting sun, or blue at night |
 
-- **In the window** (all six): with OSD Background: Box, inside the window's frame, which is the skin's `border` wide. With Full or Off, the whole screen.
+- **In the window** (all of them): with OSD Background: Box, inside the window's frame, which is the skin's `border` wide. With Full or Off, the whole screen.
 - **Along the foot** (`"area": "foot"`, for a theme's own shader): from the window's top down to the screen's foot ([Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders#a-background-effects-shader)).
 - **On art pixels**: one pixel per art pixel, a pixel of a 240-line picture, scaled up without smoothing. A dialog's ground draws the same picture in the same place.
+- **As fine as the GPU can**: those from the Demo down are pictures rather than pixels. On a PC or a Mac they are drawn twice as fine as the menus' pixels. On a Raspberry Pi 4 the ones that ask much of the GPU (the clouds, the seas, Aurora, Glass Cubes, Stardust) are drawn in pixels twice as big, smoothed. Where the GPU still doesn't keep up, they are drawn coarser by themselves, and the log says so.
+
+### The Demo
+
+Six parts, each ending in the picture the next begins with:
+
+1. Raster bars bounce and part into thin lines.
+2. The lines fold into the neon stair, and unfold.
+3. They break into dots, and the dots grow into the OSD/OS logo over a honeycomb.
+4. The logo turns into a cube, the cube into a ring, a cut jewel and a ball of chrome, each before a pattern of its own.
+5. Glass cubes grow out of the dark, and shrink to a spark.
+6. The spark bursts into stardust, and the picture collapses as a tube's does when it is turned off.
 
 ## Selector effects
 

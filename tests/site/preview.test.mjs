@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromQt, fromQt3D, uniformsOf } from "../../site/setup/js/preview/glsl.mjs";
-import { lookOf, ARCADE } from "../../site/setup/js/preview/look.mjs";
+import { lookOf, partAt, ARCADE } from "../../site/setup/js/preview/look.mjs";
 import { SelectorFx } from "../../site/setup/js/preview/selector.mjs";
 import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu,
          monitorFxArea, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
@@ -30,7 +30,7 @@ const looks = JSON.parse(readFileSync(join(out, "setup/schema.json"), "utf8")).l
 // What preview.mjs sets each kind of the app's shaders, by the names the app's
 // ShaderEffects set them by: a shader taking anything else would go without it.
 const SET = {
-    background: ["size", "origin", "time", "ink", "paper"],
+    background: ["size", "origin", "stage", "time", "ink", "paper", "look", "clock", "span", "noiseMap"],
     transition: ["progress", "resolution", "px", "corner", "ink", "from", "to"],
     effects: ["resolution", "px", "time", "scanlines", "curvature", "glow", "bleed", "noise", "vignette",
               "rainbow", "shimmer", "flicker", "inkGlow", "ink", "paper", "frameInk", "framePaper", "source"],
@@ -123,7 +123,7 @@ test("a look's effects and skin: Settings' row unless it is THEME, else the them
     const theme = { osd_theme: "inferno", skin: "", background_effect: "", selector_effect: "", transition: "",
                     screen_effect: "", text_effect: "" };
     let look = lookOf(looks, settings(theme));
-    assert.equal(look.background, looks.background[looks.themes.inferno.effects.background]);
+    assert.equal(look.background, looks.background[looks.themes.inferno.effects.background].shader);
     assert.equal(look.selector, looks.themes.inferno.effects.selector);
     assert.equal(look.transition, "Cube");
     assert.deepEqual(look.skin, looks.skins[looks.themes.inferno.skin]);
@@ -144,6 +144,19 @@ test("a look's effects and skin: Settings' row unless it is THEME, else the them
     look = lookOf(looks, settings({ osd_theme: "" }));
     assert.deepEqual([look.background, look.selector, look.transition], ["", "", ""]);
     assert.ok(Object.values(look.screen).every(v => v === 0) && Object.values(look.text).every(v => v === 0));
+});
+
+test("the Demo's parts come in their order, as the app has them", () => {
+    const { parts } = lookOf(looks, settings({ background_effect: "Demo" })).backgroundFx;
+    const app = new Function(readFileSync(join(root, "views/Components/Demo.js"), "utf8").replace(/^\.pragma.*$/m, "") + "\nreturn at;")();
+    const seen = new Set();
+    for (let time = 0; time < 300; time += 0.5) {
+        const now = partAt(parts, time);
+        assert.deepEqual(now, app(parts, time), `${time} s`);
+        assert.ok(now.clock >= 0 && now.clock < parts[now.index].span);
+        seen.add(now.index);
+    }
+    assert.equal(seen.size, parts.length);
 });
 
 test("the main menu's rows and the status icons, from the modules on", () => {

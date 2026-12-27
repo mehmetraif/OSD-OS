@@ -1,5 +1,6 @@
 #include "AppCore.h"
 #include "util/AsyncDirectoryCache.h"
+#include "util/Board.h"
 #include "util/ExitCodes.h"
 #include "util/FileText.h"
 #include "util/InstallHint.h"
@@ -699,6 +700,10 @@ QVariantMap AppCore::theme(const QString &id) const {
 
 QString AppCore::effectShader(const QString &name) const {
     return looks::effectShader(name);
+}
+
+int AppCore::effectPower() const {
+    return board::gpuPower();
 }
 
 QVariantList AppCore::filePlaces() const {

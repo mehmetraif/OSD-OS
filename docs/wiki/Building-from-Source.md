@@ -242,7 +242,8 @@ Qt Shader Tools compiles the shaders in [`shaders/`](https://github.com/mehmetra
 | Shader | What it draws |
 |---|---|
 | `effects.frag` | The screen effects (Scanlines, CRT, VHS) and the text effects (Rainbow, Shimmer, Glow, Flicker) |
-| `bg-matrix.frag`, `bg-fire.frag`, `bg-stars.frag`, `bg-snow.frag`, `bg-flag.frag`, `bg-plasma.frag` | The background effects |
+| `bg-matrix.frag`, `bg-fire.frag` and the other `bg-*.frag` | The background effects |
+| `demo-bars.frag`, `demo-logo.frag`, `demo-solids.frag` | The Demo's own parts (it has Neon Road, Glass Cubes and Stardust too) |
 | `ripple.frag`, `wave.frag`, `drop.frag` | The Ripple, Wave and Drop transitions |
 
 Without it, or under Qt's software renderer, Settings leaves out Text Effect, Background Effect, Screen Effect and the Ripple, Wave and Drop transitions. A theme's own compiled shader (a `.qsb`) still runs. More in [Effects](https://github.com/mehmetraif/OSD-OS/wiki/Effects) and [Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders).

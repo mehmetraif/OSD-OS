@@ -3,7 +3,7 @@
     "colors": { "primary": "#FFD84A", "surface": "#120024" },
     "skin": "dos",
     "effects": {
-        "background": "Stars",
+        "background": "Demo",
         "text": "Glow",
         "selector": "Sparkles",
         "transition": "Cube"

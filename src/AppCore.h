@@ -144,6 +144,9 @@ public:
     Q_INVOKABLE QVariantList themes() const;
     Q_INVOKABLE QVariantMap theme(const QString &id) const;
     Q_INVOKABLE QString effectShader(const QString &name) const;
+    // How much of a background effect the GPU is given to draw (Main.qml's
+    // fxPower): board::gpuPower().
+    Q_INVOKABLE int effectPower() const;
     // The file picker's (views/FilePicker.qml) places, the folders its tree
     // starts from: home, where drives and partitions are mounted (/media,
     // /run/media/<user>, /Volumes) and the root, those there are, as

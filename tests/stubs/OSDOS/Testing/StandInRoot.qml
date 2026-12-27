@@ -100,6 +100,7 @@ Rectangle {
     property real fxTime: 0
     property var backgroundEffect: ({})
     property string backgroundShader: ""
+    property int fxPower: 2
     property bool screenSaverActive: false
     // No selector effect, but the lines it would play round are kept, the
     // latest last, as Main.qml keeps them (no ground laid over a view

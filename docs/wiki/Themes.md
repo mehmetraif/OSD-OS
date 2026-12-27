@@ -13,7 +13,7 @@ A theme is the whole look of OSD/OS in one folder: two colours, a [skin](https:/
 | **Inferno** | amber on brown, its own | Rounded | Background: Fire · Selector: Welding | Cube | a fast, driving tune |
 | **Arcade** | Synthwave | Rounded | Background: Stars · Text: Rainbow · Selector: Rainbow | Cube | a bouncy chiptune |
 | **Winter** | ice on night blue, its own | Rounded | Background: Snow · Text: Shimmer · Selector: Sparkles | Drop | a music box |
-| **Demoscene** | gold on purple, its own | DOS | Background: Stars · Text: Glow · Selector: Sparkles | Cube | a tracker's XM |
+| **Demoscene** | gold on purple, its own | DOS | Background: Demo · Text: Glow · Selector: Sparkles | Cube | a tracker's XM |
 | **Orb** | lime on dark green, its own | none | none; the Arcade screen in 3D | none | none |
 
 <table>
@@ -123,7 +123,7 @@ Each part has a row of its own ([Settings](https://github.com/mehmetraif/OSD-OS/
 | Color Scheme | `colors` | `app.color_scheme` | — (no Off) | the color schemes, by name |
 | Skin | `skin` | `app.skin` | **None** (saved as `"Off"`) | the skins, by name (saved by folder name) |
 | Text Effect | `effects.text` | `app.text_effect` | Off | Rainbow, Shimmer, Glow, Flicker |
-| Background Effect | `effects.background` | `app.background_effect` | Off | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma |
+| Background Effect | `effects.background` | `app.background_effect` | Off | Matrix, Fire, Stars, Snow, Checkered Flag, Plasma, Demo, Neon Road, Honeycomb, Phosphor, Glass Cubes, Stardust, Aurora, Clouds Sunset, Clouds Golden, Cloud Flight, Cloud Tower, Sea Sunset, Sea Night |
 | Selector Effect | `effects.selector` | `app.selector_effect` | Off | Sparkles, Welding, Lightning, Rainbow, Snow |
 | Screen Effect | `effects.screen` | `app.screen_effect` | Off | Scanlines, CRT, VHS |
 | Transition | `effects.transition` | `app.transition` | Off | Fade, Cube, Ripple, Wave, Drop |
@@ -245,7 +245,7 @@ Each key takes an effect's name, `"Off"`, or, for three of them, an object of it
 | Key | Names | An object of its own |
 |---|---|---|
 | `text` | `Rainbow`, `Shimmer`, `Glow`, `Flicker` | Any of `rainbow`, `shimmer`, `glow`, `flicker`: numbers from 0 (none) to 1 |
-| `background` | `Matrix`, `Fire`, `Stars`, `Snow`, `Checkered Flag`, `Plasma` | `shader`: a compiled shader (`.qsb`) in the theme's folder; `area`: `"window"` (when left out) or `"foot"` |
+| `background` | `Matrix`, `Fire`, `Stars`, `Snow`, `Checkered Flag`, `Plasma`, `Demo`, `Neon Road`, `Honeycomb`, `Phosphor`, `Glass Cubes`, `Stardust`, `Aurora`, `Clouds Sunset`, `Clouds Golden`, `Cloud Flight`, `Cloud Tower`, `Sea Sunset`, `Sea Night` | `shader`: a compiled shader (`.qsb`) in the theme's folder; `area`: `"window"` (when left out) or `"foot"` |
 | `selector` | `Sparkles`, `Welding`, `Lightning`, `Rainbow`, `Snow` | None: a name only |
 | `screen` | `Scanlines`, `CRT`, `VHS` | Any of `scanlines`, `curvature`, `glow`, `bleed`, `noise`, `vignette`: numbers from 0 to 1; `shader`: a `.qsb` in the theme's folder; `animate`: `true` for a shader that moves |
 | `transition` | `Fade`, `Cube`, `Ripple`, `Wave`, `Drop` | None: a name only |

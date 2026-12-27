@@ -234,14 +234,40 @@ Window {
         "Glow":    { "glow": 0.8 },
         "Flicker": { "flicker": 0.8 }
     })
+    // A background's "smooth", "heavy" (how fine it is drawn: BackgroundFx)
+    // and "look" (which of a shader's looks it is).
     readonly property var backgroundPresets: ({
         "Matrix": { "shader": builtInShader("bg-matrix") },
         "Fire":   { "shader": builtInShader("bg-fire") },
         "Stars":  { "shader": builtInShader("bg-stars") },
         "Snow":   { "shader": builtInShader("bg-snow") },
         "Checkered Flag": { "shader": builtInShader("bg-flag") },
-        "Plasma": { "shader": builtInShader("bg-plasma") }
+        "Plasma": { "shader": builtInShader("bg-plasma") },
+        "Demo":   { "shader": builtInShader("demo-bars"), "parts": demoParts },
+        "Neon Road":     { "shader": builtInShader("bg-road"), "smooth": true },
+        "Honeycomb":     { "shader": builtInShader("bg-honeycomb"), "smooth": true },
+        "Phosphor":      { "shader": builtInShader("bg-phosphor"), "smooth": true },
+        "Glass Cubes":   { "shader": builtInShader("bg-cubes"), "heavy": true },
+        "Stardust":      { "shader": builtInShader("bg-stardust"), "heavy": true },
+        "Aurora":        { "shader": builtInShader("bg-aurora"), "heavy": true },
+        "Clouds Sunset": { "shader": builtInShader("bg-clouds"), "heavy": true, "look": 0 },
+        "Clouds Golden": { "shader": builtInShader("bg-clouds"), "heavy": true, "look": 1 },
+        "Cloud Flight":  { "shader": builtInShader("bg-cloud-flight"), "heavy": true },
+        "Cloud Tower":   { "shader": builtInShader("bg-cloud-tower"), "heavy": true },
+        "Sea Sunset":    { "shader": builtInShader("bg-sea"), "heavy": true, "look": 0 },
+        "Sea Night":     { "shader": builtInShader("bg-sea"), "heavy": true, "look": 1 }
     })
+    // The Demo's parts, in their order: each one's shader and seconds, 144
+    // together, a whole number of times in fxTime's hour. Each ends in the
+    // picture the next begins with, so nothing is needed between them.
+    readonly property var demoParts: [
+        { "shader": builtInShader("demo-bars"), "span": 16 },
+        { "shader": builtInShader("bg-road"), "smooth": true, "span": 22 },
+        { "shader": builtInShader("demo-logo"), "span": 24 },
+        { "shader": builtInShader("demo-solids"), "heavy": true, "span": 36 },
+        { "shader": builtInShader("bg-cubes"), "heavy": true, "span": 24 },
+        { "shader": builtInShader("bg-stardust"), "heavy": true, "span": 22 }
+    ]
     readonly property var selectorPresets: ["Sparkles", "Welding", "Lightning", "Rainbow", "Snow"]
     readonly property var transitionPresets: ["Fade", "Cube", "Ripple", "Wave", "Drop"]
     // Cube Left, Right, Up and Down fixed the way the cube turned; it turns a
@@ -282,6 +308,10 @@ Window {
     readonly property bool gpu: screen.gpu
     readonly property bool effectsUsable: effectShader !== "" && gpu
     readonly property string backgroundShader: gpu && backgroundEffect.shader ? backgroundEffect.shader : ""
+    // What the GPU has for a background: 0 a Raspberry Pi 4's, 1 a Pi 5's, 2
+    // a PC's or a Mac's (AppCore::effectPower()), and less once it was seen
+    // not to keep up (fxPace).
+    property int fxPower: appCore ? appCore.effectPower() : 0
 
     // --- WHEN THE EFFECTS REST ---
     // A video is never touched by an effect, nor its loading, nor its own
@@ -339,6 +369,34 @@ Window {
         repeat: true
         running: root.fxMoving
         onTriggered: root.fxTime = (root.fxTime + interval / 1000) % 3600
+    }
+    // Another background begins at its beginning: the Demo with its bars.
+    onBackgroundShaderChanged: fxTime = 0
+    // Frames shown while a background moves, counted four seconds at a time.
+    // Under 18 a second twice in a row, the GPU has too much to draw: the
+    // backgrounds are drawn a step coarser until OSD/OS starts again.
+    Timer {
+        id: fxPace
+        property int frames: 0
+        property int slow: 0
+        interval: 4000
+        repeat: true
+        running: root.fxMoving && root.fxPower > 0 && root.active
+                 && (root.backgroundEffect.smooth || root.backgroundEffect.heavy || !!root.backgroundEffect.parts)
+        onRunningChanged: { frames = 0; slow = 0 }
+        onTriggered: {
+            slow = frames > 0 && frames < 18 * interval / 1000 ? slow + 1 : 0
+            frames = 0
+            if (slow < 2)
+                return
+            slow = 0
+            root.fxPower--
+            console.info("[Effect] the background is drawn coarser: this GPU doesn't keep up")
+        }
+    }
+    Connections {
+        target: fxPace.running ? root : null
+        function onFrameSwapped() { fxPace.frames++ }
     }
 
     // --- THE SELECTOR (Settings → Look → Effects → Selector Effect) ---

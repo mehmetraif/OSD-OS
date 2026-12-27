@@ -298,6 +298,19 @@ if(Qt6ShaderTools_FOUND)
             shaders/bg-snow.frag
             shaders/bg-flag.frag
             shaders/bg-plasma.frag
+            shaders/bg-road.frag
+            shaders/bg-honeycomb.frag
+            shaders/bg-phosphor.frag
+            shaders/bg-cubes.frag
+            shaders/bg-stardust.frag
+            shaders/bg-aurora.frag
+            shaders/bg-clouds.frag
+            shaders/bg-cloud-flight.frag
+            shaders/bg-cloud-tower.frag
+            shaders/bg-sea.frag
+            shaders/demo-bars.frag
+            shaders/demo-logo.frag
+            shaders/demo-solids.frag
             shaders/ripple.frag
             shaders/wave.frag
             shaders/drop.frag)
