@@ -11397,6 +11397,77 @@ private slots:
                                        QStringLiteral("verifyroms") }));
     }
 
+    // A MAME downloaded before that is older than this OSD/OS's rises by
+    // itself. With no network the try isn't the run's only one: its page says
+    // that it is tried again, and it is, though not at once as MAME goes on
+    // being asked. One the server refuses is given up on after a few. One in
+    // place is the run's last, though the MAME there still says it is older.
+    void mameRaisedOnceTheNetworkIsUp() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString program = data.path() + QStringLiteral("/bin/mame");
+        writeFile(program, contents(mamePath()).replace("build=\"0.276 (test)\"", "build=\"0.270 (test)\""));
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(data.path() + QStringLiteral("/media/Games/Arcade/galaga.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        int asked = 0;
+        QByteArray archive;
+        QTcpServer server;
+        connect(&server, &QTcpServer::newConnection, &server, [&server, &asked, &archive] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &asked, &archive] {
+                socket->readAll();
+                ++asked;
+                socket->write(archive.isEmpty() ? QByteArray("HTTP/1.1 404 Not Found") : QByteArray("HTTP/1.1 200 OK"));
+                socket->write("\r\nContent-Length: " + QByteArray::number(archive.size()) + "\r\nConnection: close\r\n\r\n" + archive);
+                socket->disconnectFromHost();
+            });
+        });
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const quint16 port = server.serverPort();
+        server.close();
+
+        const QString again = QStringLiteral(" • It is tried again by itself in a while");
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setMameArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/mame.exe").arg(port)));
+        arcade.setRaiseRetry(400);
+        QSignalSpy downloads(&arcade, &ArcadeBackend::mameChanged);
+        refreshed(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.mameMessage().endsWith(again), 5000);
+        QVERIFY(arcade.mameMessage().startsWith(QStringLiteral("Not updated to %1: ")
+                                                    .arg(arcade.mameInfo().value(QStringLiteral("downloadVersion")).toString())));
+        // Its start and its end, once.
+        QTest::qWait(150);
+        QCOMPARE(downloads.size(), 2);
+        QVERIFY(server.listen(QHostAddress::LocalHost, port));
+        QTRY_COMPARE_WITH_TIMEOUT(asked, 3, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.mameDownloading(), 5000);
+        QVERIFY(arcade.mameMessage().startsWith(QStringLiteral("Not updated to ")));
+        QVERIFY(!arcade.mameMessage().endsWith(again));
+        arcade.rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading() && !arcade.scanning(), 10000);
+        QTest::qWait(300);
+        QCOMPARE(asked, 3);
+
+        asked = 0;
+        archive = fixture("mame-sfx.bin");
+        ArcadeBackend next(data.path(), data.path(), nullptr, nullptr);
+        next.setMameArchive(QUrl(QStringLiteral("http://127.0.0.1:%1/mame.exe").arg(port)),
+                            QString::fromLatin1(QCryptographicHash::hash(archive, QCryptographicHash::Sha256).toHex()));
+        next.setRaiseRetry(50);
+        refreshed(next);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(mame::downloadedMame(data.path())), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!next.mameDownloading() && !next.reading() && !next.scanning(), 10000);
+        QCOMPARE(next.mameMessage(), QString());
+        next.rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!next.reading() && !next.scanning(), 10000);
+        QTest::qWait(300);
+        QCOMPARE(asked, 1);
+    }
+
     // Nor is a FinalBurn Neo game started beside the download of its core
     // (or of RetroArch, on Windows), which replaces what it plays from: it
     // is refused, saying why, and plays once the download has ended; and

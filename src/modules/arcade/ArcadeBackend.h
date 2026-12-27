@@ -771,8 +771,13 @@ public:
     // ends, and the games read again once it is in.
     Q_INVOKABLE void downloadMame();
     // Where downloadMame() takes MAME's archive from: mamedev's release, on
-    // a machine it is built for; or a stand-in's (a test's), on any.
-    void setMameArchive(const QUrl &url) { m_mameArchive = url; }
+    // a machine it is built for; or a stand-in's (a test's), on any, where
+    // the MAME there is then one it downloaded (raiseOwnDownloads()), with
+    // the SHA-256 it is checked against (none: the release's).
+    void setMameArchive(const QUrl &url, const QString &sha256 = QString()) {
+        m_mameArchive = url;
+        m_mameArchiveSha256 = sha256;
+    }
 
     // Settings → Arcade → a recomp engine's page (Recomp.qml, opened with
     // its project's id), by its id: { name (its project's, "CPS-2 Recomp"),
@@ -821,8 +826,8 @@ public:
     // it is checked against: its project's release; or a stand-in's (a
     // test's).
     void setRecompArchive(const QString &engine, const QUrl &url, const QString &sha256);
-    // How soon an engine's raise that failed is tried again (raiseRecomps()):
-    // a minute, or a test's.
+    // How soon an engine's raise that failed is tried again (raiseRecomps(),
+    // raiseOwnDownloads()): a minute, or a test's.
     void setRaiseRetry(int ms) { m_raiseRetryMs = m_raiseRetryFirstMs = ms; }
     // What the screens call an engine: "MAME", "FinalBurn Neo", a recomp
     // project's name ("CPS-2 Recomp"); "" for none.
@@ -1549,11 +1554,27 @@ private:
     void readOwnVersions();
     // RetroArch and MAME that OSD/OS downloaded (Windows) and that are older
     // than the versions every machine plays with (scripts/engines.env) are
-    // downloaded again at those versions, once a run each, as soon as their
-    // own versions are known.
+    // downloaded again at those versions, as soon as their own versions are
+    // known; a download that failed is tried again as a recomp engine's is
+    // (raiseRecomps()), its page saying so.
     void raiseOwnDownloads();
-    bool m_retroarchRaised = false;
-    bool m_mameRaised = false;
+    struct Raise {
+        bool raising = false;   // the download under way is a raise's
+        bool waits = false;     // it failed, till m_raiseRetry
+        bool done = false;      // in place: not again this run, whatever version it says it is
+        int failures = 0;
+    };
+    Raise m_retroarchRaise;
+    Raise m_mameRaise;
+    // A raise that failed: counted, but where the server never answered (no
+    // network yet, a Pi's clock not set yet), and tried again after a while;
+    // or given up on for this run (true), after a few or where it would fail
+    // the same way (no room on the disk).
+    bool raiseGivenUp(int &failures, const ProgramInstaller &installer);
+    // A download of RetroArch or MAME (name, version) over, a raise's or one
+    // asked for on its page: what its page says of it.
+    QString raiseEnded(Raise &raise, bool ok, const ProgramInstaller &installer, const QString &name,
+                       const QString &version, const QString &message);
     // Each recomp engine downloaded before whose version is older than the
     // one this OSD/OS pins (scripts/engines.env), as after an update that
     // raised its pin, downloaded again at that version (downloadRecomp(),
@@ -1806,6 +1827,7 @@ private:
     ProgramInstaller *m_retroarchInstaller = nullptr;
     ProgramInstaller *m_mameInstaller = nullptr;
     QUrl m_mameArchive;   // setMameArchive()
+    QString m_mameArchiveSha256;
     QUrl m_fbneoCoreArchive;   // setFbneoCoreArchive()
     // A recomp engine: its project, its download, a test's archive
     // (setRecompArchive()), its removal under way and why either failed;

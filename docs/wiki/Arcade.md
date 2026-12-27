@@ -477,6 +477,7 @@ With **Save High Scores** on (the default), MAME runs with its hiscore plugin, w
 - The row is then **Download MAME Again**, which replaces that folder whole.
 - The same download starts with select on the `MAME is not installed` screen, where it says `DOWNLOAD MAME`.
 - A download that fails says why and leaves what was there: `github.com answered 404`, `The file is not a 7z archive`, `The download has no mame.exe`, `The download is not the file expected` (its SHA-256 isn't the release's), or a disk that couldn't take it.
+- When an update of OSD/OS plays with a newer MAME, the one downloaded before is replaced by itself, as RetroArch is. With no network it is tried again by itself, a minute later at first, and the row says `Not updated to …` with the reason until then.
 
 ## FinalBurn Neo
 

@@ -136,6 +136,18 @@ constexpr int kGenresTimeoutMs = 60000;
 constexpr qint64 kGenresMaxBytes = 16 * 1024 * 1024;
 constexpr int kGenresRetrySeconds = 3600;
 
+// MAME's download for this machine, or a test's archive (setMameArchive()).
+ProgramInstaller::Source mameSource(const QString &dataRoot, const QUrl &archive, const QString &sha256) {
+    ProgramInstaller::Source source = ProgramInstaller::mame(dataRoot);
+    if (!archive.isEmpty()) {
+        source.archive = archive;
+        source.available = true;
+    }
+    if (!sha256.isEmpty())
+        source.sha256 = sha256;
+    return source;
+}
+
 // Folders beside the games that aren't games: the BIOS sets' (on MAME's
 // rompath too), the samples' (its samplepath) and the games' pictures, the
 // screenshots and the title screens.
@@ -552,7 +564,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     connect(m_retroarchInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::fbneoProgressChanged);
     connect(m_retroarchInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
         forgetPrograms();
-        m_retroarchMessage = message;
+        m_retroarchMessage = raiseEnded(m_retroarchRaise, ok, *m_retroarchInstaller, QStringLiteral("RetroArch"),
+                                        ProgramInstaller::retroarch(m_dataRoot).version, message);
         // The games read again with RetroArch there: FinalBurn Neo's play
         // now, and its version is asked as they are listed.
         if (ok)
@@ -563,7 +576,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     connect(m_mameInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::mameProgressChanged);
     connect(m_mameInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
         forgetPrograms();
-        m_mameMessage = message;
+        m_mameMessage = raiseEnded(m_mameRaise, ok, *m_mameInstaller, QStringLiteral("MAME"),
+                                   ProgramInstaller::mame(m_dataRoot).version, message);
         // The games read again with MAME there, which is asked about every
         // set, as it is another MAME: the sets the batch stopped for the
         // download had still to ask the one before about go with it, or
@@ -584,6 +598,10 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     m_raiseRetry = new QTimer(this);
     m_raiseRetry->setSingleShot(true);
     connect(m_raiseRetry, &QTimer::timeout, this, &ArcadeBackend::raiseRecomps);
+    connect(m_raiseRetry, &QTimer::timeout, this, [this] {
+        m_retroarchRaise.waits = m_mameRaise.waits = false;
+        raiseOwnDownloads();
+    });
     // The recomp engines, their projects as the app lists them, each
     // release for this machine as its project names it.
     m_recompOs = recomp::thisOs();
@@ -617,24 +635,12 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 if (std::exchange(engine->raising, false) && !ok) {
                     qWarning("[Arcade] %s not raised to %s: %s", qPrintable(engine->project.name),
                              qPrintable(engine->project.version), qPrintable(message));
-                    // Not counted where the server never answered (no
-                    // network yet, a Pi's clock not set yet), and not tried
-                    // again where it would fail the same way (no room on the
-                    // disk): its row then says why it is still the version
+                    // Given up on, its row says why it is still the version
                     // before.
-                    const ProgramInstaller::Failure failure = engine->installer->failure();
-                    if (failure == ProgramInstaller::Failure::Lasting)
-                        engine->raiseFailures = kRecompRaiseTries;
-                    else if (failure == ProgramInstaller::Failure::CutShort)
-                        ++engine->raiseFailures;
-                    const bool over = engine->raiseFailures >= kRecompRaiseTries;
+                    const bool over = raiseGivenUp(engine->raiseFailures, *engine->installer);
                     engine->message = over ? QStringLiteral("Not updated to %1: %2").arg(engine->project.version, message)
                                            : QString();
                     engine->notice = false;
-                    if (!over && !m_raiseRetry->isActive()) {
-                        m_raiseRetry->start(m_raiseRetryMs);
-                        m_raiseRetryMs = std::min(m_raiseRetryMs * 2, kRaiseRetryMostMs);
-                    }
                 } else {
                     engine->message = message;
                     engine->notice = ok;
@@ -6258,24 +6264,57 @@ void ArcadeBackend::raiseOwnDownloads() {
         const QVersionNumber version = QVersionNumber::fromString(have.section(QLatin1Char(' '), 0, 0));
         return !version.isNull() && version < QVersionNumber::fromString(want);
     };
+    const auto due = [](const Raise &raise, const ProgramInstaller *installer) {
+        return !raise.done && !raise.waits && raise.failures < kRecompRaiseTries && !installer->running();
+    };
     const ProgramInstaller::Source retroarch = ProgramInstaller::retroarch(m_dataRoot);
-    if (!m_retroarchRaised && retroarch.available && !m_retroarchVersion.isEmpty()
+    if (due(m_retroarchRaise, m_retroarchInstaller) && retroarch.available && !m_retroarchVersion.isEmpty()
         && retroarchPath() == libretro::downloadedRetroArch(m_dataRoot) && older(m_retroarchVersion, retroarch.version)) {
-        m_retroarchRaised = true;
         qInfo("[Arcade] RetroArch %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_retroarchVersion), qPrintable(retroarch.version));
+        m_retroarchRaise.raising = true;
         downloadRetroArch();
+        m_retroarchRaise.raising = m_retroarchInstaller->running();
     }
     // MAME's version as the MAME there said it (games.json's of another,
     // replaced since, is not this one's).
-    const ProgramInstaller::Source mame = ProgramInstaller::mame(m_dataRoot);
-    if (!m_mameRaised && mame.available && !m_build.isEmpty()
-        && mamePath() == mame::downloadedMame(m_dataRoot) && m_identity == mameIdentity() && older(m_build, mame.version)) {
-        m_mameRaised = true;
+    const ProgramInstaller::Source mame = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
+    if (due(m_mameRaise, m_mameInstaller) && mame.available && !m_build.isEmpty()
+        && (mamePath() == mame::downloadedMame(m_dataRoot) || !m_mameArchive.isEmpty())
+        && m_identity == mameIdentity() && older(m_build, mame.version)) {
         qInfo("[Arcade] MAME %s downloaded before: %s in its place, as every machine plays with",
               qPrintable(m_build), qPrintable(mame.version));
+        m_mameRaise.raising = true;
         downloadMame();
+        m_mameRaise.raising = m_mameInstaller->running();
     }
+}
+
+bool ArcadeBackend::raiseGivenUp(int &failures, const ProgramInstaller &installer) {
+    const ProgramInstaller::Failure failure = installer.failure();
+    if (failure == ProgramInstaller::Failure::Lasting)
+        failures = kRecompRaiseTries;
+    else if (failure == ProgramInstaller::Failure::CutShort)
+        ++failures;
+    if (failures >= kRecompRaiseTries)
+        return true;
+    if (!m_raiseRetry->isActive()) {
+        m_raiseRetry->start(m_raiseRetryMs);
+        m_raiseRetryMs = std::min(m_raiseRetryMs * 2, kRaiseRetryMostMs);
+    }
+    return false;
+}
+
+QString ArcadeBackend::raiseEnded(Raise &raise, bool ok, const ProgramInstaller &installer, const QString &name,
+                                  const QString &version, const QString &message) {
+    const bool raising = std::exchange(raise.raising, false);
+    raise.done = raise.done || (raising && ok);
+    if (!raising || ok)
+        return message;
+    qWarning("[Arcade] %s not raised to %s: %s", qPrintable(name), qPrintable(version), qPrintable(message));
+    const QString why = QStringLiteral("Not updated to %1: %2").arg(version, message);
+    raise.waits = !raiseGivenUp(raise.failures, installer);
+    return raise.waits ? why + QStringLiteral(" • It is tried again by itself in a while") : why;
 }
 
 bool ArcadeBackend::makeRecompRoom() {
@@ -7027,16 +7066,13 @@ QVariantMap ArcadeBackend::mameInfo() const {
              { QStringLiteral("pluginsFolder"), plugins } };
 }
 
+
 void ArcadeBackend::downloadMame() {
     // Not beside a game, which may be playing in the MAME to be replaced.
     if (m_mameInstaller->running() || m_launcher->isBusy())
         return;
     m_mameMessage.clear();
-    ProgramInstaller::Source source = ProgramInstaller::mame(m_dataRoot);
-    if (!m_mameArchive.isEmpty()) {
-        source.archive = m_mameArchive;
-        source.available = true;
-    }
+    const ProgramInstaller::Source source = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
     // Nor beside a batch MAME is asked about, which would be running from
     // the folder the download puts its MAME in: stopped, as for a game
     // starting, and asked again should the download fail. A download that
