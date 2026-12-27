@@ -112,15 +112,21 @@ FocusScope {
         // PLAY FROM HERE on a video that can't play yet (prepare() leaves
         // it out): why, rather than the list from its first video.
         if (fromItemId !== "" && prepared.startIndex < 0) {
-            showError("Could not play", whyNotPlayable(fromItemId), false)
+            var wanted = (playlist.items || []).filter(function(i) { return i.id === fromItemId })[0] || {}
+            showError("Could not play", whyNotPlayable(wanted), false, whyDownloadFailed(wanted))
             return
         }
         if (!prepared.file || prepared.count === 0) {
             var items = playlist.items || []
+            // Of an offline list, what the first of its downloads that
+            // failed said.
+            var failed = playlist.kind === "offline"
+                         ? items.filter(function(i) { return i.state === "failed" })[0] : null
             showError("Nothing to play",
                       items.length === 0 ? "Add videos to it first"
                       : playlist.kind === "offline" ? "None of its videos is on the device yet"
-                      : "None of its videos can be reached", false)
+                      : "None of its videos can be reached", false,
+                      failed ? failed.title + ": " + whyDownloadFailed(failed) : "")
             return
         }
 
@@ -140,8 +146,7 @@ FocusScope {
 
     // Why one of the list's videos can't play, from its state on the list's
     // page.
-    function whyNotPlayable(itemId) {
-        var item = (playlist.items || []).filter(function(i) { return i.id === itemId })[0] || {}
+    function whyNotPlayable(item) {
         if (item.state === "missing")
             return item.reason === "signed out" ? "Its server is signed out" : "Its file is not there"
         if (item.state === "queued" || item.state === "downloading")
@@ -149,6 +154,12 @@ FocusScope {
         if (item.state === "failed")
             return "Its download failed"
         return "It can't be reached"
+    }
+    // What its failed download said, as the list's page has it.
+    function whyDownloadFailed(item) {
+        if (item.state !== "failed")
+            return ""
+        return item.reason === "not allowed" ? "The server doesn't let this user download it" : item.reason || ""
     }
 
     function play(startMs, plPos) {

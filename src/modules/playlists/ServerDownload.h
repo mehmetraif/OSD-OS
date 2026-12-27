@@ -33,9 +33,16 @@ public:
     // Ends it and removes the part file; finished() doesn't follow.
     void cancel();
 
-    // For tests: the free space a download must leave (200 MB; a negative
-    // value brings that back).
+    // Whether writing still more leaves the folder's volume the 200 MB a
+    // download must leave (yt-dlp's too, PlaylistsBackend); "" where it does,
+    // or where its free space can't be read, else why not. Any thread's.
+    static QString noRoom(const QString &folder, qint64 more);
+    // For tests: that free space (a negative value brings the 200 MB back).
     static void setFreeSpaceFloor(qint64 bytes);
+
+    // Once finished() says there was no room for it: the size of the whole
+    // file, as far as it is known. 0 for any other end.
+    qint64 needs() const { return m_needs; }
 
 signals:
     void progress(int percent);
@@ -53,4 +60,5 @@ private:
 
     QPointer<QObject> m_worker;
     bool m_cancelled = false;
+    qint64 m_needs = 0;
 };

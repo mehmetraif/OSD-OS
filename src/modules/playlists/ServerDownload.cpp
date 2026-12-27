@@ -90,24 +90,22 @@ public slots:
             m_reply->abort();
         }
         m_file.reset();
-        emit done(false, QString(), QStringLiteral("cancelled"), false);
+        emit done(false, QString(), QStringLiteral("cancelled"), false, 0);
     }
 
 signals:
     void progress(int percent);
-    void done(bool ok, const QString &finalPath, const QString &reason, bool mayPass);
+    void done(bool ok, const QString &finalPath, const QString &reason, bool mayPass, qint64 needs);
 
 private:
     // Whether writing still more (of what the server says is to come)
     // leaves the folder's volume its floor of free space; else why not, in
-    // m_writeError. A volume whose free space can't be read isn't held up.
+    // m_writeError.
     bool leavesFloor(qint64 more) {
-        const qint64 floor = g_freeSpaceFloor.load();
-        QStorageInfo volume(QFileInfo(m_finalPath).absolutePath());
-        volume.refresh();
-        if (!volume.isValid() || volume.bytesAvailable() < 0 || volume.bytesAvailable() - more >= floor)
+        m_writeError = ServerDownload::noRoom(QFileInfo(m_finalPath).absolutePath(), more);
+        if (m_writeError.isEmpty())
             return true;
-        m_writeError = QStringLiteral("not enough free space: less than %1 MB would be left").arg(floor >> 20);
+        m_needs = std::max<qint64>(1, m_written + more);
         return false;
     }
 
@@ -182,7 +180,7 @@ private:
         m_file.reset(); // An uncommitted temporary file is removed; the old target survives.
         m_reply->deleteLater();
         m_reply = nullptr;
-        emit done(ok, ok ? finalPath : QString(), reason, mayPass);
+        emit done(ok, ok ? finalPath : QString(), reason, mayPass, m_needs);
     }
 
     QNetworkRequest m_request;
@@ -193,6 +191,7 @@ private:
     qint64 m_announced = -1;   // the server's Content-Length; -1 where it says none
     qint64 m_written = 0;
     qint64 m_checkedAt = 0;    // m_written as the free space was last looked at
+    qint64 m_needs = 0;        // ServerDownload::needs()
     QNetworkAccessManager *m_nam = nullptr;
     QNetworkReply *m_reply = nullptr;
     bool m_completed = false;
@@ -223,7 +222,8 @@ ServerDownload *ServerDownload::start(const QNetworkRequest &request, const QStr
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     connect(worker, &Worker::progress, download, &ServerDownload::progress);
     connect(worker, &Worker::done, download,
-            [download](bool ok, const QString &finalPath, const QString &reason, bool mayPass) {
+            [download](bool ok, const QString &finalPath, const QString &reason, bool mayPass, qint64 needs) {
+        download->m_needs = needs;
         if (!download->m_cancelled)
             emit download->finished(ok, finalPath, reason, mayPass);
         // Nothing left to abort: the thread is quit (below) only once this
@@ -237,6 +237,15 @@ ServerDownload *ServerDownload::start(const QNetworkRequest &request, const QStr
     connect(worker, &Worker::done, thread, &QThread::quit, Qt::QueuedConnection);
     thread->start();
     return download;
+}
+
+QString ServerDownload::noRoom(const QString &folder, qint64 more) {
+    const qint64 floor = g_freeSpaceFloor.load();
+    QStorageInfo volume(folder);
+    volume.refresh();
+    if (!volume.isValid() || volume.bytesAvailable() < 0 || volume.bytesAvailable() - more >= floor)
+        return {};
+    return QStringLiteral("not enough free space: less than %1 MB would be left").arg(floor >> 20);
 }
 
 void ServerDownload::setFreeSpaceFloor(qint64 bytes) {

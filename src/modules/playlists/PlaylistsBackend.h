@@ -33,7 +33,10 @@ class YouTubeBackend;
 //   { "playlists": [ { id, name, kind: "online"|"offline", order: "inorder"|
 //                      "shuffle", items: [ { id, module, key, title, source } ],
 //                      resume: { itemId, positionMs } } ],
-//     "downloads": { key: { path, state: "done"|"failed", reason, folder } } }
+//     "downloads": { key: { path, state: "done"|"failed", reason, folder,
+//                           lasting, needs } } }
+// lasting (true) is a failure no later try would mend, and needs the bytes a
+// download there was no room for takes: both only on a failed one.
 // An item's key names the video whatever list it is on: "local:<path>",
 // "youtube:<videoId>", "jellyfin:<itemId>", "emby:<itemId>".
 class PlaylistsBackend : public QObject {
@@ -129,6 +132,19 @@ private:
         // says: ServerDownload's mayPass, or yt-dlp's own): tried again
         // after a while (retryFailed()).
         bool mayPass = false;
+        // It fails so whatever is tried (ytdlp::lasting()): asked for again
+        // only by Retry Downloads.
+        bool lasting = false;
+        // The folder's volume had no room for it: it waits for some, and
+        // needs this many bytes in all, as far as is known.
+        bool noRoom = false;
+        qint64 needs = 0;
+        // yt-dlp's: whether ffmpeg puts its picture and sound together into
+        // a file of their size, and the size of the one it is fetching and
+        // of those it has.
+        bool merges = false;
+        qint64 stream = 0;
+        qint64 streamsDone = 0;
     };
 
     void load();
@@ -151,14 +167,22 @@ private:
     void queueOfflineItems();
     // Queues again the downloads that failed in a way that may pass (no
     // network yet after a power cut, a server still starting), a while after
-    // they did. Not those that fail whatever the network does (refused,
-    // signed out, no yt-dlp, a folder or a card that can't be written).
+    // they did, or there was no room for (tried once there is). Not those
+    // that fail whatever the network does (refused, signed out, no yt-dlp, a
+    // video that is gone, a folder or a card that can't be written).
     void retryFailed();
     // Whether it is to be downloaded (not when on the device already).
     bool enqueue(const QString &key);
     void startNext();
     void startYouTube(const QString &key, const QJsonObject &item);
     void startServer(const QString &key, const QJsonObject &item);
+    // yt-dlp's progress on the file it is fetching, against the room left:
+    // the rest of it, and the file ffmpeg makes of picture and sound.
+    void watchRoom(const QString &folder, double percent, qint64 size);
+    // No room for the yt-dlp under way: ended, and why kept for finish().
+    void stopForRoom(const QString &why);
+    // What the failure of the yt-dlp under way means for a later try.
+    void judgeFailure(const QString &folder);
     // The download under way is over: its file flushed to the card, then
     // recorded (record), or its failure recorded at once.
     void finish(bool ok);
@@ -175,8 +199,8 @@ private:
     // Whether a download can go in the folder; if not, it fails, saying so.
     bool writable(const QString &folder);
     // What a YouTube download cut short left in the download folder it ran
-    // in (Active's folder, a failed one's record's).
-    void removePartials(const QString &key, const QString &folder) const;
+    // in (Active's folder, a failed one's record's); how many bytes it was.
+    qint64 removePartials(const QString &key, const QString &folder) const;
     // The download folder a failed download ran in, as its record has it;
     // the one now chosen for a record from before it was kept.
     QString failedFolder(const QString &key) const;

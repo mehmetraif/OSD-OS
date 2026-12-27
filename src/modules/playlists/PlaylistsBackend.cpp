@@ -6,6 +6,7 @@
 #include "../../util/FileNames.h"
 #include "../../util/FileText.h"
 #include "../../util/DurableFile.h"
+#include "../../util/YtDlpError.h"
 #include "../../util/YtDlpLocator.h"
 #include "../local_files/LocalFilesBackend.h"
 #include "../youtube/YouTubeBackend.h"
@@ -62,6 +63,9 @@ constexpr int kRetryMostMs = 60 * 60 * 1000;
 // What a cancelled download left is removed once its yt-dlp has ended, and
 // once more this long after, for a file the ffmpeg under it let go of last.
 constexpr int kRemoveAgainMs = 1500;
+// How often the room left is looked at while yt-dlp runs, whatever it says
+// of its progress (none while ffmpeg puts the file together).
+constexpr int kRoomCheckMs = 2000;
 
 #ifdef Q_OS_WIN
 // The job object a download's yt-dlp runs in (keepInJob()), on its QProcess.
@@ -124,6 +128,22 @@ void signalDownload(QProcess *process, bool kill) {
     Q_UNUSED(kill)
 #endif
     process->kill();
+}
+
+// Ends yt-dlp: an interrupt first, for it to tidy up, and the kill a moment
+// later if it hasn't gone; the app's thread never waits on it.
+void endDownload(QProcess *process) {
+    signalDownload(process, false);
+    QTimer::singleShot(2000, process, [process]() {
+        if (process->state() != QProcess::NotRunning)
+            signalDownload(process, true);
+    });
+}
+
+// A size as yt-dlp writes it ("50.31", "MiB"), in bytes.
+qint64 bytesOf(const QString &number, const QString &unit) {
+    const int power = unit.size() == 3 ? int(QStringLiteral("KMGT").indexOf(unit.at(0))) + 1 : 0;
+    return qint64(number.toDouble() * double(qint64(1) << (10 * power)));
 }
 
 // The prefix of an item's key, by module: a server's is its id's last part
@@ -822,9 +842,11 @@ void PlaylistsBackend::queueOfflineItems() {
         const QString key = item.value(QStringLiteral("key")).toString();
         const QJsonObject download = m_downloads.value(key);
         const QString state = download.value(QStringLiteral("state")).toString();
-        // One the server refused stays refused until asked again.
+        // One the server refused stays refused until asked again, and so
+        // does one that is gone, or too large a file for the filesystem.
         if (state == QLatin1String("failed")
-            && download.value(QStringLiteral("reason")).toString() == QLatin1String("not allowed"))
+            && (download.value(QStringLiteral("reason")).toString() == QLatin1String("not allowed")
+                || download.value(QStringLiteral("lasting")).toBool()))
             continue;
         enqueue(key);
     }
@@ -913,10 +935,22 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     const QString folder = sourceFolder(sourceFolderName(kYouTube));
     if (!writable(folder))
         return;
+    // Not even started without the room it was found to need (nor without
+    // the room every download leaves): it waits until there is some.
+    const qint64 needs = qint64(m_downloads.value(key).value(QStringLiteral("needs")).toDouble());
+    const QString full = ServerDownload::noRoom(folder, needs);
+    if (!full.isEmpty()) {
+        m_active.noRoom = true;
+        m_active.needs = needs;
+        m_active.mayPass = true;
+        failLater(full);
+        return;
+    }
     const QString videoId = item.value(QStringLiteral("source")).toObject().value(QStringLiteral("videoId")).toString();
+    m_active.merges = !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
     // The way the YouTube module plays it (its ADVANCED settings), as a file;
     // ffmpeg puts the picture and sound YouTube sends apart back together.
-    QStringList args = m_youtube->downloadArgs(!QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty());
+    QStringList args = m_youtube->downloadArgs(m_active.merges);
     args << QStringLiteral("--newline") << QStringLiteral("--no-playlist") << QStringLiteral("--no-mtime")
          // exFAT's rules for names, which are Windows'.
          << QStringLiteral("--windows-filenames")
@@ -941,36 +975,53 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     m_active.process = process;
     // A line of yt-dlp's: its progress, the file it finished (the --print
     // after_move), or its error.
-    const auto readLine = [this, key](const QString &line) {
-        static const QRegularExpression kPercent(QStringLiteral("\\[download\\]\\s+([0-9.]+)%"));
-        const QRegularExpressionMatch m = kPercent.match(line);
+    const auto readLine = [this, key, folder](const QString &line) {
+        // "[download]  12.3% of   50.31MiB at …", "of ~" a size it reckons.
+        static const QRegularExpression kProgress(QStringLiteral(
+            "\\[download\\]\\s+([0-9.]+)%(?:\\s+of\\s+(~?)\\s*([0-9.]+)([KMGT]iB|B))?"));
+        const QRegularExpressionMatch m = kProgress.match(line);
         if (m.hasMatch()) {
-            const int percent = int(m.captured(1).toDouble());
-            if (percent != m_active.percent) {
+            const double done = m.captured(1).toDouble();
+            // One it reckons is far off until some of the file has come.
+            const bool sized = m.hasCaptured(3) && (m.captured(2).isEmpty() || done >= 5);
+            const qint64 size = sized ? bytesOf(m.captured(3), m.captured(4)) : 0;
+            const int percent = int(done);
+            if (percent != m_active.percent || (size > 0 && m_active.stream == 0)) {
+                watchRoom(folder, done, size);
                 m_active.percent = percent;
                 emit downloadProgress(key, percent);
             }
         } else if (QFileInfo(line).isAbsolute() && QFileInfo::exists(line)) {
             m_active.finalPath = line;
-        } else if (line.startsWith(QLatin1String("ERROR:"))) {
-            m_active.reason = line.mid(6).trimmed();
+        } else if (const QString error = ytdlp::errorIn(line); !error.isEmpty() && !m_active.noRoom) {
+            m_active.reason = error;
         }
     };
     connect(process, &QProcess::readyRead, this, [process, readLine]() {
         while (process->canReadLine())
             readLine(QString::fromUtf8(process->readLine()).trimmed());
     });
-    connect(process, &QProcess::finished, this, [this, process, readLine](int code, QProcess::ExitStatus status) {
+    connect(process, &QProcess::finished, this,
+            [this, folder, process, readLine](int code, QProcess::ExitStatus status) {
         // What came without a newline at the end.
         const QString rest = QString::fromUtf8(process->readAll());
         for (const QString &line : rest.split(QLatin1Char('\n')))
             readLine(line.trimmed());
         const bool ok = status == QProcess::NormalExit && code == 0 && !m_active.finalPath.isEmpty();
-        // yt-dlp ran and failed: for all its error says, the network's (none
-        // yet after a power cut, YouTube not answering), which may pass.
-        m_active.mayPass = !ok;
+        if (!ok)
+            judgeFailure(folder);
         finish(ok);
     });
+    // The room left, looked at while it runs too: a file whose size it
+    // doesn't say, the one ffmpeg makes, or something else filling the card.
+    auto *roomTimer = new QTimer(process);
+    connect(roomTimer, &QTimer::timeout, this, [this, process, folder]() {
+        if (m_active.process != process || m_active.noRoom)
+            return;
+        if (const QString why = ServerDownload::noRoom(folder, 0); !why.isEmpty())
+            stopForRoom(why);
+    });
+    roomTimer->start(kRoomCheckMs);
     connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             m_active.reason = QStringLiteral("no yt-dlp");
@@ -987,6 +1038,64 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
 #endif
 }
 
+// yt-dlp fetches the picture, then the sound, and ffmpeg makes a file of both
+// beside them before they go: the card holds all three together, twice the
+// video's size. Without room for that (as far as is known: the sound's size
+// isn't until it comes), it is stopped at once, not once the card is full.
+void PlaylistsBackend::watchRoom(const QString &folder, double percent, qint64 size) {
+    if (m_active.noRoom)
+        return;
+    // On from one file, whole, to the next.
+    if (m_active.percent == 100 && percent < 100) {
+        m_active.streamsDone += m_active.stream;
+        m_active.stream = 0;
+    }
+    if (size > 0)
+        m_active.stream = size;
+    const qint64 whole = m_active.streamsDone + m_active.stream;
+    const qint64 rest = qint64(double(m_active.stream) * (100 - percent) / 100);
+    m_active.needs = m_active.merges ? 2 * whole : whole;
+    const QString why = ServerDownload::noRoom(folder, rest + (m_active.merges ? whole : 0));
+    if (!why.isEmpty())
+        stopForRoom(why);
+}
+
+void PlaylistsBackend::stopForRoom(const QString &why) {
+    m_active.noRoom = true;
+    m_active.reason = why;
+    endDownload(m_active.process);
+}
+
+void PlaylistsBackend::judgeFailure(const QString &folder) {
+    // The card full, as yt-dlp or its ffmpeg found out, or as it is now
+    // whatever they said of it.
+    static const QRegularExpression kFull(QStringLiteral("No space left|not enough space|Errno 28"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    if (!m_active.noRoom) {
+        const QString full = ServerDownload::noRoom(folder, 0);
+        if (!full.isEmpty() || kFull.match(m_active.reason).hasMatch()) {
+            m_active.noRoom = true;
+            m_active.reason = full.isEmpty() ? QStringLiteral("not enough free space") : full;
+        }
+    }
+    m_active.lasting = !m_active.noRoom && ytdlp::lasting(m_active.reason);
+    // For all else its error says, the network's (none yet after a power
+    // cut, YouTube not answering), which may pass, as a full card may.
+    m_active.mayPass = !m_active.lasting;
+    if (!m_active.noRoom && !m_active.lasting)
+        return;
+    // Nothing carries on from what it got: its room is given back, and once
+    // more a moment later, for a file the ffmpeg under it let go of last.
+    // What it got is the least it needs, where its size wasn't said.
+    const QString key = m_active.key;
+    const QString ranIn = m_active.folder;
+    m_active.needs = std::max(m_active.needs, removePartials(key, ranIn));
+    QTimer::singleShot(kRemoveAgainMs, this, [this, key, ranIn]() {
+        if (m_active.key != key && !m_queue.contains(key) && downloadedPath(key).isEmpty())
+            removePartials(key, ranIn);
+    });
+}
+
 void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) {
     const QString module = item.value(QStringLiteral("module")).toString();
     const MediaServer *server = m_servers.value(module);
@@ -997,6 +1106,16 @@ void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) 
     const QString folder = sourceFolder(sourceFolderName(module));
     if (!writable(folder))
         return;
+    // As a YouTube one: not asked for without the room it needs.
+    const qint64 needs = qint64(m_downloads.value(key).value(QStringLiteral("needs")).toDouble());
+    const QString full = needs > 0 ? ServerDownload::noRoom(folder, needs) : QString();
+    if (!full.isEmpty()) {
+        m_active.noRoom = true;
+        m_active.needs = needs;
+        m_active.mayPass = true;
+        failLater(full);
+        return;
+    }
     const QString itemId = item.value(QStringLiteral("source")).toObject().value(QStringLiteral("itemId")).toString();
     const QString base = folder + QLatin1Char('/')
                          + safeFileName(item.value(QStringLiteral("title")).toString(), QLatin1Char(' '), 80,
@@ -1011,10 +1130,13 @@ void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) 
         }
     });
     connect(download, &ServerDownload::finished, this,
-            [this](bool ok, const QString &finalPath, const QString &reason, bool mayPass) {
+            [this, download](bool ok, const QString &finalPath, const QString &reason, bool mayPass) {
         m_active.finalPath = finalPath;
         m_active.reason = reason;
-        m_active.mayPass = mayPass;
+        m_active.needs = download->needs();
+        m_active.noRoom = !ok && m_active.needs > 0;
+        m_active.lasting = !ok && ytdlp::lasting(reason);
+        m_active.mayPass = mayPass || m_active.noRoom;
         finish(ok);
     });
     qDebug("[Playlists] downloading %s", qPrintable(key));
@@ -1066,11 +1188,17 @@ void PlaylistsBackend::record(bool ok) {
         m_retryMs = kRetryFirstMs;
     } else {
         // What was fetched stays for a retry to carry on from (yt-dlp does);
-        // only a download no list wants loses it (cancel).
+        // only a download no list wants loses it (cancel), and one that is
+        // to wait for room, or for nothing (judgeFailure).
         const QString reason = m_active.reason.isEmpty() ? QStringLiteral("error") : m_active.reason;
-        m_downloads.insert(key, QJsonObject{{QStringLiteral("state"), QStringLiteral("failed")},
-                                            {QStringLiteral("reason"), reason},
-                                            {QStringLiteral("folder"), m_active.folder}});
+        QJsonObject failed{{QStringLiteral("state"), QStringLiteral("failed")},
+                           {QStringLiteral("reason"), reason},
+                           {QStringLiteral("folder"), m_active.folder}};
+        if (m_active.lasting)
+            failed.insert(QStringLiteral("lasting"), true);
+        if (m_active.noRoom && m_active.needs > 0)
+            failed.insert(QStringLiteral("needs"), double(m_active.needs));
+        m_downloads.insert(key, failed);
         qWarning("[Playlists] download of %s failed: %s", qPrintable(key), qPrintable(reason));
         // One that may pass is tried again after a while (retryFailed), with
         // the others that fail meanwhile.
@@ -1092,14 +1220,8 @@ void PlaylistsBackend::record(bool ok) {
 void PlaylistsBackend::stopActive() {
     if (QProcess *process = m_active.process) {
         process->disconnect(this);
-        // An interrupt first, for yt-dlp to tidy up, and the kill a moment
-        // later if it hasn't gone; the app's thread never waits on it.
-        signalDownload(process, false);
         connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        QTimer::singleShot(2000, process, [process]() {
-            if (process->state() != QProcess::NotRunning)
-                signalDownload(process, true);
-        });
+        endDownload(process);
     }
     if (m_active.download)
         m_active.download->cancel();
@@ -1185,16 +1307,22 @@ QString PlaylistsBackend::failedFolder(const QString &key) const {
                ? folder : downloadFolder();
 }
 
-void PlaylistsBackend::removePartials(const QString &key, const QString &folder) const {
+qint64 PlaylistsBackend::removePartials(const QString &key, const QString &folder) const {
     // What yt-dlp leaves of a video it didn't finish: its .part files and the
     // streams it was to merge (".f137.mp4"), all named with "[<id>]".
     if (!key.startsWith(QLatin1String("youtube:")) || folder.isEmpty())
-        return;
+        return 0;
+    qint64 bytes = 0;
     const QString tag = QLatin1Char('[') + key.mid(8) + QLatin1Char(']');
     QDir dir(QDir(folder).filePath(sourceFolderName(kYouTube)));
-    for (const QFileInfo &f : dir.entryInfoList(QDir::Files))
-        if (f.fileName().contains(tag))
-            QFile::remove(f.absoluteFilePath());
+    for (const QFileInfo &f : dir.entryInfoList(QDir::Files)) {
+        if (!f.fileName().contains(tag))
+            continue;
+        const qint64 size = f.size();
+        if (QFile::remove(f.absoluteFilePath()))
+            bytes += size;
+    }
+    return bytes;
 }
 
 void PlaylistsBackend::removeStaleTemporaries() const {

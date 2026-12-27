@@ -556,7 +556,7 @@ StandInRoot {
         property var unplayable: []
         function prepare(id, fromItemId) {
             var from = fromItemId === "" || unplayable.indexOf(fromItemId) >= 0 ? -1 : indexOfItem(fromItemId)
-            return { file: "/data/" + id + ".m3u", count: 2, youtube: false, images: false,
+            return { file: "/data/" + id + ".m3u", count: 2 - unplayable.length, youtube: false, images: false,
                      startIndex: from, resumeIndex: resumeIndex, resumeMs: resumeMs }
         }
         function savedPositionMs(id) { return 0 }
@@ -3579,7 +3579,10 @@ StandInRoot {
         function test_playlistsPlayFromHereOnAVideoThatCannotPlay_data() {
             return [{ tag: "queued", item: { id: "v2", state: "queued" }, why: "It is not on the device yet" },
                     { tag: "downloading", item: { id: "v2", state: "downloading" }, why: "It is not on the device yet" },
-                    { tag: "failed", item: { id: "v2", state: "failed" }, why: "Its download failed" },
+                    { tag: "failed", item: { id: "v2", state: "failed", reason: "Private video." },
+                      why: "Its download failed", detail: "Private video." },
+                    { tag: "refused", item: { id: "v2", state: "failed", reason: "not allowed" },
+                      why: "Its download failed", detail: "The server doesn't let this user download it" },
                     { tag: "file gone", item: { id: "v2", state: "missing" }, why: "Its file is not there" },
                     { tag: "signed out", item: { id: "v2", state: "missing", reason: "signed out" },
                       why: "Its server is signed out" }]
@@ -3594,6 +3597,7 @@ StandInRoot {
             verify(notice.visible)
             compare(notice.title, "Could not play")
             compare(notice.reason, data.why)
+            compare(notice.detail, data.detail || "")
             keyClick(Qt.Key_Return)
             compare(root.backs, 1)
             compare(mpvController.loads, 0)
@@ -3601,6 +3605,23 @@ StandInRoot {
             open("playlists", "Player.qml", { playlistId: "p1", fromItemId: "v1" })
             compare(mpvController.loads, 1)
             compare(mpvController.playlistStarts, [0])
+        }
+
+        // An offline list with nothing on the device yet says so, and what
+        // the first of its downloads that failed said.
+        function test_playlistsNothingOnTheDevice() {
+            playlistsBackend.kind = "offline"
+            playlistsBackend.items = [{ id: "v1", title: "A", state: "queued" },
+                                      { id: "v2", title: "B", state: "failed",
+                                        reason: "not enough free space: less than 200 MB would be left" }]
+            playlistsBackend.unplayable = ["v1", "v2"]
+            var player = open("playlists", "Player.qml", { playlistId: "p1" })
+            compare(mpvController.loads, 0)
+            var notice = noticeOf(player)
+            verify(notice.visible)
+            compare(notice.title, "Nothing to play")
+            compare(notice.reason, "None of its videos is on the device yet")
+            compare(notice.detail, "B: not enough free space: less than 200 MB would be left")
         }
 
         // The players that go back without a word when their video fails

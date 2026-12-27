@@ -1,13 +1,16 @@
 #include "AppCore.h"
 #include "modules/playlists/MediaServer.h"
 #include "modules/playlists/PlaylistsBackend.h"
+#include "modules/playlists/ServerDownload.h"
 #include "modules/youtube/YouTubeBackend.h"
 #include "util/AtomicFile.h"
+#include "util/YtDlpError.h"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QStorageInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -20,9 +23,11 @@
 // the one before removed once it is; one that can't be written (a full card)
 // says so, plays nothing, and leaves the one before. And an offline list's
 // downloads: only while the module is on, what a server's download cut
-// short by the power going left in its folder cleared as they start, and
-// one that failed for the network tried again once a while has passed. And
-// a playlists.json that can't be read, kept aside.
+// short by the power going left in its folder cleared as they start, one
+// that failed for the network tried again once a while has passed, one there
+// is no room for waiting until there is, and one that can never come (a
+// private video) left alone. And a playlists.json that can't be read, kept
+// aside.
 
 // A media server signed in to, whose downloads are asked of url.
 class StandInServer : public MediaServer {
@@ -42,6 +47,35 @@ class PlaylistsTest : public QObject {
     Q_OBJECT
 
     static bool exists(const QString &path) { return QFileInfo::exists(path); }
+    static QByteArray contents(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    // A stand-in for yt-dlp in the data folder's bin: each start counted in
+    // its `starts` file, the folder it is to write in as $dir, then body.
+    static bool standInYtDlp(const QString &data, const QByteArray &body) {
+        const QString ytdlp = data + QStringLiteral("/bin/yt-dlp");
+        return QDir().mkpath(data + QStringLiteral("/bin"))
+            && writeFileAtomically(ytdlp, "#!/bin/sh\n"
+                                          "bin=\"$(dirname \"$0\")\"\n"
+                                          "echo start >> \"$bin/starts\"\n"
+                                          "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && dir=\"$(dirname \"$2\")\"; shift; done\n"
+                                              + body)
+            && QFile::setPermissions(ytdlp, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    static qsizetype ytDlpStarts(const QString &data) {
+        return contents(data + QStringLiteral("/bin/starts")).count('\n');
+    }
+    static QVariantMap firstItem(const PlaylistsBackend &playlists, const QString &list) {
+        return playlists.playlist(list).value(QStringLiteral("items")).toList().value(0).toMap();
+    }
+    static QString clipOn(PlaylistsBackend &playlists) {
+        const QString id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+        return playlists.addEntry(id, QStringLiteral("com.osdos.youtube"),
+                                  { { QStringLiteral("videoId"), QStringLiteral("aqz-KE-bpKQ") },
+                                    { QStringLiteral("title"), QStringLiteral("Clip") } })
+                       .value(QStringLiteral("ok")).toBool() ? id : QString();
+    }
 
 private slots:
     void m3u() {
@@ -427,6 +461,241 @@ private slots:
         PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
         QVERIFY(playlists.playlists().isEmpty());
         QCOMPARE(contents(aside), damaged);
+    }
+
+    // A YouTube download the card has no room for: yt-dlp is stopped as it
+    // says the size, twice of which is needed (ffmpeg makes the file beside
+    // the picture and the sound), what it wrote given back, and not started
+    // again while there is no room, however often it is looked at. Once
+    // there is, it comes by itself.
+    void youtubeDownloadWaitsForRoom() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString bin = data.path() + QStringLiteral("/bin");
+        QVERIFY(standInYtDlp(data.path(),
+                             "part=\"$dir/Clip [aqz-KE-bpKQ].f137.mp4.part\"\n"
+                             "echo part > \"$part\"\n"
+                             "trap 'echo \"ERROR: Interrupted by user\"; exit 1' INT TERM\n"
+                             "echo '[download]   0.0% of  400.00MiB at  1.00MiB/s ETA 06:40'\n"
+                             "while [ ! -e \"$bin/go\" ]; do sleep 0.05; done\n"
+                             "rm \"$part\"; echo film > \"$dir/Clip [aqz-KE-bpKQ].mp4\"\n"
+                             "echo \"$dir/Clip [aqz-KE-bpKQ].mp4\"\n"));
+        // ffmpeg is there to put picture and sound together; never run here.
+        QVERIFY(writeFileAtomically(bin + QStringLiteral("/ffmpeg"), "#!/bin/sh\n"));
+        QVERIFY(QFile::setPermissions(bin + QStringLiteral("/ffmpeg"), QFile::ReadOwner | QFile::ExeOwner));
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", bin.toUtf8() + ':' + path);
+        const auto restore = qScopeGuard([&path] {
+            qputenv("PATH", path);
+            ServerDownload::setFreeSpaceFloor(-1);
+        });
+        constexpr qint64 kMiB = qint64(1) << 20;
+        // Room for the picture and the sound, not for the file made of them.
+        const qint64 available = QStorageInfo(data.path()).bytesAvailable();
+        if (available < 1024 * kMiB)
+            QSKIP("less than 1 GB free to try it in");
+        ServerDownload::setFreeSpaceFloor(available - 600 * kMiB);
+
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, &youtube, {});
+        playlists.m_retryMs = 50;
+        const QString id = clipOn(playlists);
+        QVERIFY(!id.isEmpty());
+        const QString folder = playlists.downloadFolder() + QStringLiteral("/YouTube");
+        const auto state = [&] { return firstItem(playlists, id).value(QStringLiteral("state")).toString(); };
+        const auto reason = [&] { return firstItem(playlists, id).value(QStringLiteral("reason")).toString(); };
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("failed"), 5000);
+        QVERIFY2(reason().startsWith(QLatin1String("not enough free space: less than ")), qPrintable(reason()));
+        QVERIFY(QDir(folder).entryList(QDir::Files).isEmpty());
+        QCOMPARE(playlists.m_downloads.value(QStringLiteral("youtube:aqz-KE-bpKQ")).value(QStringLiteral("needs")).toDouble(),
+                 double(800 * kMiB));
+        // Looked at again a few times by now, and yt-dlp not started.
+        QTRY_VERIFY_WITH_TIMEOUT(playlists.m_retryMs >= 400, 5000);
+        QCOMPARE(ytDlpStarts(data.path()), 1);
+
+        QVERIFY(writeFileAtomically(bin + QStringLiteral("/go"), ""));
+        ServerDownload::setFreeSpaceFloor(0);
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("ready"), 10000);
+        QCOMPARE(ytDlpStarts(data.path()), 2);
+        QCOMPARE(playlists.m_downloads.value(QStringLiteral("youtube:aqz-KE-bpKQ")).keys(),
+                 QStringList({ QStringLiteral("path"), QStringLiteral("state") }));
+    }
+
+    // The card filling up with nothing said of the size (or by something
+    // else): seen within a couple of seconds, and yt-dlp stopped. And a full
+    // disk that yt-dlp met itself is said the same way.
+    void youtubeDownloadStopsAsTheCardFills() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(standInYtDlp(data.path(),
+                             "if [ -e \"$bin/full\" ]; then\n"
+                             "echo 'ERROR: unable to write data: [Errno 28] No space left on device'; exit 1; fi\n"
+                             "echo part > \"$dir/Clip [aqz-KE-bpKQ].mp4.part\"\n"
+                             "echo '[download]    1.50MiB at  1.00MiB/s (00:00:01)'\n"
+                             "while :; do sleep 0.05; done\n"));
+        const auto restore = qScopeGuard([] { ServerDownload::setFreeSpaceFloor(-1); });
+        ServerDownload::setFreeSpaceFloor(0);
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, &youtube, {});
+        const QString id = clipOn(playlists);
+        QVERIFY(!id.isEmpty());
+        const QString part = playlists.downloadFolder() + QStringLiteral("/YouTube/Clip [aqz-KE-bpKQ].mp4.part");
+        const auto state = [&] { return firstItem(playlists, id).value(QStringLiteral("state")).toString(); };
+        const auto reason = [&] { return firstItem(playlists, id).value(QStringLiteral("reason")).toString(); };
+        QTRY_VERIFY(exists(part));
+        QCOMPARE(state(), QStringLiteral("downloading"));
+        ServerDownload::setFreeSpaceFloor(QStorageInfo(data.path()).bytesTotal() * 2);
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("failed"), 8000);
+        QVERIFY(reason().startsWith(QLatin1String("not enough free space: less than ")));
+        QVERIFY(!exists(part));
+        QVERIFY(playlists.m_retryKeys.contains(QStringLiteral("youtube:aqz-KE-bpKQ")));
+        // What it had got ("part" and a newline) is the least it needs.
+        QCOMPARE(playlists.m_downloads.value(QStringLiteral("youtube:aqz-KE-bpKQ")).value(QStringLiteral("needs")).toInt(), 5);
+
+        ServerDownload::setFreeSpaceFloor(0);
+        QVERIFY(writeFileAtomically(data.path() + QStringLiteral("/bin/full"), ""));
+        playlists.retryDownloads(id);
+        QTRY_COMPARE(ytDlpStarts(data.path()), 2);
+        QTRY_COMPARE(state(), QStringLiteral("failed"));
+        QCOMPARE(reason(), QStringLiteral("not enough free space"));
+        QVERIFY(playlists.m_retryKeys.contains(QStringLiteral("youtube:aqz-KE-bpKQ")));
+    }
+
+    // A video that can never come (private, gone, too large for the
+    // filesystem) says so in yt-dlp's words, without what it adds for a
+    // terminal, and is asked for again only by Retry Downloads: not a while
+    // after, nor as the app starts. What may pass is tried again, and keeps
+    // what came of it.
+    void videoThatNeverComesIsLeftAlone() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(standInYtDlp(data.path(),
+                             "echo part > \"$dir/Clip [aqz-KE-bpKQ].mp4.part\"\n"
+                             "cat \"$bin/says\"; exit 1\n"));
+        const QString says = data.path() + QStringLiteral("/bin/says");
+        QVERIFY(writeFileAtomically(says,
+                                    "ERROR: [youtube] aqz-KE-bpKQ: Private video. Sign in if you've been granted access to "
+                                    "this video. Use --cookies-from-browser or --cookies for the authentication.\n"));
+        const auto restore = qScopeGuard([] { ServerDownload::setFreeSpaceFloor(-1); });
+        ServerDownload::setFreeSpaceFloor(0);
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, &youtube, {});
+        playlists.m_retryMs = 50;
+        const QString id = clipOn(playlists);
+        QVERIFY(!id.isEmpty());
+        const QString part = playlists.downloadFolder() + QStringLiteral("/YouTube/Clip [aqz-KE-bpKQ].mp4.part");
+        const auto state = [&] { return firstItem(playlists, id).value(QStringLiteral("state")).toString(); };
+        const auto reason = [&] { return firstItem(playlists, id).value(QStringLiteral("reason")).toString(); };
+        QTRY_COMPARE(state(), QStringLiteral("failed"));
+        QCOMPARE(reason(), QStringLiteral("Private video. Sign in if you've been granted access to this video."));
+        QVERIFY(!exists(part));
+        QVERIFY(playlists.m_retryKeys.isEmpty() && !playlists.m_retryTimer->isActive());
+        // As the app starts again.
+        playlists.queueOfflineItems();
+        QTest::qWait(200);
+        QCOMPARE(ytDlpStarts(data.path()), 1);
+        QCOMPARE(state(), QStringLiteral("failed"));
+
+        // Asked for again, and YouTube asks for less: tried by itself after
+        // a while, its part file kept to carry on from.
+        QVERIFY(writeFileAtomically(says, "ERROR: [youtube] aqz-KE-bpKQ: Video unavailable. This content isn't available, "
+                                          "try again later.\n"));
+        playlists.retryDownloads(id);
+        QTRY_VERIFY_WITH_TIMEOUT(ytDlpStarts(data.path()) >= 3, 5000);
+        QTRY_COMPARE(state(), QStringLiteral("failed"));
+        QCOMPARE(reason(), QStringLiteral("Video unavailable. This content isn't available, try again later."));
+        QVERIFY(exists(part));
+
+        // Larger than the filesystem takes: no other try would do better.
+        QVERIFY(writeFileAtomically(says, "ERROR: unable to write data: [Errno 27] File too large\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(reason(), QStringLiteral("unable to write data: [Errno 27] File too large"), 10000);
+        QTRY_VERIFY(playlists.m_retryKeys.isEmpty() && !playlists.m_retryTimer->isActive());
+        QVERIFY(!exists(part));
+        QVERIFY(playlists.m_downloads.value(QStringLiteral("youtube:aqz-KE-bpKQ")).value(QStringLiteral("lasting")).toBool());
+    }
+
+    // What yt-dlp's error lines say on the TV, and which of them no later
+    // try would mend.
+    void ytDlpErrors_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("said");
+        QTest::addColumn<bool>("lasting");
+        const auto row = [](const char *tag, const char *line, const char *said, bool lasting) {
+            QTest::newRow(tag) << QString::fromUtf8(line) << QString::fromUtf8(said) << lasting;
+        };
+        row("progress", "[download]  10.0% of 5.00MiB", "", false);
+        row("removed", "ERROR: [youtube] aqz-KE-bpKQ: Video unavailable. This video has been removed by the uploader",
+            "Video unavailable. This video has been removed by the uploader", true);
+        row("closed account", "ERROR: [youtube] aqz-KE-bpKQ: This video is no longer available because the YouTube account "
+            "associated with this video has been terminated.", "This video is no longer available because the YouTube account "
+            "associated with this video has been terminated.", true);
+        row("asked too often", "ERROR: [youtube] aqz-KE-bpKQ: Video unavailable. This content isn't available, try again later. "
+            "The current session has been rate-limited by YouTube for up to an hour.",
+            "Video unavailable. This content isn't available, try again later. "
+            "The current session has been rate-limited by YouTube for up to an hour.", false);
+        row("a robot", "ERROR: [youtube] aqz-KE-bpKQ: Sign in to confirm you’re not a bot. Use --cookies-from-browser or "
+            "--cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ  for how to manually pass cookies.",
+            "Sign in to confirm you’re not a bot.", false);
+        row("no network", "ERROR: [youtube:tab] PLx: Unable to download API page: <urlopen error [Errno -3] Temporary failure in "
+            "name resolution> (caused by URLError(gaierror(-3, 'Temporary failure in name resolution')))",
+            "Unable to download API page: <urlopen error [Errno -3] Temporary failure in name resolution>", false);
+        row("outdated", "ERROR: [youtube] aqz-KE-bpKQ: nsig extraction failed: Some formats may be missing; please report this "
+            "issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template.",
+            "nsig extraction failed: Some formats may be missing", false);
+        row("ffmpeg", "ERROR: Postprocessing: Conversion failed!", "Postprocessing: Conversion failed!", false);
+        row("too large", "ERROR: unable to write data: [Errno 27] File too large",
+            "unable to write data: [Errno 27] File too large", true);
+    }
+    void ytDlpErrors() {
+        QFETCH(QString, line);
+        QFETCH(QString, said);
+        QFETCH(bool, lasting);
+        QCOMPARE(ytdlp::errorIn(line), said);
+        QCOMPARE(ytdlp::lasting(said), lasting);
+    }
+
+    // A server's film there is no room for waits the same way: its size once
+    // known, the server isn't asked again until there is room, and then the
+    // film comes by itself.
+    void serverDownloadWaitsForRoom() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QTcpServer network;
+        QVERIFY(network.listen(QHostAddress::LocalHost));
+        int asked = 0;
+        connect(&network, &QTcpServer::newConnection, &network, [&]() {
+            while (QTcpSocket *socket = network.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [socket, &asked]() {
+                    socket->readAll();
+                    ++asked;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 4\r\n"
+                                  "Connection: close\r\n\r\nfilm");
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+        StandInServer server;
+        server.url = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(network.serverPort()));
+        const auto restore = qScopeGuard([] { ServerDownload::setFreeSpaceFloor(-1); });
+        ServerDownload::setFreeSpaceFloor(QStorageInfo(data.path()).bytesTotal() * 2);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr,
+                                   { { QStringLiteral("com.osdos.jellyfin"), &server } });
+        playlists.m_retryMs = 50;
+        const QString id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+        QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.jellyfin"),
+                                   { { QStringLiteral("itemId"), QStringLiteral("abc123") },
+                                     { QStringLiteral("title"), QStringLiteral("Film") } })
+                    .value(QStringLiteral("ok")).toBool());
+        const auto state = [&] { return firstItem(playlists, id).value(QStringLiteral("state")).toString(); };
+        QTRY_COMPARE(state(), QStringLiteral("failed"));
+        QVERIFY(firstItem(playlists, id).value(QStringLiteral("reason")).toString()
+                    .startsWith(QLatin1String("not enough free space: less than ")));
+        QTRY_VERIFY_WITH_TIMEOUT(playlists.m_retryMs >= 400, 5000);
+        QCOMPARE(asked, 1);
+        ServerDownload::setFreeSpaceFloor(0);
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("ready"), 10000);
+        QCOMPARE(asked, 2);
     }
 
     // A playlists.json an older version wrote, a finished download's size
