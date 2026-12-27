@@ -369,7 +369,7 @@ Settings → Look → Theme sets the whole look at once: the color scheme, the s
 <table>
 <tr><th width="50%">Cyberspace</th></tr>
 <tr><td><img src="images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td></tr>
-<tr><td>Neon on near black: a flight through the streets of a city of glass towers with assembly code running up them, the logo in lights over a street, a hacker's motto written in code, and lightning round the selected line. Windows break up like a bad signal.</td></tr>
+<tr><td>Neon on near black: a flight through the streets of a city of glass towers with assembly code running up them, the logo in lights or a hacker's motto popping up at its crossings, and lightning round the selected line. Windows break up like a bad signal.</td></tr>
 </table>
 
 <table>

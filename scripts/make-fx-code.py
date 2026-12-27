@@ -7,10 +7,10 @@ of the time ran on, LINES lines long and following on from its own end. The
 instructions are drawn at random from each processor's own, with labels to
 jump to; they do nothing.
 
-Under them, FOOT more rows of pixels: the words the city's code writes in the
-air, a pixel for each of its characters, and beside them the characters it
-writes them with, FILL lines of them with no gaps. Two of the listings print
-the words too.
+Under them, FOOT more rows of pixels for each of the WORDS the city's code
+writes in the air, a pixel for each of its characters, and beside the first the
+characters it writes them with, FILL lines of them with no gaps. Two of the
+listings print the first words too.
 
 In red the letters as they are; in green and blue the same blurred, for a
 tower far enough away that a pixel of the screen takes in several of the
@@ -29,7 +29,8 @@ import zlib
 COLUMNS, WIDTH, LINES = 7, 11, 60   # listings, their characters and lines
 CELL_W, CELL_H = 6, 9               # a character's pixels, with its gaps
 FOOT, FILL = 36, 4                  # the rows under them, and their lines
-WORDS = ["MESS WITH", "THE BEST", "DIE LIKE", "THE REST"]
+WORDS = [["MESS WITH", "THE BEST", "DIE LIKE", "THE REST"],
+         ["MY CRIME", "IS THAT", "OF", "CURIOSITY"]]    # from The Mentor's text of 1986
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "images", "fx-code.png")
 
@@ -120,13 +121,14 @@ def write(page, x, y, text):
 
 def foot(rng, w):
     """The words, a pixel a character, and the characters they are written with."""
-    page = [[0.0] * w for _ in range(FOOT)]
-    for at, words in enumerate(WORDS):
-        for n, letter in enumerate(words):
-            for row, bits in enumerate(bytes.fromhex(FONT[letter])):
-                for column in range(5):
-                    if bits & (16 >> column):
-                        page[2 + at * 8 + row][(9 - len(words)) * 3 + n * 6 + column] = 1.0
+    page = [[0.0] * w for _ in range(FOOT * len(WORDS))]
+    for part, lines in enumerate(WORDS):
+        for at, words in enumerate(lines):
+            for n, letter in enumerate(words):
+                for row, bits in enumerate(bytes.fromhex(FONT[letter])):
+                    for column in range(5):
+                        if bits & (16 >> column):
+                            page[part * FOOT + 2 + at * 8 + row][(9 - len(words)) * 3 + n * 6 + column] = 1.0
     for line in range(FILL):
         text = ""
         while len(text) < (COLUMNS - 1) * WIDTH:
@@ -165,8 +167,8 @@ def main():
             write(page, column * WIDTH * CELL_W, at * CELL_H, text)
     green, blue = blurred(page, w, h, 3, 3), blurred(page, w, h, 11, 9)
     under = foot(rng, w)
-    page, h = page + under, h + FOOT
-    green, blue = green + blurred(under, w, FOOT, 3, 3), blue + blurred(under, w, FOOT, 11, 9)
+    page, h = page + under, h + len(under)
+    green, blue = green + blurred(under, w, len(under), 3, 3), blue + blurred(under, w, len(under), 11, 9)
     rows = bytearray()
     for y in range(h):
         rows.append(0)
