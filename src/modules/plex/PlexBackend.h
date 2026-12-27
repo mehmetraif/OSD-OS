@@ -288,9 +288,12 @@ private:
     // complete is false when a season's episodes could not be had: the rows
     // are then short of that season, and are not to be kept or played as
     // the whole show. A season turned away with a 498 is asked for again
-    // after the token is refreshed (handle498), as every request is.
+    // after the token is refreshed (handle498), as every request is. Once
+    // `wanted` says no (the list or the card left), the seasons not asked for
+    // yet aren't: callback is told, not complete, for the asker to drop.
     void flattenSeasons(const QVariantList &rawItems,
-                        std::function<void(const QVariantList &rows, bool complete)> callback);
+                        std::function<void(const QVariantList &rows, bool complete)> callback,
+                        std::function<bool()> wanted);
     // The seasons of one flattenSeasons call, each one's episodes in its
     // item's slot, and one season's request (flattenSeason).
     struct Flattening;
@@ -359,8 +362,8 @@ private:
     // GETs a few at a time, in order: a collection of shows played as a
     // queue asks for every show's episodes at once, and a hub of seasons for
     // every season's, hundreds of requests for a big one.
-    // One whose `wanted` says no by its turn (the card, the queue or the
-    // draw that asked for it given up) isn't sent: done() is told nullptr.
+    // One whose `wanted` says no by its turn (the list, the card, the queue or
+    // the draw that asked for it given up) isn't sent: done() is told nullptr.
     void queuedGet(const QUrl &url, std::function<void(QNetworkReply *)> done,
                    std::function<bool()> wanted = {});
     void sendQueuedGets();

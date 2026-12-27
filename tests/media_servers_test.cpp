@@ -2959,6 +2959,69 @@ private slots:
         QCOMPARE(cardErrors.last().at(0).toString(), QStringLiteral("PLEX SERVER UNREACHABLE"));
     }
 
+    // A hub or a collection of many seasons left while their episodes came,
+    // or a set's card given up: the seasons not asked for yet aren't, and the
+    // next list's are asked for at once. The list left is told to no one.
+    void plexSeasonsOfAListLeftAreNotAskedFor() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QVERIFY(keyed(backend));
+        QSignalSpy items(&backend, &PlexBackend::itemsLoaded);
+        QSignalSpy cardRows(&backend, &PlexBackend::cardQueueReady);
+        QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
+        const auto seasons = [](const QString &of, int count) {
+            QJsonArray list;
+            for (int i = 0; i < count; ++i)
+                list.append(QJsonObject{ { "ratingKey", QString(of + QString::number(i)) }, { "type", "season" } });
+            return plexContainer({ { "Metadata", list } });
+        };
+        const auto askedOf = [network](const QString &of) {
+            return std::count_if(network->replies.cbegin(), network->replies.cend(), [&of](const Reply *r) {
+                return r->url().path().contains(QString(QStringLiteral("/metadata/") + of))
+                    && r->url().path().endsWith(QLatin1String("/children"));
+            });
+        };
+
+        // A list is read off the thread, and the wait for it deletes the
+        // replies that finished: they are taken off the network's list first.
+        backend.load_collection_items(QStringLiteral("c"));
+        Reply *collection = network->last();
+        network->replies.clear();
+        collection->complete(seasons(QStringLiteral("old"), 20));
+        QTRY_COMPARE(network->replies.size(), 4);
+        QCOMPARE(askedOf(QStringLiteral("old")), 4);
+
+        backend.load_collection_items(QStringLiteral("d"));
+        const QList<Reply *> old = network->replies.first(4);
+        Reply *next = network->last();
+        network->replies.clear();
+        for (Reply *season : old)
+            season->complete(plexContainer({ { "Metadata", plexFilms({ "1" }) } }));
+        QCOMPARE(network->replies.size(), 0);
+        QCOMPARE(items.count(), 0);
+        next->complete(seasons(QStringLiteral("new"), 2));
+        QTRY_COMPARE(network->replies.size(), 2);
+        QCOMPARE(askedOf(QStringLiteral("new")), 2);
+        network->replies.at(0)->complete(plexContainer({ { "Metadata", plexFilms({ "2" }) } }));
+        network->replies.at(1)->complete(plexContainer({ { "Metadata", plexFilms({ "3" }) } }));
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(titles(items, 0), QStringList({ "2", "3" }));
+
+        backend.resolve_card_queue(QStringLiteral("plex://collection/c"));
+        Reply *card = network->last();
+        network->replies.clear();
+        card->complete(seasons(QStringLiteral("card"), 20));
+        QCOMPARE(askedOf(QStringLiteral("card")), 4);
+        backend.cancel_stream();
+        for (int i = 0; i < 4; ++i)
+            network->replies.at(i)->complete(plexContainer({ { "Metadata", plexFilms({ "4" }) } }));
+        QCOMPARE(network->replies.size(), 4);
+        QCOMPARE(cardRows.count(), 0);
+        QCOMPARE(cardErrors.count(), 0);
+    }
+
     // A show's page left for one of its seasons before its extras came: the
     // show's, answering last, are not told to the season's page (which would
     // offer VIEW EXTRAS for none of its own), nor is their failure. A

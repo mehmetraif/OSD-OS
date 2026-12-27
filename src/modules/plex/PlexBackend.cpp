@@ -1023,10 +1023,12 @@ struct PlexBackend::Flattening {
     // Seasons whose episodes could not be had: their slots stay empty.
     int failed = 0;
     std::function<void(const QVariantList &, bool)> callback;
+    std::function<bool()> wanted;
 };
 
 void PlexBackend::flattenSeasons(const QVariantList &rawItems,
-                                  std::function<void(const QVariantList &, bool)> callback) {
+                                  std::function<void(const QVariantList &, bool)> callback,
+                                  std::function<bool()> wanted) {
     int seasonCount = 0;
     for (const auto &v : rawItems) {
         if (v.toMap()["type"].toString() == "season") seasonCount++;
@@ -1039,6 +1041,7 @@ void PlexBackend::flattenSeasons(const QVariantList &rawItems,
     flattening->itemSlots.resize(rawItems.size());
     flattening->pending = seasonCount;
     flattening->callback = std::move(callback);
+    flattening->wanted = std::move(wanted);
 
     for (int i = 0; i < rawItems.size(); i++) {
         QVariantMap item = rawItems[i].toMap();
@@ -1053,7 +1056,10 @@ void PlexBackend::flattenSeason(const std::shared_ptr<Flattening> &flattening, i
                                 const QString &ratingKey) {
     queuedGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey + "/children"),
               [this, flattening, slot, ratingKey](QNetworkReply *reply) {
-        if (reply->error() != QNetworkReply::NoError) {
+        if (!reply) {
+            // The list or the card left: not asked for.
+            ++flattening->failed;
+        } else if (reply->error() != QNetworkReply::NoError) {
             if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
                 handle498([this, flattening, slot, ratingKey] {
                     flattenSeason(flattening, slot, ratingKey);
@@ -1072,7 +1078,7 @@ void PlexBackend::flattenSeason(const std::shared_ptr<Flattening> &flattening, i
             for (const auto &bucket : flattening->itemSlots) result.append(bucket);
             flattening->callback(result, flattening->failed == 0);
         }
-    });
+    }, flattening->wanted);
 }
 
 QVariantList PlexBackend::formatItems(const QJsonArray &metadata) {
@@ -1159,7 +1165,7 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
                 emit (this->*answer)(rows);
             };
             if (flatten)
-                flattenSeasons(watcher->result(), tell);
+                flattenSeasons(watcher->result(), tell, [this, request] { return request == m_listRequest; });
             else
                 tell(watcher->result(), true);
         });
@@ -2959,7 +2965,7 @@ void PlexBackend::resolve_card_queue(const QString &ref) {
             if (!complete) { emit cardError(QStringLiteral("PLEX SERVER UNREACHABLE")); return; }
             qDebug() << "[Plex] Card resolved — set of" << flat.size() << "rows";
             emit cardQueueReady(flat);
-        });
+        }, [this, request] { return request == m_cardRequest; });
     });
 }
 
