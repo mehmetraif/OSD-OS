@@ -581,6 +581,27 @@ class MediaServersTest : public QObject {
         QCOMPARE(seasons.count(), 1);
         QCOMPARE(titles(seasons, 0), QStringList({ "B1" }));
 
+        // An item's page: its answer, and its failure, which would be said
+        // over the one opened since.
+        QSignalSpy items(&backend, &Backend::itemLoaded);
+        const auto item = [](const char *id) {
+            return QJsonDocument(QJsonObject{ { "Id", id }, { "Name", id } }).toJson();
+        };
+        backend.load_item_detail(QStringLiteral("filmA"));
+        Reply *filmA = network->last();
+        backend.load_item_detail(QStringLiteral("filmB"));
+        network->last()->complete(item("filmB"));
+        filmA->complete(item("filmA"));
+        QCOMPARE(items.count(), 1);
+        QCOMPARE(items.at(0).at(0).toMap().value(QStringLiteral("itemId")).toString(), QStringLiteral("filmB"));
+        backend.load_item_detail(QStringLiteral("filmA"));
+        filmA = network->last();
+        backend.load_item_detail(QStringLiteral("filmB"));
+        filmA->fail(500);
+        QCOMPARE(errors.count(), 0);
+        network->last()->complete(item("filmB"));
+        QCOMPARE(items.count(), 2);
+
         backend.load_series_next_up(QStringLiteral("showA"));
         Reply *playA = network->last();
         backend.load_series_next_up(QStringLiteral("showB"));

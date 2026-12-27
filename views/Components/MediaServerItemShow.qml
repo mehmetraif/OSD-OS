@@ -34,6 +34,8 @@ FocusScope {
         target: backend
 
         function onSeasonsLoaded(loadedItems) {
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             showRoot.isLoading = false
             showRoot.seasons = loadedItems
             if (loadedItems.length > 0) {

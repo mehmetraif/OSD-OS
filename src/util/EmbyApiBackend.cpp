@@ -624,12 +624,15 @@ void EmbyApiBackend::load_item_detail(const QString &itemId) {
     q.addQueryItem("fields", "MediaSources,MediaStreams,Overview,Genres,UserData");
     url.setQuery(q);
 
-    // The detail page shows nothing of an item that didn't come, so the log
-    // says which and why (serverlog), a load that failed or an answer that
-    // is something else (a proxy's sign-in page): the page drops that one.
+    // The detail page says that its item didn't come, the log which and from
+    // where (serverlog), a load that failed or an answer that is something
+    // else (a proxy's sign-in page).
+    const int request = ++m_detailRequest;
     auto *reply = serverGet(url);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, itemId]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, itemId, request]() {
         reply->deleteLater();
+        // Another item asked for since: this one was left.
+        if (request != m_detailRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
             serverlog::loadFailed(m_tag, "item " + itemId, reply);
             emit errorOccurred("LOAD ITEM DETAIL FAILED: " + serverlog::why(reply));

@@ -4572,11 +4572,14 @@ StandInRoot {
             var backend = data.module === "emby" ? embyBackend : jellyfinBackend
             var pages = [
                 { view: "Item.qml", params: { item: { itemId: "f1", title: "Film" } },
-                  title: "Can't load it", ask: ["detail", "f1"] },
+                  title: "Can't load it", ask: ["detail", "f1"],
+                  answer: function() { backend.itemLoaded({ itemId: "f1", title: "Film" }) } },
                 { view: "ItemShow.qml", params: { item: { itemId: "sh1", title: "Show" } },
-                  title: "Can't load the show", ask: ["seasons", "sh1"] },
+                  title: "Can't load the show", ask: ["seasons", "sh1"],
+                  answer: function() { backend.seasonsLoaded([{ itemId: "se1", title: "Season 1", index: 1 }]) } },
                 { view: "ItemSeason.qml", params: { item: { itemId: "se1", title: "Season 1" }, seriesId: "sh1" },
-                  title: "Can't load the season", ask: ["episodes", "sh1", "se1"] }
+                  title: "Can't load the season", ask: ["episodes", "sh1", "se1"],
+                  answer: function() { backend.episodesLoaded([{ itemId: "e1", title: "Pilot", index: 1 }]) } }
             ]
             for (var i = 0; i < pages.length; i++) {
                 backend.loads = []
@@ -4597,7 +4600,22 @@ StandInRoot {
                 keyClick(Qt.Key_Escape)
                 compare(root.backs, 1, pages[i].view)
                 root.backs = 0
+
+                // The answer after an error that was another request's: the
+                // page, with no notice over it.
+                page = open(data.module, pages[i].view, pages[i].params)
+                failed = findChild(page, "loadFailed")
+                backend.errorOccurred("LOAD FAILED: Connection refused")
+                verify(failed.visible)
+                pages[i].answer()
+                verify(!failed.visible, pages[i].view)
+                verify(page.activeFocus)
             }
+
+            // An answer that isn't the item (a proxy's sign-in page).
+            page = open(data.module, "Item.qml", pages[0].params)
+            backend.itemLoaded({ itemId: "" })
+            verify(findChild(page, "loadFailed").visible)
 
             // A show's PLAY: the next episode that didn't come, and a show
             // with no episodes.

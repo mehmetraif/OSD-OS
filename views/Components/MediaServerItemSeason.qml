@@ -32,6 +32,8 @@ FocusScope {
         target: backend
 
         function onEpisodesLoaded(loadedItems) {
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             seasonRoot.isLoading = false
             seasonRoot.episodes = loadedItems
             if (loadedItems.length > 0) {

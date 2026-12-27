@@ -78,8 +78,16 @@ FocusScope {
         target: backend
 
         function onItemLoaded(d) {
+            // Not the item, for the last one asked for, this one (a proxy's
+            // sign-in page).
+            if (!d.itemId && !detailRoot.detail) {
+                loadFailed.show("The server did not send its details", "", true)
+                return
+            }
             // The item left for this one, answering late: not this screen's.
             if (d.itemId !== detailRoot.item.itemId) return
+            // Its own, after an error that was another request's.
+            if (loadFailed.visible) loadFailed.close()
             detailRoot.detail = d
             // Fetch server-side preferences on first load
             if (!serverPrefsLoaded) {
