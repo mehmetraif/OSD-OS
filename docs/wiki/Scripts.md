@@ -76,7 +76,8 @@ The script gets the whole screen until it exits. For a program with a picture of
 - **On a Linux system without a desktop** (the OSD/OS image, Raspberry Pi OS Lite), OSD/OS hands the display over. The program must draw straight to it (KMS/DRM), as mpv with `--vo=drm` or RetroArch do.
 - **On a desktop, macOS or SteamOS**, the program's window covers OSD/OS's.
 - **There is no stop key.** Quit the program its own way, and OSD/OS comes back.
-- **Exit code 0** returns to where you started it. Any other ending stays on the takeover screen, with the exit code and the script's output.
+- **Ctrl+Q** on a keyboard is the program's own while it has the screen: OSD/OS doesn't quit.
+- **Exit code 0** returns to where you started it. Any other ending stays on the takeover screen, with the exit code or the signal, and the script's output.
 - `wait` in the `.txt` sets when OSD/OS takes the screen back.
 - If the display can't be handed over, the script runs without the screen: **DISPLAY COULD NOT BE HANDED OVER — RAN WITHOUT IT**. Back then stops the script.
 - A process that hasn't started within five seconds counts as failed to start.

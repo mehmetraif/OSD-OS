@@ -391,7 +391,7 @@ Back on the main menu opens Settings. A line has its value between the arrows th
 - From the terminal, `sudo systemctl start osdos` brings OSD/OS back, `sudo reboot` restarts the Pi, and `osdos` runs OSD/OS by hand.
 - **Cancel**, or back, stays.
 - **Save Logs** copies OSD/OS's logs to the card's **OSD-OS** partition, to send with a report ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting)).
-- Ctrl+Q (⌘Q on a Mac) quits at once from most screens, without asking. With the system, that switches the Pi off.
+- Ctrl+Q (⌘Q on a Mac) quits at once from most screens, without asking. With the system, that switches the Pi off. A script, a game or a browser that has the whole screen keeps the key for itself.
 
 ## About and the license
 

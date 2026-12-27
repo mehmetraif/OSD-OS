@@ -259,6 +259,31 @@ private slots:
         QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
     }
 
+    // A console's keys reach the app as well as the program that has the
+    // screen: Ctrl+Q is a script's or a game's own there, and still the
+    // app's over a video's mpv, on a desktop, and once the screen is back.
+    void aProgramHasItsKeysOnAConsole() {
+        DisplayHandoff handoff;
+        QVERIFY(!handoff.programHasKeys());
+        QCOMPARE(handoff.acquire(QStringLiteral("scripts")), 0);
+        QVERIFY(!handoff.programHasKeys());
+        handoff.releaseNow(QStringLiteral("scripts"));
+
+        qunsetenv("DISPLAY");
+        const auto desktop = qScopeGuard([] { qputenv("DISPLAY", ":99"); });
+        handoff.setModeSetter([](const modetest::ModeLine &, QString *) { return true; });
+        for (const QString &owner : { QStringLiteral("scripts"), QStringLiteral("arcade") }) {
+            QCOMPARE(handoff.acquire(owner), 0);
+            QVERIFY(handoff.programHasKeys());
+            handoff.releaseNow(owner);
+            QVERIFY(!handoff.programHasKeys());
+        }
+        QCOMPARE(handoff.acquire(QStringLiteral("mpv")), 0);
+        QVERIFY(handoff.held());
+        QVERIFY(!handoff.programHasKeys());
+        handoff.releaseNow(QStringLiteral("mpv"));
+    }
+
     // A launcher script that starts its program in the background and exits:
     // the screen is held until the program ends too, the group polled four
     // times a second at first, and once a second when it has outlived

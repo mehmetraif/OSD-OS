@@ -1578,7 +1578,10 @@ Window {
                 onSourceChanged: mpvController.setActiveModule(appCore.moduleIdForSource(source.toString()))
 
                 Keys.onPressed: (event) => {
-                    if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Q && !root.cabinetLocked()) {
+                    // Not a program's Ctrl+Q, typed in it while it has the
+                    // screen: on a console the keys reach the app as well.
+                    if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_Q && !root.cabinetLocked()
+                            && !(displayHandoff && displayHandoff.programHasKeys)) {
                         Qt.quit()
                     }
                 }
