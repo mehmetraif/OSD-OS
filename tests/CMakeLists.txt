@@ -539,6 +539,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME release_downloads COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/release_downloads_test.sh
                                             ${CMAKE_CURRENT_SOURCE_DIR}/../.github/workflows/release.yml)
 
+    # The daily engine raise's branch made again while its pull request is
+    # open (.github/workflows/engines.yml), against a stand-in origin and gh.
+    add_test(NAME engines_raise COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/engines_raise_test.sh
+                                        ${CMAKE_CURRENT_SOURCE_DIR}/../.github/workflows/engines.yml)
+
     # The CI jobs GitHub found no machine for, started again
     # (scripts/rerun-without-machine.sh), against a stand-in gh.
     add_test(NAME rerun_without_machine COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/rerun_without_machine_test.sh
