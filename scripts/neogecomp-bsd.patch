@@ -1,5 +1,5 @@
-# OSD/OS's changes to Neogecomp 0.4.0-beta.1 (tag v0.4.0-beta.1, commit
-# d5f607dbd21da4e38c799175f7a60ece2ca79e4a), which scripts/build-recomp-bsd.sh
+# OSD/OS's changes to Neogecomp 1.0.0 (tag v1.0.0, commit
+# 82a75a122f41a30ff6e38f4ef8b3e25ffc46e2ab), which scripts/build-recomp-bsd.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
 # (scripts/cps2recomp-bsd.patch), whose kit Neogecomp shares: the link on
@@ -35,8 +35,8 @@
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-21 for
-# 0.4.0-beta.1, with diff -u against the tag; applied with patch -p1
-# --fuzz=0.
+# 0.4.0-beta.1 and again on 2026-12-27 for 1.0.0, with diff -u against
+# the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -50,18 +50,18 @@
  # (the ROM sets' .zip and .7z: recomp-common/archive.h)
  include(recomp-common/archive.cmake)
  
-@@ -183,7 +186,7 @@
- endif()
- set_target_properties(game PROPERTIES OUTPUT_NAME ${GAME})
- recomp_icon(game)
--target_link_libraries(game PRIVATE neogecomp_game neogecomp_machine neogecomp_gen neogecomp_game_config SDL3::SDL3 video_encoders)
-+target_link_libraries(game PRIVATE neogecomp_game neogecomp_machine neogecomp_gen neogecomp_game_config SDL3::SDL3 video_encoders Threads::Threads)
- # (no translations: the program runs the game on the interpreters, and says so as it starts and to the launcher,
- # port/build_note.h. CI's builds are these; the app's and the releases' never are, unless asked: tools/check_gen.sh)
- if(NOT GEN_SOURCES)
+@@ -234,7 +237,7 @@
+     set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${GAMES_OUT}/${id} LIBRARY_OUTPUT_DIRECTORY ${GAMES_OUT}/${id})
+   endif()
+   recomp_icon(${program})
+-  target_link_libraries(${program} PRIVATE ${prefix}game ${prefix}machine ${prefix}gen ${prefix}game_config SDL3::SDL3 video_encoders)
++  target_link_libraries(${program} PRIVATE ${prefix}game ${prefix}machine ${prefix}gen ${prefix}game_config SDL3::SDL3 video_encoders Threads::Threads)
+   target_link_libraries(${program} PRIVATE chdr-static ogg_vorbis)
+   if(ANDROID)
+     # (the system's log; and the library's calls of its own functions kept inside it, not through the PLT: as
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -312,12 +312,14 @@
+@@ -318,12 +318,14 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -78,7 +78,7 @@
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
          }
-@@ -429,6 +431,24 @@
+@@ -435,6 +437,24 @@
          return -1;
      }
      from = NetAddress{};

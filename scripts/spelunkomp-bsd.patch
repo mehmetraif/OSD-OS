@@ -1,5 +1,5 @@
-# OSD/OS's changes to Spelunkomp 0.14.0-beta.1 (tag v0.14.0-beta.1, commit
-# 4f08fff7107228e9e97627e0934e53f214bc5733), which scripts/build-recomp-bsd.sh
+# OSD/OS's changes to Spelunkomp 0.15.0-beta.1 (tag v0.15.0-beta.1, commit
+# 47e58f5473be78725c09f63531cb2e2a4205a053), which scripts/build-recomp-bsd.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
 # (scripts/cps2recomp-bsd.patch), whose kit Spelunkomp shares: the link on
@@ -36,8 +36,8 @@
 #
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-24 for
-# 0.14.0-beta.1, with diff -u against the tag; applied with patch -p1
-# --fuzz=0.
+# 0.14.0-beta.1 and again on 2026-12-27 for 0.15.0-beta.1, with diff -u
+# against the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -51,7 +51,7 @@
  # (the ROM sets' .zip and .7z: recomp-common/archive.h)
  include(recomp-common/archive.cmake)
  
-@@ -371,7 +374,7 @@
+@@ -384,7 +387,7 @@
      set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${GAMES_OUT}/${id} LIBRARY_OUTPUT_DIRECTORY ${GAMES_OUT}/${id})
    endif()
    recomp_icon(${program})

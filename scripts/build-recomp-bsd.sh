@@ -26,17 +26,22 @@
 # every game's program compiles in, from the addresses and held to the
 # SHA-256 the source pins: libarchive's (its .rar readers,
 # recomp-common/archive.cmake) into <id>-libarchive.tar.xz, kept as
-# <id>-libarchive.tar.gz too (OpenBSD's tar reads no xz), and, for an engine
-# that records video, FAAC's (the recording's sound, the source's
-# CMakeLists.txt) into <id>-faac.tar.gz. Once here, not once a game as each
-# game's configure would, which GitHub refuses after a few dozen (403).
+# <id>-libarchive.tar.gz too (OpenBSD's tar reads no xz); for an engine that
+# records video, FAAC's (the recording's sound, the source's CMakeLists.txt)
+# into <id>-faac.tar.gz; and for one that makes a soundtrack of the player's
+# own CD, those that read the disc and write the music (libchdr's,
+# port/libchdr.cmake, and libogg's and libvorbis's, port/vorbis.cmake), each
+# into <id>-<library>.tar.gz. Once here, not once a game as each game's
+# configure would, which GitHub refuses after a few dozen (403).
 # build unpacks them and removes the archives, applies scripts/<id>-bsd.patch
 # (with patch --fuzz=0, a dry run first: the build stops if it does not
 # apply), and builds each game's program with the system's compiler, CMake,
 # Ninja, zlib and SDL 3 (the system's package; CMAKE_PREFIX_PATH where it is
 # elsewhere), and Python 3 for SF3comp, whose build writes each game's
-# settings with it. The source must hold no translated code (no work
-# folder), and CMake must say it found none; a program must carry the words
+# settings with it. Neogecomp's and Spelunkomp's games are built in one
+# folder, as their releases are (GAMES), what they share compiled once;
+# SF3comp's each in a folder of its own, ccache sharing what they compile
+# alike. The source must hold no translated code (no work folder), and CMake must say it found none; a program must carry the words
 # the build with no translated code gives it, where the engine has them.
 # Each is stripped, and is started with no display as upstream's CI starts
 # it (--list-features). The two are apart because a BSD's virtual machine
@@ -49,9 +54,9 @@
 # The licences' folder gets the project's licence (LICENSE.txt, GPL-3.0), its
 # THIRD_PARTY_NOTICES.md, the licences of the code built in from others
 # (licenses/: libarchive's BSD-2-Clause, and where they are built in, FAAC's
-# LGPL-2.1, the sound decoders' and video encoders' statements and
-# Neogecomp's tables of the sets' files' MIT), OSD/OS's patch, and
-# SOURCE.txt, which names the source: the tag, the commit and the patch.
+# LGPL-2.1, libchdr's, libogg's and libvorbis's BSD-3-Clause, the sound
+# decoders' and video encoders' statements and Neogecomp's tables of the
+# sets' files' MIT), OSD/OS's patch, and SOURCE.txt, which names the source: the tag, the commit and the patch.
 #
 # With RECOMP_FOR=linux-arm64, for both steps, it builds the programs of an
 # engine whose releases have no Linux arm64 archive (SF3comp's) for OSD/OS's
@@ -94,28 +99,29 @@ fi
 id=${1:-}
 # Each engine: its name; its prefix in engines.env; the folder of its kit,
 # where recomp-common and third_party are; whether it records video (FAAC,
-# minih264 and minimp4 built in, and the sound decoders); what its configure
-# says after the game's id when it finds no translated code; the words its
-# program carries then (port/build_note.h), where it has them; the target
-# that builds a game's program (the game's id where none); whether its
-# CMake takes the folder of translations (WORK_DIR), given an empty one; and
-# what its configure downloads for the launcher, which the programs leave out.
+# minih264 and minimp4 built in, and the sound decoders); whether it makes a
+# soundtrack of a CD (disc_libraries, below); what its configure says after
+# the game's id when it finds no translated code; the words its program
+# carries then (port/build_note.h), where it has them; whether its CMake
+# builds every game together (GAMES) and takes the folder of translations
+# (WORK_DIR), given an empty one; and what its configure downloads for the
+# launcher, which the programs leave out. A game's target is its id.
 case "$id" in
     neogecomp)
-        name=Neogecomp pins=NEOGECOMP kit= records=yes
+        name=Neogecomp pins=NEOGECOMP kit= records=yes discs=yes
         configure_says="interpreted build: no translated code"
         program_says="interpreted build: no translated code"
-        target=game work_dir=yes launcher_parts= ;;
+        together=yes launcher_parts= ;;
     spelunkomp)
-        name=Spelunkomp pins=SPELUNKOMP kit= records=no
+        name=Spelunkomp pins=SPELUNKOMP kit= records=no discs=no
         configure_says="interpreted build: no translated code"
         program_says="interpreted build: no translated code"
-        target=game work_dir=yes launcher_parts= ;;
+        together=yes launcher_parts= ;;
     sf3comp)
-        name=SF3comp pins=SF3COMP kit=cps3recomp/ records=yes
+        name=SF3comp pins=SF3COMP kit=cps3recomp/ records=yes discs=no
         configure_says="no translated code of its own"
         program_says=
-        target= work_dir=no launcher_parts="imgui inter" ;;
+        together=no launcher_parts="imgui inter" ;;
     *)
         echo "$usage" >&2
         echo "build-recomp-bsd.sh builds $engines" >&2
@@ -134,6 +140,16 @@ libarchive_xz="$id-libarchive.tar.xz"
 libarchive_archive="$id-libarchive.tar.gz"
 sdl_archive="$id-sdl.tar.gz"
 patch_file=$here/$id-bsd.patch
+
+# What an engine that makes a soundtrack of the player's own CD builds in for
+# it, a line each: the library, the file that names its archive, its licence
+# in it, and the address the archive's has to look like.
+disc_libraries() {
+    [ "$discs" = yes ] || return 0
+    printf '%s\n' "libchdr port/libchdr.cmake LICENSE.txt https://*/libchdr/*.tar.gz" \
+        "libogg port/vorbis.cmake COPYING https://*/ogg/*.tar.gz" \
+        "libvorbis port/vorbis.cmake COPYING https://*/vorbis/*.tar.gz"
+}
 
 sha256_of() {
     if command -v sha256sum > /dev/null; then
@@ -210,6 +226,10 @@ case "${2:-}" in
             fetch "$faac_archive" "$(fetched "$work/src/CMakeLists.txt" faac)" FAAC 'https://*/faac/*.tar.gz'
             archives+=", $faac_archive"
         fi
+        while read -r library file _ pattern; do
+            fetch "$id-$library.tar.gz" "$(fetched "$work/src/$file" "$library")" "$library" "$pattern"
+            archives+=", $id-$library.tar.gz"
+        done < <(disc_libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             fetch "$sdl_archive" "https://github.com/libsdl-org/SDL/releases/download/release-$RECOMP_SDL_VERSION/SDL3-$RECOMP_SDL_VERSION.tar.gz
 $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download/*'
@@ -221,6 +241,9 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
         licenses=${4:?$usage}
         archives=("$source_archive" "$libarchive_archive")
         [ "$records" = no ] || archives+=("$faac_archive")
+        while read -r library _; do
+            archives+=("$id-$library.tar.gz")
+        done < <(disc_libraries)
         [ -z "${RECOMP_FOR:-}" ] || archives+=("$sdl_archive")
         for f in "${archives[@]}"; do
             [ -f "$f" ] || { echo "$f is not here: build-recomp-bsd.sh $id download first" >&2; exit 1; }
@@ -241,11 +264,15 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             faac=$(cd "$faac" && pwd)
             fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_FAAC="$faac")
         fi
+        while read -r library _; do
+            folder=$(unpack "$id-$library.tar.gz" "$id-$library")
+            fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_"$(tr '[:lower:]' '[:upper:]' <<< "$library")"="$(cd "$folder" && pwd)")
+        done < <(disc_libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             sdl=$(unpack "$sdl_archive" "$id-sdl")
             sdl=$(cd "$sdl" && pwd)
         fi
-        rm -f "$source_archive" "$faac_archive" "$libarchive_archive" "$libarchive_xz" "$sdl_archive"
+        rm -f "${archives[@]}" "$libarchive_xz"
         [ "$(cat "$src/VERSION")" = "$version" ] || { echo "the source is not $name $version" >&2; exit 1; }
         # (translated code is kept in work/, which the tag has none of)
         [ ! -e "$src/work" ] || { echo "the source has a work folder, translated code: refused" >&2; exit 1; }
@@ -281,55 +308,75 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             # have by default.
             ulimit -d unlimited 2> /dev/null || true
         fi
-        # What the programs are built with: ccache, where there is one, shares
-        # what every game's program compiles alike between them.
-        launcher=()
-        if command -v ccache > /dev/null; then
-            export CCACHE_DIR=$build/ccache
-            launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
-        fi
         games=()
         for cfg in "$src"/games/*/game.cfg; do
             cfg=${cfg%/game.cfg}
             games+=("${cfg##*/}")
         done
-        # The build with no translated code: none in the source, or an empty
-        # folder of translations, as tools/release/lib.sh gives it with
-        # NO_GAME_CODE=1.
-        no_code=()
-        [ "$work_dir" = no ] || no_code=(-DWORK_DIR="$build/no-game-code")
+        # configured <the configure's log> <game>: CMake says it found no
+        # translated code for the game.
+        configured() {
+            if ! grep -q " $2: $configure_says" "$1" || grep -q "translated code found\|translated code too" "$1"; then
+                echo "$2: CMake found translated code" >&2
+                exit 1
+            fi
+        }
+        # keep <the built program> <game>: the program, once it carries the
+        # words of the build with no translated code, stripped.
+        keep() {
+            if [ -n "$program_says" ] && ! LC_ALL=C grep -qa "$program_says" "$1"; then
+                echo "$2's program holds translated code: refused" >&2
+                exit 1
+            fi
+            cp "$1" "$out/$2"
+            strip "$out/$2"
+        }
         start=$(date +%s)
-        first=
-        for game in "${games[@]}"; do
-            cmake -S "$src" -B "$build/game-$game" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME="$game" \
-                ${no_code[@]+"${no_code[@]}"} "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} \
-                ${launcher[@]+"${launcher[@]}"} \
-                > "$build/$game-configure.log" || { cat "$build/$game-configure.log" >&2; exit 1; }
-            if ! grep -q "$game: $configure_says" "$build/$game-configure.log" ||
-                grep -q "translated code found\|translated code too" "$build/$game-configure.log"; then
-                echo "$game: CMake found translated code" >&2
-                exit 1
+        if [ "$together" = yes ]; then
+            # Every game in one folder, as the project's releases are built
+            # (tools/release/lib.sh), with an empty folder of translations,
+            # as it gives with NO_GAME_CODE=1.
+            cmake -S "$src" -B "$build/games" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES="${games[*]}" \
+                -DGAMES_OUT="$build/programs" -DWORK_DIR="$build/no-game-code" \
+                "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} \
+                > "$build/configure.log" || { cat "$build/configure.log" >&2; exit 1; }
+            for game in "${games[@]}"; do
+                configured "$build/configure.log" "$game"
+            done
+            cmake --build "$build/games" --target "${games[@]}"
+            for game in "${games[@]}"; do
+                keep "$build/programs/$game/$game" "$game"
+            done
+        else
+            # ccache, where there is one, shares what every game's program
+            # compiles alike between them.
+            launcher=()
+            if command -v ccache > /dev/null; then
+                export CCACHE_DIR=$build/ccache
+                launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
             fi
-            cmake --build "$build/game-$game" --target "${target:-$game}"
-            if [ -n "$program_says" ] && ! LC_ALL=C grep -qa "$program_says" "$build/game-$game/$game"; then
-                echo "$game's program holds translated code: refused" >&2
-                exit 1
-            fi
-            cp "$build/game-$game/$game" "$out/$game"
-            strip "$out/$game"
-            if [ -z "$first" ]; then
-                # (the launcher's parts the first game's configure downloaded,
-                # which the others' take from it: its folder is kept)
-                first=$game
-                for part in $launcher_parts; do
-                    fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_"$(tr '[:lower:]' '[:upper:]' <<< "$part")"="$build/game-$game/_deps/$part-src")
-                done
-            else
-                rm -rf "$build/game-$game"
-            fi
-        done
+            first=
+            for game in "${games[@]}"; do
+                cmake -S "$src" -B "$build/game-$game" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAME="$game" \
+                    "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} ${launcher[@]+"${launcher[@]}"} \
+                    > "$build/$game-configure.log" || { cat "$build/$game-configure.log" >&2; exit 1; }
+                configured "$build/$game-configure.log" "$game"
+                cmake --build "$build/game-$game" --target "$game"
+                keep "$build/game-$game/$game" "$game"
+                if [ -z "$first" ]; then
+                    # (the launcher's parts the first game's configure downloaded,
+                    # which the others' take from it: its folder is kept)
+                    first=$game
+                    for part in $launcher_parts; do
+                        fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_"$(tr '[:lower:]' '[:upper:]' <<< "$part")"="$build/game-$game/_deps/$part-src")
+                    done
+                else
+                    rm -rf "$build/game-$game"
+                fi
+            done
+        fi
         count=${#games[@]}
-        echo "built $count programs in $(( $(date +%s) - start )) s"
+        echo "built $count programs in $(( $(date +%s) - start )) s, in $(( $(du -sk "$build" | cut -f1) / 1024 )) MB"
 
         # Each starts with no display and lists its features, as upstream's CI
         # starts the programs it builds: a list, which every game has.
@@ -375,6 +422,9 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
                 done
             } > "$licenses/licenses/sound-decoders.txt"
         fi
+        while read -r library _ licence _; do
+            cp "$id-$library"/*/"$licence" "$licenses/licenses/$library-BSD-3-Clause.txt"
+        done < <(disc_libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             cp "$sdl/LICENSE.txt" "$licenses/licenses/SDL3.txt"
         else
@@ -411,8 +461,15 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             else
                 echo "$libarchive_url."
             fi
+            while read -r library file _; do
+                echo "$library (BSD-3-Clause) is built in unchanged from"
+                echo "$(fetched "$src/$file" "$library" | sed -n 1p)."
+            done < <(disc_libraries)
         } > "$licenses/SOURCE.txt"
         rm -rf "$build" "$id-src" "$id-faac" "$id-libarchive" "$id-sdl"
+        while read -r library _; do
+            rm -rf "${id:?}-$library"
+        done < <(disc_libraries)
         echo "$name v$version (${commit:0:8}), no game code: $count programs in $out," \
              "$(( $(du -sk "$out" | cut -f1) / 1024 )) MB" ;;
     *)
