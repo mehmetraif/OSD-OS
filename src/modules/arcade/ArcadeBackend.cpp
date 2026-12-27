@@ -393,6 +393,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         QString notice;
         bool refused = false;
         m_netplayWatch->stop();
+        m_padHold->stop();
         stopCoins();
         if (m_playingEngine == QLatin1String("fbneo") || m_playingEngine == QLatin1String("tadrecomp")) {
             const libretro::Run run = libretro::readLog(retroarchHome() + QStringLiteral("/last.log"),
@@ -417,7 +418,6 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             refused = reason == QLatin1String("failed_to_start")
                       || (reason == QLatin1String("failed") && (alone || (!m_launcher->lastRunCrashed() && !run.started)));
         } else if (const RecompEngine *engine = recompOf(m_playingEngine)) {
-            m_padHold->stop();
             engine->installer->release();
             // Hosted on the local network: announced no more, from now on
             // answered for by no one.
@@ -481,15 +481,18 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     });
     // A recomp game's way back: Coin and Start held, which asks its program
     // to close, as its menu's Quit does (SIGTERM, which its SDL turns into
-    // a quit).
+    // a quit). In MAME and RetroArch the two end a game by themselves, and
+    // held on they end one that no longer answers.
     m_padHold = new PadHold(this);
     connect(m_padHold, &PadHold::held, this, [this] {
-        const RecompEngine *engine = recompOf(m_playingEngine);
-        if (!engine || !m_launcher->isRunning())
+        if (m_playing.isEmpty() || !m_launcher->isRunning())
             return;
         qInfo("[Arcade] Coin and Start held: ending %s in %s", qPrintable(m_playing),
-              qPrintable(engine->project.name));
-        m_recompLeaving = true;
+              qPrintable(engineName(m_playingEngine)));
+        if (recompOf(m_playingEngine))
+            m_recompLeaving = true;
+        else
+            m_leaving = true;
         m_launcher->requestStop();
     });
     // A recomp game hosted on the local network: announced as under way once
@@ -3214,6 +3217,7 @@ bool ArcadeBackend::play(const QString &name, int credits) {
     m_playingEngine = QStringLiteral("mame");
     m_playClock.start();
     m_gameSystem->started(false);
+    m_padHold->start(controllers::padMappings(), true);
     if (!m_played) {
         m_played = true;
         emit playedChanged();
@@ -4886,6 +4890,7 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     m_playingPassword = !launch.password.isEmpty();
     m_playClock.start();
     m_gameSystem->started(netplay != libretro::Launch::Netplay::None);
+    m_padHold->start(controllers::padMappings(), true);
     stopCoins();
     if (launch.coinPort != 0) {
         m_coins = coins;

@@ -333,7 +333,8 @@ public:
     // ("mame", "fbneo", a recomp project's id): "together", Coin and Start
     // pressed together at once (MAME's and RetroArch's own); "hold", held
     // for two seconds, a tap opening the game's own menu (a recomp engine's
-    // on Linux, where OSD/OS reads the pads beside it: PadHold); "menu",
+    // on Linux, where OSD/OS reads the pads beside it: PadHold; on a pad with
+    // no Back, its Start alone for five); "menu",
     // from the game's menu's Quit, which the two open (a recomp engine's
     // elsewhere); "quit", held for two seconds, or Esc, its programs'
     // own, with no menu (a recomp engine's whose row says "menu": false,

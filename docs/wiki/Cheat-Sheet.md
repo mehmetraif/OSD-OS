@@ -17,6 +17,8 @@ The rule: **COIN + START leave the game.** In the recomp engines a **short press
 | **TAD reComp Programs** | Nothing | **Leaves the game** | Leaves the game | None |
 
 - **With a remote alone** (Raspberry Pi): hold its **Back** for two seconds. It leaves any game.
+- **A pad with no Back or Select**: hold its **START** alone for **five seconds** (recomp engines, on Linux and the Raspberry Pi).
+- **A game that hangs** in MAME or RetroArch: hold **BACK + START** for **five seconds** (Linux and the Raspberry Pi).
 - **COIN + START of the same player.** One player's COIN with the other's START never leaves a game.
 - **Which engine plays a game** is in its options, on the line **Engine**. The screen before a game names its way back too.
 - **In a recomp engine's menu**, button 1 (A) chooses, button 2 (B) goes back, ◄ ► change the page's tab or a value, and **Quit game** leaves.

@@ -325,12 +325,29 @@ ModuleRouter {
     }
 
     // While a game from the list runs, every key (both read the controllers)
-    // is kept from the list.
+    // is kept from the list. A remote's Back, which no game reads, held for
+    // two seconds ends the game, as on Play.qml.
     FocusScope {
         id: keyCatcher
         anchors.fill: parent
-        Keys.onPressed: function(event) { event.accepted = true }
-        Keys.onReleased: function(event) { event.accepted = true }
+        Keys.onPressed: function(event) {
+            event.accepted = true
+            if (event.key === Qt.Key_Back && !event.isAutoRepeat)
+                listRemoteHold.restart()
+        }
+        Keys.onReleased: function(event) {
+            event.accepted = true
+            if (event.key === Qt.Key_Back && !event.isAutoRepeat)
+                listRemoteHold.stop()
+        }
+    }
+    Timer {
+        id: listRemoteHold
+        interval: 2000
+        onTriggered: {
+            if (moduleRoot.playing && arcadeBackend && arcadeBackend.running)
+                arcadeBackend.leaveGame()
+        }
     }
     // A game played counts as activity: no screen saver comes up behind it.
     Timer {

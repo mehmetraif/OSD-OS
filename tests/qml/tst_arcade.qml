@@ -546,6 +546,8 @@ StandInRoot {
         id: inputManager
         property var players: [{ player: 1, key: "", name: "OSD/OS JAMMA P1", playing: "pad-0600aaaa", connected: true }]
         property string arcadeCoin: "COIN"
+        property bool noBack: false
+        function padHas(key, token) { return !(noBack && token === "back") }
         function controllerPage(key) {
             if (key !== "pad-0600aaaa") return ({ key: key, rows: [] })
             return { key: key, rows: [{ action: "up", inputs: [{ input: "dpup", label: "UP" }] },
@@ -665,6 +667,7 @@ StandInRoot {
             }
             inputManager.players = [{ player: 1, key: "", name: "OSD/OS JAMMA P1", playing: "pad-0600aaaa", connected: true }]
             inputManager.arcadeCoin = "COIN"
+            inputManager.noBack = false
             moduleRoot.screen = "Original"
             root.hintBar = true
             root.helpLine = true
@@ -1036,6 +1039,22 @@ StandInRoot {
             tryCompare(arcadeBackend, "leaves", 1, 3000)
             keyRelease(Qt.Key_Back)
             compare(root.backs, 0)
+        }
+
+        // So it does with Start Info Screen off, the game played straight
+        // from the list.
+        function test_remoteBackFromList() {
+            var router = openRoot({ screen: "Arcade", start_info: false })
+            router.playGame({ game: "galaga", title: "Galaga" })
+            tryCompare(arcadeBackend, "running", true, 3000)
+            keyClick(Qt.Key_Back)
+            wait(2200)
+            compare(arcadeBackend.leaves, 0)
+            keyPress(Qt.Key_Back)
+            tryCompare(arcadeBackend, "leaves", 1, 3000)
+            keyRelease(Qt.Key_Back)
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
         }
 
         // Without a controller, Esc.
@@ -5337,6 +5356,14 @@ StandInRoot {
             verify(findText(play, "or Esc on a keyboard") !== null)
             verify(findText(play, "A tap opens the game's menu") === null)
             verify(findText(play, data.name + ": insert a coin in the game") !== null)
+            // A pad with no Back: its Start alone.
+            loader.source = ""
+            arcadeBackend.recompWay = "hold"
+            inputManager.noBack = true
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II" })
+            verify(findText(play, "Hold START for five seconds") !== null)
+            verify(findText(play, "Esc on a keyboard is the game's menu") !== null)
+            inputManager.noBack = false
             arcadeBackend.recompWay = "hold"
             arcadeBackend.engines = {}
             moduleRoot.credits = 0

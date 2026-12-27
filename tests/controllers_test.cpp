@@ -2686,17 +2686,29 @@ private slots:
         QCOMPARE(controllers::mappingWithoutCrc(QStringLiteral("not a mapping")), QStringLiteral("not a mapping"));
         QVERIFY(env.value("OSDOS_PLAYER2_DEVICE") != QString("inherited"));
 
-        // A pad chosen and away: its player has none until it is back.
+        // A pad chosen and away: until it is back its player has a pad left
+        // over, as on Auto, the JAMMA board's stick of its number here.
         im.setPlayer(1, keyB);
+        QCOMPARE(player(im, 3).value("name").toString(), QString("OSD/OS JAMMA P1"));
         padB.detach();
-        QTRY_VERIFY(!player(im, 1).value("connected").toBool());
+        QTRY_COMPARE(player(im, 1).value("name").toString(), QString("OSD/OS JAMMA P1"));
         QCOMPARE(player(im, 1).value("key").toString(), keyB);
-        QCOMPARE(player(im, 1).value("name").toString(), QString("OSD/OS Pad B"));
+        QVERIFY(player(im, 1).value("connected").toBool());
         QCOMPARE(player(im, 2).value("name").toString(), QString("OSD/OS Pad A"));
+        QCOMPARE(player(im, 3).value("name").toString(), QString("OSD/OS JAMMA P2"));
+        QCOMPARE(SDL_JoystickGetPlayerIndex(stick1.joystick), 0);
+        QVERIFY(!controllers::playerArcade().value(0).away);
         env = QProcessEnvironment();
         controllers::applyPlayersTo(env);
-        QVERIFY(!env.contains("OSDOS_PLAYER1_NAME"));
+        QCOMPARE(env.value("OSDOS_PLAYER1_NAME"), QString("OSD/OS JAMMA P1"));
         QCOMPARE(env.value("OSDOS_PLAYER2_NAME"), QString("OSD/OS Pad A"));
+        // Back: its player's again, the stick a player's after it.
+        VirtualPad backAgain;
+        QVERIFY(backAgain.attach("OSD/OS Pad B", 0x1209, 0x0011));
+        QTRY_COMPARE(player(im, 1).value("name").toString(), QString("OSD/OS Pad B"));
+        QCOMPARE(player(im, 3).value("name").toString(), QString("OSD/OS JAMMA P1"));
+        backAgain.detach();
+        QTRY_COMPARE(player(im, 1).value("name").toString(), QString("OSD/OS JAMMA P1"));
 
         // Only a pad that is there can be chosen.
         im.setPlayer(2, "pad-0000000000000000000000000000");
@@ -3327,14 +3339,16 @@ private slots:
         QVERIFY(im.setPlayer(1, usbKey));
         const QString usbGuid = savedApp("players").value("1").toObject().value("guid").toString();
         QCOMPARE(controllers::padKey(usbGuid), usbKey);
+        // Away, the other pad plays as player 1, its key the one chosen.
         usb.detach();
-        QTRY_VERIFY(!player(im, 1).value("connected").toBool());
-        QCOMPARE(player(im, 2).value("name").toString(), QString("OSD/OS Other Pad"));
+        QTRY_COMPARE(player(im, 1).value("name").toString(), QString("OSD/OS Other Pad"));
+        QCOMPARE(player(im, 1).value("key").toString(), usbKey);
+        QVERIFY(!player(im, 2).value("connected").toBool());
 
         // Back over another connection: another product number, its name.
         VirtualPad bt;
         QVERIFY(bt.attach("OSD/OS Travel Pad", 0x1209, 0x0042));
-        QTRY_VERIFY(player(im, 1).value("connected").toBool());
+        QTRY_COMPARE(player(im, 1).value("name").toString(), QString("OSD/OS Travel Pad"));
         const QString btKey = player(im, 1).value("playing").toString();
         QVERIFY(btKey != usbKey);
         QCOMPARE(controllers::padKey(btKey.mid(4)), btKey);
@@ -3346,9 +3360,11 @@ private slots:
         const QString btGuid = savedApp("players").value("1").toObject().value("guid").toString();
         QCOMPARE(controllers::padKey(btGuid), btKey);
         QCOMPARE(savedApp("players").value("1").toObject().value("key").toString(), usbKey);
+        // The other chosen for player 2, which it stays with the first away.
+        QVERIFY(im.setPlayer(2, entry(im, "OSD/OS Other Pad").value("key").toString()));
         bt.detach();
 
-        // Away with a layout chosen: its player's binds by its settings, the
+        // Away with a layout chosen, and no pad left over: its player's binds by its settings, the
         // shape it was seen with, and the GUID it was last seen with.
         QTRY_VERIFY(!player(im, 1).value("connected").toBool());
         QVERIFY(im.setArcadeLayout(usbKey, "fighting6"));

@@ -29,6 +29,7 @@
 #include <QtTest>
 
 #include <cstring>
+#include <fcntl.h>
 #include <linux/input.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -2728,6 +2729,13 @@ private slots:
                                   BTN_MODE };
         QCOMPARE(PadHold::exitKeys(gamepad, PadHold::guidOf(3, 0x045e, 0x028e, 0x0114), {}),
                  std::make_pair(int(BTN_SELECT), int(BTN_START)));
+        // A pad with a Start and no Back: its Start alone, by its mapping or
+        // by the kernel's name.
+        const QStringList noBack{ QStringLiteral("03000000790000000600000010010000,Generic USB Joystick,a:b2,b:b1,"
+                                                 "start:b9,platform:Linux") };
+        QCOMPARE(PadHold::exitKeys(generic, guid, noBack), std::make_pair(-1, int(BTN_BASE4)));
+        QCOMPARE(PadHold::exitKeys({ BTN_SOUTH, BTN_EAST, BTN_START }, PadHold::guidOf(3, 0x1234, 0x0006, 0x0110), {}),
+                 std::make_pair(-1, int(BTN_START)));
     }
 
     // A game in CPS-2 Recomp: its program, by the game's id, started with
@@ -3811,6 +3819,76 @@ private slots:
         QCOMPARE(held.size(), 1);
         QVERIFY(!arcade.padHold()->watching());
         QVERIFY(arcade.gameDetails(QStringLiteral("tfightu")).value(QStringLiteral("playTime")).toLongLong() >= 1);
+    }
+
+    // A pad that goes during the game (asleep, out of reach) and comes back
+    // is read again, its hold ending the game; one without a Back ends it
+    // with its Start alone; and what the kernel's queue left out as it ran
+    // over leaves nothing held.
+    void padComesBack() {
+        QTemporaryDir nodes;
+        const QString node = nodes.path() + QStringLiteral("/event7");
+        const auto plug = [&node] {
+            return ::mkfifo(QFile::encodeName(node).constData(), 0600) == 0;
+        };
+        const auto writer = [&node] {
+            return ::open(QFile::encodeName(node).constData(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        };
+        PadHold hold;
+        QSignalSpy held(&hold, &PadHold::held);
+        hold.setFolderForTest(nodes.path(), BTN_SELECT, BTN_START);
+        hold.setHoldMs(300);
+        QVERIFY(plug());
+        hold.start({});
+        QCOMPARE(hold.padCount(), 1);
+        int pad = writer();
+        QVERIFY(pad >= 0);
+        // Gone in the middle of a hold: nothing held, and no longer read.
+        key(pad, BTN_SELECT, 1);
+        key(pad, BTN_START, 1);
+        QTest::qWait(50);
+        QVERIFY(QFile::remove(node));
+        ::close(pad);
+        QTRY_COMPARE(hold.padCount(), 0);
+        QTest::qWait(400);
+        QCOMPARE(held.size(), 0);
+        // Back: read again, by itself.
+        QVERIFY(plug());
+        QTRY_COMPARE_WITH_TIMEOUT(hold.padCount(), 1, 5000);
+        pad = writer();
+        QVERIFY(pad >= 0);
+        // The queue ran over with the two down: what was held is asked anew
+        // (nothing, on a stand-in), so nothing is taken for held.
+        key(pad, BTN_SELECT, 1);
+        key(pad, BTN_START, 1);
+        struct input_event ev = {};
+        ev.type = EV_SYN;
+        ev.code = SYN_DROPPED;
+        QCOMPARE(::write(pad, &ev, sizeof ev), ssize_t(sizeof ev));
+        ev.code = SYN_REPORT;
+        QCOMPARE(::write(pad, &ev, sizeof ev), ssize_t(sizeof ev));
+        QTest::qWait(450);
+        QCOMPARE(held.size(), 0);
+        key(pad, BTN_SELECT, 1);
+        key(pad, BTN_START, 1);
+        QTRY_COMPARE(held.size(), 1);
+        ::close(pad);
+
+        // No Back: Start alone; not beside an emulator's game, which the
+        // two end.
+        hold.setFolderForTest(nodes.path(), -1, BTN_START);
+        hold.start({}, true);
+        QCOMPARE(hold.padCount(), 0);
+        hold.start({});
+        QCOMPARE(hold.padCount(), 1);
+        pad = writer();
+        QVERIFY(pad >= 0);
+        key(pad, BTN_START, 1);
+        QTRY_COMPARE(held.size(), 2);
+        ::close(pad);
+        hold.stop();
+        QCOMPARE(hold.padCount(), 0);
+        QVERIFY(!hold.watching());
     }
 
     // The projects' play together as their rows have it, and what their

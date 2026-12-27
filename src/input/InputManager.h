@@ -266,6 +266,9 @@ public:
     // ("back", "start"): "COIN" on a JAMMA stick, "BACK" on most pads. ""
     // for a controller that isn't a pad.
     Q_INVOKABLE QString buttonLabel(const QString &key, const QString &token) const;
+    // Whether a pad seen since the app started has that input (some have a
+    // Start and no Back). True for one never seen.
+    Q_INVOKABLE bool padHas(const QString &key, const QString &token) const;
     // While a JAMMA stick's page tests the board's controls: the board's
     // pins as they change (JammaPins), through jammaPinChanged(), the pins
     // the sticks never show among them.

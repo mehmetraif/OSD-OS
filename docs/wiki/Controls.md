@@ -384,7 +384,7 @@ Rules:
 A pad's **Player** says which player it is in the [Arcade](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#players-and-buttons) module's games and in any game a [script](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#what-a-script-receives) starts, up to six. Select on the row lists **Auto** and **Player 1** to **Player 6**, each with the pad that has it now (`PLAYER 1: OSD/OS JAMMA P1`, `PLAYER 3: THIS PAD`). Keyboards and remotes aren't players.
 
 - **Auto**, the default, gives the JAMMA board's sticks players 1 and 2, then the other pads the numbers left, in the order they came. The row reads `AUTO (3)`.
-- **A number chosen** is that pad's wherever it is plugged in. While it is away that player has no pad.
+- **A number chosen** is that pad's wherever it is plugged in. While it is away (switched off, asleep), that player gets a pad left over, as on Auto: with player 1's pad off, the one in your hand plays as player 1. The number is its own again the moment it is back.
 - **One pad, one player.** A number another pad was chosen for swaps the two. One a pad had by Auto leaves that pad to Auto, which gives it the next number free. The help line says where it went (`It is player 1 now, OSD/OS JAMMA P1 player 3`).
 - **All Players Automatic**, on Controls' first list, puts every player back to Auto.
 - **Player lights** on a pad show its player.

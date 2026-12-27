@@ -618,6 +618,9 @@ void InputManager::finishReclaimJoysticks() {
         if (m_padsReportLate || reportsLate(SDL_GameControllerGetJoystick(it.value())))
             m_lateAfterHandoff.insert(it.key(), now + kHandoffReportMs);
     }
+    // The players anew, even with no pad there now: one that went away during
+    // the game would stay a player's, as the last open or close left it.
+    updatePlayers();
     m_pollTimer.start(pollInterval());
     qInfo("[input] joysticks reclaimed after display hand-off: %d opened in %lld ms, %d reporting late",
           int(m_controllers.size()), qint64(opening.elapsed()), int(m_lateAfterHandoff.size()));
@@ -1605,10 +1608,11 @@ bool InputManager::resetPlayers() {
     return savePlayers();
 }
 
-// Who plays: each player's chosen pad if it is there (a player whose pad is
-// away has none until it is back), then Auto's players from the pads left:
+// Who plays: each player's chosen pad if it is there, then the other players,
+// Auto's and those whose pad is away until it is back, from the pads left:
 // the JAMMA board's stick of the player's number, else the first left, the
-// JAMMA board's sticks first, then the others in the order they came. SDL is
+// JAMMA board's sticks first, then the others in the order they came. (With
+// player 1's pad switched off, the pad in hand plays as player 1.) SDL is
 // told each pad's player index, which pads with player lights show (those
 // that play none go on from 7); programs OSD/OS starts get the players in
 // their environment (controllers::applyPlayersTo()).
@@ -1699,7 +1703,7 @@ void InputManager::updatePlayers() {
     if (guidsMoved && m_appCore)
         QTimer::singleShot(0, this, [this] { savePlayerGuids(); });
     for (int p = 0; p < controllers::kPlayers; ++p) {
-        if (!m_playerKeys.value(p).isEmpty())
+        if (playing.at(p) >= 0)
             continue;
         const auto free = std::find_if(order.cbegin(), order.cend(), [&](SDL_JoystickID id) {
             return !taken.contains(id) && jammaPlayer(m_pads.value(id)) == p + 1;
@@ -2508,10 +2512,11 @@ void InputManager::publishArcade() {
         controllers::ArcadeBinds binds;
         const SDL_JoystickID id = m_playerPads.value(p, -1);
         SDL_GameController *gc = m_controllers.value(id, nullptr);
-        // A player whose chosen pad is away: its layout from its settings, by
-        // the shape it was last seen with (else a standard pad's), and the
-        // GUID and name it was last seen with, for the engines that take a
-        // pad that comes in the middle of a game.
+        // A player whose chosen pad is away, with no other to play as it:
+        // its layout from its settings, by the shape it was last seen with
+        // (else a standard pad's), and the GUID and name it was last seen
+        // with, for the engines that take a pad that comes in the middle of
+        // a game.
         const bool away = !gc && !m_playerKeys.value(p).isEmpty() && !m_joysticksReleasedForHandoff;
         const QString key = away ? m_playerKeys.value(p) : m_pads.value(id).key;
         const QString layout = arcadeLayoutOf(key);
@@ -3358,6 +3363,10 @@ QString InputManager::buttonLabel(const QString &key, const QString &token) cons
     if (!controllers::isPadKey(key))
         return QString();
     return padInputLabel(padOf(key, m_seenAs.value(key).name), token);
+}
+
+bool InputManager::padHas(const QString &key, const QString &token) const {
+    return m_seenShapes.value(key, controllers::fullPadShape()).has(token);
 }
 
 QString InputManager::padInputLabel(const Pad &pad, const QString &token) const {
