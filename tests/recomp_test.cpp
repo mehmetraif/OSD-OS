@@ -3472,6 +3472,22 @@ private slots:
         QVERIFY(!linesOf(log).value(0).contains(QStringLiteral("crt_output")));
         // SF3comp's picture fills the screen all the same (its "shape").
         QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+        // The list hears of another shape of the screen, which may be another
+        // engine for a game, and only of another.
+        {
+            QSignalSpy changed(&arcade, &ArcadeBackend::gamesChanged);
+            const auto shape = [&](const char *value) {
+                arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("screen_shape"), QLatin1String(value));
+            };
+            shape("Square Pixels");
+            QCOMPARE(changed.count(), 1);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
+            shape("Square Pixels");
+            QCOMPARE(changed.count(), 1);
+            shape("Auto");
+            QCOMPARE(changed.count(), 2);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), QStringLiteral("mame"));
+        }
         arcade.setScreen(false, QSize(), 0);
 
         // A monitor turned for vertical games (Vertical Games): Spelunkomp's

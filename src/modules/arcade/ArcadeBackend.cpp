@@ -867,8 +867,12 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
     } else if (key == QLatin1String("screen_shape")) {
         // Auto (or nothing saved) goes by the screen (screenShape()).
         const QString shape = value.toString();
+        const QString before = m_screenShape;
         m_screenShape = shape == QLatin1String("4:3") || shape == QLatin1String("16:9")
                                 || shape == QLatin1String("Square Pixels") ? shape : QString();
+        // Auto's engine may be another for it (recompDraws()).
+        if (m_screenShape != before)
+            emit gamesChanged();
     } else if (key == QLatin1String("integer_scale")) {
         // Off unless it says On or Auto: unset too.
         const QString scale = value.toString();
