@@ -225,7 +225,7 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **web-player.sh is missing from the app** | Reinstall OSD/OS. |
 | **The browser closed with error N**, or **The browser did not start** | The browser's last lines under it say why. Without a desktop, the user running OSD/OS must be in the `video` and `input` groups. |
 | The screen stays black after selecting a title. | The browser can take several seconds to start on a Pi. If it stays black, hold back, then check `dpkg -l chromium libwidevinecdm0`. `sudo journalctl -u osdos -f` shows the app's log. |
-| **Widevine could not be downloaded: …**, on a PC | The download failed, for the reason given. Check the network and open it again. |
+| **Widevine could not be downloaded: …**, on a PC | The download failed at both of Google's addresses, for the reason given. Check the network and open it again. **OPEN ANYWAY** opens the service without Widevine: you can sign in and browse, and its videos may not play. |
 | The service says it can't play protected content. | On a Raspberry Pi, install Widevine (`sudo apt install libwidevinecdm0`). If you set `OSDOS_WEB_PLAYER_UA`, unset it. |
 | Signed out again after closing the browser. | See [Signing in and out](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out). |
 | Holding back does nothing. | Hold Esc (or B on a gamepad), not Backspace, for the full two seconds. |

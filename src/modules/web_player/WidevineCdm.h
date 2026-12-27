@@ -14,7 +14,9 @@ class QNetworkReply;
 // PC image's, Debian's). It is Google's own program, and OSD/OS ships no copy
 // of it: it is downloaded from Google to the user's device the first time one
 // of these services opens (WebPlayerBackend::prepare()), as Firefox does,
-// from the address and with the SHA-512 Mozilla publishes for it.
+// from the addresses, both Google's, and with the SHA-512 Mozilla publishes
+// for it: the second where the first doesn't have it, as where a network
+// blocks one of the two.
 //
 // It is Chrome's component, unpacked as it comes into
 // <data>/widevine/<version>, once for both services, and each browser profile
@@ -32,7 +34,7 @@ class WidevineCdm : public QObject {
 public:
     struct Source {
         QString    version;
-        QUrl       url;
+        QList<QUrl> urls;    // of the one file, in the order they are asked
         QByteArray sha512;   // in hexadecimal
     };
     // The one this version of OSD/OS brings.
@@ -69,7 +71,10 @@ signals:
 private:
     QString folder() const;
     QString part() const;
-    void unpack();
+    // The file from the address after those asked before it; where it can't
+    // be had there either, why the first hadn't it is what the user is told.
+    void fetch(int index);
+    void tryNext(const QString &why);
     void finish(const QString &why);
     void removeOlder() const;
 
@@ -78,6 +83,8 @@ private:
     QString                m_profile;
     QNetworkAccessManager *m_nam = nullptr;
     QPointer<QNetworkReply> m_reply;
+    int                    m_address = 0;    // the one asked
+    QString                m_firstWhy;
     QFutureWatcher<QString> m_unpacking;
     bool                   m_running = false;
     bool                   m_olderKept = false;

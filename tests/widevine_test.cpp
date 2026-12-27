@@ -58,9 +58,11 @@ class WidevineTest : public QObject {
                            { "_platform_specific/linux_x64/libwidevinecdm.so", QByteArray(100000, 'w') } });
     }
     WidevineCdm::Source source() const {
-        return { QStringLiteral("1.2.3"),
-                 QUrl(QStringLiteral("http://127.0.0.1:%1/widevine.crx3").arg(m_server.serverPort())),
+        return { QStringLiteral("1.2.3"), { address(QStringLiteral("/widevine.crx3")) },
                  QCryptographicHash::hash(m_body, QCryptographicHash::Sha512).toHex() };
+    }
+    QUrl address(const QString &path) const {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()) + path);
     }
     static QString hinted(const QString &profile) {
         QFile hint(profile + QStringLiteral("/WidevineCdm/latest-component-updated-widevine-cdm"));
@@ -83,11 +85,14 @@ private slots:
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 if (!socket->peek(8192).contains("\r\n\r\n"))
                     return;
-                socket->readAll();
+                const QByteArray path = socket->readAll().split(' ').value(1);
                 ++m_asked;
-                socket->write("HTTP/1.1 " + QByteArray::number(m_status) + " X\r\nContent-Length: "
-                              + QByteArray::number(m_body.size()) + "\r\nConnection: close\r\n\r\n"
-                              + (m_stalls ? m_body.left(m_body.size() / 2) : m_body));
+                // An address without the file, and one a network answers
+                // with a page of its own.
+                const QByteArray body = path == "/page" ? QByteArray("<html>Sign in</html>") : m_body;
+                socket->write("HTTP/1.1 " + QByteArray::number(path == "/none" ? 404 : m_status) + " X\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n"
+                              + (m_stalls ? body.left(body.size() / 2) : body));
                 if (!m_stalls)
                     socket->disconnectFromHost();
             });
@@ -216,6 +221,32 @@ private slots:
         QVERIFY(WidevineCdm::isIn(data.filePath(QStringLiteral("browser"))));
     }
 
+    // The second address where the first hasn't the file, or has another in
+    // its place; with neither, why the first hadn't it.
+    void secondAddress() {
+        WidevineCdm::Source from = source();
+        const QUrl whole = from.urls.first();
+        const auto install = [&from](const QList<QUrl> &urls, QString *why) {
+            from.urls = urls;
+            QTemporaryDir data;
+            WidevineCdm cdm(data.path(), from);
+            QSignalSpy finished(&cdm, &WidevineCdm::finished);
+            cdm.install(data.filePath(QStringLiteral("browser")));
+            *why = finished.wait(5000) ? finished.first().first().toString() : QStringLiteral("not finished");
+            return WidevineCdm::isIn(data.filePath(QStringLiteral("browser")))
+                   && left(data) == QStringList{ QStringLiteral("1.2.3") };
+        };
+        QString why;
+        for (const char *first : { "/none", "/page" }) {
+            m_asked = 0;
+            QVERIFY2(install({ address(QLatin1String(first)), whole }, &why), qPrintable(why));
+            QCOMPARE(why, QString());
+            QCOMPARE(m_asked, 2);
+        }
+        QVERIFY(!install({ address(QStringLiteral("/none")), address(QStringLiteral("/page")) }, &why));
+        QCOMPARE(why, QStringLiteral("127.0.0.1 answered 404"));
+    }
+
     void givenUpOn() {
         QTemporaryDir data;
         WidevineCdm cdm(data.path(), source());
@@ -246,8 +277,12 @@ private slots:
                  QSysInfo::currentCpuArchitecture() == QLatin1String("x86_64") && !beside);
         // What it downloads, as Google serves it: over HTTPS, checked.
         const WidevineCdm::Source google = WidevineCdm::source();
-        QCOMPARE(google.url.scheme(), QStringLiteral("https"));
-        QVERIFY(google.url.path().contains(google.version));
+        QCOMPARE(google.urls.size(), 2);
+        for (const QUrl &url : google.urls) {
+            QCOMPARE(url.scheme(), QStringLiteral("https"));
+            QVERIFY(url.host() == QLatin1String("www.google.com") || url.host() == QLatin1String("edgedl.me.gvt1.com"));
+            QVERIFY(url.path().contains(google.version));
+        }
         QCOMPARE(google.sha512.size(), 128);
     }
 };
