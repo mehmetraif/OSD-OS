@@ -1418,6 +1418,36 @@ StandInRoot {
             compare(list.shownHeight, list.height)
         }
 
+        // A line among the choices that is none (Menu Filters' genres while
+        // their list hasn't come): what it says and why, in the help line;
+        // select does nothing on it, and its group's heading leaves it out.
+        function test_multiSelectNote() {
+            appCore.schema = [{ key: "menu_filters", label: "Menu Filters", type: "multiselect_submenu",
+                                options_source: "dynamic", options_slot: "menuFilterOptions" }]
+            appCore.values = {}
+            loader.setSource(Qt.resolvedUrl("../../views/MultiSelectSettings.qml"),
+                             { navParams: { moduleId: "com.osdos.test", settingKey: "menu_filters",
+                                            settingLabel: "Menu Filters" } })
+            var page = loader.item
+            page.forceActiveFocus()
+            appCore.dynamicOptionsReady("com.osdos.test", "menu_filters", [
+                { label: "Lists", heading: true },
+                { id: "favorites", label: "Favorites", default: true },
+                { label: "Genres", note: true, value: "Not Downloaded", help: "Check the network" }
+            ])
+            compare(page.enabledMap, { favorites: true })
+            verify(findText(page, "Not Downloaded") !== null)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            verify(findText(page, "Check the network") !== null)
+            keyClick(Qt.Key_Return)
+            compare(appCore.values.menu_filters, undefined)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(appCore.values.menu_filters, { favorites: false })
+        }
+
         // A multiselect_submenu row's page: its choices asked for as it
         // opens, each ON unless saved OFF or its default says OFF, under
         // their headings. ◄ ► or select flips a choice; on a heading, its

@@ -128,12 +128,13 @@ constexpr int kNetplayWatchFor = 60000;
 // catver.ini, the games' genres, as progettosnaps publishes it with each MAME:
 // downloaded into <data>/arcade when neither folder has one (it may not be
 // handed out with OSD/OS, so it comes to each machine from its author's own
-// place). Some megabytes; an hour before one that failed is tried again.
+// place). Some megabytes; an hour before a server that hasn't it is asked
+// again (sooner where the network failed: m_genresAgain).
 const QUrl kGenresUrl(QStringLiteral(
     "https://raw.githubusercontent.com/AntoPISA/MAME_SupportFiles/main/catver.ini/catver.ini"));
 constexpr int kGenresTimeoutMs = 60000;
 constexpr qint64 kGenresMaxBytes = 16 * 1024 * 1024;
-constexpr qint64 kGenresRetrySeconds = 3600;
+constexpr int kGenresRetrySeconds = 3600;
 
 // Folders beside the games that aren't games: the BIOS sets' (on MAME's
 // rompath too), the samples' (its samplepath) and the games' pictures, the
@@ -577,6 +578,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         resumeMame();
         emit mameChanged();
     });
+    m_genresAgain = new QTimer(this);
+    m_genresAgain->setSingleShot(true);
+    connect(m_genresAgain, &QTimer::timeout, this, &ArcadeBackend::downloadGenres);
     m_raiseRetry = new QTimer(this);
     m_raiseRetry->setSingleShot(true);
     connect(m_raiseRetry, &QTimer::timeout, this, &ArcadeBackend::raiseRecomps);
@@ -1549,6 +1553,8 @@ void ArcadeBackend::readAgain() {
 void ArcadeBackend::rescan() {
     // Read in full, whatever a look at the folder's names would say.
     markChanged();
+    // The list of genres too, at once.
+    m_genresAgain->stop();
     // Every game's pictures too, once the games have been read again
     // (emitShown()): a look under way starts anew then.
     m_pictures->lookAgain();
@@ -2748,6 +2754,16 @@ void ArcadeBackend::menuFilterOptions() {
         for (const auto &[kind, label] : kKinds) {
             const QString k = QLatin1String(kind);
             const QList<std::pair<QString, QString>> sorted = index().sorted.value(k);
+            // No genres for the want of catver.ini: why, in their place.
+            if (sorted.isEmpty() && k == QLatin1String("genres") && m_genresFrom.isEmpty()
+                && (m_genresReply || !m_genresMessage.isEmpty())) {
+                options << QVariantMap{ { QStringLiteral("label"), QLatin1String(label) }, { QStringLiteral("note"), true },
+                                        { QStringLiteral("value"), m_genresReply ? QStringLiteral("Downloading")
+                                                                                 : QStringLiteral("Not Downloaded") },
+                                        { QStringLiteral("help"), m_genresReply
+                                              ? QStringLiteral("The list of genres is being downloaded: they are here once it is")
+                                              : m_genresMessage } };
+            }
             if (sorted.isEmpty())
                 continue;
             options << heading(QLatin1String(label));
@@ -6173,9 +6189,14 @@ bool ArcadeBackend::joinCode(const QString &engineId, const QString &code) {
 }
 
 void ArcadeBackend::downloadGenres() {
-    if (m_genresReply || !m_genresUrl.isValid()
-        || (m_genresRetry.isValid() && m_genresRetry > QDateTime::currentDateTimeUtc()))
+    // One put in either folder since is what the genres are read from.
+    if (m_genresReply || !m_genresUrl.isValid() || m_genresAgain->isActive() || !m_genresFrom.isEmpty() || m_sets.isEmpty())
         return;
+    // Not beside a game, which the folder read again would hold up.
+    if (running()) {
+        m_genresAgain->start(m_genresAgainMs);
+        return;
+    }
     if (!m_nam)
         m_nam = new QNetworkAccessManager(this);
     qInfo("[Arcade] No catver.ini for the games' genres: downloading progettosnaps' into %s", qPrintable(m_home));
@@ -6185,12 +6206,27 @@ void ArcadeBackend::downloadGenres() {
         QNetworkReply *reply = std::exchange(m_genresReply, nullptr);
         reply->deleteLater();
         const bool big = tooBig(reply, kGenresMaxBytes);
-        const QByteArray data = reply->error() == QNetworkReply::NoError && !big ? reply->readAll() : QByteArray();
+        const bool failed = reply->error() != QNetworkReply::NoError;
+        const QByteArray data = !failed && !big ? reply->readAll() : QByteArray();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // No answer, or one cut short.
+        if (failed && !big && (status == 0 || status == 200)) {
+            qWarning("[Arcade] catver.ini couldn't be downloaded (%s): tried again in %d s", qPrintable(reply->errorString()),
+                     m_genresAgainMs / 1000);
+            m_genresMessage = QStringLiteral("The list of genres could not be downloaded: check the network"
+                                             " • It is tried again by itself in a while");
+            m_genresAgain->start(m_genresAgainMs);
+            m_genresAgainMs = std::min(m_genresAgainMs * 2, kRaiseRetryMostMs);
+            return;
+        }
         // catver.ini by its section of genres, else not taken.
         if (!data.contains("[Category]")) {
             qWarning("[Arcade] catver.ini couldn't be downloaded (%s): no genres for now",
-                     qPrintable(big ? QStringLiteral("too big") : reply->errorString()));
-            m_genresRetry = QDateTime::currentDateTimeUtc().addSecs(kGenresRetrySeconds);
+                     qPrintable(big ? QStringLiteral("too big") : failed ? reply->errorString()
+                                                                        : QStringLiteral("another file in its place")));
+            m_genresMessage = QStringLiteral("The list of genres could not be downloaded: %1 did not give it"
+                                             " • It is tried again by itself in an hour").arg(m_genresUrl.host());
+            m_genresAgain->start(kGenresRetrySeconds * 1000);
             return;
         }
         // Megabytes, written to the card off the GUI thread (as the pictures
@@ -6201,9 +6237,11 @@ void ArcadeBackend::downloadGenres() {
         }).then(this, [this](bool written) {
             if (!written) {
                 qWarning("[Arcade] catver.ini couldn't be written: no genres for now");
-                m_genresRetry = QDateTime::currentDateTimeUtc().addSecs(kGenresRetrySeconds);
+                m_genresMessage = QStringLiteral("The list of genres could not be saved: the disk may be full");
+                m_genresAgain->start(kGenresRetrySeconds * 1000);
                 return;
             }
+            m_genresMessage.clear();
             readAgain();
         });
     });

@@ -716,6 +716,8 @@ public:
     // (downloadGenres()): progettosnaps' own, OSDOS_GENRES_URL's (none when
     // it is empty), or a stand-in's.
     void setGenresUrl(const QUrl &url) { m_genresUrl = url; }
+    // How long before it is tried again with no network; a test's.
+    void setGenresRetry(int ms) { m_genresAgainMs = ms; }
     // The Arcade screen's high scores for a game that plays in FinalBurn Neo
     // while Online High Scores is on and a key is kept: its RetroAchievements
     // leaderboard (RetroAchievements::board()), { state, title, entries };
@@ -1716,7 +1718,8 @@ private:
         watcher->setFuture(std::move(future));
     }
     // catver.ini into <data>/arcade, for the games' genres, and the folder
-    // read again with it; once at a time, and an hour after one that failed.
+    // read again with it; once at a time, and tried again by itself after
+    // one that failed.
     void downloadGenres();
     // The folder read now, or after the read under way.
     void readAgain();
@@ -1977,11 +1980,15 @@ private:
     LanRooms *m_lan = nullptr;
     QVariantList m_lanShown;
     std::optional<PendingJoin> m_pendingJoin;
-    // catver.ini's download: from where, under way, and when one that failed
-    // may be tried again.
+    // catver.ini's download: from where, under way, when one that failed is
+    // tried again (a minute on where the network failed it, then twice as
+    // long each time, a quarter of an hour at most: a cold boot's comes up
+    // after the app), and why it did, for Menu Filters.
     QUrl m_genresUrl;
     QNetworkReply *m_genresReply = nullptr;
-    QDateTime m_genresRetry;
+    QTimer *m_genresAgain = nullptr;
+    int m_genresAgainMs = 60 * 1000;
+    QString m_genresMessage;
     QString m_fbneoMessage;
     QString m_retroarchMessage;
     QString m_mameMessage;

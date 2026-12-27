@@ -8,7 +8,8 @@ import Components
 // character. A choice not saved there is as its default says, else ON. A
 // heading among them ({ label, heading: true }) groups the choices under it,
 // up to the next, and turns them all on at once, or all off once they all
-// are on.
+// are on. A line that is no choice ({ label, note: true, value, help }) says
+// what there is to say of one: Menu Filters' genres while they aren't there.
 // Until the backend answers, the page says Loading…; an answer with no
 // choices, No Choices, and why where the backend says: an answer of one entry
 // that is no choice, { problem: "The server could not be reached" }, as the
@@ -46,7 +47,7 @@ FocusScope {
         var map = {}
         for (var i = 0; i < options.length; i++) {
             var option = options[i]
-            if (!option.heading)
+            if (!option.heading && !option.note)
                 map[option.id] = saved[option.id] !== undefined ? saved[option.id] : option.default !== false
         }
         enabledMap = map
@@ -55,8 +56,10 @@ FocusScope {
     // The ids of the choices under the heading at index.
     function groupOf(index) {
         var ids = []
-        for (var i = index + 1; i < options.length && !options[i].heading; i++)
-            ids.push(options[i].id)
+        for (var i = index + 1; i < options.length && !options[i].heading; i++) {
+            if (!options[i].note)
+                ids.push(options[i].id)
+        }
         return ids
     }
 
@@ -64,7 +67,7 @@ FocusScope {
     // and the row saved.
     function toggleItem(index) {
         var option = options[index]
-        if (!option)
+        if (!option || option.note)
             return
         var ids = option.heading ? groupOf(index) : [option.id]
         var on = !ids.every(function(id) { return enabledMap[id] })
@@ -130,10 +133,11 @@ FocusScope {
             height: root.menuRowHeight
             label: modelData.label || ""
             heading: !!modelData.heading
-            value: modelData.heading || modelData.note ? "" : (multiSelectRoot.enabledMap[modelData.id] ? "ON" : "OFF")
+            value: modelData.note ? modelData.value || ""
+                 : modelData.heading ? "" : (multiSelectRoot.enabledMap[modelData.id] ? "ON" : "OFF")
             changes: !modelData.heading && !modelData.note
             keepValue: true
-            selected: optionsList.currentIndex === index && !modelData.note
+            selected: optionsList.currentIndex === index && multiSelectRoot.options.length > 0
         }
 
         Keys.onLeftPressed: multiSelectRoot.toggleItem(currentIndex)
@@ -158,6 +162,7 @@ FocusScope {
         always: multiSelectRoot.problem !== ""
         text: multiSelectRoot.problem !== "" ? multiSelectRoot.problem
               : heading ? "Turns all of the choices under it on or off"
+              : currentRow && currentRow.note ? currentRow.help || ""
               : currentRow ? multiSelectRoot.help : ""
     }
 
@@ -168,6 +173,7 @@ FocusScope {
         objectName: "hintBar"
         readonly property var currentRow: multiSelectRoot.options[optionsList.currentIndex]
         text: !currentRow ? root.hintLine(["back:BACK"])
+              : currentRow.note ? root.hintLine(["back:BACK", "navigate:NAVIGATE"])
               : root.hintLine(["back:BACK", "navigate:NAVIGATE"]) + " " + root.hints.change + "/"
                 + root.hintLine([currentRow.heading ? "select:CHANGE ALL" : "select:CHANGE"])
     }

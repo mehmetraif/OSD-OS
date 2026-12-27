@@ -11949,6 +11949,19 @@ private slots:
             }
             return ids;
         };
+        // What Menu Filters says in the genres' place.
+        const auto note = [](ArcadeBackend &arcade) {
+            QSignalSpy options(&arcade, &ArcadeBackend::dynamicOptionsReady);
+            arcade.menuFilterOptions();
+            if (options.isEmpty() && !options.wait(5000))
+                return QVariantMap{ { QStringLiteral("value"), QStringLiteral("no answer") } };
+            const QVariantList all = options.last().at(1).toList();
+            for (const QVariant &v : all) {
+                if (v.toMap().value(QStringLiteral("note")).toBool())
+                    return v.toMap();
+            }
+            return QVariantMap();
+        };
 
         AppCore core(m_data.path(), m_data.path());
         {
@@ -11963,6 +11976,28 @@ private slots:
             refreshed(arcade);
             QTest::qWait(300);
             QVERIFY(standIn.asked.isEmpty());
+            QCOMPARE(note(arcade).value(QStringLiteral("value")).toString(), QStringLiteral("Not Downloaded"));
+            QVERIFY(note(arcade).value(QStringLiteral("help")).toString().contains(QStringLiteral("127.0.0.1 did not give it")));
+        }
+
+        // The network not up yet: said in Menu Filters, and asked again by
+        // itself, with no read of the folder in between.
+        {
+            const quint16 port = standIn.server.serverPort();
+            standIn.server.close();
+            standIn.asked.clear();
+            ArcadeBackend arcade(m_data.path(), m_data.path(), &core, nullptr);
+            arcade.setGenresUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/media/catver.ini").arg(port)));
+            arcade.setGenresRetry(300);
+            refreshed(arcade);
+            QTRY_VERIFY_WITH_TIMEOUT(note(arcade).value(QStringLiteral("help")).toString()
+                                         .startsWith(QStringLiteral("The list of genres could not be downloaded: check the network")), 5000);
+            QCOMPARE(note(arcade).value(QStringLiteral("value")).toString(), QStringLiteral("Not Downloaded"));
+            QVERIFY(standIn.server.listen(QHostAddress::LocalHost, port));
+            QTRY_COMPARE_WITH_TIMEOUT(genres(arcade).size(), 2, 10000);
+            QCOMPARE(standIn.asked, QStringList({ QStringLiteral("/media/catver.ini") }));
+            QVERIFY(note(arcade).isEmpty());
+            QVERIFY(QFile::remove(kept));
         }
 
         ArcadeBackend arcade(m_data.path(), m_data.path(), &core, nullptr);

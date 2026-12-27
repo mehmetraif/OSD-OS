@@ -219,7 +219,7 @@ Search is the last filter. While it is shown, the on-screen keyboard stands in t
 The genres come from **catver.ini**, progettosnaps.net's category list for MAME's games: a line for each game, such as `sf2=Fighter / Versus`.
 
 - Put `catver.ini` in the games folder, or in `arcade` in the data folder.
-- With neither and a connection, OSD/OS downloads the latest into `arcade` in the data folder. A download that fails is tried again an hour later.
+- With neither and a connection, OSD/OS downloads the latest into `arcade` in the data folder. With no network it tries again by itself, a minute later at first, and an hour after the server didn't give it; **Read the Games Again** tries at once. Until it is there, **Menu Filters** has `Not Downloaded` on its **Genres** line, and why in the help line.
 
 | Genre | catver.ini's categories |
 |---|---|
