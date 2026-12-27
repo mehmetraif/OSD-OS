@@ -87,12 +87,11 @@ FocusScope {
                 backend.load_server_preferences()
             }
             // Only apply defaults if not already restored from Player return
-            if (!hasRestoredState) {
+            if (!hasRestoredState && !restorePlayed(d)) {
                 detailRoot.audioIdx = 0
                 detailRoot.subtitleIdx = 0
             } else {
-                // Restored from the Player, which may have autoplayed into an
-                // episode with fewer tracks: within this item's.
+                // Within this item's, whose file may have changed meanwhile.
                 detailRoot.audioIdx = Math.min(detailRoot.audioIdx, Math.max(0, (d.audioStreams || []).length - 1))
                 detailRoot.subtitleIdx = Math.min(detailRoot.subtitleIdx, (d.subtitleStreams || []).length)
             }
@@ -131,7 +130,7 @@ FocusScope {
                 subtitleStreams: d.subtitleStreams || [],
                 selectedAudioId: detailRoot.selectedAudioId(),
                 selectedSubtitleId: detailRoot.selectedSubtitleId()
-            }, { subtitleIdx: subtitleIdx, audioIdx: audioIdx })
+            }, { itemId: d.itemId, subtitleIdx: subtitleIdx, audioIdx: audioIdx })
         }
 
         function onErrorOccurred(msg) {
@@ -147,13 +146,30 @@ FocusScope {
         }
     }
 
+    // The tracks autoplay played this episode with, by their ids: the Player
+    // names them on the item it returns to (its updateBackItem). False for an
+    // item opened any other way.
+    function restorePlayed(d) {
+        if (item.playedAudioId === undefined) return false
+        var place = function(streams, id) {
+            return (streams || []).findIndex(function(s) { return String(s.id) === item[id] })
+        }
+        audioIdx = Math.max(0, place(d.audioStreams, "playedAudioId"))
+        subtitleIdx = place(d.subtitleStreams, "playedSubtitleId") + 1
+        hasRestoredState = true
+        return true
+    }
+
     Component.onCompleted: {
         if (item.itemId) backend.load_item_detail(item.itemId)
         focusRow = 0
-        // Restore previous audio/subtitle selection when returning from Player
-        if (navListState.subtitleIdx !== undefined || navListState.audioIdx !== undefined) {
-            subtitleIdx = navListState.subtitleIdx !== undefined ? navListState.subtitleIdx : 0
-            audioIdx = navListState.audioIdx !== undefined ? navListState.audioIdx : 0
+        // Restore previous audio/subtitle selection when returning from Player.
+        // By their places, so of this item alone: autoplay may have gone on to
+        // an episode whose tracks are in another order (its own are restored
+        // as it loads, restorePlayed()).
+        if (navListState.itemId !== undefined && navListState.itemId === item.itemId) {
+            subtitleIdx = navListState.subtitleIdx || 0
+            audioIdx = navListState.audioIdx || 0
             hasRestoredState = true
         }
     }

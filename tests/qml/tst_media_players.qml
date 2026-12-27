@@ -1171,6 +1171,69 @@ StandInRoot {
             compare(stoppedAt(), ["e2", 900000])
         }
 
+        // Back from Jellyfin's and Emby's player: the page of the item it was
+        // opened from has the tracks it had, and that of an episode autoplay
+        // went on to, whose tracks are in another order, those it played with.
+        function test_mediaServerBackShowsTheTracksPlayed_data() {
+            return [{ tag: "jellyfin", module: "jellyfin" }, { tag: "emby", module: "emby" }]
+        }
+        function test_mediaServerBackShowsTheTracksPlayed(data) {
+            var backend = data.module === "emby" ? embyBackend : jellyfinBackend
+            appCore.settings = { autoplay_next_episode: true }
+            var e1 = { itemId: "e1", title: "E1", audioStreams: [track(1, "eng"), track(2, "jpn")],
+                       subtitleStreams: [track(3, "eng"), track(4, "spa")] }
+            var e2 = { itemId: "e2", title: "E2", audioStreams: [track(1, "jpn"), track(2, "eng")],
+                       subtitleStreams: [track(3, "spa"), track(4, "eng")] }
+            var router = open(data.module, "Root.qml", {})
+            var view = function() { return router.currentView }
+            router.navigateToView("Item.qml", { item: { itemId: "e1", title: "E1" } })
+            backend.itemLoaded(e1)
+            view().forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            var shown = function() {
+                var page = view()
+                return [page.detail.itemId, page.detail.audioStreams[page.audioIdx].language,
+                        page.subtitleIdx > 0 ? page.detail.subtitleStreams[page.subtitleIdx - 1].language : "off"]
+            }
+            compare(shown(), ["e1", "jpn", "spa"])
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            var play = function(url) {
+                keyClick(Qt.Key_Return)
+                backend.streamUrlReady(url, "DirectPlay", true)
+                verify(view().streamUrl !== undefined, "the player")
+                view().forceActiveFocus()
+            }
+            play("http://server/e1")
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e1)
+            compare(shown(), ["e1", "jpn", "spa"])
+
+            view().forceActiveFocus()
+            play("http://server/e1")
+            mpvController.playbackEnded(60000, 60000, "eof")
+            backend.nextEpisodeReady(e2)
+            backend.streamUrlReady("http://server/e2", "DirectPlay", true)
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e2)
+            backend.serverLanguagePreferencesReady("eng", "", "Default")
+            compare(shown(), ["e2", "jpn", "spa"])
+
+            // The tracks changed on that page are its own from then on.
+            view().forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Up)
+            play("http://server/e2")
+            mpvController.playbackEnded(1000, 60000, "stopped")
+            backend.itemLoaded(e2)
+            compare(shown(), ["e2", "eng", "spa"])
+        }
+
         // The server refuses the stream PLAY asked for: why, and back from
         // it to the details, which have the keys again.
         function test_plexDetailRefusedStreamSaysWhy() {

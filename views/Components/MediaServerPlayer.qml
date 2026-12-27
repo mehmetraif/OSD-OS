@@ -295,20 +295,23 @@ FocusScope {
         outroAutoSkipped = false
         mpvController.clearOsdPrompt()
 
-        // Repoint the BACK target so exiting returns to THIS episode's detail
+        // Match the carried languages onto this episode's stream lists
+        applyCarryLanguages()
+        selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
+        selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
+
+        // Repoint the BACK target so exiting returns to THIS episode's detail, on
+        // the tracks it plays with
         updateBackItem({
             itemId: detail.itemId,
             type: detail.type || "episode",
             title: detail.title || "",
             grandparentTitle: detail.grandparentTitle || "",
             parentIndex: detail.parentIndex,
-            index: detail.index
+            index: detail.index,
+            playedAudioId: selectedAudioId,
+            playedSubtitleId: selectedSubtitleId
         })
-
-        // Match the carried languages onto this episode's stream lists
-        applyCarryLanguages()
-        selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
-        selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
 
         // Request the new stream URL — get_playback_url() reports the playback
         // Start to the server once PlaybackInfo resolves (correct session/method).
