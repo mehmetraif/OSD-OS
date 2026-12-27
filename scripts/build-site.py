@@ -99,7 +99,7 @@ THEME_RECORDED = {
 # a release in it.
 IMAGES_FOR = (
     ("Raspberry Pi", ("-raspberry-pi.img.xz",)),
-    ("PC", ("-pc-x86_64.img.xz", "-pc-arm64.img.xz")),
+    ("PC", ("-pc-x86_64.img.xz", "-pc-arm64.img.xz", "-pc-x86_64.iso", "-pc-arm64.iso")),
 )
 APPS_FOR = (
     ("Raspberry Pi OS", ("-linux-arm64.tar.gz",)),

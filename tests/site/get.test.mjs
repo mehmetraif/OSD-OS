@@ -58,6 +58,8 @@ const files = {
     "OSD-OS-v9.8.7-raspberry-pi.img.xz": randomBytes(3 * 1048576),
     "OSD-OS-v9.8.7-pc-x86_64.img.xz": randomBytes(2000),
     "OSD-OS-v9.8.7-pc-arm64.img.xz": randomBytes(2000),
+    "OSD-OS-v9.8.7-pc-x86_64.iso": randomBytes(2000),
+    "OSD-OS-v9.8.7-pc-arm64.iso": randomBytes(2000),
     "OSD-OS-v9.8.7-macOS-arm64.dmg": randomBytes(2000),
     "OSD-OS-linux-x86_64.AppImage": randomBytes(2000),
     "install.sh": Buffer.from("#!/usr/bin/env bash\necho OSD/OS installer\n"),
@@ -313,6 +315,10 @@ const systems = [
       next: "to a USB stick with Raspberry Pi Imager" },
     { os: "Darwin", arch: "arm64", args: ["pc-arm64"], file: "OSD-OS-v9.8.7-pc-arm64.img.xz",
       next: "INSTALL.md#on-a-pc-from-a-usb-stick" },
+    { os: "Linux", arch: "x86_64", args: ["iso"], file: "OSD-OS-v9.8.7-pc-x86_64.iso",
+      next: "installer disc image of a new virtual machine" },
+    { os: "Darwin", arch: "arm64", args: ["iso-arm64"], file: "OSD-OS-v9.8.7-pc-arm64.iso",
+      next: "INSTALL.md#in-a-virtual-machine" },
 ];
 
 function downloaded(result, file, next) {
@@ -379,7 +385,7 @@ test("get.sh refuses a system OSD/OS has no app for, downloading nothing", async
     assert.deepEqual(hits, before);
     const usage = await getSh({ args: ["everything"] });
     assert.equal(usage.code, 2);
-    for (const image of ["image", "pc", "pc-arm64"])
+    for (const image of ["image", "pc", "pc-arm64", "iso", "iso-arm64"])
         assert.match(usage.stderr, new RegExp(`sh -s -- ${image} `));
 });
 
@@ -613,10 +619,12 @@ test("get.ps1 reads the website's copy of the record when GitHub's API refuses",
     assert.deepEqual(neither.listing, []);
 });
 
-test("get.ps1 with image, pc or pc-arm64 downloads that image", { skip: !pwsh && "no PowerShell here" }, async () => {
+test("get.ps1 with image, pc, pc-arm64, iso or iso-arm64 downloads that image", { skip: !pwsh && "no PowerShell here" }, async () => {
     for (const [image, file, next] of [["image", "OSD-OS-v9.8.7-raspberry-pi.img.xz", /to an SD card with Raspberry Pi Imager/],
                                        ["pc", "OSD-OS-v9.8.7-pc-x86_64.img.xz", /to a USB stick with Raspberry Pi Imager/],
-                                       ["pc-arm64", "OSD-OS-v9.8.7-pc-arm64.img.xz", /INSTALL\.md#on-a-pc-from-a-usb-stick/]]) {
+                                       ["pc-arm64", "OSD-OS-v9.8.7-pc-arm64.img.xz", /INSTALL\.md#on-a-pc-from-a-usb-stick/],
+                                       ["iso", "OSD-OS-v9.8.7-pc-x86_64.iso", /installer disc image of a new virtual machine/],
+                                       ["iso-arm64", "OSD-OS-v9.8.7-pc-arm64.iso", /INSTALL\.md#in-a-virtual-machine/]]) {
         const result = await getPs1(`& ([scriptblock]::Create((irm BASE/get.ps1))) ${image}`);
         assert.doesNotMatch(result.stdout, /Error:/, result.stdout);
         assert.match(result.stdout, next);

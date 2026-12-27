@@ -278,7 +278,9 @@ jobs:
   # Raspberry Pi OS Lite with pi-gen, OSD-OS-<tag>-raspberry-pi.img.xz
   # (artifact os-image); its third puts each, with the same stage, on Debian
   # 13 with mkosi, OSD-OS-<tag>-pc-x86_64.img.xz and OSD-OS-<tag>-pc-arm64.img.xz
-  # (artifacts pc-image-x86_64 and pc-image-arm64).
+  # (artifacts pc-image-x86_64 and pc-image-arm64), and the same as ISOs,
+  # OSD-OS-<tag>-pc-x86_64.iso and OSD-OS-<tag>-pc-arm64.iso (pc-iso-x86_64 and
+  # pc-iso-arm64).
   # ──────────────────────────────────────────────────────────────────────────────
   build-linux-arm64:
     name: Linux tarballs and OSD/OS images
@@ -529,14 +531,16 @@ jobs:
             bash scripts/release-notes.sh "$TAG"
             echo "## Downloads"
             echo
-            echo "OSD/OS comes in two forms. The **operating system** is an image for a card or a stick: the Raspberry Pi or the PC starts from it straight into OSD/OS, and is a machine for that alone. The **app** runs on the system the computer has, beside its other programs. The menus are the same in both."
+            echo "OSD/OS comes in two forms. The **operating system** is an image for a card or a stick, or an ISO for a virtual machine: the Raspberry Pi or the PC starts from it straight into OSD/OS, and is a machine for that alone. The **app** runs on the system the computer has, beside its other programs. The menus are the same in both."
             echo
             echo "### OSD/OS as the operating system"
             echo
             echo "| System | File | What it is | Install and update |"
             echo "|---|---|---|---|"
             echo "| **A PC or board with an arm64 processor and UEFI** | \`OSD-OS-${TAG}-pc-arm64.img.xz\` | The whole system for a USB stick: Debian 13 with OSD/OS on top, and a newer kernel and graphics drivers from Debian's backports. Not for a Raspberry Pi. Netflix and Prime Video don't play on it | Flash it to a USB stick and start the computer from it: ${REPO}/blob/${TAG}/INSTALL.md#on-a-pc-from-a-usb-stick. Updates: Settings → System → Update in the app |"
+            echo "| **A virtual machine on an arm64 computer, or a disc for an arm64 PC** | \`OSD-OS-${TAG}-pc-arm64.iso\` | The same system as an ISO, to install from: OSD/OS starts from it and Install to Disk puts it on a disk. From it, what is set or downloaded is in memory alone | ${REPO}/blob/${TAG}/INSTALL.md#in-a-virtual-machine. Once installed, updates: Settings → System → Update in the app |"
             echo "| **A PC (x86_64)** | \`OSD-OS-${TAG}-pc-x86_64.img.xz\` | The whole system for a USB stick: Debian 13 with OSD/OS on top, and NVIDIA's driver. The PC starts straight into OSD/OS from the stick, and Settings → System → Install to Disk puts it on the PC's own disk. What it is made of, under which licences: ${REPO}/blob/${TAG}/os/NOTICE | Flash it to a USB stick and start the PC from it: ${REPO}/blob/${TAG}/INSTALL.md#on-a-pc-from-a-usb-stick. Updates: Settings → System → Update in the app |"
+            echo "| **A virtual machine (VMware, VirtualBox), or a disc for a PC (x86_64)** | \`OSD-OS-${TAG}-pc-x86_64.iso\` | The same system as an ISO, to install from: OSD/OS starts from it and Install to Disk puts it on a disk. From it, what is set or downloaded is in memory alone | ${REPO}/blob/${TAG}/INSTALL.md#in-a-virtual-machine. Once installed, updates: Settings → System → Update in the app |"
             echo "| **Raspberry Pi 4 and 5** | \`OSD-OS-${TAG}-raspberry-pi.img.xz\` | The whole system: Raspberry Pi OS Lite (64-bit, Debian 13 trixie) with OSD/OS on top. The Pi boots straight into OSD/OS. What it is made of, under which licences: ${REPO}/blob/${TAG}/os/NOTICE | Flash it with Raspberry Pi Imager (**Use custom**): ${REPO}/blob/${TAG}/os/README.md#flashing. OSD/OS Setup, https://osdos.tv/setup/, chooses what the card starts with, for a TV or an arcade cabinet. Updates: Settings → System → Update in the app |"
             echo
             echo "### OSD/OS as an app on your system"
@@ -560,7 +564,7 @@ jobs:
             echo
             echo "On FreeBSD and OpenBSD, the Arcade module plays in the system's own MAME and RetroArch packages, installed apart (\`mame\`, \`retroarch\`). The packages are built, installed and started in FreeBSD and OpenBSD virtual machines; they haven't been tried on a BSD computer yet."
             echo
-            echo "From a terminal, \`curl -fsSL https://osdos.tv/get.sh | sh\` downloads the file for the computer it runs on, and with \`sh -s -- image\` at its end the Raspberry Pi image, or with \`sh -s -- pc\` or \`sh -s -- pc-arm64\` a PC's; in Windows PowerShell, \`irm https://osdos.tv/get.ps1 | iex\` downloads the Windows zip and unzips it. Each checks the file against the SHA-256 digest GitHub keeps for it, shown beside it under Assets."
+            echo "From a terminal, \`curl -fsSL https://osdos.tv/get.sh | sh\` downloads the file for the computer it runs on, and with \`sh -s -- image\` at its end the Raspberry Pi image, with \`sh -s -- pc\` or \`sh -s -- pc-arm64\` a PC's, and with \`sh -s -- iso\` or \`sh -s -- iso-arm64\` the ISO; in Windows PowerShell, \`irm https://osdos.tv/get.ps1 | iex\` downloads the Windows zip and unzips it. Each checks the file against the SHA-256 digest GitHub keeps for it, shown beside it under Assets."
             echo
             echo "Tested on a Raspberry Pi 4 and a Raspberry Pi 5 (8 GB), and the Windows build on a Windows 11 PC, with LAN Play among the three. On another board or system, tell us how it went: ${REPO}/issues"
           } > release-notes.md
@@ -592,6 +596,8 @@ jobs:
             artifacts/os-image/*-raspberry-pi.img.xz
             artifacts/pc-image-x86_64/*-pc-x86_64.img.xz
             artifacts/pc-image-arm64/*-pc-arm64.img.xz
+            artifacts/pc-iso-x86_64/*-pc-x86_64.iso
+            artifacts/pc-iso-arm64/*-pc-arm64.iso
           body_path: release-notes.md
 
       - name: Make the release public

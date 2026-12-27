@@ -9,8 +9,9 @@ name: OS image
 # tarball-linux-x86_64, are the release's Linux packages, which install.sh
 # and the updater install, and the image, named after the tag and uploaded as
 # os-image, its OSD/OS image. The PC images come from the same tarballs, one
-# for each arch, made with mkosi (os/pc) and started in QEMU: pc-image-x86_64
-# and pc-image-arm64.
+# for each arch, made with mkosi (os/pc) and started in QEMU, each a disk image
+# and an ISO: pc-image-x86_64 and pc-image-arm64, pc-iso-x86_64 and
+# pc-iso-arm64.
 
 on:
   workflow_call:
@@ -332,9 +333,11 @@ jobs:
   # the arch's tarball on its own runner, then started in QEMU as a PC with
   # UEFI (tests/pc_image_boot_test.py): the app's first frame on the screen,
   # the disk laid out on the first boot, and an OSD/OS Setup file on its
-  # bootfs applied. A branch's are started with Secure Boot on and off, and
-  # installed to the virtual PC's disk; a release's, whose commit has been
-  # through that on its branch, once, with Secure Boot on.
+  # bootfs applied. A branch's are started with Secure Boot on and off, by BIOS
+  # (x86_64), and installed to the virtual PC's disk; a release's, whose commit
+  # has been through that on its branch, once, with Secure Boot on. The ISO of
+  # each is started too, and x86_64's put on an empty PC's disk by BIOS, as in
+  # a virtual machine.
   pc-image:
     name: PC image (${{ matrix.arch }})
     needs: app
@@ -348,7 +351,10 @@ jobs:
           - arch: x86_64
             runner: ubuntu-24.04
             qemu: qemu-system-x86 ovmf
-            tests: --nvidia --install
+            # GRUB for BIOS, which arm64 has none of.
+            grub: grub-common grub-pc-bin
+            tests: --nvidia --install --bios
+            iso-tests: --install
           # GitHub's arm64 runners have no KVM: QEMU emulates the PC, slowly.
           - arch: arm64
             runner: ubuntu-24.04-arm
@@ -375,8 +381,9 @@ jobs:
           df -h / /mnt
 
       # What mkosi builds a Debian image with (apt and Debian's archive key,
-      # the file systems' tools, the initrd's cpio and zstd), and QEMU with
-      # UEFI firmware for the test.
+      # the file systems' tools, the initrd's cpio and zstd, GRUB's), what the
+      # ISO is made with (os/pc/iso.sh), and QEMU with UEFI firmware for the
+      # test.
       - name: Install build and test tools
         uses: ./.github/actions/apt-packages
         with:
@@ -388,6 +395,9 @@ jobs:
             mtools
             zstd
             xz-utils
+            squashfs-tools
+            xorriso
+            ${{ matrix.grub }}
             ${{ matrix.qemu }}
 
       # mkosi itself, at the release the image is made and tested with.
@@ -422,12 +432,12 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "${WORK}/deploy"
           ls -l "${WORK}/deploy"
           # GitHub takes a release's file under 2 GiB alone.
-          for image in "${WORK}"/deploy/*.img.xz; do
+          for image in "${WORK}"/deploy/*.img.xz "${WORK}"/deploy/*.iso; do
             [ "$(stat -c %s "${image}")" -lt 2147483648 ] || { echo "::error::${image} is too large for a release"; exit 1; }
           done
 
       # A branch's is then installed to the virtual PC's disk and started from
-      # it, and x86_64's has NVIDIA's driver approved.
+      # it, and x86_64's has NVIDIA's driver approved and is started by BIOS.
       - name: Boot test, Secure Boot on
         env:
           TESTS: ${{ github.ref_type != 'tag' && matrix.tests || '' }}
@@ -442,6 +452,15 @@ jobs:
           rm -f "${WORK}"/test-on/*.img
           python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-${{ matrix.arch }}.img.xz" \
             "${WORK}/test-off" --secure-boot off --timeout 1800
+
+      - name: Boot test, the ISO
+        env:
+          TESTS: ${{ github.ref_type != 'tag' && matrix.iso-tests || '' }}
+        run: |
+          rm -f "${WORK}"/test-*/*.img
+          # shellcheck disable=SC2086  # options, one a word
+          python3 tests/pc_image_boot_test.py "${WORK}/deploy/OSD-OS-${VERSION}-pc-${{ matrix.arch }}.iso" \
+            "${WORK}/test-iso" --secure-boot on --timeout 1800 ${TESTS}
 
       # What the screen showed and the machine's console, passed or failed.
       - name: Upload test screens
@@ -461,6 +480,15 @@ jobs:
         with:
           name: pc-image-${{ matrix.arch }}
           path: ${{ env.WORK }}/deploy/OSD-OS-*-pc-${{ matrix.arch }}.img.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.ref_type != 'tag' && 7 || 90 }}
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pc-iso-${{ matrix.arch }}
+          path: ${{ env.WORK }}/deploy/OSD-OS-*-pc-${{ matrix.arch }}.iso
           if-no-files-found: error
           compression-level: 0
           retention-days: ${{ github.ref_type != 'tag' && 7 || 90 }}
