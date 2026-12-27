@@ -10,6 +10,8 @@ StandInRoot {
     function folder(name, path) { return { name: name, path: path, isFolder: true } }
     function file(name, path) { return { name: name, path: path, isFolder: false } }
     property var entries: ({})
+    // How often each folder was asked for.
+    property var asks: ({})
     // A host's own keys, for the select the tree leaves (nothing under the
     // cursor).
     property int selectsLeft: 0
@@ -24,7 +26,10 @@ StandInRoot {
         anchors.fill: parent
         rootPath: "/"
         expandedFolderPreviews: true
-        fetch: function(path, preview) { return root.entries[path] === undefined ? [] : root.entries[path] }
+        fetch: function(path, preview) {
+            root.asks[path] = (root.asks[path] || 0) + 1
+            return root.entries[path] === undefined ? [] : root.entries[path]
+        }
     }
     SignalSpy { id: activatedSpy; target: browser; signalName: "activated" }
     // One for each layout of the branches.
@@ -173,6 +178,40 @@ StandInRoot {
             compare(browser.listings["/films"].items.length, 4)
             compare(browser.selectedItem().path, "/films/one")
             verify(browser.listings["/projects"] === projects)
+        }
+        // A folder that was empty is asked for again each time it is opened,
+        // from its row or by its path (a search's same words): its source may
+        // have been out of reach before. Once an opening, not on and on while
+        // it stays empty; one with something in it is kept as it was read.
+        function test_emptyFolderAskedAgainAsItIsOpened_data() {
+            return [{ tag: "from its row", open: function() { return browser.openFolder() } },
+                    { tag: "by its path", open: function() {
+                        browser.openItem({ name: "Search: x", path: "/empty" })
+                        return true
+                    } }]
+        }
+        function test_emptyFolderAskedAgainAsItIsOpened(data) {
+            browser.move(2)
+            compare(browser.selectedItem().path, "/empty")
+            wait(250)   // its branch, looked at as the cursor rests
+            root.asks = ({})
+            verify(data.open())
+            wait(250)
+            compare(root.asks["/empty"], 1)
+            compare(browser.selectedItem(), null)
+            verify(browser.closeFolder())
+            // The network is back: a source that has to fetch says so first.
+            root.entries["/empty"] = null
+            verify(data.open())
+            compare(root.asks["/empty"], 2)
+            verify(browser.listings["/empty"].pending)
+            root.entries["/empty"] = [root.file("late", "/empty/late")]
+            browser.refresh("/empty")
+            compare(browser.selectedItem().path, "/empty/late")
+            verify(browser.closeFolder())
+            verify(data.open())
+            compare(root.asks["/empty"], 3)
+            compare(browser.selectedItem().path, "/empty/late")
         }
         // Folders that aren't open coming in together (several loading at
         // once) are laid out once, as the event loop turns, with what came in

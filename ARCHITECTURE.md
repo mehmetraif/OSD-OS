@@ -1293,7 +1293,7 @@ Anything shaped like folders, browsed as a horizontal tree, the way Local Files,
 | Property / signal | Description |
 |---|---|
 | `rootPath` | The folder the tree starts at |
-| `fetch(path, preview)` | The host's lister: `[{ name, path, isFolder, … }]`, or `null` while the entries are on their way (shown as `loading…` until the host calls `refresh(path)`). `preview` is true when only a branch wants them, so a slow source can return `null` then without fetching. Entries may carry anything else the host needs back |
+| `fetch(path, preview)` | The host's lister: `[{ name, path, isFolder, … }]`, or `null` while the entries are on their way (shown as `loading…` until the host calls `refresh(path)`). `preview` is true when only a branch wants them, so a slow source can return `null` then without fetching. Entries may carry anything else the host needs back. What it gives is kept until `refresh(path)`, but for an empty folder, which is asked for again each time it is opened: a source out of reach answers with one too, and says itself how soon it tries again |
 | `labelOf(item)` | What a row says; `item.name` by default (Local Files drops extensions here) |
 | `savedTrail` | A `trailState()` to reopen on creation: pass it through `navigateTo`'s list state so coming back lands in the same folders |
 | `reservedBottom` | Room the host keeps under the tree for a line of its own (a `HelpLine` while it shows: `helpLine.shown ? areaBottom - helpLine.y : 0`); the spine stays put |
