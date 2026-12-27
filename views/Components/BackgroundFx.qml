@@ -76,6 +76,7 @@ Item {
         property color paper: fx.paper
         property real look: effect.look || 0
         property var noiseMap: noisePicture
+        property var codeMap: codePicture
         // The Demo's part: the seconds into it, and how many it lasts (0 for
         // an effect on its own, whose clock runs on).
         property real clock: root.fxTime
@@ -96,6 +97,17 @@ Item {
         }
         textureSize: Qt.size(128, 128)
         wrapMode: ShaderEffectSource.Repeat
+    }
+
+    // The assembly listings running up Data City's towers
+    // (scripts/make-fx-code.py): read only while it shows.
+    ShaderEffectSource {
+        id: codePicture
+        visible: false
+        smooth: true
+        sourceItem: Image {
+            source: fx.visible && fx.effect.code ? "../../assets/images/fx-code.png" : ""
+        }
     }
 
     // Bigger pixels than the area's end reach over its edge.

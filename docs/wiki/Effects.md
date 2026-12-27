@@ -110,7 +110,7 @@ They are drawn behind the menus.
 | **Cloud Flight** | Low over a deck of clouds, weaving between the tall ones |
 | **Cloud Tower** | Past towers of cloud, the sun behind them burning along their edges |
 | **Sea Sunset**, **Sea Night** | Waves under a setting sun, or blue at night |
-| **Data City** | A flight down an avenue between glass towers with data running up and down them, over a floor of traces with pulses running along it. The OSD/OS logo stands over the avenue in dots of light, again and again |
+| **Data City** | A flight through the streets of a city of glass towers, turning left or right at every crossing as chance has it. Assembly code (6502, Z80, 68000 and 8086) runs up and down most of the towers, nodes of light on the others, over a floor of traces with pulses running along it. Now and then the OSD/OS logo stands over a street in dots of light |
 
 - **In the window** (all of them): with OSD Background: Box, inside the window's frame, which is the skin's `border` wide. With Full or Off, the whole screen.
 - **Along the foot** (`"area": "foot"`, for a theme's own shader): from the window's top down to the screen's foot ([Shaders](https://github.com/mehmetraif/OSD-OS/wiki/Shaders#a-background-effects-shader)).

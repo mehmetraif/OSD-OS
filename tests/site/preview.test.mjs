@@ -30,7 +30,7 @@ const looks = JSON.parse(readFileSync(join(out, "setup/schema.json"), "utf8")).l
 // What preview.mjs sets each kind of the app's shaders, by the names the app's
 // ShaderEffects set them by: a shader taking anything else would go without it.
 const SET = {
-    background: ["size", "origin", "stage", "time", "ink", "paper", "look", "clock", "span", "noiseMap"],
+    background: ["size", "origin", "stage", "time", "ink", "paper", "look", "clock", "span", "noiseMap", "codeMap"],
     transition: ["progress", "resolution", "px", "corner", "ink", "from", "to"],
     effects: ["resolution", "px", "time", "scanlines", "curvature", "glow", "bleed", "noise", "vignette",
               "rainbow", "shimmer", "flicker", "inkGlow", "ink", "paper", "frameInk", "framePaper", "source"],

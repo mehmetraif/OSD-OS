@@ -150,9 +150,11 @@ test("the live preview draws with the app's own shaders, as they are", () => {
     for (const name of [...backgrounds.map(effect => effect.shader), ...Object.values(schema.looks.transitionShaders)])
         assert.ok(schema.looks.shaders.includes(name), name);
     assert.ok(schema.looks.shaders.includes("effects"));
-    // What the clouds and the seas are made of, and the Demo's parts, each
-    // with its seconds: a whole number of times in the effects' clock's hour.
-    assert.ok(readFileSync(join(setup, "shaders/fx-noise.png")).equals(readFileSync(join(root, "assets/images/fx-noise.png"))));
+    // What the clouds and the seas are made of and the code on Data City's
+    // towers, and the Demo's parts, each with its seconds: a whole number of
+    // times in the effects' clock's hour.
+    for (const name of ["fx-noise.png", "fx-code.png"])
+        assert.ok(readFileSync(join(setup, "shaders", name)).equals(readFileSync(join(root, "assets/images", name))), name);
     const { parts } = schema.looks.background.Demo;
     assert.ok(parts.length >= 6 && parts.every(part => part.span > 0));
     assert.equal(3600 % parts.reduce((sum, part) => sum + part.span, 0), 0);

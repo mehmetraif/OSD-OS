@@ -256,7 +256,7 @@ Window {
         "Cloud Tower":   { "shader": builtInShader("bg-cloud-tower"), "heavy": true },
         "Sea Sunset":    { "shader": builtInShader("bg-sea"), "heavy": true, "look": 0 },
         "Sea Night":     { "shader": builtInShader("bg-sea"), "heavy": true, "look": 1 },
-        "Data City":     { "shader": builtInShader("bg-data-city"), "heavy": true }
+        "Data City":     { "shader": builtInShader("bg-data-city"), "heavy": true, "code": true }
     })
     // The Demo's parts, in their order: each one's shader and seconds, 144
     // together, a whole number of times in fxTime's hour. Each ends in the

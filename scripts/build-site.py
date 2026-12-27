@@ -49,6 +49,7 @@ SCREENSHOTS = ROOT / "docs/screenshots"
 PRESETS = ROOT / "os/stage-osdos/03-boot/files"
 SHADERS = ROOT / "shaders"
 FX_NOISE = ROOT / "assets/images/fx-noise.png"
+FX_CODE = ROOT / "assets/images/fx-code.png"
 # The Arcade screen's Orb look's shaders and its fog picture (OrbLook.qml's),
 # which the preview draws the look with.
 ORB = ROOT / "modules/arcade/views/orb"
@@ -64,8 +65,8 @@ RECORDINGS = (".gif", ".mp4")
 THEME_ABOUT = {
     "arcade": "Synthwave's colours, a starfield, text running through the rainbow and a pixel rainbow "
               "dripping from under the selected line",
-    "cyberspace": "neon on near black, a flight between glass towers with data running up them, the logo "
-                  "in lights over the avenue; windows break up like a bad signal",
+    "cyberspace": "neon on near black, a flight through a city of glass towers with assembly code running "
+                  "up them, the logo in lights over a street; windows break up like a bad signal",
     "demoscene": "gold on purple, a small demo of its own, glowing text and sparkles, windows turning like a demo's "
                  "cube, and a tracker's music",
     "green-screen": "a phosphor green of its own, DOS windows, a glowing tube and glowing text; windows "
@@ -724,8 +725,10 @@ def main():
     (setup / "shaders").mkdir()
     for path in SHADERS.glob("*.frag"):
         shutil.copy2(path, setup / "shaders" / path.name)
-    # What its clouds and seas are made of (views/Components/BackgroundFx.qml).
-    shutil.copy2(FX_NOISE, setup / "shaders" / FX_NOISE.name)
+    # What its clouds and seas are made of, and the code on Data City's towers
+    # (views/Components/BackgroundFx.qml).
+    for path in (FX_NOISE, FX_CODE):
+        shutil.copy2(path, setup / "shaders" / path.name)
     (setup / "orb").mkdir()
     for path in [*ORB.glob("*.vert"), *ORB.glob("*.frag"), ORB / "fog.png"]:
         shutil.copy2(path, setup / "orb" / path.name)

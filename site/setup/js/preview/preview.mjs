@@ -588,6 +588,9 @@ export class Preview {
         const noise = bg && bg.uniforms.has("noiseMap") ? this.assets.image("shaders/fx-noise.png") : null;
         if (noise && !r.textures.fxNoise)
             r.upload("fxNoise", noise, 0, 0, r.gl.LINEAR, r.gl.REPEAT);
+        const code = bg && bg.uniforms.has("codeMap") ? this.assets.image("shaders/fx-code.png") : null;
+        if (code && !r.textures.fxCode)
+            r.upload("fxCode", code, 0, 0, r.gl.LINEAR);
         // The background effect in `area` of the face, in two colours, drawn
         // through `target` (T's by its name), at its art pixels.
         const background = (name, area, fxInk, fxPaper) => {
@@ -600,7 +603,7 @@ export class Preview {
                                                              stage: [SW / PX, SH / PX], time: this.fxTime, ink: fxInk, paper: fxPaper,
                                                              look: effect.look || 0, clock: part ? part.clock : this.fxTime,
                                                              span: effect.span || 0 },
-                                          textures: { noiseMap: r.textures.fxNoise } });
+                                          textures: { noiseMap: r.textures.fxNoise, codeMap: r.textures.fxCode } });
             r.copy(T[name].texture, T.face, [area.x, area.y, cols * PX, rows * PX]);
         };
         if (bg)
