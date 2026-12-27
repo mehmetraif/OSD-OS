@@ -31,8 +31,9 @@ The Plex module plays films and series from a [Plex Media Server](https://www.pl
 OSD/OS plays as one Plex Home profile at a time.
 
 - **Auto Sign In** off (the default): **Select User** comes up every time you open Plex. On: Plex opens on the libraries as the profile chosen last.
-- **Settings → TV / Movie → Plex → Current User** also switches profile. A profile with a PIN asks for it the next time you open Plex.
-- **A PIN** is four digits: ▲ ▼ change the digit under the cursor, ◄ ► move between the four, select submits. A keyboard's digit keys work too. A wrong PIN shows **INCORRECT PIN**. Back cancels. The PIN is never saved.
+- **Settings → TV / Movie → Plex → Current User** also switches profile, to the one it is left on. A profile with a PIN asks for it the next time you open Plex.
+- **Select User** says **Switching to …** while plex.tv is asked, and takes no other choice until it has answered. Back gives the switch up: the profile that was in use stays.
+- **A PIN** is four digits: ▲ ▼ change the digit under the cursor, ◄ ► move between the four, select submits. A keyboard's digit keys work too. A wrong PIN shows **INCORRECT PIN**. Back cancels, while the PIN is checked too. The PIN is never saved.
 - **Managed users** see only the servers shared with them.
 - **NFC cards never switch profiles** ([Writing an NFC card](#writing-an-nfc-card)).
 

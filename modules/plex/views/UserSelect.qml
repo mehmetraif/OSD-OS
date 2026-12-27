@@ -17,6 +17,29 @@ FocusScope {
     // The users asked for and not come yet: the backend has them kept, or
     // asks plex.tv for the account a sign-in was left without.
     property bool loading: false
+    // The profile being switched to, "" while none is: plex.tv is asked three
+    // times over, and until it has answered the page says so and takes no
+    // other choice. Leaving the page gives the switch up.
+    property string switchingTo: ""
+
+    function choose(user) {
+        if (!user || switchingTo !== "")
+            return
+        errorMsg = ""
+        switchingTo = user.id
+        if (navParams.reauth)
+            plexBackend.reauth_select_user(user.id)
+        else
+            plexBackend.select_user(user.id)
+    }
+    function leave() {
+        if (switchingTo !== "") {
+            switchingTo = ""
+            plexBackend.cancel_user_switch()
+        }
+        goBack()
+    }
+    Component.onDestruction: if (switchingTo !== "") plexBackend.cancel_user_switch()
 
     function titleFor(userId) {
         for (var i = 0; i < users.length; i++)
@@ -34,6 +57,7 @@ FocusScope {
 
         // plex.tv wants the profile's PIN before it will switch.
         function onUserPinRequired(userId, wrongPin) {
+            userSelectRoot.switchingTo = ""
             userSelectRoot.navigateTo("ProfilePin.qml", {
                 userId: userId,
                 title: userSelectRoot.titleFor(userId),
@@ -43,12 +67,14 @@ FocusScope {
         }
 
         function onServersLoaded(servers) {
+            userSelectRoot.switchingTo = ""
             if (!navParams.reauth) {
                 userSelectRoot.navigateTo("ServerSelect.qml", { servers: servers })
             }
         }
 
         function onAuthSuccess() {
+            userSelectRoot.switchingTo = ""
             if (navParams.reauth) {
                 userSelectRoot.navigateTo("Libraries.qml", {})
             }
@@ -57,6 +83,7 @@ FocusScope {
         function onErrorOccurred(msg) {
             console.log("[UserSelect] Error: " + msg)
             userSelectRoot.loading = false
+            userSelectRoot.switchingTo = ""
             userSelectRoot.errorMsg = msg
         }
     }
@@ -74,7 +101,7 @@ FocusScope {
     focus: true
     Keys.onPressed: function(event) {
         if (root.isBack(event)) {
-            goBack()
+            leave()
             event.accepted = true
         }
     }
@@ -110,32 +137,23 @@ FocusScope {
         focus: true
 
         Keys.onUpPressed: {
-            if (count === 0) return
+            if (count === 0 || userSelectRoot.switchingTo !== "") return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
             userList.positionViewAtIndex(userList.currentIndex, ListView.Contain)
         }
         Keys.onDownPressed: {
-            if (count === 0) return
+            if (count === 0 || userSelectRoot.switchingTo !== "") return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             userList.positionViewAtIndex(userList.currentIndex, ListView.Contain)
         }
 
-        Keys.onReturnPressed: {
-            var user = users[currentIndex]
-            if (user) {
-                if (navParams.reauth) {
-                    plexBackend.reauth_select_user(user.id)
-                } else {
-                    plexBackend.select_user(user.id)
-                }
-            }
-        }
+        Keys.onReturnPressed: userSelectRoot.choose(users[currentIndex])
 
         Keys.onPressed: function(event) {
             if (root.isBack(event)) {
-                userSelectRoot.goBack()
+                userSelectRoot.leave()
                 event.accepted = true
             }
         }
@@ -186,11 +204,12 @@ FocusScope {
         }
     }
 
-    // Error message — without this a failed switch is invisible in the very view
-    // the selection was made from.
+    // The switch under way, or why it failed — without this either is invisible
+    // in the very view the selection was made from.
     Text {
-        visible: userSelectRoot.errorMsg !== ""
-        text: userSelectRoot.errorMsg
+        visible: text !== ""
+        text: userSelectRoot.switchingTo !== "" ? "Switching to " + userSelectRoot.titleFor(userSelectRoot.switchingTo) + "..."
+                                                : userSelectRoot.errorMsg
         color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
@@ -213,6 +232,7 @@ FocusScope {
     // Footer
     HintBar {
         id: footer
-        text: root.hintLine(["back:BACK", "navigate:NAVIGATE", "select:SELECT"])
+        text: root.hintLine(userSelectRoot.switchingTo !== "" ? ["back:BACK"]
+                                                              : ["back:BACK", "navigate:NAVIGATE", "select:SELECT"])
     }
 }

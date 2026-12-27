@@ -55,6 +55,9 @@ public:
     // they and their servers are asked of plex.tv again: usersLoaded once
     // both are kept, else errorOccurred.
     Q_INVOKABLE void load_users_from_cache();
+    // Switch to a profile: serversLoaded or authSuccess once it is the active
+    // one, userPinRequired when it needs its PIN, errorOccurred when it could
+    // not be. Only the profile asked for last answers.
     // pin is only supplied on a retry, after plex.tv has told us the profile
     // needs one (see userPinRequired). It is never stored.
     Q_INVOKABLE void select_user(const QString &userId, const QString &pin = QString());
@@ -62,7 +65,9 @@ public:
     // Set when a switch was refused for want of a PIN on a path that has no UI to
     // prompt from (the current_user_id setting); Root.qml drains it on module entry.
     Q_INVOKABLE QString pending_pin_user() const { return m_pendingPinUserId; }
-    Q_INVOKABLE void    cancel_pending_pin();
+    // The profile chosen given up, its switch under way or its PIN asked for:
+    // whoever was active stays.
+    Q_INVOKABLE void    cancel_user_switch();
     // The sign-in left: its PIN polled for no longer.
     Q_INVOKABLE void    cancel_pin_auth(int request);
     Q_INVOKABLE void select_server(const QString &machineId);
@@ -394,12 +399,15 @@ private:
     // Checks the profile's PIN gate (live, not cached) and then switches.
     void activateUser(const QString &userId, const QString &pin,
                       std::function<void(const QVariantList &accessibleServers)> callback);
-    void activateUserNow(const QString &userId, const QString &pin,
+    void activateUserNow(int request, const QString &userId, const QString &pin,
                          std::function<void(const QVariantList &accessibleServers)> callback);
     bool jwtStale() const;
-    void performUserSwitch(const QString &userId, const QString &pin,
+    void performUserSwitch(int request, const QString &userId, const QString &pin,
                            std::function<void(const QVariantList &accessibleServers)> callback);
 
+    // The switch asked for last (activateUser): one answering after another
+    // was asked for, or after cancel_user_switch, is dropped.
+    int m_switchRequest = 0;
     // User the current_user_id setting selected but whose switch needs a PIN.
     QString m_pendingPinUserId;
 

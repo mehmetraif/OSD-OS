@@ -186,6 +186,46 @@ class MediaServersTest : public QObject {
             out << row.toMap().value(QStringLiteral("title")).toString();
         return out;
     }
+    // A Plex Home of four, on two servers: 1 the account's owner, 2 Ann and
+    // 3 Bob, managed profiles, 4 Cat, one with a PIN; `active` the one in use.
+    static bool plexHome(PlexBackend &backend, const QString &active) {
+        const auto user = [](const char *id, const char *uuid, const char *title, bool locked) {
+            return QJsonObject{ { "id", id }, { "uuid", uuid }, { "title", title }, { "protected", locked } };
+        };
+        const auto server = [](const char *id, const char *uri) {
+            return QJsonObject{ { "machineId", id }, { "name", id }, { "uri", uri } };
+        };
+        return backend.saveAuth(QJsonObject{
+            { "auth_token", "token" }, { "account_user_id", "1" }, { "active_user_id", active },
+            { "active_server_uri", "http://a" }, { "active_server_machine_id", "a" },
+            { "users", QJsonArray{ user("1", "owner", "OWNER", false), user("2", "ann", "ANN", false),
+                                   user("3", "bob", "BOB", false), user("4", "cat", "CAT", true) } },
+            { "servers", QJsonArray{ server("a", "http://a"), server("b", "http://b") } },
+            { "user_server_tokens", QJsonObject{ { "a", "owner-a" }, { "b", "owner-b" } } },
+            { "managed_user_tokens", active == QLatin1String("1") ? QJsonObject()
+                                         : QJsonObject{ { "a", "kept-a" }, { "b", "kept-b" } } } });
+    }
+    // plex.tv's answers as a profile is switched to: the home's users, the
+    // switch's token and the servers it opens, each token `who`'s own.
+    static QByteArray plexHomeUsers() {
+        const auto user = [](int id, const char *uuid, const char *title, bool locked) {
+            return QJsonObject{ { "id", id }, { "uuid", uuid }, { "title", title }, { "protected", locked } };
+        };
+        return QJsonDocument(QJsonObject{ { "users", QJsonArray{
+            user(1, "owner", "Owner", false), user(2, "ann", "Ann", false),
+            user(3, "bob", "Bob", false), user(4, "cat", "Cat", true) } } }).toJson();
+    }
+    static QByteArray plexSwitched(const QString &who) {
+        return QJsonDocument(QJsonObject{ { "authToken", who + "-switch" } }).toJson();
+    }
+    static QByteArray plexServersOf(const QString &who) {
+        QJsonArray list;
+        for (const QString id : { QStringLiteral("a"), QStringLiteral("b") })
+            list.append(QJsonObject{ { "provides", "server" }, { "clientIdentifier", id }, { "name", id },
+                                     { "accessToken", QString(who + '-' + id) } });
+        return QJsonDocument(list).toJson();
+    }
+
     // An episode as the server describes it, and a list of them.
     struct Episode { const char *id; int season; int index; };
     static QByteArray episodes(std::initializer_list<Episode> list) {
@@ -1035,6 +1075,113 @@ private slots:
         QCOMPARE(errors.count(), 0);
         QCOMPARE(loaded.count(), 1);
         QCOMPARE(active(), QStringLiteral("1"));
+    }
+
+    // Two profiles chosen one after the other (the profile page's second
+    // press, Settings' steps through Current User): the last is the one
+    // switched to, whichever answers last. The first is dropped at whichever
+    // of plex.tv's three answers it was waiting for: no profile, no token, no
+    // PIN waited for and no word of it, nothing more asked. A switch given up
+    // (the page left, its PIN's too) changes nothing either.
+    void plexOnlyTheProfileChosenLastIsSwitchedTo() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy loaded(&backend, &PlexBackend::serversLoaded);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        QSignalSpy pins(&backend, &PlexBackend::userPinRequired);
+        const auto active = [&] { return backend.loadAuth()["active_user_id"].toString(); };
+        // A switch brought as far as its answer number `step`: that one, still
+        // to come, and what it says.
+        const auto upTo = [&](int step, const QString &who) {
+            const QList<QByteArray> answers = { plexHomeUsers(), plexSwitched(who), plexServersOf(who) };
+            for (int i = 0; i < step; ++i)
+                network->last()->complete(answers[i]);
+            return qMakePair(network->last(), answers[step]);
+        };
+
+        for (int step = 0; step < 3; ++step) {
+            QVERIFY(plexHome(backend, QStringLiteral("1")));
+            loaded.clear();
+            // Ann chosen, then Bob, whose switch is over first.
+            backend.select_user(QStringLiteral("2"));
+            const auto ann = upTo(step, QStringLiteral("ann"));
+            backend.select_user(QStringLiteral("3"));
+            const auto bob = upTo(2, QStringLiteral("bob"));
+            bob.first->complete(bob.second);
+            QCOMPARE(active(), QStringLiteral("3"));
+            const qsizetype asked = network->replies.size();
+            ann.first->complete(ann.second);
+            QCOMPARE(active(), QStringLiteral("3"));
+            QCOMPARE(backend.serverToken(), QStringLiteral("bob-a"));
+            QCOMPARE(loaded.count(), 1);
+            QCOMPARE(network->replies.size(), asked);
+
+            // Given up at the same answer, come or failed: as it was.
+            for (const bool answered : { true, false }) {
+                backend.select_user(QStringLiteral("2"));
+                const auto left = upTo(step, QStringLiteral("ann"));
+                backend.cancel_user_switch();
+                const qsizetype before = network->replies.size();
+                if (answered)
+                    left.first->complete(left.second);
+                else
+                    left.first->fail(500);
+                QCOMPARE(active(), QStringLiteral("3"));
+                QCOMPARE(backend.serverToken(), QStringLiteral("bob-a"));
+                QCOMPARE(loaded.count(), 1);
+                QCOMPARE(network->replies.size(), before);
+            }
+        }
+
+        // Past a profile with a PIN and on: its PIN is asked for by no one,
+        // whether plex.tv said so before the next was chosen or after.
+        QVERIFY(plexHome(backend, QStringLiteral("1")));
+        backend.select_user(QStringLiteral("4"));
+        network->last()->complete(plexHomeUsers());
+        QCOMPARE(pins.count(), 1);
+        QCOMPARE(backend.pending_pin_user(), QStringLiteral("4"));
+        backend.select_user(QStringLiteral("1"));
+        QCOMPARE(backend.pending_pin_user(), QString());
+        backend.select_user(QStringLiteral("4"));
+        Reply *late = network->last();
+        backend.select_user(QStringLiteral("1"));
+        late->complete(plexHomeUsers());
+        QCOMPARE(pins.count(), 1);
+        QCOMPARE(backend.pending_pin_user(), QString());
+        // Its PIN page left while the PIN is checked: right or wrong, nothing.
+        for (const bool right : { true, false }) {
+            backend.select_user(QStringLiteral("4"), QStringLiteral("0000"));
+            Reply *checked = network->last();
+            QVERIFY(checked->url().path().endsWith(QLatin1String("/cat/switch")));
+            backend.cancel_user_switch();
+            const qsizetype asked = network->replies.size();
+            if (right)
+                checked->complete(plexSwitched(QStringLiteral("cat")));
+            else
+                checked->fail(403);
+            QCOMPARE(network->replies.size(), asked);
+            QCOMPARE(pins.count(), 1);
+            QCOMPARE(backend.pending_pin_user(), QString());
+            QCOMPARE(active(), QStringLiteral("1"));
+        }
+        QCOMPARE(errors.count(), 0);
+
+        // The libraries turned away (401) as the page they were for has given
+        // way to the profiles: Bob, chosen there, is not dropped for the
+        // profile whose tokens would be asked for again.
+        loaded.clear();
+        backend.load_libraries_impl();
+        network->last()->complete(plexContainer({}));    // Continue Watching
+        Reply *sections = network->last();
+        backend.select_user(QStringLiteral("3"));
+        const auto bob = upTo(1, QStringLiteral("bob"));
+        sections->fail(401);
+        bob.first->complete(bob.second);
+        network->last()->complete(plexServersOf(QStringLiteral("bob")));
+        QCOMPARE(active(), QStringLiteral("3"));
+        QCOMPARE(loaded.count(), 1);
     }
 
     // A managed profile is never sent to a server on the owner's token: a

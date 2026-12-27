@@ -314,6 +314,13 @@ StandInRoot {
         // The users asked for: answered by the test (usersLoaded).
         property int userAsks: 0
         function load_users_from_cache() { userAsks++ }
+        // The profiles switched to ([id, pin]), answered by the test, and the
+        // switches given up.
+        property var userSwitches: []
+        property int switchCancels: 0
+        function select_user(userId, pin) { userSwitches = userSwitches.concat([[userId, pin || ""]]) }
+        function reauth_select_user(userId, pin) { select_user(userId, pin) }
+        function cancel_user_switch() { switchCancels++ }
         property int pinStarts: 0
         function start_pin_auth() { pinStarts++; return pinStarts }
         function cancel_pin_auth(request) {}
@@ -658,6 +665,8 @@ StandInRoot {
             plexBackend.cardAsks = 0
             plexBackend.queueAsks = 0
             plexBackend.userAsks = 0
+            plexBackend.userSwitches = []
+            plexBackend.switchCancels = 0
             plexBackend.authState = "authed"
             plexBackend.pinStarts = 0
             plexBackend.tunes = 0
@@ -1074,6 +1083,81 @@ StandInRoot {
             page = open("plex", "UserSelect.qml", { users: [{ id: "1", title: "OWNER" }] })
             compare(plexBackend.userAsks, 2)
             verify(said().indexOf("LOADING...") < 0, said())
+        }
+
+        // A profile chosen on the users page: the page says who is switched
+        // to and takes no other choice until plex.tv has answered; a failure
+        // says why, and the page takes a choice again. The page left, back or
+        // any other way, gives the switch up; done, or its PIN asked for, it
+        // is not given up as the page goes.
+        function test_plexUsersPageWhileSwitching() {
+            var users = [{ id: "1", title: "ANN" }, { id: "2", title: "BOB" }]
+            var page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+            var said = function() {
+                return shownTexts(page).map(function(t) { return t.text }).join("|")
+            }
+            keyClick(Qt.Key_Down)
+            verify(said().indexOf("Switching") < 0, said())
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["2", ""]])
+            verify(said().indexOf("Switching to BOB...") >= 0, said())
+            verify(said().indexOf("NAVIGATE") < 0, said())
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches.length, 1)
+            plexBackend.errorOccurred("COULD NOT SWITCH PROFILE: PLEX DID NOT ANSWER")
+            verify(said().indexOf("Switching") < 0, said())
+            verify(said().indexOf("COULD NOT SWITCH PROFILE") >= 0, said())
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["2", ""], ["1", ""]])
+            verify(said().indexOf("COULD NOT SWITCH PROFILE") < 0, said())
+            compare(plexBackend.switchCancels, 0)
+            keyClick(Qt.Key_Escape)
+            compare(plexBackend.switchCancels, 1)
+            compare(root.backs, 1)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 1)
+
+            // Left with no back (a card on the reader), and left once done.
+            page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
+            for (var done of ["authSuccess", "userPinRequired"]) {
+                page = open("plex", "UserSelect.qml", { reauth: true, users: users })
+                keyClick(Qt.Key_Return)
+                if (done === "authSuccess")
+                    plexBackend.authSuccess()
+                else
+                    plexBackend.userPinRequired("1", false)
+                loader.source = ""
+                compare(plexBackend.switchCancels, 2, done)
+            }
+        }
+
+        // The PIN page left while its PIN is checked gives the switch up,
+        // by back or any other way; one that let the profile in doesn't.
+        function test_plexPinPageLeftWhileChecking() {
+            var params = { userId: "7", title: "CAT", reauth: true }
+            var page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            compare(plexBackend.userSwitches, [["7", "0000"]])
+            verify(page.submitting)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+            compare(plexBackend.switchCancels, 1)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 1)
+            page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
+            page = open("plex", "ProfilePin.qml", params)
+            keyClick(Qt.Key_Return)
+            plexBackend.authSuccess()
+            loader.source = ""
+            compare(plexBackend.switchCancels, 2)
         }
 
         // A card never prompts: signed out (the token refused and not

@@ -628,8 +628,15 @@ static bool switchNeedsPin(int status, const QByteArray &body) {
 //
 // pin is empty on the first attempt and only set when the caller is retrying after
 // userPinRequired.  It goes on the wire and is never written to disk.
+//
+// The profile chosen last is the one switched to: a switch another was asked
+// for after, or one given up (cancel_user_switch), is dropped at whichever
+// answer it waits for (m_switchRequest), and changes nothing: neither who is
+// active nor whose PIN is waited for, and its caller isn't called.
 void PlexBackend::activateUser(const QString &userId, const QString &pin,
                                 std::function<void(const QVariantList &)> callback) {
+    const int request = ++m_switchRequest;
+    m_pendingPinUserId.clear();   // re-armed if this switch is refused for want of a PIN
     if (cachedUser(userId).isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
     // The account's token is a JWT good for a week, refreshed as the
     // libraries load. A profile chosen first, before any library (the
@@ -637,10 +644,13 @@ void PlexBackend::activateUser(const QString &userId, const QString &pin,
     // on a token a week old, refused, and the switch failed every time:
     // refreshed first, then.
     if (jwtStale()) {
-        refreshJwt([this, userId, pin, callback](Refresh) { activateUserNow(userId, pin, callback); });
+        refreshJwt([this, request, userId, pin, callback](Refresh) {
+            if (request == m_switchRequest)
+                activateUserNow(request, userId, pin, callback);
+        });
         return;
     }
-    activateUserNow(userId, pin, callback);
+    activateUserNow(request, userId, pin, callback);
 }
 
 // The account's JWT is out of date, or will be within a day.
@@ -654,15 +664,13 @@ bool PlexBackend::jwtStale() const {
     return exp == 0 || QDateTime::currentSecsSinceEpoch() >= exp - 86400;
 }
 
-void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
+void PlexBackend::activateUserNow(int request, const QString &userId, const QString &pin,
                                    std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
 
-    m_pendingPinUserId.clear();   // re-armed below if this attempt is refused
-
     // Retrying with a PIN in hand: the gate has already been answered.
-    if (!pin.isEmpty()) { performUserSwitch(userId, pin, callback); return; }
+    if (!pin.isEmpty()) { performUserSwitch(request, userId, pin, callback); return; }
 
     // Honour the profile's own PIN gate before asking plex.tv to switch. plex.tv
     // only *validates* a PIN when one is supplied — on many accounts it will
@@ -679,8 +687,10 @@ void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
     // the cached flag, and the 1041 refusal path still backstops us either way.
     auto *usersReply = plexGet(QUrl(PLEX_TV + "/api/v2/home/users"), accountToken());
     connect(usersReply, &QNetworkReply::finished, this,
-            [this, usersReply, userId, user, callback]() {
+            [this, request, usersReply, userId, user, callback]() {
         usersReply->deleteLater();
+        if (request != m_switchRequest)
+            return;
 
         bool isProtected = user["protected"].toBool();
         if (usersReply->error() == QNetworkReply::NoError) {
@@ -711,12 +721,12 @@ void PlexBackend::activateUserNow(const QString &userId, const QString &pin,
             emit userPinRequired(userId, false);
             return;
         }
-        performUserSwitch(userId, QString(), callback);
+        performUserSwitch(request, userId, QString(), callback);
     });
 }
 
 // The switch itself, split out so activateUser can gate on the PIN flag first.
-void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
+void PlexBackend::performUserSwitch(int request, const QString &userId, const QString &pin,
                                      std::function<void(const QVariantList &)> callback) {
     QJsonObject user = cachedUser(userId);
     if (user.isEmpty()) { emit errorOccurred("USER NOT FOUND"); return; }
@@ -736,8 +746,10 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
 
     auto *switchReply = plexPost(switchUrl, masterToken);
     connect(switchReply, &QNetworkReply::finished, this,
-            [this, switchReply, userId, masterToken, owner, hadPin, callback]() mutable {
+            [this, request, switchReply, userId, masterToken, owner, hadPin, callback]() mutable {
         switchReply->deleteLater();
+        if (request != m_switchRequest)
+            return;
         int switchStatus = switchReply->attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();
         QByteArray switchBody = switchReply->readAll();
@@ -788,8 +800,10 @@ void PlexBackend::performUserSwitch(const QString &userId, const QString &pin,
 
         auto *resReply = plexGet(serverResourcesUrl(), owner ? masterToken : switchToken);
         connect(resReply, &QNetworkReply::finished, this,
-                [this, resReply, userId, masterToken, switchToken, owner, sameUser, callback]() {
+                [this, request, resReply, userId, masterToken, switchToken, owner, sameUser, callback]() {
             resReply->deleteLater();
+            if (request != m_switchRequest)
+                return;
 
             QJsonObject tokenMap;
             if (resReply->error() == QNetworkReply::NoError) {
@@ -1617,6 +1631,8 @@ void PlexBackend::select_server(const QString &machineId) {
 void PlexBackend::logout() {
     QString token = accountToken();
     auto finish = [this]() {
+        ++m_switchRequest;    // a switch under way would write the file again
+        m_pendingPinUserId.clear();
         QFile::remove(m_dataRoot + "/plex_auth.json");
         QFile::remove(m_dataRoot + "/plex_key.pem");
         m_clientId.clear();
@@ -1677,6 +1693,7 @@ void PlexBackend::load_libraries() {
 void PlexBackend::load_libraries_impl() {
     QString uri   = serverUrl();
     QString token = serverToken();
+    const int switches = m_switchRequest;
     if (uri.isEmpty()) { emit errorOccurred("NO SERVER CONFIGURED"); return; }
 
     // The one line that says whether we are about to hand PMS something it can
@@ -1690,7 +1707,7 @@ void PlexBackend::load_libraries_impl() {
     QUrlQuery cwq; cwq.addQueryItem("limit","1");
     cwUrl.setQuery(cwq);
     auto *cwReply = plexGet(cwUrl, token);
-    connect(cwReply, &QNetworkReply::finished, this, [this, cwReply, uri, token]() {
+    connect(cwReply, &QNetworkReply::finished, this, [this, cwReply, uri, token, switches]() {
         cwReply->deleteLater();
         bool hasCw = false;
         if (cwReply->error() == QNetworkReply::NoError) {
@@ -1700,7 +1717,7 @@ void PlexBackend::load_libraries_impl() {
         }
 
         auto *secReply = plexGet(QUrl(uri + "/library/sections"), token);
-        connect(secReply, &QNetworkReply::finished, this, [this, secReply, hasCw]() {
+        connect(secReply, &QNetworkReply::finished, this, [this, secReply, hasCw, switches]() {
             secReply->deleteLater();
             int secStatus = secReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             if (secReply->error() != QNetworkReply::NoError) {
@@ -1708,6 +1725,9 @@ void PlexBackend::load_libraries_impl() {
                 m_serverProbeRetried = false;
                 if (secStatus == 498) {
                     handle498([this]{ load_libraries_impl(); });
+                } else if (secStatus == 401 && switches != m_switchRequest) {
+                    // A profile was chosen since: the switch below would take
+                    // its place. The libraries are asked for again as it opens.
                 } else if (secStatus == 401) {
                     // 401 from PMS means this server rejected our token — the plex.tv account
                     // auth is NOT invalidated. Do not delete plex_auth.json.
@@ -3392,10 +3412,12 @@ void PlexBackend::applyCurrentServerSetting() {
 // reauth_select_user
 // ---------------------------------------------------------------------------
 
-// Backing out of a PIN prompt.  The current_user_id setting may already name the
+// Backing out of a PIN prompt, or of the profiles while one is switched to: a
+// switch under way is dropped.  The current_user_id setting may already name the
 // user we failed to switch to, so put it back to whoever is actually active —
 // otherwise config claims a user the app never activated.
-void PlexBackend::cancel_pending_pin() {
+void PlexBackend::cancel_user_switch() {
+    ++m_switchRequest;
     m_pendingPinUserId.clear();
 
     const QString activeId = loadAuth()["active_user_id"].toString();
