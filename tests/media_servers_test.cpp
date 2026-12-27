@@ -1567,6 +1567,136 @@ private slots:
         QCOMPARE(revoked.count(), 1);
     }
 
+    // The token stale as a queue or a shuffle goes on, a card is read, a
+    // video's stop is reported, the live channels or the settings' libraries
+    // are asked for: renewed, and asked again, as for any page. What
+    // can't be renewed is told to whoever waits, and only there: a stop
+    // reported signs no one out in the middle of the next video, and the
+    // settings page is told its libraries didn't come.
+    void plexStaleTokenIsRenewedOnTheWayToo() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network && keyed(backend));
+        QSignalSpy next(&backend, &PlexBackend::nextEpisodeReady);
+        QSignalSpy card(&backend, &PlexBackend::cardItemReady);
+        QSignalSpy cardErrors(&backend, &PlexBackend::cardError);
+        QSignalSpy channels(&backend, &PlexBackend::liveChannelsLoaded);
+        QSignalSpy options(&backend, &PlexBackend::dynamicOptionsReady);
+        QSignalSpy errors(&backend, &PlexBackend::errorOccurred);
+        QSignalSpy revoked(&backend, &PlexBackend::authRevoked);
+        const QByteArray nonce = QJsonDocument(QJsonObject{ { "nonce", "n" } }).toJson();
+        const auto renew = [&] {
+            network->last()->fail(498);
+            network->last()->complete(nonce);
+            network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        };
+        const auto path = [network] { return network->last()->url().path(); };
+        const QByteArray episode = plexContainer({ { "Metadata", QJsonArray{ QJsonObject{
+            { "ratingKey", "7" }, { "type", "episode" }, { "title", "Seven" },
+            { "Media", QJsonArray{ QJsonObject{ { "Part", QJsonArray{ QJsonObject{
+                { "id", 70 }, { "key", "/library/parts/70" } } } } } } } } } } });
+
+        backend.load_queue_item(QStringLiteral("7"));
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        network->last()->complete(episode);
+        QCOMPARE(next.count(), 1);
+        QCOMPARE(next.first().first().toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("7"));
+        // Given up as the token is renewed: not asked again.
+        backend.load_queue_item(QStringLiteral("7"));
+        network->last()->fail(498);
+        backend.cancel_stream();
+        network->last()->complete(nonce);
+        network->last()->complete(QJsonDocument(QJsonObject{ { "auth_token", "jwt2" } }).toJson());
+        QVERIFY(path().endsWith(QLatin1String("/api/v2/auth/token")));
+
+        backend.resolve_card(QStringLiteral("plex://show/x"), QStringLiteral("shuffle"));
+        network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
+            QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
+        network->last()->complete(episode);
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
+        network->last()->complete(episode);
+        QCOMPARE(card.count(), 1);
+        QCOMPARE(card.first().first().toMap().value(QStringLiteral("cardScope")).toString(), QStringLiteral("show"));
+        QCOMPARE(cardErrors.count(), 0);
+
+        const QByteArray dvrs = plexContainer({ { "Dvr", QJsonArray{ QJsonObject{ { "key", "1" }, { "lineup", "l" } } } } });
+        const QByteArray providers = plexContainer({ { "MediaProvider", QJsonArray{
+            QJsonObject{ { "identifier", "epg" }, { "protocols", "livetv" } } } } });
+        const QByteArray lineup = plexContainer({ { "Channel", QJsonArray{
+            QJsonObject{ { "id", "c1" }, { "vcn", "1" }, { "title", "One" } } } } });
+        backend.load_live_channels();
+        network->last()->complete(dvrs);
+        QCOMPARE(path(), QStringLiteral("/media/providers"));
+        renew();
+        network->last()->complete(dvrs);
+        network->last()->complete(providers);
+        QCOMPARE(path(), QStringLiteral("/epg/lineups/dvr/channels"));
+        renew();
+        network->last()->complete(dvrs);
+        network->last()->complete(providers);
+        network->last()->complete(lineup);
+        QCOMPARE(channels.count(), 1);
+        QCOMPARE(channels.first().first().toList().size(), 1);
+
+        // The stop, told once more; where it plays, again in ten seconds.
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("stopped"), 5000, 60000);
+        const QUrl stop = network->last()->url();
+        const qsizetype asked = network->replies.size();
+        renew();
+        QCOMPARE(network->replies.size(), asked + 3);    // the nonce, the token, the stop
+        QCOMPARE(network->last()->url(), stop);
+        network->last()->fail(498);
+        QCOMPARE(network->replies.size(), asked + 3);
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("playing"), 5000, 60000);
+        Reply *playing = network->last();
+        playing->fail(498);
+        QCOMPARE(network->last(), playing);
+
+        const auto choices = [&options] {
+            for (qsizetype i = options.count() - 1; i >= 0; --i) {
+                if (options.at(i).first().toString() == QLatin1String("libraries"))
+                    return options.at(i).at(1).toList();
+            }
+            return QVariantList();
+        };
+        const auto problem = [&choices] { return choices().value(0).toMap().value(QStringLiteral("problem")).toString(); };
+        backend.getLibraries();
+        renew();
+        QCOMPARE(path(), QStringLiteral("/library/sections"));
+        network->last()->complete(plexContainer({ { "Directory", QJsonArray{
+            QJsonObject{ { "key", "1" }, { "type", "movie" }, { "title", "Films" } } } } }));
+        QCOMPARE(choices().value(0).toMap().value(QStringLiteral("label")).toString(), QStringLiteral("FILMS"));
+        backend.getLibraries();
+        renew();
+        network->last()->fail(498);    // the new one too: no third time
+        QCOMPARE(path(), QStringLiteral("/library/sections"));
+        QCOMPARE(problem(), QStringLiteral("The server answered with an error (HTTP 498)"));
+        QCOMPARE(errors.count(), 0);
+
+        // Not renewed: the settings page is told, and a stop tells no one.
+        options.clear();
+        backend.getLibraries();
+        network->last()->fail(498);
+        network->last()->drop();
+        QCOMPARE(problem(), QStringLiteral("The server answered with an error (HTTP 498)"));
+        backend.update_timeline(QStringLiteral("7"), QStringLiteral("/library/parts/70"), QStringLiteral("stopped"), 5000, 60000);
+        network->last()->fail(498);
+        network->last()->complete(nonce);
+        network->last()->fail(401);
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(revoked.count(), 0);
+        // A queue's player waits for its next: told.
+        backend.load_queue_item(QStringLiteral("7"));
+        network->last()->fail(498);
+        network->last()->drop();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(next.count(), 1);
+    }
+
     // plex.tv out of reach as the token is renewed (no network, plex.tv
     // failing, asking for less) is no word of the sign-in: the view that
     // waits is told so, nothing of what is stored goes, and the next try

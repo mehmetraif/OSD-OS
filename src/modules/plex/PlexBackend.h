@@ -470,9 +470,14 @@ private:
     // why: for Unreached, what the screens say after "can't be reached".
     void finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why = {});
 
-    // 498 retry: the request retried once the token is refreshed
-    void handle498(std::function<void()> retryOp);
-    QList<std::function<void()>> m_pendingRetries;    // met with a 498 while a refresh runs
+    // 498 retry: the request retried once the token is refreshed. It isn't,
+    // the view that waits is told (errorOccurred, authRevoked), or failed is
+    // called in its place: a request no view waits for, or one with an answer
+    // of its own for a failure.
+    void handle498(std::function<void()> retryOp, std::function<void()> failed = {});
+    struct PendingRetry { std::function<void()> retry, failed; };
+    QList<PendingRetry> m_pendingRetries;    // met with a 498 while a refresh runs
+    void askLibraryChoices(bool renew);
 
     // The module's settings (modules.<id> in config.json, through AppCore)
     // and the server every request goes to

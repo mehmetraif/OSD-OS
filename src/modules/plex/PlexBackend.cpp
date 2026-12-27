@@ -516,11 +516,11 @@ void PlexBackend::migrateLegacyToken(std::function<void()> callback) {
 // 498 retry helper
 // ---------------------------------------------------------------------------
 
-void PlexBackend::handle498(std::function<void()> retryOp) {
+void PlexBackend::handle498(std::function<void()> retryOp, std::function<void()> failed) {
     // Every request the server turned away with a 498 while one refresh runs
     // waits for it (finishRefresh()): two views asking together (a show's
     // seasons and its extras) both get their answer, not the first alone.
-    m_pendingRetries.append(std::move(retryOp));
+    m_pendingRetries.append({ std::move(retryOp), std::move(failed) });
     if (!m_refreshInFlight)
         refreshJwt([](Refresh) {});
 }
@@ -532,10 +532,20 @@ void PlexBackend::handle498(std::function<void()> retryOp) {
 void PlexBackend::finishRefresh(Refresh result, const std::function<void(Refresh)> &callback, const QString &why) {
     m_refreshInFlight = false;
     callback(result);
-    const QList<std::function<void()>> retries = m_pendingRetries;
-    m_pendingRetries.clear();
-    if (retries.isEmpty())
-        return;
+    const QList<PendingRetry> retries = std::exchange(m_pendingRetries, {});
+    if (result != Refresh::Renewed) {
+        // The view that waits is told, but not of a request that has its own
+        // way to say it failed.
+        bool waited = false;
+        for (const auto &pending : retries) {
+            if (pending.failed)
+                pending.failed();
+            else
+                waited = true;
+        }
+        if (!waited)
+            return;
+    }
     if (result == Refresh::Refused) {
         emit authRevoked();
         return;
@@ -544,8 +554,8 @@ void PlexBackend::finishRefresh(Refresh result, const std::function<void(Refresh
         emit errorOccurred(kPlexTvUnreached + why);
         return;
     }
-    for (const auto &retry : retries)
-        retry();
+    for (const auto &pending : retries)
+        pending.retry();
 }
 
 // ---------------------------------------------------------------------------
@@ -2671,11 +2681,18 @@ void PlexBackend::emitCardDetail(int request, const QString &ratingKey, bool tra
                                  const QString &scopeRatingKey) {
     auto *reply = plexGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey), serverToken());
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, request, trackProgress, scopeRatingKey]() {
+            [this, reply, request, ratingKey, trackProgress, scopeRatingKey]() {
         reply->deleteLater();
         // The card given up, or another tapped, as its item came.
         if (request != m_cardRequest) return;
         if (reply->error() != QNetworkReply::NoError) {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                handle498([this, request, ratingKey, trackProgress, scopeRatingKey] {
+                    if (request == m_cardRequest)
+                        emitCardDetail(request, ratingKey, trackProgress, scopeRatingKey);
+                });
+                return;
+            }
             emit cardError(QStringLiteral("COULD NOT LOAD ITEM")); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(reply->readAll())
@@ -2698,9 +2715,17 @@ void PlexBackend::emitCardDetail(int request, const QString &ratingKey, bool tra
 void PlexBackend::emitNextEpisode(int request, const QString &ratingKey) {
     if (ratingKey.isEmpty()) { answerNext(request, {}); return; }
     auto *reply = plexGet(QUrl(serverUrl() + "/library/metadata/" + ratingKey), serverToken());
-    connect(reply, &QNetworkReply::finished, this, [this, reply, request]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, request, ratingKey]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                // A lookup given up meanwhile isn't tried again.
+                handle498([this, request, ratingKey] {
+                    if (request == m_nextRequest)
+                        emitNextEpisode(request, ratingKey);
+                });
+                return;
+            }
             answerNext(request, {}); return;
         }
         QJsonArray arr = QJsonDocument::fromJson(reply->readAll())
@@ -3099,14 +3124,24 @@ void PlexBackend::update_timeline(const QString &ratingKey, const QString &partK
     q.addQueryItem("hasMDE",    "1");
     q.addQueryItem("X-Plex-Client-Identifier", clientId());
     url.setQuery(q);
-    // Fire-and-forget
+    // Fire-and-forget. Turned away with a 498, where it plays is told again in
+    // ten seconds; where it stopped, its resume point, is told this once, so
+    // again after the token is refreshed. No view waits for either.
+    const bool stopped = state == QLatin1String("stopped");
     auto *reply = plexGet(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, stopped]() {
+        reply->deleteLater();
+        if (!stopped || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 498)
+            return;
+        handle498([this, url] {
+            auto *again = plexGet(url, serverToken());
+            connect(again, &QNetworkReply::finished, again, &QNetworkReply::deleteLater);
+        }, [] {});
+    });
     // What was played is watched, or partly, now: the lists kept show it as
     // it was.
-    if (state == QLatin1String("stopped")) {
+    if (stopped)
         m_keptLists.clear();
-    }
 }
 
 void PlexBackend::set_audio_stream(const QString &streamId, const QString &partId) {
@@ -3181,6 +3216,9 @@ void PlexBackend::load_live_channels() {
         connect(provReply, &QNetworkReply::finished, this, [this, uri, token, provReply]() {
             provReply->deleteLater();
             if (provReply->error() != QNetworkReply::NoError) {
+                if (provReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                    handle498([this]{ load_live_channels(); }); return;
+                }
                 emit errorOccurred("LOAD PROVIDERS FAILED: " + serverlog::why(provReply)); return;
             }
             QJsonArray providers = QJsonDocument::fromJson(provReply->readAll())
@@ -3203,6 +3241,9 @@ void PlexBackend::load_live_channels() {
             connect(chReply, &QNetworkReply::finished, this, [this, chReply]() {
                 chReply->deleteLater();
                 if (chReply->error() != QNetworkReply::NoError) {
+                    if (chReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 498) {
+                        handle498([this]{ load_live_channels(); }); return;
+                    }
                     emit errorOccurred("LOAD CHANNELS FAILED: " + serverlog::why(chReply)); return;
                 }
                 QByteArray body = chReply->readAll();
@@ -3427,30 +3468,40 @@ void PlexBackend::get_account() {
 }
 
 void PlexBackend::getLibraries() {
+    askLibraryChoices(true);
+}
+
+// renew: a token turned away with a 498 is refreshed and the server asked
+// once more.
+void PlexBackend::askLibraryChoices(bool renew) {
     QString uri = serverUrl(), token = serverToken();
     if (uri.isEmpty()) { emit dynamicOptionsReady("libraries", QVariantList{}); return; }
     QString machineId = loadAuth()["active_server_machine_id"].toString();
     auto *reply = plexGet(QUrl(uri + "/library/sections"), token);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, machineId]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, machineId, renew]() {
         reply->deleteLater();
-        QVariantList options;
-        if (reply->error() == QNetworkReply::NoError) {
-            QJsonArray sections = QJsonDocument::fromJson(reply->readAll())
-                                  .object()["MediaContainer"].toObject()["Directory"].toArray();
-            for (const auto &sv : sections) {
-                QJsonObject s = sv.toObject();
-                if (!kSupportedLibraryTypes.contains(s["type"].toString())) continue;
-                QString key = s["key"].toString();
-                QString id = machineId.isEmpty() ? key : machineId + "_" + key;
-                options.append(QVariantMap{{"id",id},{"label",s["title"].toString().toUpper()}});
-            }
-        } else {
-            // No libraries, and why: one entry that is no choice, which the
-            // page says in their place (MultiSelectSettings.qml).
-            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            options.append(QVariantMap{{"problem", status > 0
+        // No libraries, and why: one entry that is no choice, which the page
+        // says in their place (MultiSelectSettings.qml).
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto failed = [this, status] {
+            emit dynamicOptionsReady("libraries", QVariantList{ QVariantMap{{"problem", status > 0
                 ? QStringLiteral("The server answered with an error (HTTP %1)").arg(status)
-                : QStringLiteral("The server could not be reached")}});
+                : QStringLiteral("The server could not be reached")}} });
+        };
+        if (status == 498 && renew) {
+            handle498([this] { askLibraryChoices(false); }, failed);
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) { failed(); return; }
+        QVariantList options;
+        QJsonArray sections = QJsonDocument::fromJson(reply->readAll())
+                              .object()["MediaContainer"].toObject()["Directory"].toArray();
+        for (const auto &sv : sections) {
+            QJsonObject s = sv.toObject();
+            if (!kSupportedLibraryTypes.contains(s["type"].toString())) continue;
+            QString key = s["key"].toString();
+            QString id = machineId.isEmpty() ? key : machineId + "_" + key;
+            options.append(QVariantMap{{"id",id},{"label",s["title"].toString().toUpper()}});
         }
         emit dynamicOptionsReady("libraries", options);
     });
