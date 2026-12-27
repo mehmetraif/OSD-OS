@@ -10547,6 +10547,9 @@ private slots:
         finished.clear();
         LanFetch fetch;
         QSignalSpy answered(&fetch, &LanFetch::answered);
+        // It lasts until it has been asked, however slow the machine is.
+        qputenv("RA_SECONDS", "3");
+        const auto quick = qScopeGuard([] { qunsetenv("RA_SECONDS"); });
         QVERIFY2(arcade.hostLanGame(QStringLiteral("mslughb")), qPrintable(arcade.lastError()));
         QCOMPARE(arcade.lanFilesPort(), port);
         fetch.ask(QStringLiteral("127.0.0.1"), port);
@@ -10560,6 +10563,7 @@ private slots:
         QCOMPARE(names, QStringList({ QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip"), QStringLiteral("neogeo.zip") }));
         QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
         QCOMPARE(arcade.lanFilesPort(), quint16(0));
+        qunsetenv("RA_SECONDS");
         // A game played alone sends nothing.
         finished.clear();
         QVERIFY(arcade.play(QStringLiteral("sf2"), 0));
