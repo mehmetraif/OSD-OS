@@ -3091,6 +3091,9 @@ private slots:
                  QStringLiteral("Street Fighter II - The World Warrior (World 910522)"));
         QVERIFY(machines.contains(QStringLiteral("sf2ce")));
         QVERIFY(!machines.contains(QStringLiteral("neogeo")));
+        QSet<QString> bios;
+        QCOMPARE(libretro::readDat(dir.path() + QStringLiteral("/fbneo.dat"), &bios).size(), 8);
+        QCOMPARE(bios, QSet<QString>{ QStringLiteral("neogeo") });
         // Each game as MAME would describe it: its year and maker, a clone's
         // parent, its driver named as MAME's are, whether it works, and a
         // vertical one's rotation.
@@ -11274,6 +11277,24 @@ private slots:
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
                                 QVariantMap{ { QStringLiteral("pacman"), QStringLiteral("fbneo") } });
         QCOMPARE(arcade.engineOf(QStringLiteral("pacman")), QStringLiteral("mame"));
+        // Said while a game needs MAME: not where FinalBurn Neo plays every
+        // game there, a BIOS set beside them being none, and again as MAME
+        // is chosen for one.
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+        writeFile(arcade.gamesFolder() + QStringLiteral("/neogeo.zip"));
+        QVERIFY(QFile::remove(arcade.gamesFolder() + QStringLiteral("/pacman.zip")));
+        refreshed(arcade);
+        QCOMPARE(names(arcade.requestEntries(QStringLiteral("all"))).size(), 1);
+        QCOMPARE(arcade.problem(), QString());
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("sf2"), QStringLiteral("mame") } });
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"), QVariantMap());
+        QCOMPARE(arcade.problem(), QString());
+        // Nor any game there: how to put MAME on.
+        QVERIFY(QFile::remove(arcade.gamesFolder() + QStringLiteral("/sf2.zip")));
+        refreshed(arcade);
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
     }
     // ── The Arcade screen ────────────────────────────────────────────────
 

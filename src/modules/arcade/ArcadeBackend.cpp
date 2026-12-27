@@ -379,6 +379,12 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     // The filters may hold other games: RetroAchievements' and Playable
     // Online's made again when next asked for, before the screen asks.
     connect(this, &ArcadeBackend::gamesChanged, this, [this] { m_madeSets.clear(); });
+    // Another game may need MAME, or none any more: an engine chosen for
+    // one, a recomp engine's check of the folder done.
+    connect(this, &ArcadeBackend::gamesChanged, this, [this] {
+        if (m_listed && !m_reading)
+            tellProblem();
+    });
     m_launcher = new ScriptLauncher(m_appRoot, m_dataRoot, handoff, this);
     m_romCheck = new RomCheck(this);
     connect(m_romCheck, &RomCheck::progressChanged, this, &ArcadeBackend::romCheckChanged);
@@ -1265,7 +1271,7 @@ ArcadeBackend::Read ArcadeBackend::read(const QString &folder, const QString &ho
         read.fbneoRead = true;
         read.fbneoFrom = fbneoFrom;
         if (!dat.isEmpty()) {
-            read.fbneoMachines = libretro::readDat(dat);
+            read.fbneoMachines = libretro::readDat(dat, &read.fbneoBios);
             qInfo("[Arcade] %lld of FinalBurn Neo's games from %s", static_cast<long long>(read.fbneoMachines.size()),
                   qPrintable(dat));
         }
@@ -1352,12 +1358,15 @@ void ArcadeBackend::onRead() {
     if (read.fbneoRead) {
         m_fbneoFrom = read.fbneoFrom;
         m_fbneoMachines = std::move(read.fbneoMachines);
+        m_fbneoBios = std::move(read.fbneoBios);
         // The games MAME doesn't know that it has, and the filters made of
         // the games it plays, made again.
         invalidate();
     }
     m_pictures->takeRead(std::move(read.pictures));
     m_reading = false;
+    // The recomp engines' sets checked as they are now.
+    startRecompChecks();
     // Games and no catver.ini for their genres: one downloaded.
     if (m_genresFrom.isEmpty() && !m_sets.isEmpty())
         downloadGenres();
@@ -1390,8 +1399,6 @@ void ArcadeBackend::onRead() {
         emit scanningChanged();
     // The folders shown list the folder as it is now.
     emitShown();
-    // The recomp engines' sets checked as they are now.
-    startRecompChecks();
     const QList<std::function<void()>> waiting = std::exchange(m_afterRead, {});
     for (const std::function<void()> &fn : waiting)
         fn();
@@ -1415,14 +1422,41 @@ void ArcadeBackend::checkProblem() {
     // stand in the way of.
     const QFileInfo folder(m_gamesFolder);
     m_folderReadable = folder.isDir() && folder.isReadable() && folder.isExecutable();
+    tellProblem();
+}
+
+void ArcadeBackend::tellProblem() {
     if (!m_folderReadable)
         setProblem(QStringLiteral("The games folder can't be read: ") + m_gamesFolder);
-    else if (mamePath().isEmpty())
+    else if (mameMissed())
         setProblem(QStringLiteral("MAME is not installed"));
     else if (m_scanFailed)
         setProblem(QStringLiteral("MAME could not list the games"));
     else
         setProblem(QString());
+}
+
+bool ArcadeBackend::mameMissed() const {
+    if (!mamePath().isEmpty())
+        return false;
+    const QStringList &games = index().games;
+    if (games.isEmpty())
+        return true;
+    QSet<QString> parents;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (!recompInstalled(id))
+            continue;
+        for (const QString &set : games) {
+            const recomp::Game *game = recompCatalog(id).gameOf(set);
+            if (game && (recompPlays(id, set) || recompAwaited(set)))
+                parents.insert(game->parent);
+        }
+    }
+    return std::any_of(games.cbegin(), games.cend(), [this, &parents](const QString &set) {
+        return engineOf(set) == QLatin1String("mame") && !recompAwaited(set)
+               && (!parents.contains(set) || m_engines.contains(set));
+    });
 }
 
 void ArcadeBackend::refresh() {
@@ -1792,10 +1826,10 @@ bool ArcadeBackend::isGame(const QString &set) const {
     if (!m_sets.contains(set) || isUnrecognized(set))
         return false;
     // One MAME wasn't asked about (there is none) and FinalBurn Neo hasn't is
-    // listed by its name.
+    // listed by its name, but a BIOS set by FinalBurn Neo's list.
     const mame::Machine *machine = machineOf(set);
     if (!machine)
-        return true;
+        return !m_fbneoBios.contains(set);
     // Hide Bootlegs: the makers' own releases alone, whichever of
     // MAME and FinalBurn Neo's list describes the set.
     if (!machine->isGame() || (m_hideBootlegs && mame::isBootlegOrHack(*machine)))
@@ -7203,6 +7237,14 @@ bool ArcadeBackend::recompHas(const RecompEngine &engine, const QString &game) c
     QHash<QString, bool> &known = programs().recompHas;
     const auto it = known.constFind(program);
     return it != known.cend() ? *it : *known.insert(program, recomp::hasProgram(program));
+}
+
+bool ArcadeBackend::recompAwaited(const QString &set) const {
+    return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, &set](const auto &engine) {
+        const QString &id = engine->project.id;
+        return (engine->checking || !engine->verdictsLoaded) && !engine->verdicts.contains(set) && recompInstalled(id)
+               && recompCatalog(id).gameOf(set);
+    });
 }
 
 QString ArcadeBackend::recompFor(const QString &set) const {

@@ -72,7 +72,7 @@ Arcade opens on a tree, which works as Local Files' does ([The tree](https://git
 | **Players**, **Years**, **Makers** | The games by players at once, decade and maker: `Namco (Midway license)` is under **Namco** |
 | **Not Recognized** | The files neither MAME nor FinalBurn Neo plays, and those whose name can't be a set's: `Street Fighter.zip`, or `PACMAN.ZIP` on a drive that tells cases apart |
 
-The line under the tree describes the entry under the cursor. For a game it reads `1981 • Namco • 2 players • galaga.zip`, with `Imperfect in MAME` or `Not working in MAME` where MAME says so. What stands in the way of the list comes first: `The games folder can't be read: …`, `MAME is not installed`, `MAME could not list the games` ([Troubleshooting](#troubleshooting)).
+The line under the tree describes the entry under the cursor. For a game it reads `1981 • Namco • 2 players • galaga.zip`, with `Imperfect in MAME` or `Not working in MAME` where MAME says so. What stands in the way of the list comes first: `The games folder can't be read: …`, `MAME is not installed` (while a game there needs MAME: not where the other engines play them all), `MAME could not list the games` ([Troubleshooting](#troubleshooting)).
 
 ### A game's options
 

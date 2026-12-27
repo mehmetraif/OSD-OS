@@ -438,6 +438,9 @@ public:
     // What an engine's check said of a set: nullptr for a set it doesn't
     // know, one not checked yet, or with it not installed.
     const recomp::Verdict *recompVerdict(const QString &engine, const QString &set) const;
+    // An engine here that knows the set hasn't said yet whether it plays it:
+    // its check of the folder is still to come or under way.
+    bool recompAwaited(const QString &set) const;
     // The list of the sets an engine plays, read once (its sets file beside
     // recomp-projects.json, or an empty one where the app has none).
     const recomp::Catalog &recompCatalog(const QString &engine) const;
@@ -990,9 +993,15 @@ private:
     void applySetting(const QString &key, const QVariant &value);
     void setGamesFolder(const QString &path);
     void setProblem(const QString &problem);
-    // What makes the list's own problem: no folder, no MAME, MAME not
-    // answering.
+    // What makes the list's own problem: no folder, no MAME for a game that
+    // needs it, MAME not answering. tellProblem(), with the folder and the
+    // programs as last looked at.
     void checkProblem();
+    void tellProblem();
+    // No MAME, and a game of the list plays in nothing else (or there is
+    // none). Not one a recomp engine that knows it is still checking, nor a
+    // set only read beside another that one plays (its parent's).
+    bool mameMissed() const;
 
     // What refresh() reads, by value: the read may finish after this object
     // is gone.
@@ -1031,6 +1040,7 @@ private:
         bool fbneoRead = false;
         QString fbneoFrom;
         QHash<QString, mame::Machine> fbneoMachines;
+        QSet<QString> fbneoBios;
     };
     // Off the GUI thread: the games folder (made should it not be there),
     // games.json when withCache, catver.ini unless it is still genresFrom's,
@@ -1987,6 +1997,7 @@ private:
     QThreadPool m_pictureSaves;
     // set → its game, as FinalBurn Neo's list describes it (its shape too).
     QHash<QString, mame::Machine> m_fbneoMachines;
+    QSet<QString> m_fbneoBios;    // its BIOS sets, which are no games
     QString m_fbneoFrom;          // the list of them read: its path, size and time
     // Check ROMs: the one under way, one asked for that waits for the folder
     // and MAME's answers (startRomCheck()), what the last found, and each

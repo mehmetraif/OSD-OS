@@ -2700,6 +2700,37 @@ private slots:
         }
     }
 
+    // No MAME, and a folder of games CPS-2 Recomp plays: nothing is in the
+    // way, neither while its check of them is under way nor for the parent's
+    // set one of them is read with; a game it doesn't play needs MAME.
+    void withoutMame() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        if (!mame::programPath(QStringLiteral("/nowhere")).isEmpty())
+            QSKIP("a MAME is installed here");
+        Setup setup(true);
+        QVERIFY(QFile::remove(setup.data.path() + QStringLiteral("/bin/mame")));
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeSetZip(setup.games + QStringLiteral("/tfight.zip"), { "tf.05" });
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        QSignalSpy problem(&arcade, &ArcadeBackend::problemChanged);
+        readAll(arcade);
+        QTRY_COMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("cps2recomp"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfight")), QStringLiteral("mame"));
+        QCOMPARE(problem.size(), 0);
+        writeFile(setup.games + QStringLiteral("/galaga.zip"));
+        readAll(arcade);
+        QTRY_COMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+        // One of its own whose files it doesn't have, once its check says so.
+        QVERIFY(QFile::remove(setup.games + QStringLiteral("/galaga.zip")));
+        writeSetZip(setup.games + QStringLiteral("/tbrawl.zip"), { "tb.7a" });
+        readAll(arcade);
+        QTRY_VERIFY(arcade.recompVerdict(kCps2, QStringLiteral("tbrawl")));
+        QCOMPARE(arcade.problem(), QStringLiteral("MAME is not installed"));
+    }
+
     // Why a program stopped, from its output: its own line, "<game>: why",
     // else its last but ALSA's, never what it says of its sets as it starts;
     // and a pad's Back and Start as PadHold reads them.

@@ -181,9 +181,9 @@ qint64 netplayMemory(qint64 stateSize, bool hosting);
 // own pixels, before the rotation as MAME gives one, where the DAT says
 // (<video>: Machine::aspect, width and height); no players and no refresh
 // rate, which the DAT doesn't say.
-// Not a BIOS set (neogeo), which games start from but which isn't one.
-// Empty for a file that can't be read.
-QHash<QString, mame::Machine> readDat(const QString &path);
+// Not a BIOS set (neogeo), which games start from but which isn't one: their
+// names are put in bios, for one given. Empty for a file that can't be read.
+QHash<QString, mame::Machine> readDat(const QString &path, QSet<QString> *bios = nullptr);
 
 // The shape of a game's picture in the pixels of a screen of that size and
 // shape (screenAspect, 4:3 for a tube), for RetroArch (Launch::aspect):
