@@ -6,7 +6,7 @@ Settings is OSD/OS's own menu. This page lists every page and row in screen orde
 
 ## Getting around
 
-Back on the main menu opens Settings (`[ESC]:SETTINGS` in the hint bar), and so does the **Settings** row at the foot of the Standard and Broadcast menus. Its first screen lists the pages: **TV / Movie**, **Arcade**, **Look**, **Screen**, **Sound**, **Controls**, **Network**, **Startup**, **System**, then **Quit**.
+Back on the main menu opens Settings (`[ESC]:SETTINGS` in the hint bar), and so does the **Settings** row at the foot of the Standard and Broadcast menus, unless Look → **Settings in Menu** is Off. Its first screen lists the pages: **TV / Movie**, **Arcade**, **Look**, **Screen**, **Sound**, **Controls**, **Network**, **Startup**, **System**, then **Quit**.
 
 | Action | Keyboard | Gamepad | What it does in Settings |
 |---|---|---|---|
@@ -90,6 +90,7 @@ Under **MODULES** is a row for each module of the TV / Movie group (`"settings_g
 | Hint Bar | On, Off | On | The key hints at the foot of every screen. Off gives every menu a row more; the keys work as before | `app.hint_bar` |
 | Help Line | On, Off | On | The line about the selected row under a menu. Off hides it everywhere but About | `app.help_line` |
 | Status Icons | On, Off | On | What is on, at the right end of every title bar ([below](#status-icons)) | `app.status_icons` |
+| Settings in Menu | On, Off | On | Settings' row at the end of the main menu, or its icon in Camcorder and Studio Monitor. Off leaves it out; back on the main menu still opens Settings. Not in Flat Panel, whose menu has no such row | `app.menu_settings` |
 
 ### Effects
 
@@ -138,7 +139,7 @@ Every layout has the same pages and rows, and changes at once. A layout is kept 
 - **Inside a module**, Studio Monitor's strip shows the modules of its group by their logos, as Camcorder's column does, and the three monitor layouts draw the module's lists in their own colours.
 - **Outside every layout**, as they take the whole screen: a video and its loading screen, a film's or a show's page with its poster, the Arcade screen and the Arcade module's own pages, Test Patterns, Export to OSD/OS Setup's codes, the on-screen keyboard, Jellyfin's and Emby's Connect to Server pages, Ambient Mode's page, and a pad's Game Buttons page.
 - **Key Protect**, the last row of the first screen in Broadcast and Flat Panel, is Cabinet Lock.
-- **The main menu** in Camcorder and Studio Monitor groups the modules: **TV / Movie**, **Arcade**, **More** (Scripts), then **Settings**. Broadcast's ends with a row for Settings.
+- **The main menu** in Camcorder and Studio Monitor groups the modules: **TV / Movie**, **Arcade**, **More** (Scripts), then **Settings**. Broadcast's ends with a row for Settings. **Settings in Menu** leaves the icon or the row out.
 - Studio Monitor, Broadcast and Flat Panel use colours of their own, whatever the theme. A row that can't be used is paler, not checkered.
 - The theme's [effects](#effects) play in every layout: the background effect on the layout's ground (inside Studio Monitor's window), the selector effect round the selected row, the text effect on the letters, in the layout's own colours in those three.
 - A module's page is laid out as in Standard in those three. The Arcade screen keeps its own layout.

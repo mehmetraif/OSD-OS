@@ -355,13 +355,14 @@ function drawMenuRow(ctx, look, x, y, width, height, size, label, value, elapsed
 // Menu Layout's Camcorder (views/ModuleList.qml's groups): the modules in
 // groups by their settings group, TV / Movie, Arcade, then More (the modules
 // of neither), each with its icon, the groups with none left out; Settings'
-// last.
+// last, unless Settings in Menu leaves it out.
 const GROUPS = [["TV / Movie", "tv"], ["Arcade", "joystick"], ["More", "apps"]];
-export function camcorderGroups(rows) {
+export function camcorderGroups(rows, settingsInMenu = true) {
     const labelOf = row => row.group === "TV / Movie" || row.group === "Arcade" ? row.group : "More";
     const groups = GROUPS.map(([label, icon]) => ({ label, icon, rows: rows.filter(row => labelOf(row) === label) }))
         .filter(group => group.rows.length);
-    groups.push({ label: "Settings", icon: "gear", rows: [{ name: "Settings" }] });
+    if (settingsInMenu)
+        groups.push({ label: "Settings", icon: "gear", rows: [{ name: "Settings" }] });
     return groups;
 }
 
@@ -384,7 +385,7 @@ export function drawMainMenu(ctx, look, assets, ui, now, frameCtx = ctx) {
     const rowH = SH * 0.0583333;
     const listH = SH * 0.525 + (look.hintBar ? 0 : rowH);
     if (camcorder) {
-        const groups = camcorderGroups(rows);
+        const groups = camcorderGroups(rows, look.settingsInMenu);
         const at = Math.max(0, groups.findIndex(group => group.rows.includes(rows[ui.index])));
         const colX = SW * 0.115625, iconsW = SW * 0.084375 - 2 * PX;
         groups.forEach((group, i) => {
@@ -403,6 +404,7 @@ export function drawMainMenu(ctx, look, assets, ui, now, frameCtx = ctx) {
         ui = { index, top: Math.max(0, (index + 1) * rowH - listH), since: ui.since };
     } else {
         drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "OSD/OS");
+        rows = withSettings(look);
     }
     let box = null;
     if (look.menu.length === 0) {
@@ -490,6 +492,12 @@ export function monitorFxArea(look) {
     return { x: w.insideX, y: w.insideY + w.insideCorner, w: w.insideW, h: w.insideH - 2 * w.insideCorner };
 }
 
+// Standard's and Broadcast's rows: the modules, then Settings' after a gap,
+// unless Settings in Menu leaves it out.
+function withSettings(look) {
+    return look.settingsInMenu ? look.menu.concat([{ name: "", gap: true }, { name: "Settings" }]) : look.menu;
+}
+
 // The main menu in a monitor layout, as views/ModuleList.qml lays it out
 // with Components/MonitorChrome and MonitorRow (the main menu has no help
 // line): Studio Monitor's blue window over the ground, all of a piece,
@@ -514,7 +522,7 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
     if (!studio)
         fillRect(frameCtx, 0, 0, SW, SH, pal.ground);
     if (studio) {
-        const groups = camcorderGroups(rows);
+        const groups = camcorderGroups(rows, look.settingsInMenu);
         const at = Math.max(0, groups.findIndex(group => group.rows.includes(rows[ui.index])));
         title = groups[at].label;
         index = Math.max(0, groups[at].rows.indexOf(rows[ui.index]));
@@ -551,7 +559,7 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
                      gy + (gh - lineHeight(size)) / 2, size, pal.soft);
         }
     } else if (broadcast) {
-        rows = rows.concat([{ name: "", gap: true }, { name: "Settings" }]);
+        rows = withSettings(look);
         const size = SH * 0.05;
         drawText(ctx, title, (SW - measure(ctx, size, title)) / 2, SH * 0.1, size, pal.ink);
         if (status.length)

@@ -71,6 +71,8 @@ Rectangle {
     property bool hintBar: true
     property bool helpLine: true
     property var statusIcons: []
+    // Settings among the main menu's rows (Settings in Menu).
+    property bool settingsInMenu: true
     // The area the views lay their content out in, and OSD BACKGROUND's
     // window round it, on art pixels.
     property rect contentBox: Qt.rect(sw * 0.115625, sh * 0.11875, sw * 0.76875, sh * 0.7770833)

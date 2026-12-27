@@ -485,7 +485,7 @@ StandInRoot {
                 { tag: "look", lines: ["Theme", "Color Scheme", "Skin", "Effects", "Menu Layout",
                                        "OSD Background", "OSD Frame", "Loading Effect", "Loading Colors", "Boot Colors",
                                        "Hint Bar", "Help Line",
-                                       "Status Icons"] },
+                                       "Status Icons", "Settings in Menu"] },
                 { tag: "effects", lines: ["Text Effect", "Background Effect", "Selector Effect", "Screen Effect",
                                           "Transition", "Orb Fog"] },
                 { tag: "screen", lines: ["Display Output", "Use Display", "Rotation", "Test Patterns", "Screen Saver",

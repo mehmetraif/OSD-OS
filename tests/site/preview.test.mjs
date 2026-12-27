@@ -251,6 +251,38 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
         assert.equal(monitorFxArea(lookOf(looks, settings({ menu_layout: layout }, modules))), null);
 });
 
+test("Settings in the main menu, or left out of it", () => {
+    const modules = [
+        { id: "com.osdos.youtube", name: "YouTube", folder: "youtube", group: "TV / Movie", enabled: true, values: {} },
+        { id: ARCADE, name: "Arcade", folder: "arcade", group: "Arcade", enabled: true, values: {} },
+    ];
+    const textsOf = app => {
+        const texts = [];
+        const ctx = {
+            save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, drawImage() {}, fillRect() {},
+            measureText: s => ({ width: s.length * 12 }),
+            fillText(s) { texts.push(s); },
+        };
+        drawMainMenu(ctx, lookOf(looks, settings(app, modules)), { logo: () => null, skin: () => null },
+                     { index: 0, top: 0, since: 0 }, 0);
+        return texts;
+    };
+    // Its row, as the app has it: Standard's and Broadcast's last (the hint
+    // bar says SETTINGS too, which it does either way).
+    const count = app => textsOf(app).filter(text => text === "SETTINGS").length;
+    const always = count({ menu_settings: "Off" });
+    assert.equal(count({ menu_settings: "On" }), always + 1);
+    assert.equal(count({}), always + 1);
+    assert.ok(textsOf({ menu_layout: "Broadcast", menu_settings: "On" }).includes("SETTINGS..."));
+    assert.ok(!textsOf({ menu_layout: "Broadcast", menu_settings: "Off" }).includes("SETTINGS..."));
+    // Its icon, the last of the column.
+    const look = lookOf(looks, settings({ menu_layout: "Camcorder", menu_settings: "Off" }, modules));
+    assert.equal(look.settingsInMenu, false);
+    assert.deepEqual(camcorderGroups(look.menu, look.settingsInMenu).map(g => g.label), ["TV / Movie", "Arcade"]);
+    // With no module on, there all the same.
+    assert.equal(lookOf(looks, settings({ menu_settings: "Off" }, [])).settingsInMenu, true);
+});
+
 test("each selector effect, drawn the same from the same start, round the box", () => {
     const box = { x: 40, y: 50, w: 120, h: 12 };
     for (const effect of ["Sparkles", "Welding", "Lightning", "Rainbow", "Snow"]) {

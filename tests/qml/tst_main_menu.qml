@@ -70,6 +70,7 @@ StandInRoot {
         function init() {
             root.navigations = []
             root.menuLayout = "Standard"
+            root.settingsInMenu = true
             root.setFrame([], 0, false)
             root.width = 640
             appCore.firstName = "Local Files"
@@ -131,6 +132,51 @@ StandInRoot {
             compare(root.navigations[2].path, "views/Settings.qml")
             keyClick(Qt.Key_Down)
             compare(cursor(menu), "Local Files")
+        }
+
+        // Settings → Look → Settings in Menu off: no gap and no Settings row
+        // in Standard and Broadcast, no gear among Camcorder's and Studio
+        // Monitor's icons, Flat Panel as ever, which has none; up from the
+        // first row is the last module, and back opens Settings all the
+        // same, the cursor kept for when it comes back. With no module on,
+        // Settings is there, the one thing to choose.
+        function test_settingsLeftOut_data() {
+            return [{ tag: "Standard" }, { tag: "Broadcast" }, { tag: "Flat Panel" }, { tag: "Camcorder" },
+                    { tag: "Studio Monitor" }]
+        }
+        function test_settingsLeftOut(data) {
+            root.menuLayout = data.tag
+            root.settingsInMenu = false
+            var icons = data.tag === "Camcorder" || data.tag === "Studio Monitor"
+            var menu = open()
+            if (icons) {
+                compare(menu.groups.map(function(g) { return g.key }), ["tv", "arcade", ""])
+                compare(root.frameIcons.map(function(icon) { return icon.icon }), ["tv", "joystick", "apps"])
+                keyClick(Qt.Key_Left)
+                keyClick(Qt.Key_Up)
+                compare(menu.groups[menu.groupIndex].key, "")
+                keyClick(Qt.Key_Right)
+            } else {
+                compare(names(menu), ["Local Files", "Plex", "Arcade", "High Scores", "Scripts"])
+                keyClick(Qt.Key_Up)
+            }
+            compare(cursor(menu), "Scripts")
+            keyClick(Qt.Key_Escape)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "views/Settings.qml")
+            // Back from Settings: on the row it was on.
+            var kept = root.navigations[0].listState
+            loader.source = ""
+            menu = open({ navListState: kept })
+            compare(cursor(menu), "Scripts")
+
+            loader.source = ""
+            appCore.turnedOff = ["Local Files", "Plex", "Arcade", "High Scores", "Scripts"]
+            menu = open()
+            if (icons)
+                compare(menu.groups.map(function(g) { return g.key }), ["settings"])
+            else if (data.tag !== "Flat Panel")
+                compare(cursor(menu), "Settings")
         }
 
         // The cursor never rests on the gap before Settings' row, where

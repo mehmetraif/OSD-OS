@@ -108,6 +108,9 @@ export function lookOf(looks, settings) {
         helpLine: on(app.help_line),
         statusIcons,
         menu: modules.map(m => ({ id: m.id, name: m.name, group: m.group })),
+        // Settings → Look → Settings in Menu; with no module on it is there
+        // all the same (ModuleList.qml's settingsShown).
+        settingsInMenu: app.menu_settings === undefined || on(app.menu_settings) || !modules.length,
         // Settings → Look → Menu Layout.
         menuLayout: ["Camcorder", "Studio Monitor", "Broadcast", "Flat Panel"].includes(app.menu_layout)
             ? app.menu_layout : "Standard",

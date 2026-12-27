@@ -226,6 +226,20 @@ function lookRows(items) {
         description: "What is on, at the top right of the title bar and the bottom right of the Arcade screen: Wi-Fi's signal, Bluetooth, and the Arcade's HI (Save High Scores), trophy (RetroAchievements), globe (Online Play) and network (LAN Play)\n[OFF] None",
         moduleId: ""
     })
+
+    // SETTINGS IN MENU — Settings' row at the end of the main menu, its icon
+    // in Camcorder and Studio Monitor (ModuleList.qml). Flat Panel's menu
+    // has none. Read in Main.qml.
+    items.push({
+        type: "list_single",
+        key: "menu_settings",
+        label: "Settings in Menu",
+        options: ["On", "Off"],
+        value: appSettings["menu_settings"] === "Off" ? "Off" : "On",
+        description: "Settings' row, or its icon, at the end of the main menu\n[OFF] None: back on the main menu opens Settings, as it always does",
+        shownWith: { key: "menu_layout", not: "Flat Panel" },
+        moduleId: ""
+    })
 }
 
 // The loading screen a video loads behind and the image's boot screen,

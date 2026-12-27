@@ -480,6 +480,10 @@ Window {
             layoutRead.name = menuLayoutOf(appCore.get_setting("", "menu_layout"))
         return layoutRead.name
     }
+    // Settings → Look → Settings in Menu (app.menu_settings), "On" (the
+    // default) or "Off": whether the main menu has Settings among its rows
+    // (ModuleList.qml). Read as the window is made too, for the same reason.
+    property bool settingsInMenu: !appCore || appCore.get_setting("", "menu_settings") !== "Off"
     // The layouts, in the order Settings offers them, and which one is in
     // force: the views go by these flags rather than by the names.
     readonly property var menuLayouts: ["Standard", "Camcorder", "Studio Monitor", "Broadcast", "Flat Panel"]
@@ -807,9 +811,10 @@ Window {
         case "osd_background":         osdBackground = osdBackgroundOf(value); break
         case "monitor":                monitor = monitorOf(value); break
         case "window_mode":            setWindowed(canWindow && value === "On"); break
-        // Read as the window is made (menuLayout's binding), so not one of
-        // settingKeys: only a change comes here.
+        // Read as the window is made (menuLayout's and settingsInMenu's
+        // bindings), so not among settingKeys: only a change comes here.
         case "menu_layout":            menuLayout = menuLayoutOf(value); break
+        case "menu_settings":          settingsInMenu = value !== "Off"; break
         case "cabinet_lock":
             // At start the lock is only noted: the startup module opens as at
             // any start (openStartupModule()), the lock in force from there.

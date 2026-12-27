@@ -47,6 +47,9 @@ FocusScope {
     // Standard's and Broadcast's end in a row for Settings after a gap, so
     // Settings opens without a Back button too; Flat Panel's goes a page at a
     // time.
+    // Settings → Look → Settings in Menu leaves that row, or its icon, out:
+    // back still opens Settings. With no module on it is there all the same,
+    // the one thing to choose.
     readonly property string layout: root.menuLayout
     readonly property bool camcorder: root.camcorderLayout
     readonly property bool studio: root.studioLayout
@@ -54,6 +57,7 @@ FocusScope {
     readonly property bool flat: root.flatLayout
     readonly property bool monitor: studio || broadcast || flat
     readonly property bool iconMenu: camcorder || studio
+    readonly property bool settingsShown: root.settingsInMenu || modules.length === 0
     property var groups: []
     property int groupIndex: 0
     property bool groupIcons: false
@@ -67,7 +71,7 @@ FocusScope {
     onLayoutChanged: if (laidOut) Qt.callLater(function() { appRoot.showRows(appRoot.cursorState()) })
 
     // The rows in Camcorder's groups, each group's in the order the rows
-    // come, the groups with none left out; Settings' last, always.
+    // come, the groups with none left out; Settings' last (settingsShown).
     function groupsOf(rows) {
         var made = []
         for (var i = 0; i < groupLooks.length; i++) {
@@ -79,8 +83,9 @@ FocusScope {
             if (mine.length > 0)
                 made.push({ key: look.key, icon: look.icon, label: look.label, rows: mine })
         }
-        made.push({ key: "settings", icon: "gear", label: "Settings",
-                    rows: [{ name: "Settings", entry_point: "views/Settings.qml" }] })
+        if (settingsShown)
+            made.push({ key: "settings", icon: "gear", label: "Settings",
+                        rows: [{ name: "Settings", entry_point: "views/Settings.qml" }] })
         return made
     }
     // Camcorder's icons: the group above (-1) or below (1), round, its rows
@@ -173,7 +178,7 @@ FocusScope {
             // passes over: a row as well as Back, for a remote or a pad
             // whose Back isn't set up yet (Settings → Controls is where it
             // would be).
-            if (broadcast || !monitor) {
+            if (settingsShown && (broadcast || !monitor)) {
                 rows.push({ name: "", gap: true })
                 rows.push({ name: "Settings", entry_point: "views/Settings.qml" })
                 index = keptRow(rows, keep)
