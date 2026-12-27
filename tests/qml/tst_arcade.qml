@@ -88,6 +88,7 @@ StandInRoot {
             var lan = !!online && !!online.lan
             var password = netplayPassword
             netplayPassword = ""
+            var takesCredits = !online && !arcadeBackend.gameDetails(set).recompEngine
             var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                         : online && online.room !== undefined
                           ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
@@ -97,7 +98,8 @@ StandInRoot {
                         : arcadeBackend.play(set, freePlay ? maxCredits : credits)
             if (!started)
                 return false
-            credits = 0
+            if (takesCredits)
+                credits = 0
             appCore.add_to_list(moduleId, "recent", { name: title || set, path: "game:" + set, isFolder: false }, 30)
             return true
         }
@@ -1410,6 +1412,7 @@ StandInRoot {
             // A game FinalBurn Neo hasn't: no engine to choose.
             keyClick(Qt.Key_Down)
             compare(screen.currentSet, "1942")
+            verify(screen.buysCredits)
             keyPress(Qt.Key_Return)
             tryVerify(function() { return findText(screen, "Add to Favorites") !== null }, 1500)
             keyRelease(Qt.Key_Return)
@@ -5385,6 +5388,54 @@ StandInRoot {
             arcadeBackend.engines = {}
             moduleRoot.credits = 0
             inputManager.arcadeCoin = "COIN"
+        }
+
+        // The Arcade screen on a recomp engine's game, which takes no
+        // credits: none shown over its picture, COIN neither offered nor
+        // buying one, on Free Play too; those bought on another game are
+        // there on the next that takes them.
+        function test_screenRecompCredits() {
+            arcadeBackend.engines = { "1942": "sf3comp" }
+            var screen = openScreen()
+            compare(screen.currentSet, "sf2")
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 1)
+            verify(findText(screen, "[5]:COIN") !== null)
+            keyClick(Qt.Key_Down)
+            compare(screen.currentSet, "1942")
+            verify(!screen.showsCredits)
+            compare(findText(screen, "Credit "), null)
+            compare(findText(screen, "[5]:COIN"), null)
+            keyClick(Qt.Key_5)
+            compare(moduleRoot.credits, 1)
+            moduleRoot.freePlay = true
+            compare(findText(screen, "Free Play"), null)
+            moduleRoot.freePlay = false
+            keyClick(Qt.Key_Up)
+            verify(findText(screen, "Credit 1") !== null)
+        }
+        // Played from the list, a recomp engine's game, and a room, leave the
+        // credits bought for the next game that takes them.
+        function test_rootCreditsKept() {
+            var router = openRoot({ screen: "Arcade", start_info: false })
+            var plays = function(set, online) {
+                arcadeBackend.running = false
+                verify(router.startGame(set, set, online))
+                return router.credits
+            }
+            router.addCredit()
+            router.addCredit()
+            arcadeBackend.engines = { "1942": "sf3comp" }
+            compare(plays("1942"), 2)
+            compare(plays("sf2", { room: 1 }), 2)
+            compare(plays("sf2", { hosting: true, lan: true }), 2)
+            arcadeBackend.playResult = false
+            verify(!router.startGame("sf2", "sf2"))
+            compare(router.credits, 2)
+            arcadeBackend.playResult = true
+            compare(plays("sf2"), 0)
+            compare(arcadeBackend.credited, [2, 2, 2])
+            arcadeBackend.running = false
         }
 
         // A game whose set its engine needs unpacked first (a .7z in

@@ -105,7 +105,8 @@ ModuleRouter {
     // game started (startGame()), as many as ArcadeBackend puts in
     // (kMaxCredits), MAME's and FinalBurn Neo's alike. With Settings → Arcade
     // → Play Mode on Free Play every game starts with the most, and COIN
-    // buys none.
+    // buys none. A game that takes none (over the network, or in a recomp
+    // engine, whose program has its own coins) leaves them for the next.
     property int credits: 0
     readonly property int maxCredits: 9
     property bool freePlay: false
@@ -133,8 +134,8 @@ ModuleRouter {
     // every game asks again.
     property string netplayPassword: ""
 
-    // Starts a game with the credits bought, which are then spent, and puts
-    // it on Recently Played (the newest 30); with online, joins a room of
+    // Starts a game with the credits bought, which are then spent where it
+    // takes them, and puts it on Recently Played (the newest 30); with online, joins a room of
     // the lobby ({ room }) or hosts the game ({ hosting: true }) instead, of
     // the local network with lan too, with netplayPassword, which is then
     // forgotten. A recomp engine's room ({ room, engine, watch }) is joined
@@ -152,6 +153,7 @@ ModuleRouter {
         var password = netplayPassword
         netplayPassword = ""
         arcadeBackend.setMenuSelect(playerOneSelect())
+        var takesCredits = !online && !arcadeBackend.gameDetails(set).recompEngine
         var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                     : online && online.room !== undefined
                       ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
@@ -161,7 +163,8 @@ ModuleRouter {
                     : arcadeBackend.play(set, freePlay ? maxCredits : credits)
         if (!started)
             return false
-        credits = 0
+        if (takesCredits)
+            credits = 0
         appCore.add_to_list(moduleId, "recent", { name: title || set, path: "game:" + set, isFolder: false }, 30)
         return true
     }

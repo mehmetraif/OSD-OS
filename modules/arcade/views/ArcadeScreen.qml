@@ -433,9 +433,10 @@ FocusScope {
     readonly property var achievementCount: (revision, achievementsRevision,
                                              gameBox && arcadeBackend ? arcadeBackend.achievementCount(currentSet) : ({}))
     // Where the credits are shown: on a game played here, in MAME or
-    // FinalBurn Neo, not on a room (a game over the network takes none) nor
-    // over Search's keys. COIN buys one there, but on Free Play.
-    readonly property bool showsCredits: isGame && !onRoom && filterId !== "search"
+    // FinalBurn Neo, not in a recomp engine, whose program has its own coins,
+    // on a room (a game over the network takes none) nor over Search's keys.
+    // COIN buys one there, but on Free Play.
+    readonly property bool showsCredits: isGame && !onRoom && filterId !== "search" && !details.recompEngine
     readonly property bool buysCredits: showsCredits && !moduleRoot.freePlay
     readonly property string creditLine: moduleRoot.freePlay ? "Free Play" : "Credit " + moduleRoot.credits
     // The column's ground, the scheme's background as solid as Settings →

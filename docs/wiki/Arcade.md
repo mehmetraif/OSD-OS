@@ -276,10 +276,11 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 
 ### Credits
 
-COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played, in either engine, 5 seconds after it starts.
+COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played in MAME, FinalBurn Neo or TAD reComp in RetroArch, 5 seconds after it starts.
 
 - They are spent once the game starts, even if it then stops with an error.
-- A game still starting up then may not count them all, and a game played with others takes none: insert a coin in the game.
+- A game still starting up then may not count them all: insert a coin in the game.
+- A game played with others takes none, nor does one a recomp engine plays ([CPS-2 Recomp](#cps-2-recomp) and the rest), on which the screen shows no credits and COIN buys none. Insert a coin in the game; the credits bought before stay for the next game that takes them.
 
 **Free Play.** **Settings → Arcade → Play Mode** is **Credits** by default. **Free Play** puts 9 credits in with every game: the picture says `Free Play`, and COIN buys none.
 
