@@ -67,10 +67,10 @@ The screens follow one another in a loop, each up for the **Time per Screen** (1
 
 | Screen | What it shows |
 |---|---|
-| **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. |
+| **Current Conditions** | `CURRENTLY IN <PLACE>`, the condition and the temperature, then HUMIDITY, DEWPOINT, PRESSURE, WIND and VISIBILITY. A value the forecast has none of is `--`, here and on the other screens. |
 | **Extended Forecast** | Today and the next two days: the day's name, the condition, LO and HI. |
 | **Other Locations** | Your other places: the name, the condition and the temperature. More places than fit go round in pages every five seconds, the page shown at the top right. Only in the loop when the file lists extra places that were found. |
-| **Almanac** | Sunrise and sunset for today and tomorrow, then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
+| **Almanac** | Sunrise and sunset for today and tomorrow (**NONE** for both where the sun doesn't rise or doesn't set that day), then MOON PHASES: the next new, first quarter, full and last quarter moons, with their dates. |
 
 A strip runs along the foot of every screen: the date and a clock in the place's own time, then one reading after another, every five seconds.
 

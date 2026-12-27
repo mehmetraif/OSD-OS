@@ -409,7 +409,8 @@ bool qualifierMatches(const QJsonObject &r, const QString &qualifier) {
     const QString code    = r["country_code"].toString();
 
     if (code.compare(q, Qt::CaseInsensitive) == 0)                       return true;
-    if (countryAlias(q).compare(code, Qt::CaseInsensitive) == 0)         return true;
+    if (!code.isEmpty()
+            && countryAlias(q).compare(code, Qt::CaseInsensitive) == 0)  return true;
     if (admin1.compare(q, Qt::CaseInsensitive) == 0)                     return true;
     if (country.compare(q, Qt::CaseInsensitive) == 0)                    return true;
     if (expandUsState(q).compare(admin1, Qt::CaseInsensitive) == 0
@@ -438,16 +439,28 @@ QString cardinal(double degrees) {
 // The display's values, from a model that already answers in the chosen units
 // and from a station that always reports metric (converted by localTemp and
 // localSpeed first).
-QString formatDegrees(double v) { return QString::number(qRound(v)) + QStringLiteral("°"); }
-QString formatPercent(double v) { return QString::number(qRound(v)) + QStringLiteral("%"); }
+// A value the model has none of, a null in its answer (a field its model of
+// the place doesn't give, a day it has no data for), is NaN and shown as
+// "--": read as 0 it would pass for a reading.
+const QString kNoValue = QStringLiteral("--");
+double numberIn(const QJsonValue &v) { return v.toDouble(qQNaN()); }
+QString formatWhole(double v)   { return qIsNaN(v) ? kNoValue : QString::number(qRound(v)); }
+QString formatDegrees(double v) { return qIsNaN(v) ? kNoValue : formatWhole(v) + QStringLiteral("°"); }
+QString formatPercent(double v) { return qIsNaN(v) ? kNoValue : formatWhole(v) + QStringLiteral("%"); }
 QString formatPressure(double hPa, bool us) {
+    if (qIsNaN(hPa))
+        return kNoValue;
     return us ? QString::number(hPa * 0.0295299830714, 'f', 2)
               : QString::number(hPa, 'f', 1) + QStringLiteral(" MB");
 }
 QString formatWind(double directionDeg, double speed) {
+    if (qIsNaN(directionDeg) || qIsNaN(speed))
+        return formatWhole(speed);
     return QStringLiteral("%1 %2").arg(cardinal(directionDeg)).arg(qRound(speed));
 }
 QString formatVisibility(double metres, bool us) {
+    if (qIsNaN(metres))
+        return kNoValue;
     return us ? QString::number(qRound(metres / 1609.344)) + QStringLiteral(" MI.")
               : QString::number(qRound(metres / 1000.0))   + QStringLiteral(" KM");
 }
@@ -821,7 +834,9 @@ void WeatherBackend::geocodeLine(const QString &line,
     QUrl url(QString::fromLatin1(kGeocodeUrl));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("name"),     name);
-    q.addQueryItem(QStringLiteral("count"),    QStringLiteral("10"));
+    // As many as it gives, in order of population: the qualifiers choose among
+    // them, and the tenth Springfield is not the last.
+    q.addQueryItem(QStringLiteral("count"),    QStringLiteral("100"));
     q.addQueryItem(QStringLiteral("language"), QStringLiteral("en"));
     q.addQueryItem(QStringLiteral("format"),   QStringLiteral("json"));
     url.setQuery(q);
@@ -880,11 +895,13 @@ void WeatherBackend::resolveOthers(const QStringList &lines) {
     m_pendingOthers = 0;
     // The list before's stations and observations, keyed by its indexes:
     // not polled while this list is geocoded, where an answer would land on
-    // this list's row of the same index.
+    // this list's row of the same index. Nor does this list's land on a row
+    // of the one before, shown until this one's weather is in.
     m_otherStations.clear();
     m_otherStationsUnsettled.clear();
     m_otherObs.clear();
     m_otherObsTime.clear();
+    m_otherRowPoint.clear();
     if (lines.isEmpty()) { fetchOthers(); return; }
 
     // Slots are pre-allocated and filled by index, not appended on completion:
@@ -996,29 +1013,26 @@ void WeatherBackend::fetchWeather() {
 
         m_utcOffset = root["utc_offset_seconds"].toInt();
 
-        const double windSpeed = cur["wind_speed_10m"].toDouble();
-        // Visibility is always metres regardless of the unit parameters, so it
-        // is the one field converted by hand.
-        const double visMetres  = cur["visibility"].toDouble();
-
         // Only Open-Meteo knows whether the sun is up — a station reports sky
         // and weather, not daylight — so this is cached for the observation
         // overlay to reuse rather than derived per source.
         m_isDay = cur["is_day"].toInt(1) != 0;
 
         QVariantMap m;
-        const int code = cur["weather_code"].toInt();
+        const int code = cur["weather_code"].toInt(-1);
         m["condition"]     = conditionForCode(code);
         // Always populated, whichever source ends up winning, so anything
         // mapping from the code has a single field to read.
         m["conditionCode"] = code;
         m["iconName"]      = iconForCode(code, m_isDay);
-        m["temperature"] = formatDegrees(cur["temperature_2m"].toDouble());
-        m["humidity"]    = formatPercent(cur["relative_humidity_2m"].toDouble());
-        m["dewPoint"]    = formatDegrees(cur["dew_point_2m"].toDouble());
-        m["pressure"]    = formatPressure(cur["pressure_msl"].toDouble(), us);
-        m["wind"]        = formatWind(cur["wind_direction_10m"].toDouble(), windSpeed);
-        m["visibility"]  = formatVisibility(visMetres, us);
+        m["temperature"] = formatDegrees(numberIn(cur["temperature_2m"]));
+        m["humidity"]    = formatPercent(numberIn(cur["relative_humidity_2m"]));
+        m["dewPoint"]    = formatDegrees(numberIn(cur["dew_point_2m"]));
+        m["pressure"]    = formatPressure(numberIn(cur["pressure_msl"]), us);
+        m["wind"]        = formatWind(numberIn(cur["wind_direction_10m"]), numberIn(cur["wind_speed_10m"]));
+        // Always metres regardless of the unit parameters, so it is the one
+        // field converted by hand.
+        m["visibility"]  = formatVisibility(numberIn(cur["visibility"]), us);
 
         m_current = m;
         // m_current has just been rebuilt from scratch, so any station values
@@ -1243,11 +1257,11 @@ void WeatherBackend::buildForecast(const QJsonObject &daily) {
             : QString();
         // Always daytime: a forecast for a whole day is a daytime
         // characterisation, so these columns never show a moon.
-        const int code = codes.at(i).toInt();
+        const int code = codes.at(i).toInt(-1);
         day["condition"] = conditionShortForCode(code, true);
         day["iconName"]  = iconForCode(code, true);
-        day["lo"] = QString::number(qRound(mins.at(i).toDouble()));
-        day["hi"] = QString::number(qRound(maxs.at(i).toDouble()));
+        day["lo"] = formatWhole(numberIn(mins.at(i)));
+        day["hi"] = formatWhole(numberIn(maxs.at(i)));
 
         m_forecast.append(day);
     }
@@ -1334,17 +1348,24 @@ void WeatherBackend::buildAlmanac(const QJsonObject &daily) {
     const QJsonArray times   = daily["time"].toArray();
     const QJsonArray sunrise = daily["sunrise"].toArray();
     const QJsonArray sunset  = daily["sunset"].toArray();
+    // Where the sun doesn't rise or doesn't set that day, both come as a
+    // midnight: a time the sun would hardly keep to, and no use on the page.
+    const QTime midnight(0, 0);
+    const auto shown = [&timeFmt](const QDateTime &at, bool none) {
+        return none ? QStringLiteral("NONE") : at.isValid() ? QLocale::c().toString(at, timeFmt).toUpper() : QString();
+    };
     QVariantList days;
     for (int i = 0; i < qMin(2, times.size()); ++i) {
         const QDate date = QDate::fromString(times.at(i).toString(), Qt::ISODate);
         const QDateTime rise = QDateTime::fromString(sunrise.at(i).toString(), Qt::ISODate);
         const QDateTime set  = QDateTime::fromString(sunset.at(i).toString(),  Qt::ISODate);
+        const bool none = rise.isValid() && set.isValid() && rise.time() == midnight && set.time() == midnight;
         days.append(QVariantMap{
             { "name", date.isValid()
                   ? QLocale::c().dayName(date.dayOfWeek(), QLocale::LongFormat).toUpper()
                   : QString() },
-            { "sunrise", rise.isValid() ? QLocale::c().toString(rise, timeFmt).toUpper() : QString() },
-            { "sunset",  set.isValid()  ? QLocale::c().toString(set,  timeFmt).toUpper() : QString() },
+            { "sunrise", shown(rise, none) },
+            { "sunset",  shown(set, none) },
         });
     }
     almanac["days"] = days;
@@ -1463,8 +1484,8 @@ void WeatherBackend::fetchOthers() {
             m_otherIsDay.insert(i, isDay);
             rows.append(QVariantMap{
                 { "name", m_otherPoints.at(i).toMap()["name"] },
-                { "temp", QString::number(qRound(cur["temperature_2m"].toDouble())) },
-                { "condition", conditionShortForCode(cur["weather_code"].toInt(), isDay) },
+                { "temp", formatWhole(numberIn(cur["temperature_2m"])) },
+                { "condition", conditionShortForCode(cur["weather_code"].toInt(-1), isDay) },
             });
         }
         m_otherLocations = rows;

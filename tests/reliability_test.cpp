@@ -588,6 +588,94 @@ private slots:
         QVERIFY(!backend.hasData());
     }
 
+    // What Open-Meteo has no value for comes as a null, and is "--", never a
+    // 0 that passes for a reading; a place the sun doesn't rise or set in
+    // that day comes with midnights, and has NONE. A place is looked for
+    // among every one of its name, and as the Other Places change, what the
+    // new list's stations observe lands on no row of the old one's.
+    void weatherWithoutAValue() {
+        QTemporaryDir tmp;
+        AppCore core(tmp.path(), tmp.path());
+        QVERIFY(core.save_setting("com.osdos.weather", "location", "Springfield, MA"));
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places", QStringList({ "60.0, 10.0, Oslo" })));
+        WeatherBackend backend(tmp.path(), tmp.path(), &core);
+        delete backend.m_nam;
+        auto *network = new Network(&backend);
+        backend.m_nam = network;
+        const auto request = [network](const QString &part) -> Reply * {
+            for (qsizetype i = network->replies.size() - 1; i >= 0; --i) {
+                if (network->replies.at(i)->url().toString().contains(part))
+                    return network->replies.at(i);
+            }
+            return nullptr;
+        };
+        backend.resolveLocation();
+        QVERIFY(request("name=Springfield"));
+        QVERIFY(request("name=Springfield")->url().toString().contains("count=100"));
+        const auto springfield = [](const char *state, double lat, double lon) {
+            return QJsonObject{ { "name", "Springfield" }, { "admin1", state }, { "latitude", lat }, { "longitude", lon } };
+        };
+        const QByteArray places = QJsonDocument(QJsonObject{ { "results", QJsonArray{
+            springfield("Missouri", 37.2, -93.3), springfield("Massachusetts", 42.1, -72.6) } } }).toJson();
+        request("name=Springfield")->complete(places);
+        const QJsonValue none(QJsonValue::Null);
+        const QJsonObject daily{
+            { "time", QJsonArray{ "2026-06-21", "2026-06-22", "2026-06-23" } },
+            { "temperature_2m_min", QJsonArray{ 0, none, -4 } }, { "temperature_2m_max", QJsonArray{ none, 3, 0 } },
+            { "weather_code", QJsonArray{ 0, none, 3 } },
+            // The first with a midnight sun, as the service says it.
+            { "sunrise", QJsonArray{ "2026-06-21T00:00", "2026-06-22T00:00", none } },
+            { "sunset", QJsonArray{ "2026-06-22T00:00", "2026-06-22T23:41", none } } };
+        QVERIFY(request("latitude=42.1000&"));
+        request("latitude=42.1000&")->complete(QJsonDocument(QJsonObject{
+            { "current", QJsonObject{ { "temperature_2m", 0 }, { "relative_humidity_2m", none }, { "dew_point_2m", none },
+                                      { "wind_speed_10m", 5 }, { "wind_direction_10m", none }, { "weather_code", none },
+                                      { "is_day", 1 } } },
+            { "daily", daily } }).toJson());
+        const QVariantMap now = backend.current();
+        QCOMPARE(now.value("temperature").toString(), QString("0°"));
+        QCOMPARE(now.value("condition").toString(), QString("UNKNOWN"));
+        QCOMPARE(now.value("iconName").toString(), QString());
+        for (const char *key : { "humidity", "dewPoint", "pressure", "visibility" })
+            QCOMPARE(now.value(QLatin1String(key)).toString(), QString("--"));
+        QCOMPARE(now.value("wind").toString(), QString("5"));
+        QStringList days;
+        for (const QVariant &day : backend.forecast())
+            days << day.toMap().value("lo").toString() + '/' + day.toMap().value("hi").toString() + ' '
+                        + day.toMap().value("condition").toString();
+        QCOMPARE(days, QStringList({ "0/-- SUNNY", "--/3 UNKNOWN", "-4/0 CLOUDY" }));
+        QStringList sun;
+        for (const QVariant &day : backend.almanac().value("days").toList())
+            sun << day.toMap().value("sunrise").toString() + '-' + day.toMap().value("sunset").toString();
+        QCOMPARE(sun, QStringList({ "NONE-NONE", "00:00-23:41" }));
+
+        // Oslo's row, its temperature not known.
+        QVERIFY(request("latitude=60.0000&"));
+        request("latitude=60.0000&")->complete(R"({"current":{"temperature_2m":null,"weather_code":3,"is_day":1}})");
+        const auto row = [&backend] {
+            const QVariantMap place = backend.otherLocations().value(0).toMap();
+            return place.value("name").toString() + ' ' + place.value("temp").toString();
+        };
+        QCOMPARE(row(), QString("OSLO --"));
+        // Boston in its place: until its weather is in, Oslo's row stays as
+        // it is, whatever Boston's station says.
+        QVERIFY(core.save_setting("com.osdos.weather", "other_places", QStringList({ "42.36, -71.06, Boston" })));
+        backend.onSettingChanged("com.osdos.weather", "other_places", QVariant());
+        request("name=Springfield")->complete(places);
+        QVERIFY(request("/points/42.3600,-71.0600"));
+        request("/points/42.3600,-71.0600")->complete(QJsonDocument(QJsonObject{ { "properties", QJsonObject{
+            { "observationStations", "https://api.weather.gov/gridpoints/BOX/1,1/stations" } } } }).toJson());
+        request("gridpoints/BOX")->complete(QJsonDocument(QJsonObject{ { "features", QJsonArray{ QJsonObject{
+            { "geometry", QJsonObject{ { "coordinates", QJsonArray{ -71.01, 42.36 } } } },
+            { "properties", QJsonObject{ { "stationIdentifier", "KBOS" } } } } } } }).toJson());
+        request("stations/KBOS")->complete(QJsonDocument(QJsonObject{ { "properties", QJsonObject{
+            { "timestamp", QDateTime::currentDateTimeUtc().toString(Qt::ISODate) },
+            { "temperature", QJsonObject{ { "value", 21 } } } } } }).toJson());
+        QCOMPARE(row(), QString("OSLO --"));
+        request("latitude=42.3600&")->complete(R"({"current":{"temperature_2m":15,"weather_code":3,"is_day":1}})");
+        QCOMPARE(row(), QString("BOSTON 21"));
+    }
+
     void markerFailureDoesNotArmUpdate() {
         QTemporaryDir tmp;
         UpdateManager manager(tmp.path(), tmp.path());
