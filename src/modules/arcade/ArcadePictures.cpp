@@ -40,6 +40,9 @@ constexpr int kRecordSaveDelayMs = 2000;
 // of ArcadeDB's in a step too), and how many looks in a row are made while
 // some game's pictures couldn't be had.
 constexpr int kSweepStepMs = 1000;
+// With no list of RetroAchievements' games to sweep by, and none to be had:
+// asked for again (it isn't within a minute of the last time).
+constexpr int kListAgainMs = 61 * 1000;
 constexpr int kSweepPasses = 3;
 // How long a set ArcadeDB had no pictures of is left before it is asked
 // about again: its pictures follow MAME's releases, a few a year.
@@ -644,11 +647,13 @@ void ArcadePictures::sweepPictures() {
         if (!m_retroAchievements->hasList() && !m_retroAchievements->listPending()
             && m_retroAchievements->listFailed()) {
             // None could be read (off line, say) and none is kept: nothing to
-            // sweep by. Wanted still, for the next read of the games, rather
-            // than asked for again every second until the app ends (asking,
-            // wantList(), would have it pending again at once).
+            // sweep by. Tried again in a minute (the network may still be on
+            // its way, as the app starts), rather than every second until the
+            // app ends (asking, wantList(), would have it pending again at
+            // once).
             stopPictureSweep();
             m_sweepWanted = true;
+            m_sweepAgain->start(kListAgainMs);
             return;
         }
         m_retroAchievements->wantList();
