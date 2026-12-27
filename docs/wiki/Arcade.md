@@ -554,7 +554,7 @@ A remap file of your own (**Save Core Remap File**, **Save Content Directory Rem
 
 ## CPS-2 Recomp
 
-[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 90 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
 
 **Installing it**
 
@@ -606,7 +606,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Spelunkomp
 
-[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's SPI (Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's boards (Raiden, Raiden II, Raiden DX and Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/spelunkomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/spelunkomp/`.
@@ -619,7 +619,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Neogecomp
 
-[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, fighting games first, with a training mode, match replays and its own menu: 46 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, with a training mode, match replays and its own menu: 155 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Neogecomp → Download**, into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/neogecomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/neogecomp/`.
@@ -629,7 +629,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Each player's Game Buttons reach it as Buttons 1 to 4 (the board's A to D), Coin and Start, its training tools turned off on a button they use, as in [Spelunkomp](#spelunkomp).
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is. On a 15 kHz screen of 240 or 288 lines, where they would be a strip a third as wide as they should be, the game plays on an arcade monitor's mode or [a mode of its own](#a-games-own-video-mode), and where there is neither, Auto gives it to FinalBurn Neo or MAME.
 - Online, a match is joined or watched by its code, and on the LAN a game hosted can be watched as well as joined ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
-- The version OSD/OS pins is one of its pre-releases (`0.4.0-beta.1`), and newer pre-releases are taken as releases would be.
+- Its pre-releases are taken as its releases are.
 
 ## TAD reComp
 
