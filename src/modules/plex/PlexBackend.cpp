@@ -24,6 +24,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <memory>
+#include <utility>
 
 #include <openssl/evp.h>
 #include <openssl/pem.h>
@@ -93,7 +94,11 @@ PlexBackend::PlexBackend(const QString &, const QString &dataRoot, AppCore *appC
     , m_appCore(appCore)
     , m_nam(new QNetworkAccessManager(this))
     , m_pollTimer(new QTimer(this))
+    , m_trackWait(new QTimer(this))
 {
+    m_trackWait->setSingleShot(true);
+    m_trackWait->setInterval(kTrackWriteWaitMs);
+    connect(m_trackWait, &QTimer::timeout, this, &PlexBackend::trackWritesOver);
     m_pollTimer->setInterval(2000);
     connect(m_pollTimer, &QTimer::timeout, this, &PlexBackend::pollPinTick);
     // A reply the server stops sending (a sleeping NAS, Wi-Fi gone) fails
@@ -3016,6 +3021,30 @@ void PlexBackend::request_transcode(const QString &ratingKey, const QString &par
                                     const QString &sessionId,
                                     const QString &audioId, const QString &subtitleId,
                                     int offsetMs) {
+    const int request = ++m_streamRequest;
+    m_afterTracks = [this, request, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs] {
+        // Not wanted any more, as below.
+        if (request == m_streamRequest)
+            requestTranscodeNow(request, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs);
+    };
+    if (m_trackWrites > 0)
+        m_trackWait->start();
+    else
+        trackWritesOver();
+}
+
+// The tracks are written, or not waited for any longer: the transcode that
+// waits for them, if any, goes on.
+void PlexBackend::trackWritesOver() {
+    m_trackWait->stop();
+    if (const auto go = std::exchange(m_afterTracks, nullptr))
+        go();
+}
+
+void PlexBackend::requestTranscodeNow(int request, const QString &ratingKey, const QString &partKey,
+                                      const QString &sessionId,
+                                      const QString &audioId, const QString &subtitleId,
+                                      int offsetMs) {
     QString token = serverToken();
 
     qDebug() << "[Plex] Playback: TRANSCODE — full re-encode, quality cap:" << videoQuality() << "kbps";
@@ -3029,7 +3058,6 @@ void PlexBackend::request_transcode(const QString &ratingKey, const QString &par
         q.addQueryItem("subtitles", "burn");
     }
 
-    const int request = ++m_streamRequest;
     auto *reply = startTranscode(q, token);
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, request, token, ratingKey, partKey, sessionId, audioId, subtitleId, offsetMs]() {
@@ -3076,19 +3104,23 @@ void PlexBackend::update_timeline(const QString &ratingKey, const QString &partK
 }
 
 void PlexBackend::set_audio_stream(const QString &streamId, const QString &partId) {
-    QString uri = serverUrl(), token = serverToken();
-    QUrl url(uri + "/library/parts/" + partId);
-    QUrlQuery q; q.addQueryItem("audioStreamID", streamId); url.setQuery(q);
-    auto *reply = plexPut(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    writeTrack(QStringLiteral("audioStreamID"), streamId, partId);
 }
 
 void PlexBackend::set_subtitle_stream(const QString &streamId, const QString &partId) {
-    QString uri = serverUrl(), token = serverToken();
-    QUrl url(uri + "/library/parts/" + partId);
-    QUrlQuery q; q.addQueryItem("subtitleStreamID", streamId); url.setQuery(q);
-    auto *reply = plexPut(url, token);
-    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    writeTrack(QStringLiteral("subtitleStreamID"), streamId, partId);
+}
+
+void PlexBackend::writeTrack(const QString &kind, const QString &streamId, const QString &partId) {
+    QUrl url(serverUrl() + "/library/parts/" + partId);
+    QUrlQuery q; q.addQueryItem(kind, streamId); url.setQuery(q);
+    ++m_trackWrites;
+    auto *reply = plexPut(url, serverToken());
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (--m_trackWrites == 0)
+            trackWritesOver();
+    });
 }
 
 // ---------------------------------------------------------------------------

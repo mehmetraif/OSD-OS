@@ -1377,6 +1377,67 @@ private slots:
         QCOMPARE(errors.count(), 0);
     }
 
+    // PLAY after a track was changed: the transcode is asked for once the
+    // server has the tracks, whether it took them or not, and never waits
+    // long for an answer; given up meanwhile, it isn't asked for. A direct
+    // play doesn't wait: mpv picks its tracks itself.
+    void plexTranscodeWaitsForTheTracksWritten() {
+        QTemporaryDir tmp;
+        PlexBackend backend(tmp.path(), tmp.path());
+        Network *network = signInPlex(backend, tmp.path());
+        QVERIFY(network);
+        QSignalSpy streams(&backend, &PlexBackend::streamUrlReady);
+        const auto transcodes = [network] {
+            return std::count_if(network->replies.cbegin(), network->replies.cend(), [](const Reply *r) {
+                return r->url().path().contains(QLatin1String("/transcode/"));
+            });
+        };
+        QList<Reply *> writes;
+        const auto play = [&](bool transcoded) {
+            backend.set_audio_stream(QStringLiteral("7"), QStringLiteral("part"));
+            writes = { network->last() };
+            backend.set_subtitle_stream(QStringLiteral("8"), QStringLiteral("part"));
+            writes << network->last();
+            backend.start_stream({ { "ratingKey", "10" }, { "partKey", "/library/parts/10" }, { "forceTranscode", transcoded } },
+                                 QStringLiteral("session"), QStringLiteral("7"), QStringLiteral("8"));
+        };
+
+        play(true);
+        QCOMPARE(QUrlQuery(writes.at(0)->url()).queryItemValue(QStringLiteral("audioStreamID")), QStringLiteral("7"));
+        QCOMPARE(QUrlQuery(writes.at(1)->url()).queryItemValue(QStringLiteral("subtitleStreamID")), QStringLiteral("8"));
+        QCOMPARE(transcodes(), 0);
+        writes.at(1)->complete({});
+        QCOMPARE(transcodes(), 0);
+        writes.at(0)->complete({});
+        QCOMPARE(transcodes(), 1);
+        QVERIFY(!backend.m_trackWait->isActive());
+
+        play(true);
+        writes.at(0)->fail(500);
+        writes.at(1)->drop();
+        QCOMPARE(transcodes(), 2);
+
+        play(true);
+        writes.at(0)->complete({});
+        backend.cancel_stream();
+        writes.at(1)->complete({});
+        QCOMPARE(transcodes(), 2);
+
+        // No answer: the wait's end, without spending it.
+        play(true);
+        QVERIFY(backend.m_trackWait->isActive());
+        QVERIFY(backend.m_trackWait->interval() <= 10000);
+        QVERIFY(QMetaObject::invokeMethod(backend.m_trackWait, "timeout"));
+        QCOMPARE(transcodes(), 3);
+        for (Reply *write : std::as_const(writes)) write->complete({});
+        QCOMPARE(transcodes(), 3);
+
+        streams.clear();
+        play(false);
+        QCOMPARE(streams.count(), 1);
+        QCOMPARE(transcodes(), 3);
+    }
+
     void plexTheActiveProfileKeepsItsTokensWhenTheSwitchFails() {
         QTemporaryDir tmp;
         PlexBackend backend(tmp.path(), tmp.path());

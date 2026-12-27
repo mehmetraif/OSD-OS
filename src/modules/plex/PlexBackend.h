@@ -150,6 +150,8 @@ public:
     Q_INVOKABLE void cancel_stream();
     Q_INVOKABLE void update_timeline(const QString &ratingKey, const QString &partKey,
                                      const QString &state, int timeMs, int durationMs);
+    // The track an item plays with, kept by the server. A transcode asked for
+    // next (request_transcode) starts once the server has it.
     Q_INVOKABLE void set_audio_stream(const QString &streamId, const QString &partId);
     Q_INVOKABLE void set_subtitle_stream(const QString &streamId, const QString &partId);
 
@@ -242,6 +244,9 @@ private:
     QNetworkReply  *plexPut(const QUrl &url, const QString &token);
     QNetworkReply  *plexDelete(const QUrl &url, const QString &token);
 
+    void requestTranscodeNow(int request, const QString &ratingKey, const QString &partKey,
+                             const QString &sessionId, const QString &audioId,
+                             const QString &subtitleId, int offsetMs);
     // The universal transcoder's HLS start, a film's (request_transcode) and
     // a live channel's (tune_channel): transcodeQuery() is what both ask,
     // seekable adding a film's seeking; the caller adds its own after it, and
@@ -312,6 +317,17 @@ private:
     // tune_channel): one answering after another was asked for, or after
     // cancel_stream, is dropped.
     int m_streamRequest = 0;
+    // The tracks being written (set_audio_stream, set_subtitle_stream), and
+    // the transcode that waits for them: the server picks a transcode's
+    // tracks from those it has stored, so one asked for before the answer
+    // could start with the old ones. Not waited for longer than this, nor
+    // when one fails: the video plays all the same.
+    static constexpr int kTrackWriteWaitMs = 5000;
+    void writeTrack(const QString &kind, const QString &streamId, const QString &partId);
+    void trackWritesOver();
+    int m_trackWrites = 0;
+    QTimer *m_trackWait;
+    std::function<void()> m_afterTracks;
     // The next item looked for last, the same way: a queue played again after
     // its player was left mid-lookup starts on its own first item, not on
     // the one the player was waiting for (answerNext()).
