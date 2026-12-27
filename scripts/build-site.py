@@ -528,11 +528,14 @@ def wordmark_of(svg):
 
 def write_icons(folder, logo=True):
     """The tab's icon, OSD/OS's own, in the sizes a browser picks from (the
-    app's window's, assets/images/app-icon), and the app's logo where the
-    page draws it (Setup's title bar)."""
+    app's window's, assets/images/app-icon), and the logos where the page
+    draws them: the app's (Setup's title bar and its preview's), the Arcade
+    module's and the screen saver's (its preview's)."""
     (folder / "img").mkdir()
     if logo:
-        (folder / "img/logo.svg").write_text((ROOT / "assets/images/logo.svg").read_text())
+        for name, source in (("logo", "assets/images/logo"), ("logo-bug", "assets/images/logo-bug"),
+                             ("arcade", "modules/arcade/assets/images/logo")):
+            (folder / f"img/{name}.svg").write_text((ROOT / f"{source}.svg").read_text())
     for size in (16, 32, 48, 256):
         shutil.copy2(ROOT / f"assets/images/app-icon/{size}.png", folder / f"img/icon-{size}.png")
 

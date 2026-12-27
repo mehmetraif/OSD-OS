@@ -1,9 +1,9 @@
 // The pictures the preview draws with, made as the app makes them: a skin's
 // picture in the scheme's two colours (OsdSkinProvider: light the scheme's
-// colour, dark its background, clear left clear) and the logo in one colour,
-// trimmed to its drawing at the height asked for (OsdIconProvider). Each is
-// read once and kept; until it is in, null, and `changed` is called once it
-// is.
+// colour, dark its background, clear left clear), a logo in one colour,
+// trimmed to its drawing at the height asked for (OsdIconProvider), and one in
+// its own colours at a height (the screen saver's). Each is read once and
+// kept; until it is in, null, and `changed` is called once it is.
 import { bytesOf } from "./look.mjs";
 
 export class Assets {
@@ -12,7 +12,7 @@ export class Assets {
         this.changed = changed;
         this.images = new Map();
         this.made = new Map();
-        this.svg = undefined;
+        this.svgs = new Map();
         this.svgSizes = new Map();
     }
 
@@ -59,15 +59,30 @@ export class Assets {
         return canvas;
     }
 
-    // The logo (assets/images/logo.svg) drawn at a size, stretched to it as
-    // Qt's SVG reader draws one: a picture once it is in.
-    svgAt(width, height) {
-        const key = `${width}x${height}`;
+    // An SVG's text and its drawing's size, once it is in.
+    svg(source) {
+        if (!this.svgs.has(source)) {
+            this.svgs.set(source, null);
+            fetch(this.base + source).then(r => r.ok ? r.text() : Promise.reject(new Error(source))).then(text => {
+                const box = (text.match(/viewBox="([^"]+)"/) || [])[1];
+                const [, , width, height] = box ? box.split(/[\s,]+/).map(Number) : [0, 0, 44, 24];
+                this.svgs.set(source, { text, width, height });
+                this.changed();
+            }).catch(() => {});
+        }
+        return this.svgs.get(source);
+    }
+
+    // An SVG drawn at a size, stretched to it as Qt's SVG reader draws one: a
+    // picture once it is in.
+    svgAt(source, width, height) {
+        const key = `${source}|${width}x${height}`;
         let entry = this.svgSizes.get(key);
-        if (!entry && this.svg) {
+        const svg = entry ? null : this.svg(source);
+        if (svg) {
             entry = { image: new Image(), ready: false };
             entry.image.onload = () => { entry.ready = true; this.changed(); };
-            const sized = this.svg.text.replace(/<svg\b([^>]*)>/, (_, attrs) =>
+            const sized = svg.text.replace(/<svg\b([^>]*)>/, (_, attrs) =>
                 `<svg${attrs.replace(/\s(width|height|preserveAspectRatio)="[^"]*"/g, "")} width="${width}" height="${height}" preserveAspectRatio="none">`);
             entry.image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(sized);
             this.svgSizes.set(key, entry);
@@ -75,25 +90,23 @@ export class Assets {
         return entry && entry.ready ? entry.image : null;
     }
 
-    logo(color, height) {
-        const key = `logo|${color}|${height}`;
+    // An SVG in its own colours at a height, as wide as its shape makes it.
+    picture(source, height) {
+        const svg = this.svg(source);
+        return svg && this.svgAt(source, Math.round(svg.width * height / svg.height), height);
+    }
+
+    logo(color, height, source = "img/logo.svg") {
+        const key = `logo|${source}|${color}|${height}`;
         if (this.made.has(key))
             return this.made.get(key);
-        if (this.svg === undefined) {
-            this.svg = null;
-            fetch(this.base + "img/logo.svg").then(r => r.text()).then(text => {
-                const box = (text.match(/viewBox="([^"]+)"/) || [])[1];
-                const [, , w, h] = box ? box.split(/[\s,]+/).map(Number) : [0, 0, 44, 24];
-                this.svg = { text, width: w, height: h };
-                this.changed();
-            }).catch(() => {});
-        }
-        if (!this.svg)
+        const svg = this.svg(source);
+        if (!svg)
             return null;
         // Where the drawing is, found on a large rendering of it.
         const probeHeight = Math.max(height * 8, 64);
-        const probeWidth = Math.max(1, Math.round(this.svg.width * probeHeight / this.svg.height));
-        const probe = this.svgAt(probeWidth, probeHeight);
+        const probeWidth = Math.max(1, Math.round(svg.width * probeHeight / svg.height));
+        const probe = this.svgAt(source, probeWidth, probeHeight);
         if (!probe)
             return null;
         const canvas = document.createElement("canvas");
@@ -118,7 +131,7 @@ export class Assets {
         // Drawn again at the scale that makes the drawing the height asked
         // for, then cut to it, in the colour with its own edges.
         const scale = height / (bottom - top);
-        const full = this.svgAt(Math.max(1, Math.round(probeWidth * scale)), Math.max(1, Math.round(probeHeight * scale)));
+        const full = this.svgAt(source, Math.max(1, Math.round(probeWidth * scale)), Math.max(1, Math.round(probeHeight * scale)));
         if (!full)
             return null;
         const x0 = Math.floor(left * scale), y0 = Math.floor(top * scale);

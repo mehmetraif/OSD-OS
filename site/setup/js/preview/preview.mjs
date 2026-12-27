@@ -3,10 +3,13 @@
 // the TV: the app's own shaders for the background, the screen and the text
 // (shaders/*.frag, on WebGL 2), its selector effects (SelectorFx), its window
 // changes as the preview goes from one screen to the other, and a theme's Orb
-// look of the Arcade screen in 3D (orb.mjs). Clicked, it takes the remote's
-// keys: ▲ ▼ to move, ◄ ► the Arcade screen's filters, select on ARCADE to open
-// it (in the Orb look, on a game to start it), back to leave it, 5 for a
-// coin. One element, kept as the page draws its form again; update() gives it
+// look of the Arcade screen in 3D (orb.mjs). With Arcade's Screen on Original,
+// its games are the tree OSD/OS has there (tree.mjs). Clicked, it takes the
+// remote's keys: ▲ ▼ to move, ◄ ► the Arcade screen's filters (in the tree,
+// out of a folder and into it), select on ARCADE to open it (in the Orb look,
+// on a game to start it), back to leave it, 5 for a coin. The screen saver
+// (saver.mjs) has a tab of its own, and comes up as its row is given a time; a
+// key or a click only puts it away. One element, kept as the page draws its form again; update() gives it
 // the settings. The landing page shows it too (js/live.mjs), without its tabs
 // and its line (options.controls false), driven by key() as a remote would,
 // and held still (hold()) for a visitor who asked for less motion.
@@ -14,8 +17,10 @@ import { lookOf, partAt, rgbOf, bytesOf, ARCADE, SCREEN_KNOBS, TEXT_KNOBS } from
 import { el } from "../dom.mjs";
 import { Assets } from "./assets.mjs";
 import { SelectorFx, FRAME } from "./selector.mjs";
-import { SW, SH, PX, drawGround, drawMainMenu, monitorFxArea, MENU_PALETTES, mainMenuTop, drawArcade, ARCADE_FILTERS, arcadeFilter, arcadeLayout,
+import { SW, SH, PX, fillRect, drawGround, drawMainMenu, monitorFxArea, MENU_PALETTES, mainMenuTop, drawArcade, ARCADE_FILTERS, GAMES, arcadeFilter, arcadeLayout,
          arcadeSelectedRow, screenMoves, KEY_ROWS, lastKeyOf, columnOf } from "./screens.mjs";
+import { Tree, gamesTree, treePane, rowWidth, drawTree } from "./tree.mjs";
+import { Saver, LOGO, LOGO_HEIGHT } from "./saver.mjs";
 import { Renderer } from "./renderer.mjs";
 import { OrbLook } from "./orb.mjs";
 
@@ -77,6 +82,12 @@ export class Preview {
         this.main = { index: 0, top: 0, since: 0 };
         this.arcade = { filter: 0, selected: 0, wheelTop: 0, credits: 0, since: 0,
                         words: "", typing: false, keysRow: 0, keysCol: 0 };
+        // The Arcade module's tree (Original), and whether it is on its way
+        // somewhere: it is drawn at every frame then.
+        this.tree = null;
+        this.sliding = false;
+        // The screen saver, over whichever screen is shown.
+        this.saver = null;
         this.fxTime = 0;
         this.change = null;
         // Drawn again from scratch at the next frame: the ground and the view.
@@ -87,9 +98,9 @@ export class Preview {
                                      "aria-label": "OSD/OS as it will look, live: click it, then use the arrow keys, Enter and Escape" });
         this.tabs = {};
         const tabRow = el("div", { class: "tabs", role: "tablist", "aria-label": "Preview" });
-        for (const [screen, label] of [["main", "Main Menu"], ["arcade", "Arcade"]]) {
+        for (const [screen, label] of [["main", "Main Menu"], ["arcade", "Arcade"], ["saver", "Screen Saver"]]) {
             this.tabs[screen] = el("button", { type: "button", role: "tab", class: "tab", id: `preview-${screen}`,
-                                               onclick: () => this.go(screen) }, label);
+                                               onclick: () => screen === "saver" ? this.save(true) : this.go(screen) }, label);
             tabRow.append(this.tabs[screen]);
         }
         this.caption = el("figcaption", {});
@@ -106,7 +117,7 @@ export class Preview {
         this.assets = new Assets(base, () => this.redraw());
         // Everything with the deck's letters once they are in.
         if (document.fonts)
-            document.fonts.load(`24px "VCR OSD Mono"`).then(() => this.redraw(), () => {});
+            document.fonts.load(`24px "VCR OSD Mono"`).then(() => { this.fitTree(); this.redraw(); }, () => {});
 
         this.renderer = null;
         this.flat = null;
@@ -140,6 +151,7 @@ export class Preview {
         }
 
         this.canvas.addEventListener("keydown", e => this.key(e));
+        this.canvas.addEventListener("click", () => this.save(false));
         this.visible = true;
         if ("IntersectionObserver" in window) {
             new IntersectionObserver(entries => {
@@ -158,6 +170,7 @@ export class Preview {
     update(settings) {
         // The Arcade screen's rows before: a game keeps its row on the wheel
         // as their number changes (ArcadeScreen.qml's onPerPageChanged).
+        const old = this.look, saved = this.settings;
         const before = this.look && arcadeLayout(this.look);
         const row = before ? arcadeSelectedRow(before, arcadeFilter(this.arcade), this.arcade) : 0;
         this.settings = settings;
@@ -168,16 +181,22 @@ export class Preview {
         const after = arcadeLayout(this.look);
         if (before && after.wheel && (after.perPage !== before.perPage || !before.wheel))
             this.placeWheel(Math.min(row, after.perPage - 1));
-        const arcadeScreen = this.look.arcade.screen === "Arcade";
-        const startsOnArcade = settings.app.startup_module === ARCADE && arcadeScreen;
-        const home = startsOnArcade ? "arcade" : "main";
+        // The screen saver as its row is given a time, away again as another
+        // row is changed: what that changes is under it.
+        this.tabs.saver.hidden = !this.look.saverAfter;
+        const others = held => JSON.stringify({ ...held, app: { ...held.app, screensaver_timeout: "" } });
+        if (saved && settings.app.screensaver_timeout !== saved.app.screensaver_timeout)
+            this.saver = this.look.saverAfter ? this.saver || new Saver() : null;
+        else if (saved && this.saver && others(saved) !== others(settings))
+            this.saver = null;
+        const home = settings.app.startup_module === ARCADE ? "arcade" : "main";
         if (home !== this.home) {
             this.home = home;
             this.show(home);
+        } else if (this.screen === "arcade" && old && old.arcade.original !== this.look.arcade.original) {
+            this.show("arcade");
         }
-        if (!arcadeScreen && this.screen === "arcade")
-            this.show("main");
-        this.tabs.arcade.hidden = !arcadeScreen;
+        this.fitTree();
         this.main.index = Math.min(this.main.index, Math.max(0, this.look.menu.length - 1));
         this.main.top = mainMenuTop(this.look, this.main.index, this.main.top);
         // As Main.qml has its two: the rainbow behind the view, the rest in
@@ -186,10 +205,6 @@ export class Preview {
         back.setEffect(this.look.selector === "Rainbow" ? "Rainbow" : "");
         front.setEffect(this.look.selector !== "Rainbow" ? this.look.selector : "");
         this.colourSelectors();
-        const theme = this.looks.themes[settings.app.osd_theme];
-        this.caption.textContent = `${theme ? theme.name : "No theme, OSD/OS's own look"}, live at 640×480`
-            + (this.flat ? " without its effects: this browser has no WebGL 2" : " with OSD/OS's own effects")
-            + ". Click it, then ▲ ▼ ◄ ►, Enter and Esc, as on the remote; 5 is a coin.";
         this.markTabs();
         this.redraw();
     }
@@ -225,11 +240,33 @@ export class Preview {
         this.redraw();
     }
 
+    // The tab of what is shown, and the line under it.
     markTabs() {
+        const shown = this.saver ? "saver" : this.screen;
         for (const [screen, tab] of Object.entries(this.tabs)) {
-            tab.classList.toggle("chosen", screen === this.screen);
-            tab.setAttribute("aria-selected", String(screen === this.screen));
+            tab.classList.toggle("chosen", screen === shown);
+            tab.setAttribute("aria-selected", String(screen === shown));
         }
+        if (!this.settings)
+            return;
+        const theme = this.looks.themes[this.settings.app.osd_theme];
+        const minutes = this.look.saverAfter / 60;
+        this.caption.textContent = this.saver
+            ? `The screen saver, as it comes up after ${minutes} ${minutes === 1 ? "minute" : "minutes"} without a key. `
+              + "Click it or press a key to put it away."
+            : `${theme ? theme.name : "No theme, OSD/OS's own look"}, live at 640×480`
+              + (this.flat ? " without its effects: this browser has no WebGL 2" : " with OSD/OS's own effects")
+              + ". Click it, then ▲ ▼ ◄ ►, Enter and Esc, as on the remote; 5 is a coin.";
+    }
+
+    // The screen saver up, or put away.
+    save(up) {
+        if (up === !!this.saver || !this.look)
+            return;
+        this.saver = up ? new Saver() : null;
+        this.change = null;
+        this.markTabs();
+        this.redraw();
     }
 
     // A screen at once, as it is when OSD/OS opens on it.
@@ -246,8 +283,10 @@ export class Preview {
 
     // The Arcade module opened: its first filter with games (Start Filter's
     // if it has any), on its first game, in the wheel's top row; no credits,
-    // and Search with no words.
+    // and Search with no words. With Original, the tree at its top.
     openArcade() {
+        this.tree = null;
+        this.fitTree();
         const start = ARCADE_FILTERS.findIndex(f => f.id === this.look.arcade.startFilter);
         const now = performance.now();
         this.arcade = { filter: Math.max(0, start), selected: 0, wheelTop: 0, credits: 0, since: now,
@@ -255,6 +294,17 @@ export class Preview {
         this.placeWheel(0);
         if (this.orb)
             this.orb.open(now);
+    }
+    // Original's tree for the settings there are, laid out again in the
+    // letters and the room there are; the folders open in it stay open.
+    fitTree() {
+        if (!this.look || !this.look.arcade.original || this.screen !== "arcade")
+            return;
+        const layout = [gamesTree(GAMES, this.look.arcade), rowWidth(this.contentCanvas.getContext("2d")), treePane(this.look)];
+        if (this.tree)
+            this.tree.fit(...layout, performance.now());
+        else
+            this.tree = new Tree(...layout, performance.now());
     }
     placeWheel(row) {
         const L = arcadeLayout(this.look);
@@ -354,9 +404,8 @@ export class Preview {
     // To the other screen as the app changes windows: the face as it was
     // caught, then the transition in force (none: at once).
     go(screen) {
+        this.save(false);
         if (screen === this.screen || !this.look)
-            return;
-        if (screen === "arcade" && this.look.arcade.screen !== "Arcade")
             return;
         const kind = this.look.transition;
         if (kind && this.renderer && !this.lost) {
@@ -381,7 +430,13 @@ export class Preview {
         if (!this.look)
             return;
         const now = performance.now();
-        if (this.screen === "main") {
+        if (this.saver) {
+            // Spent on putting it away; Tab, on to the next line of the
+            // page, and a key held with another are not the remote's.
+            if (["Tab", "Shift", "Control", "Alt", "Meta"].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey)
+                return;
+            this.save(false);
+        } else if (this.screen === "main") {
             const rows = this.look.menu;
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                 if (rows.length) {
@@ -395,6 +450,12 @@ export class Preview {
             } else {
                 return;
             }
+        } else if (this.look.arcade.original) {
+            const taken = this.tree.key(e.key, now);
+            if (!taken)
+                return;
+            if (taken === "leave")
+                this.go("main");
         } else {
             const a = this.arcade;
             const L = arcadeLayout(this.look);
@@ -484,9 +545,10 @@ export class Preview {
                 selected = (fx.kind ? fx.tick(this.box) : fx.stop()) || selected;
         }
         // Drawn again while anything on it moves, or once anything changed;
-        // the Orb look at every frame, as the app's FrameAnimation draws it.
+        // the Orb look, the tree on its way and the screen saver at every
+        // frame, as the app draws them.
         const effects = !this.flat && this.moving();
-        if (!this.lost && (this.dirty || this.change || this.orbOn()
+        if (!this.lost && (this.dirty || this.change || this.saver || this.sliding || this.orbOn()
                            || (ticked && (effects || selected || this.screenMoving))))
             this.draw(now);
     }
@@ -521,6 +583,10 @@ export class Preview {
 
     draw(now) {
         const look = this.look;
+        if (this.saver) {
+            this.drawSaver(now);
+            return;
+        }
         const fresh = this.dirty;
         if (fresh) {
             const ctx = this.groundCanvas.getContext("2d");
@@ -537,15 +603,21 @@ export class Preview {
         this.orbShown = !!scene;
         const going = scene ? orb.swing : 0;
         // The view, drawn again only when it changed or moves.
-        const redrawn = fresh || this.screenMoving || going !== this.drawnGoing;
+        const redrawn = fresh || this.screenMoving || this.sliding || going !== this.drawnGoing;
         if (redrawn) {
             const ctx = this.contentCanvas.getContext("2d");
             ctx.clearRect(0, 0, SW, SH);
             const frameCtx = this.frameCanvas.getContext("2d");
             frameCtx.clearRect(0, 0, SW, SH);
             this.drawnGoing = going;
-            const box = this.screen === "main" ? drawMainMenu(ctx, look, this.assets, this.main, now, frameCtx)
-                                               : drawArcade(ctx, look, this.assets, this.arcade, now, going);
+            let box;
+            this.sliding = false;
+            if (this.screen === "main")
+                box = drawMainMenu(ctx, look, this.assets, this.main, now, frameCtx);
+            else if (look.arcade.original)
+                ({ box, sliding: this.sliding } = drawTree(ctx, look, this.assets, this.tree, now, this.held));
+            else
+                box = drawArcade(ctx, look, this.assets, this.arcade, now, going);
             this.frameArea = this.screen === "main" ? monitorFxArea(look) : null;
             this.screenMoving = screenMoves();
             this.box = box ? { x: box.x / PX, y: box.y / PX, w: box.w / PX, h: box.h / PX } : null;
@@ -565,7 +637,6 @@ export class Preview {
         const schemeInk = [...rgbOf(look.primary), 1], schemePaper = [...rgbOf(look.surface), 1];
         const colours = this.menuColours();
         const ink = [...rgbOf(colours.ink), 1], paper = [...rgbOf(colours.paper), 1];
-        const frameInk = [...rgbOf(colours.frameInk), 1], framePaper = [...rgbOf(colours.framePaper), 1];
         if (fresh)
             r.upload("ground", this.groundCanvas, SW, SH, r.gl.NEAREST);
         const content = redrawn ? r.upload("content", this.contentCanvas, SW, SH, r.gl.NEAREST) : r.textures.content;
@@ -655,7 +726,36 @@ export class Preview {
                 textures: { from: T.last.texture, to: T.face.texture } });
         }
 
-        // On to the page, through the screen's and the text's effects.
+        this.present();
+    }
+
+    // The screen saver: over all of the screen, the effects over it too.
+    drawSaver(now) {
+        this.dirty = false;
+        const logo = this.assets.picture(LOGO, LOGO_HEIGHT);
+        const width = logo ? logo.width : 0;
+        if (logo)
+            this.saver.step(this.held ? this.saver.last ?? now : now, width);
+        const { x, y } = this.saver;
+        if (this.flat) {
+            fillRect(this.flat, 0, 0, SW, SH, "#000000");
+            if (logo)
+                this.flat.drawImage(logo, x, y, width, LOGO_HEIGHT);
+            return;
+        }
+        const r = this.renderer;
+        r.bindTarget(r.targets.screen);
+        r.clear([0, 0, 0, 1]);
+        if (logo)
+            r.copy(r.upload("saver", logo, 0, 0, r.gl.LINEAR), r.targets.screen, [x, y, width, LOGO_HEIGHT]);
+        this.present();
+    }
+
+    // The screen on to the page, through the screen's and the text's effects.
+    present() {
+        const look = this.look, r = this.renderer, T = r.targets;
+        const [ink, paper, frameInk, framePaper] = ["ink", "paper", "frameInk", "framePaper"]
+            .map(name => [...rgbOf(this.menuColours()[name]), 1]);
         const effects = this.shaded() && r.shader("effects");
         if (effects) {
             r.draw(effects, null, { blend: false, textures: { source: T.screen.texture }, uniforms: {

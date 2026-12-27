@@ -72,14 +72,16 @@ export function drawText(ctx, s, x, top, size, color) {
     ctx.textBaseline = "alphabetic";
     ctx.fillText(s, x, top + ascentOf(size));
 }
-// Cut short with "…" as Text.ElideRight cuts it.
-export function elided(ctx, size, s, width) {
+// Cut short with "…" as Text.ElideRight cuts it, or with it in the middle, as
+// Text.ElideMiddle does.
+export function elided(ctx, size, s, width, middle = false) {
     if (measure(ctx, size, s) <= width + 0.01)
         return s;
-    let n = s.length;
-    while (n > 0 && measure(ctx, size, s.slice(0, n) + "…") > width + 0.01)
+    const cut = n => middle ? s.slice(0, Math.ceil(n / 2)) + "…" + s.slice(s.length - Math.floor(n / 2)) : s.slice(0, n) + "…";
+    let n = s.length - 1;
+    while (n > 0 && measure(ctx, size, cut(n)) > width + 0.01)
         --n;
-    return s.slice(0, n) + "…";
+    return cut(n);
 }
 export function clipped(ctx, x, y, w, h, draw) {
     ctx.save();
@@ -94,6 +96,10 @@ export function clipped(ctx, x, y, w, h, draw) {
 // line scrolling through): it is drawn again as it does.
 let moving = false;
 export const screenMoves = () => moving;
+// A screen drawn from its start (moves false), or something on it that moves.
+export function screenMoving(moves) {
+    moving = moves;
+}
 
 // A value scrolled through as MenuRow's and the selected names are: still a
 // second and a half, along at 20 ms a pixel, still two seconds, back.
@@ -102,7 +108,7 @@ export function scrollOffset(elapsed, by) {
     const t = elapsed % (1500 + move + 2000);
     return t < 1500 ? 0 : t < 1500 + move ? by * (t - 1500) / move : by;
 }
-function scrolled(elapsed, by) {
+export function scrolled(elapsed, by) {
     moving = true;
     return scrollOffset(elapsed, by);
 }
@@ -200,7 +206,7 @@ function drawSkin(ctx, look, assets, part, x, y, w, h) {
 
 // The selected line's box (Components/SelectionBox): the skin's picture of
 // one, or a solid bar of the scheme's colour.
-function drawSelection(ctx, look, assets, x, y, w, h) {
+export function drawSelection(ctx, look, assets, x, y, w, h) {
     if (!drawSkin(ctx, look, assets, look.skin.selection, x, y, w, h))
         fillRect(ctx, x, y, w, h, look.primary);
 }
@@ -254,14 +260,14 @@ export function drawGround(ctx, look, assets) {
 }
 
 // --- The bars every view has.
-// The title bar (Components/AppBar): the logo in the bar's colour on its own
-// ground, then the bar with the title, the status icons at its end.
-function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
+// The title bar (Components/AppBar): the logo, or a module's own (`icon`), in
+// the bar's colour on its own ground, then the bar with the title, the status icons at its end.
+export function drawAppBar(ctx, look, assets, x, y, title, subtitle = "", icon = "img/logo.svg") {
     const width = SW * 0.75;
     const contentHeight = Math.max(lineHeight(SH * 0.05), SH * 0.05);
     const height = contentHeight + 2 * PX;
     const logoHeight = Math.round(height * 1.2 / PX) * PX;
-    const logo = assets.logo(look.primary, logoHeight);
+    const logo = assets.logo(look.primary, logoHeight, icon);
     let barX = 0;
     if (logo) {
         const lx = x + PX, ly = y + Math.round((height - logo.height) / 2);
@@ -307,7 +313,7 @@ function hintBar(ctx, text, { x = SW * 0.125, bottom = SH * 0.1041667, width = S
     const height = lineHeight(size) + 2 * PX;
     return { x, y: SH - bottom - height, w: width, h: height, size, leftPadding, rightPadding };
 }
-function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
+export function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
     if (!drawSkin(ctx, look, assets, look.skin.hintBar, bar.x, bar.y, bar.w, bar.h))
         fillRect(ctx, bar.x, bar.y, bar.w, bar.h, look.primary);
     drawText(ctx, elided(ctx, bar.size, text, bar.w - bar.leftPadding - bar.rightPadding), bar.x + bar.leftPadding,
@@ -317,7 +323,7 @@ function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
 
 // The help line (Components/HelpLine): the line in an outlined box, centred,
 // or scrolled through as a ticker when it is too long.
-function drawHelpLine(ctx, look, text, x, y, width, elapsed) {
+export function drawHelpLine(ctx, look, text, x, y, width, elapsed) {
     const height = SH * 0.0583333;
     const pad = SW * 0.0125, spacing = SW * 0.0625, speed = SW * 0.09375;
     const size = SH * 0.0375;
@@ -666,7 +672,7 @@ export function mainMenuTop(look, index, top) {
 // (scripts/../tests' kind of data: the sets' names, descriptions, years,
 // makers and players as MAME's list has them), no pictures or high scores
 // yet, as on a card freshly made.
-const GAMES = [
+export const GAMES = [
     ["1942", "1942 (Revision B)", "1984", "Capcom", 2],
     ["dkong", "Donkey Kong (US set 1)", "1981", "Nintendo", 2],
     ["frogger", "Frogger", "1981", "Konami", 2],

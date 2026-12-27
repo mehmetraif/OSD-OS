@@ -88,7 +88,8 @@ test("the website's files are all there", () => {
     assert.equal(wordmark.match(/<path /g).length, 1, "the letters alone, not the line");
     // OSD/OS Setup, under setup/.
     for (const file of ["index.html", "style.css", "js/core.mjs", "js/page.mjs", "schema.json",
-                        "fonts/VCR_OSD_MONO_1.001.ttf", "fonts/LICENSE-vcr-osd-mono.txt", "img/logo.svg", "img/icon-16.png", "img/icon-32.png"])
+                        "fonts/VCR_OSD_MONO_1.001.ttf", "fonts/LICENSE-vcr-osd-mono.txt", "img/logo.svg", "img/logo-bug.svg", "img/arcade.svg",
+                        "img/icon-16.png", "img/icon-32.png"])
         assert.ok(existsSync(join(setup, file)), `setup/${file}`);
     for (const file of readdirSync(join(root, "site/setup/js/preview")))
         assert.ok(existsSync(join(setup, "js/preview", file)), `setup/js/preview/${file}`);
