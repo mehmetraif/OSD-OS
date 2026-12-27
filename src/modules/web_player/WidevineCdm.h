@@ -24,7 +24,9 @@ class QNetworkReply;
 //     {"Path":"<data>/widevine/4.10.3112.0"}
 //
 // Chromium reads it as it starts. A newer one it has fetched since is named
-// in that file in its place, which is left alone then.
+// in that file in its place, which is left alone then; an older one, of a
+// version of OSD/OS before, is replaced as the service next opens, and goes
+// once no service's profile names it.
 class WidevineCdm : public QObject {
     Q_OBJECT
 public:
@@ -41,13 +43,19 @@ public:
     // Google Chrome, Flathub's or a snap, nor one with a copy beside it
     // (Raspberry Pi OS's libwidevinecdm0, a hand-made one).
     static bool wantedBy(const QString &browser);
-    // Whether a browser profile names one that is there.
+    // Whether a browser profile names one that is there, of any version.
     static bool isIn(const QString &profile);
+    // Whether it names one no older than this one's: install() has nothing to
+    // do. An older one that couldn't be replaced does until the app starts
+    // again.
+    bool isCurrentIn(const QString &profile) const;
 
     WidevineCdm(const QString &dataRoot, const Source &source, QObject *parent = nullptr);
 
     // Puts it in a profile, downloading it where it isn't in <data>/widevine
-    // yet. finished() follows, never before this has returned.
+    // yet. finished() follows, never before this has returned; an older one
+    // in the profile stays there where this one can't be had, which is no
+    // failure: the service plays with it.
     void install(const QString &profile);
     // Gives up on it: no finished() follows.
     void cancel();
@@ -63,6 +71,7 @@ private:
     QString part() const;
     void unpack();
     void finish(const QString &why);
+    void removeOlder() const;
 
     QString                m_dataRoot;
     Source                 m_source;
@@ -71,4 +80,5 @@ private:
     QPointer<QNetworkReply> m_reply;
     QFutureWatcher<QString> m_unpacking;
     bool                   m_running = false;
+    bool                   m_olderKept = false;
 };

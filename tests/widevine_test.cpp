@@ -126,6 +126,57 @@ private slots:
         QVERIFY(!WidevineCdm::isIn(data.filePath(QStringLiteral("netflix/browser"))));
     }
 
+    // A newer version than the one a profile has: put in its place as its
+    // service opens, the older one gone once no service names it. One that
+    // can't be had leaves the older one to play with, and isn't asked for
+    // again this run; one Chromium has fetched itself, newer, is left alone.
+    void newerOneReplacesIt() {
+        QTemporaryDir data;
+        const QString netflix = data.filePath(QStringLiteral("netflix/browser"));
+        const QString prime = data.filePath(QStringLiteral("prime_video/browser"));
+        const auto install = [](WidevineCdm &cdm, const QString &profile) {
+            QSignalSpy finished(&cdm, &WidevineCdm::finished);
+            cdm.install(profile);
+            return finished.wait(5000) ? finished.first().first().toString() : QStringLiteral("not finished");
+        };
+        {
+            WidevineCdm cdm(data.path(), source());
+            QCOMPARE(install(cdm, netflix), QString());
+            QCOMPARE(install(cdm, prime), QString());
+            QVERIFY(cdm.isCurrentIn(netflix) && cdm.isCurrentIn(prime));
+        }
+        WidevineCdm::Source newer = source();
+        newer.version = QStringLiteral("1.10.0");
+        {
+            WidevineCdm cdm(data.path(), newer);
+            QVERIFY(WidevineCdm::isIn(netflix) && !cdm.isCurrentIn(netflix));
+            m_status = 503;
+            QCOMPARE(install(cdm, netflix), QString());
+            QCOMPARE(hinted(netflix), data.filePath(QStringLiteral("widevine/1.2.3")));
+            QVERIFY(cdm.isCurrentIn(netflix));
+            QCOMPARE(left(data), QStringList{ QStringLiteral("1.2.3") });
+        }
+        m_status = 200;
+        WidevineCdm cdm(data.path(), newer);
+        QVERIFY(!cdm.isCurrentIn(netflix));
+        QCOMPARE(install(cdm, netflix), QString());
+        QCOMPARE(hinted(netflix), data.filePath(QStringLiteral("widevine/1.10.0")));
+        QVERIFY(cdm.isCurrentIn(netflix) && !cdm.isCurrentIn(prime));
+        QCOMPARE(left(data), QStringList({ QStringLiteral("1.10.0"), QStringLiteral("1.2.3") }));
+        const int asked = m_asked;
+        QCOMPARE(install(cdm, prime), QString());
+        QCOMPARE(m_asked, asked);
+        QCOMPARE(left(data), QStringList{ QStringLiteral("1.10.0") });
+        // Chromium's own, in the profile.
+        const QString own = netflix + QStringLiteral("/WidevineCdm/2.0.0");
+        QVERIFY(QDir().rename(data.filePath(QStringLiteral("widevine/1.10.0")), own));
+        QFile hint(netflix + QStringLiteral("/WidevineCdm/latest-component-updated-widevine-cdm"));
+        QVERIFY(hint.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        hint.write(QJsonDocument(QJsonObject{ { QStringLiteral("Path"), own } }).toJson());
+        hint.close();
+        QVERIFY(cdm.isCurrentIn(netflix) && !cdm.isCurrentIn(prime));
+    }
+
     void refused_data() {
         QTest::addColumn<QByteArray>("body");
         QTest::addColumn<int>("status");

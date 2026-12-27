@@ -13,6 +13,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSysInfo>
+#include <QVersionNumber>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace {
@@ -27,6 +28,13 @@ constexpr int kTimeoutMs = 30000;
 
 bool whole(const QString &folder) {
     return QFileInfo::exists(folder + QLatin1String(kManifest)) && QFileInfo::exists(folder + QLatin1String(kLibrary));
+}
+
+// The folder a browser profile names, "" where it names none.
+QString folderIn(const QString &profile) {
+    QJsonObject hint;
+    return filetext::readJsonObject(profile + QLatin1String(kHint), &hint)
+               ? hint.value(QLatin1String("Path")).toString() : QString();
 }
 
 // The download checked and unpacked beside its place, then moved there whole.
@@ -89,9 +97,16 @@ bool WidevineCdm::wantedBy(const QString &browser) {
 }
 
 bool WidevineCdm::isIn(const QString &profile) {
-    QJsonObject hint;
-    return filetext::readJsonObject(profile + QLatin1String(kHint), &hint)
-        && whole(hint.value(QLatin1String("Path")).toString());
+    const QString folder = folderIn(profile);
+    return !folder.isEmpty() && whole(folder);
+}
+
+bool WidevineCdm::isCurrentIn(const QString &profile) const {
+    if (!isIn(profile))
+        return false;
+    // Its folder is named for its version, Chromium's own too.
+    const QVersionNumber there = QVersionNumber::fromString(QFileInfo(folderIn(profile)).fileName());
+    return m_olderKept || there.isNull() || there >= QVersionNumber::fromString(m_source.version);
 }
 
 WidevineCdm::WidevineCdm(const QString &dataRoot, const Source &source, QObject *parent)
@@ -166,5 +181,31 @@ void WidevineCdm::finish(const QString &why) {
     }
     if (!error.isEmpty())
         qWarning("[WebPlayer] Widevine: %s", qPrintable(error));
+    if (error.isEmpty()) {
+        removeOlder();
+    } else if (isIn(m_profile)) {
+        m_olderKept = true;
+        error.clear();
+    }
     emit finished(error);
+}
+
+// What of the versions before is in <data>/widevine and no service's profile
+// names any more: each names this one only once it has opened with it.
+void WidevineCdm::removeOlder() const {
+    const QDir versions(m_dataRoot + QStringLiteral("/widevine"));
+    QFileInfoList older = versions.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot);
+    older.removeIf([this](const QFileInfo &entry) {
+        return entry.fileName() == m_source.version || entry.fileName().startsWith(m_source.version + QLatin1Char('.'));
+    });
+    if (older.isEmpty())
+        return;
+    QStringList named;
+    const QFileInfoList services = QDir(m_dataRoot).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &service : services)
+        named << folderIn(service.filePath() + QStringLiteral("/browser"));
+    for (const QFileInfo &entry : std::as_const(older)) {
+        if (!named.contains(entry.filePath()))
+            entry.isDir() ? QDir(entry.filePath()).removeRecursively() : QFile::remove(entry.filePath());
+    }
 }

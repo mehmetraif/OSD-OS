@@ -88,8 +88,9 @@ public:
 
     // Before launch(): true where the browser has all the service plays with.
     // False while Widevine is downloaded for it, the first time one of these
-    // services opens on a PC whose Chromium comes without; prepared() follows,
-    // unless cancelPrepare() gives up on it.
+    // services opens on a PC whose Chromium comes without, and again once
+    // this app brings a newer one; prepared() follows, unless cancelPrepare()
+    // gives up on it.
     Q_INVOKABLE bool prepare();
     Q_INVOKABLE void cancelPrepare();
 

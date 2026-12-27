@@ -41,7 +41,7 @@ sudo apt install chromium libwidevinecdm0 cage wtype
 
 - The **OSD/OS image** has all of it (about 400 MB), unless it was built with `OSDOS_STREAMING=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)).
 - A **desktop** (Raspberry Pi OS with a desktop, SteamOS, another Linux) needs only the browser with Widevine.
-- On an **x86_64 PC** with a Linux distribution's Chromium (the OSD/OS image for PCs, Debian), OSD/OS downloads Widevine itself, once, about 20 MB, and checks it: **Getting Widevine** on the opening screen. It goes into the data folder's `widevine`, for OSD/OS's own browser profiles alone. The packages there are `sudo apt install chromium cage wtype`.
+- On an **x86_64 PC** with a Linux distribution's Chromium (the OSD/OS image for PCs, Debian), OSD/OS downloads Widevine itself, once, about 20 MB, and checks it: **Getting Widevine** on the opening screen. It goes into the data folder's `widevine`, for OSD/OS's own browser profiles alone. When an update of OSD/OS names a newer version, that one takes its place as the service next opens. The packages there are `sudo apt install chromium cage wtype`.
 - On an **arm64 PC** there is no Widevine for Linux: the two services open and don't play.
 - On **SteamOS**, whose system takes no packages, install **Google Chrome** (`com.google.Chrome`), which has Widevine, from Discover in Desktop Mode, or **Chromium** (`org.chromium.Chromium`). OSD/OS finds Flathub's browsers when there is none on the `PATH`, Google Chrome first.
 - A **Mac** uses Google Chrome, else Chromium, in `/Applications` or `~/Applications`, and Safari where there is neither.
