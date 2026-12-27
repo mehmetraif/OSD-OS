@@ -385,12 +385,13 @@ StandInRoot {
         function canHostLan(set) { return lanHostable.indexOf(set) >= 0 }
         function refreshLanRooms() { lanReads++ }
         // The warning of this machine's link to the network, by the room
-        // asked of (-1 hosting), and Host LAN Game's advice: "" for none.
+        // asked of (-1 hosting), and Host LAN Game's advice for a game: ""
+        // for none, as for one hosted in a recomp engine.
         property string linkWarning: ""
         property var linkAsked: []
         property string advice: ""
         function lanLinkWarning(room) { linkAsked = linkAsked.concat([room]); return linkWarning }
-        function hostAdvice() { return advice }
+        function hostAdvice(set) { return netEngine(set, true) === "fbneo" ? advice : "" }
         // The layout a game hosted plays with: RetroArch's own.
         function onlineLayout(set, hosting, lan) { return lan ? "panel" : "classic" }
         // The engine a game is played in over the network (netEngine()): its
@@ -4546,6 +4547,22 @@ StandInRoot {
             play = open("Play.qml", { game: "sf2", title: "Street Fighter II", online: { hosting: true, lan: true } })
             compare(findText(play, "Hosting on this network: others join from LAN Games").text,
                     "Hosting on this network: others join from LAN Games")
+            loader.source = ""
+
+            // A game hosted in a recomp engine: the warning alone, on both.
+            arcadeBackend.linkWarning = warning
+            arcadeBackend.advice = advice
+            arcadeBackend.engines = { "sf2": "cps2recomp", "pacman": "cps2recomp" }
+            play = open("Play.qml", { game: "sf2", title: "Street Fighter II", online: { hosting: true, lan: true } })
+            verify(findText(play, "Hosting on this network in CPS-2 Recomp: others join from LAN Games\n" + warning, true) !== null)
+            loader.source = ""
+            games = open("Games.qml")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(games, "Host LAN Game") !== null }, 1000)
+            compare(findChild(games, "choiceNote").text, warning)
         }
 
         // Select plays the game as it is let go; held, it opens the game's

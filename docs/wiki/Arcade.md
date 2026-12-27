@@ -448,7 +448,7 @@ MAME's players are the ones **Settings → Controls → Players** sets ([Control
 **Game Buttons.** A pad's own page in Settings → Controls says which of its buttons is each of a cabinet's: Button 1 to 8, Coin and Start ([Controls → Game Buttons](https://github.com/mehmetraif/OSD-OS/wiki/Controls#game-buttons)).
 
 - A player whose pad has them plays every game with them, in MAME, and in FinalBurn Neo off line.
-- A pad SDL knows by its kind starts on **Auto**: a game of five buttons or more (Street Fighter II, Mortal Kombat, Killer Instinct) on **Fighting 6**'s buttons, any other on **Neo Geo 4**'s. Which is which comes from MAME's own list of the games, which OSD/OS carries. Online, Auto plays as Engine's.
+- A pad SDL knows by its kind starts on **Auto**: a game of five buttons or more (Street Fighter II, Mortal Kombat, Killer Instinct) on **Fighting 6**'s buttons, any other on **Neo Geo 4**'s. Which is which comes from MAME's own list of the games, which OSD/OS carries; a version of a game newer than that list goes by its original. Online, Auto plays as Engine's.
 - What is changed in MAME's menu comes before them: **Input Settings → Input Assignments (general)** for every game (`arcade/cfg/default.cfg`), and a game's own for that game.
 - In a game played with others, the host's layout holds for every player ([Players](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#players)).
 
@@ -560,7 +560,7 @@ A remap file of your own (**Save Core Remap File**, **Save Content Directory Rem
 
 **Its games**
 
-- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them.
+- Once it is there, it is on. Each set of the games folder that is one of its games is checked file by file against the set its program is made from (their CRC-32s, from the zip's or 7z's table, nothing unpacked), and a set that passes plays in it on **Engine: Auto**. The page's **Games It Plays** counts them, without the sets of a game the version installed has no program for.
 - A clone's set needs its parent's zip beside it, as in MAME. Another region's set of a game (Japan's, Asia's) plays where its own program and key files are there.
 - It reads a set as a zip, a `.7z` or a folder, and its parent's archive beside it, as they are.
 - A set that doesn't pass plays in MAME or FinalBurn Neo as before, and its [Game Details](#game-details) say which file: `CPS-2 Recomp: <file> is not the file its program is made from (CRC32 …, expected …)`.

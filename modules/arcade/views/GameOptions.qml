@@ -82,7 +82,7 @@ Item {
     function hostingNote() {
         if (!arcadeBackend)
             return ""
-        return [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice()].filter(Boolean).join("\n")
+        return [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice(gameOptions.set)].filter(Boolean).join("\n")
     }
 
     // Read again as a setting is kept, the options back by then (reopen()):

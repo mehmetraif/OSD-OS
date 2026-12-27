@@ -651,10 +651,12 @@ public:
     Q_INVOKABLE bool canHostLan(const QString &set) const;
     // LanRooms' announcement of the recomp game hosted here, for tests.
     bool announcingLan() const;
-    // The one line of advice Host LAN Game gives on this machine, or "" for
-    // none (libretro::hostAdvice()): read as it is shown, as LAN Sync and the
-    // network may have changed. setOverWifi() for a test's network.
-    Q_INVOKABLE QString hostAdvice() const;
+    // The one line of advice Host LAN Game gives on this machine for set, or
+    // "" for none (libretro::hostAdvice()): read as it is shown, as LAN Sync
+    // and the network may have changed. None for a game hosted in a recomp
+    // engine, whose programs know nothing of LAN Sync. setOverWifi() for a
+    // test's network.
+    Q_INVOKABLE QString hostAdvice(const QString &set = QString()) const;
     void setOverWifi(std::optional<bool> overWifi) { m_overWifi = overWifi; }
     // The controller types set plays with online hosted from here, "panel"
     // (FinalBurn Neo's 6-Button Panel on every port, with an arcade panel's
@@ -1361,7 +1363,8 @@ private:
     // (modules/arcade/five-button-sets.txt, scripts/make-five-button-sets.py),
     // read once as it is first asked: on Game Buttons' Auto, the game plays
     // on Fighting 6's row, else Neo Geo 4's (controllers::ArcadeBinds). A
-    // set not in it, a clone too, has four buttons or fewer for this.
+    // clone not in it, as one newer than the list is, is as its parent; any
+    // other set not in it has four buttons or fewer for this.
     bool manyButtons(const QString &set) const;
     // The ports this machine's players take hosting set online: up to the
     // last player with a controller (libretro::localPorts()), but one fewer

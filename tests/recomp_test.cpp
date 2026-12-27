@@ -2679,6 +2679,15 @@ private slots:
             // now that it plays the set.
             QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
             QCOMPARE(arcade.engineOf(QStringLiteral("tbrawl")), QStringLiteral("cps2recomp"));
+            // Settings' page counts what the version here plays: a set whose
+            // game it has no program for passed its check, and isn't counted.
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("games")).toInt(), 3);
+            QVERIFY(QFile::remove(recomp::programPath(cps2(), setup.folder, QStringLiteral("linux-x86_64"),
+                                                      QStringLiteral("brawler"))));
+            readAll(arcade);
+            QVERIFY(arcade.recompVerdict(kCps2, QStringLiteral("tbrawl"))->ok);
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("games")).toInt(), 2);
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("failed")).toInt(), 0);
             // Taken away: nothing of it after.
             arcade.removeRecomp(kCps2);
             QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade), 10000);
@@ -4843,6 +4852,12 @@ private slots:
                  QStringLiteral("No LAN Games"));
         QVERIFY(hosting.canHostLan(QStringLiteral("tfightu")));
         QCOMPARE(hosting.netEngine(QStringLiteral("tfightu"), true), kCps2);
+        // Which machine should host, for RetroArch's games alone (LAN Sync).
+        hosting.setBoard(board::Family::Pi4);
+        QVERIFY(!hosting.hostAdvice().isEmpty());
+        QCOMPARE(hosting.hostAdvice(QStringLiteral("galaga")), hosting.hostAdvice());
+        QCOMPARE(hosting.hostAdvice(QStringLiteral("tfightu")), QString());
+        hosting.setBoard(board::Family::Other);
 
         // Hosted at the project's port without the service, and announced.
         QSignalSpy hostEnded(&hosting, &ArcadeBackend::finished);

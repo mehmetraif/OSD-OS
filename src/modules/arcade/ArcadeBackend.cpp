@@ -4009,7 +4009,10 @@ bool ArcadeBackend::manyButtons(const QString &set) const {
         }
         m_fiveButtonSets = sets;
     }
-    return m_fiveButtonSets->contains(set);
+    if (m_fiveButtonSets->contains(set))
+        return true;
+    const mame::Machine *machine = machineOf(set);
+    return machine && !machine->cloneOf.isEmpty() && m_fiveButtonSets->contains(machine->cloneOf);
 }
 
 int ArcadeBackend::hostPorts(const QString &set, int *most) const {
@@ -5249,9 +5252,9 @@ bool ArcadeBackend::canHostLan(const QString &set) const {
     return netplayRefusal(set, lanCore ? libretro::Core::Lan : libretro::Core::FbNeo, true).isEmpty();
 }
 
-QString ArcadeBackend::hostAdvice() const {
+QString ArcadeBackend::hostAdvice(const QString &set) const {
     // The interfaces only where the advice may hang on them.
-    if (!m_lanFollow)
+    if (!m_lanFollow || (!set.isEmpty() && netRecomp(set, true)))
         return QString();
     const bool wifi = m_board != board::Family::Pi4 && (m_overWifi ? *m_overWifi : LanRooms::overWifi());
     return libretro::hostAdvice(m_lanFollow, m_board, wifi);
@@ -6981,6 +6984,9 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
     const QString version = recompSourceVersion(*engine);
     const qsizetype failed = std::count_if(engine->verdicts.cbegin(), engine->verdicts.cend(),
                                            [](const recomp::Verdict &v) { return !v.ok; });
+    // Those it plays: not one the version installed has no program for.
+    const qsizetype played = std::count_if(engine->verdicts.keyBegin(), engine->verdicts.keyEnd(),
+                                           [this, &id](const QString &set) { return recompPlays(id, set); });
 #ifdef OSDOS_MINIZIP
     const bool unpacks = true;
 #else
@@ -7005,7 +7011,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("pinned"), project.version },
              { QStringLiteral("canDownload"), !packaged && recompDownloadable(*engine) && unpacks },
              { QStringLiteral("archive"), recomp::archiveName(project, system) },
-             { QStringLiteral("games"), installed ? int(engine->verdicts.size() - failed) : 0 },
+             { QStringLiteral("games"), int(played) },
              { QStringLiteral("failed"), installed ? int(failed) : 0 },
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },

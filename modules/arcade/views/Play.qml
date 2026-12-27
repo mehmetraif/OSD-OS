@@ -141,7 +141,7 @@ FocusScope {
     // which machine should host, as Host LAN Game gave them, those there
     // are; read as the page opens.
     readonly property var hostingNote: !!online && !!online.hosting && !!online.lan && arcadeBackend
-                                       ? [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice()].filter(Boolean)
+                                       ? [arcadeBackend.lanLinkWarning(-1), arcadeBackend.hostAdvice(game)].filter(Boolean)
                                        : []
 
     // The loading screen first, the game a moment later (start()).

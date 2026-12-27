@@ -1238,6 +1238,15 @@ private slots:
         QCOMPARE(joycodes("P2_BUTTON4"), QStringLiteral("JOYCODE_2_BUTTON1"));
         QCOMPARE(joycodes("P2_BUTTON6"), QStringLiteral("JOYCODE_2_SLIDER2_NEG_SWITCH"));
         QCOMPARE(joycodes("COIN2"), QStringLiteral("JOYCODE_2_SELECT"));
+        // A clone the list hasn't, as one newer than the MAME it was made
+        // from: as its parent, in it.
+        {
+            writeFiveButtonSets(m_data.path(), "puckman\n");
+            ArcadeBackend newer(m_data.path(), m_data.path(), nullptr, nullptr);
+            refreshed(newer);
+            QCOMPARE(played(newer, QStringLiteral("pacman")).at(1).toString(), QStringLiteral("ok"));
+            QCOMPARE(joycodes("P2_BUTTON1"), QStringLiteral("JOYCODE_2_BUTTON3"));
+        }
         controllers::setPlayerArcade({});
 
         // The module's settings: MAME's picture drawn another way, and no
