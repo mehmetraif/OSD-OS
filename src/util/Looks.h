@@ -26,8 +26,8 @@ QVariantMap customColorSchemes(const QString &dataRoot);
 // window pictures in the data folder's themes, is a skin too.
 QVariantList skins(const QString &appRoot, const QString &dataRoot);
 // One skin read for QML (Main.qml's root.skin): { id, name, window,
-// titleBar, hintBar, selection, icons }, a picture of each of the
-// window's parts it dresses ({ source URL, border, tile }) and icons
+// titleBar, arcadeBar, hintBar, selection, icons }, a picture of each of
+// the window's parts it dresses ({ source URL, border, tile }) and icons
 // ({ name: URL }) in place of OSD/OS's of those names, only those it has
 // that can be used; empty for none, or for one gone or unreadable.
 QVariantMap skin(const QString &appRoot, const QString &dataRoot, const QString &id);

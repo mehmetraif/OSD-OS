@@ -2,8 +2,9 @@ import QtQuick
 import Components
 
 // The bar an Arcade screen starts with, where the other screens have their
-// title bar: the skin's title bar (or a solid bar of the scheme's colour),
-// its text in the background colour, at its left and at its right. The
+// title bar: the skin's bar for it, else its title bar (or a solid bar of the
+// scheme's colour), its text in the background colour, at its left and at its
+// right: half as wide as a title bar, it has no room for an ornament there. The
 // list's names the filter (◄ ► go round them) and the page; a game's, PLAY ▶.
 Item {
     id: bar
@@ -32,7 +33,7 @@ Item {
     SkinImage {
         id: skinned
         anchors.fill: parent
-        part: root.skin.titleBar
+        part: root.skin.arcadeBar || root.skin.titleBar
     }
     Rectangle {
         anchors.fill: parent

@@ -401,7 +401,7 @@ def skin_part(value, folder, served):
 def skin_parts(obj, folder, served):
     """What a skin dresses: a picture of any of the window's parts."""
     parts = {}
-    for key in ("window", "titleBar", "hintBar", "selection"):
+    for key in ("window", "titleBar", "arcadeBar", "hintBar", "selection"):
         if key in obj:
             part = skin_part(obj[key], folder, served)
             if part:

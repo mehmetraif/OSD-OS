@@ -430,7 +430,7 @@ Themes are read from `assets/themes` and the data folder's `themes`, skins from 
 | Not in Settings → Look → Theme at all | Its `theme.json` isn't JSON, or it isn't in a folder of its own under `themes` |
 | Listed by its folder's name | Its `name` is missing, or longer than 28 characters |
 | A built-in theme gone | A theme in the data folder with the same folder name takes its place |
-| A `theme.json` in the data folder's `themes` listed under Skin instead | It holds only window pictures (`window`, `titleBar`, `hintBar`, `selection`) |
+| A `theme.json` in the data folder's `themes` listed under Skin instead | It holds only window pictures (`window`, `titleBar`, `arcadeBar`, `hintBar`, `selection`) |
 | A part drawn as none | That part couldn't be used, and the log says why: colours become Video 1's, a skin OSD/OS's own window, an effect nothing |
 | A file "not in its folder" | Every file must be inside the theme's or skin's own folder. A skin's pictures must be PNG, GIF or BMP; its icons PNG, SVG, GIF, BMP or JPEG named in `a-z`, `0-9`, `_` and `-` |
 | A number above 1 doing no more than 1 | Effect numbers are held between 0 and 1 |

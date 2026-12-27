@@ -377,3 +377,9 @@ Settings → Look → Theme sets the whole look at once: the color scheme, the s
 <tr><td><img src="screenshots/skin-dos.png" width="100%" alt="Skin: DOS, OSD Frame: Shadow" /></td><td><img src="screenshots/skin-rounded.png" width="100%" alt="Skin: Rounded" /></td></tr>
 <tr><td>A skin dresses the window, apart from the color scheme: DOS gives it a double line. OSD Frame, offered with OSD Background's Box, adds a DOS window's shadow, a half tone of the window's color (over a video, it darkens the picture), or takes the frame away.</td><td>Rounded rounds the window's corners and the ends of its bars and of the selected line. A skin gives the shapes, and can draw icons of its own; the color scheme still gives the colors.</td></tr>
 </table>
+
+<table>
+<tr><th width="50%">Skin: Cockpit</th><th width="50%">Skin: Comic</th></tr>
+<tr><td><img src="screenshots/skin-cockpit.png" width="100%" alt="Skin: Cockpit" /></td><td><img src="screenshots/skin-comic.png" width="100%" alt="Skin: Comic" /></td></tr>
+<tr><td>Cockpit is a head-up display's frame: cut corners, slashes at the title bar's end, and the selected line as a pointer.</td><td>Comic is a comic's panel: a thick line with a dotted shadow, print's dots at the title bar's end, and a slanted selected line.</td></tr>
+</table>

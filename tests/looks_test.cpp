@@ -88,6 +88,7 @@ private slots:
             "'name': 'Mine', "
             "'window': { 'image': 'frame.png', 'border': [1, 2, 3, 4], 'tile': 'repeat' }, "
             "'titleBar': '../escape.png', "
+            "'arcadeBar': { 'image': 'frame.png', 'border': [0, 0, 5, 0] }, "
             "'hintBar': 'link.png', "
             "'selection': { 'image': 'frame.png', 'border': 'wide' }, "
             "'icons': { 'youtube': 'yt.svg', 'Plex': 'plex.png', '../x': 'plex.png', "
@@ -160,6 +161,8 @@ private slots:
         QCOMPARE(window.value("tile").toString(), QString("repeat"));
         // A border that isn't one: stretched whole.
         QCOMPARE(skin.value("selection").toMap().value("border").toList(), QVariantList({ 0, 0, 0, 0 }));
+        // The Arcade screen's own bar.
+        QCOMPARE(skin.value("arcadeBar").toMap().value("border").toList(), QVariantList({ 0, 0, 5, 0 }));
         // Out of its folder, by a path or a link: refused.
         QVERIFY(!skin.contains("titleBar"));
         QVERIFY(!skin.contains("hintBar"));
@@ -169,6 +172,38 @@ private slots:
         QCOMPARE(icons.keys(), QStringList({ "plex", "youtube" }));
         QCOMPARE(icons.value("youtube").toString(), url(dir + "/yt.svg"));
         QCOMPARE(icons.value("plex").toString(), url(dir + "/plex.png"));
+    }
+
+    // The skins that come with OSD/OS: each part's picture there, of the two
+    // colours and clear, and larger than its border, whose edges and corners
+    // are drawn apart from its middle.
+    void ownSkins() {
+        AppCore core(QStringLiteral(OSDOS_SOURCE_DIR), m_data.path() + "/nothing");
+        const QVariantList skins = core.skins();
+        QCOMPARE(names(skins), QStringList({ "Cockpit", "Comic", "DOS", "Rounded" }));
+        for (const QVariant &listed : skins) {
+            const QString id = listed.toMap().value("id").toString();
+            QFile file(QStringLiteral(OSDOS_SOURCE_DIR "/assets/skins/%1/skin.json").arg(id));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QStringList parts = QJsonDocument::fromJson(file.readAll()).object().keys();
+            parts.removeOne("name");
+            const QVariantMap skin = core.skin(id);
+            for (const QString &part : std::as_const(parts)) {
+                const QVariantMap drawn = skin.value(part).toMap();
+                const QString what = id + "'s " + part;
+                const QImage picture(QUrl(drawn.value("source").toString()).toLocalFile());
+                QVERIFY2(!picture.isNull(), qPrintable(what));
+                const QVariantList border = drawn.value("border").toList();
+                QVERIFY2(picture.width() > border.at(0).toInt() + border.at(2).toInt()
+                         && picture.height() > border.at(1).toInt() + border.at(3).toInt(), qPrintable(what));
+                for (int y = 0; y < picture.height(); ++y) {
+                    for (int x = 0; x < picture.width(); ++x) {
+                        const QColor c = picture.pixelColor(x, y);
+                        QVERIFY2(c.alpha() == 0 || c == QColor(Qt::white) || c == QColor(Qt::black), qPrintable(what));
+                    }
+                }
+            }
+        }
     }
 
     // A skin from before skins had their name, read as one.

@@ -1,0 +1,8 @@
+{
+    "name": "Comic",
+    "window": { "image": "window.png", "border": [6, 6, 8, 8], "tile": "repeat" },
+    "titleBar": { "image": "titlebar.png", "border": [2, 6, 25, 6] },
+    "arcadeBar": { "image": "hintbar.png", "border": [3, 2, 2, 3] },
+    "hintBar": { "image": "hintbar.png", "border": [3, 2, 2, 3] },
+    "selection": { "image": "selection.png", "border": [4, 5, 4, 5] }
+}

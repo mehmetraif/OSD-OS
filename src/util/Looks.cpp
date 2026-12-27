@@ -44,7 +44,7 @@ bool isEarlySkin(const QJsonObject &obj) {
         if (obj.contains(QLatin1String(key)))
             return false;
     }
-    for (const char *key : { "window", "titleBar", "hintBar", "selection" }) {
+    for (const char *key : { "window", "titleBar", "arcadeBar", "hintBar", "selection" }) {
         if (obj.contains(QLatin1String(key)))
             return true;
     }
@@ -162,14 +162,15 @@ QVariantMap skinImage(const QDir &dir, const QJsonValue &value, const QString &l
 }
 
 // What a skin dresses, from its folder (a theme's own skin, from the
-// theme's): a picture for any of { window, titleBar, hintBar, selection }, and
-// icons { name: URL }, each drawn in place of OSD/OS's of that name (a module's
-// by its folder's name: "youtube"), those there are that can be used.
+// theme's): a picture for any of { window, titleBar, arcadeBar, hintBar,
+// selection }, and icons { name: URL }, each drawn in place of OSD/OS's of that
+// name (a module's by its folder's name: "youtube"), those there are that can
+// be used.
 QVariantMap skinParts(const QDir &dir, const QJsonObject &obj, const QString &look) {
     static const QStringList iconTypes = { "png", "svg", "gif", "bmp", "jpg", "jpeg" };
     static const QRegularExpression iconName(QStringLiteral("^[a-z0-9_-]{1,40}$"));
     QVariantMap parts;
-    for (const char *key : { "window", "titleBar", "hintBar", "selection" }) {
+    for (const char *key : { "window", "titleBar", "arcadeBar", "hintBar", "selection" }) {
         const QVariantMap part = skinImage(dir, obj.value(QLatin1String(key)), look, key);
         if (!part.isEmpty())
             parts[key] = part;

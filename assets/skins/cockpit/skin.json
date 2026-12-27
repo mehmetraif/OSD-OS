@@ -1,0 +1,8 @@
+{
+    "name": "Cockpit",
+    "window": { "image": "window.png", "border": 13 },
+    "titleBar": { "image": "titlebar.png", "border": [5, 4, 25, 4] },
+    "arcadeBar": { "image": "hintbar.png", "border": [5, 4, 5, 4] },
+    "hintBar": { "image": "hintbar.png", "border": [5, 4, 5, 4] },
+    "selection": { "image": "selection.png", "border": [3, 5, 4, 5] }
+}

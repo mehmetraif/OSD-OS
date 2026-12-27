@@ -161,7 +161,9 @@ function drawStatus(ctx, icons, x, y, color) {
 
 // One of the skin's pictures over a part of the window (Components/SkinImage):
 // in the scheme's two colours, nine slices as its border has them, on art
-// pixels. False while there is none to draw.
+// pixels, its edges and middle stretched, or repeated at their own size from
+// the top left ("round": as many as fit, scaled to it). False while there is
+// none to draw.
 function drawSkin(ctx, look, assets, part, x, y, w, h) {
     const image = part && assets.skin(part.source, look.primary, look.surface);
     if (!image)
@@ -177,8 +179,20 @@ function drawSkin(ctx, look, assets, part, x, y, w, h) {
         for (let j = 0; j < 3; ++j) {
             const sw = cols[i + 1] - cols[i], sh = rows[j + 1] - rows[j];
             const dw = to[i + 1] - to[i], dh = down[j + 1] - down[j];
-            if (sw > 0 && sh > 0 && dw > 0 && dh > 0)
-                ctx.drawImage(image, cols[i], rows[j], sw, sh, to[i], down[j], dw, dh);
+            if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
+                continue;
+            // How large one copy is: across the middle column, down the
+            // middle row; everywhere else the piece is stretched whole.
+            const size = (tiled, piece, room) => !tiled || part.tile === "stretch" ? room
+                                               : part.tile === "round" ? room / Math.ceil(room / (piece * PX)) : piece * PX;
+            const tw = size(i === 1, sw, dw), th = size(j === 1, sh, dh);
+            for (let ty = 0; ty < dh; ty += th) {
+                for (let tx = 0; tx < dw; tx += tw) {
+                    // The last copy cut where the part ends.
+                    const w1 = Math.min(tw, dw - tx), h1 = Math.min(th, dh - ty);
+                    ctx.drawImage(image, cols[i], rows[j], sw * w1 / tw, sh * h1 / th, to[i] + tx, down[j] + ty, w1, h1);
+                }
+            }
         }
     }
     return true;
@@ -256,14 +270,17 @@ function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
         barX = PX + logo.width + PX;
     }
     const bx = x + barX, bw = width - barX;
-    if (!drawSkin(ctx, look, assets, look.skin.titleBar, bx, y, bw, height))
+    const skinned = drawSkin(ctx, look, assets, look.skin.titleBar, bx, y, bw, height);
+    if (!skinned)
         fillRect(ctx, bx, y, bw, height, look.primary);
     const contentX = SW * 0.0125;
     const rowY = y + (height - contentHeight) / 2;
     const size = SH * 0.05;
     const status = look.statusIcons;
     const statusW = status.length ? statusWidth(status) : 0;
-    const room = bw - 2 * contentX - (statusW ? statusW + SW * 0.025 : 0);
+    // Clear of what a skin draws at the bar's right end.
+    const endMargin = Math.max(contentX, skinned ? look.skin.titleBar.border[2] * PX : 0);
+    const room = bw - contentX - endMargin - (statusW ? statusW + SW * 0.025 : 0);
     clipped(ctx, bx + contentX, y, Math.max(0, room), height, () => {
         drawText(ctx, title.toUpperCase(), bx + contentX, rowY + (contentHeight - lineHeight(size)) / 2, size, look.surface);
         // The subtitle after a rule, smaller, a spacing either side.
@@ -276,7 +293,7 @@ function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
         drawText(ctx, subtitle.toUpperCase(), sx, y + (height - lineHeight(small)) / 2, small, look.surface);
     });
     if (statusW)
-        drawStatus(ctx, status, bx + bw - contentX - statusW, y + (height - 7 * PX) / 2, look.surface);
+        drawStatus(ctx, status, bx + bw - endMargin - statusW, y + (height - 7 * PX) / 2, look.surface);
 }
 
 // The hint bar (Components/HintBar), from its bottom margin, at its own size
@@ -947,7 +964,7 @@ export function drawArcade(ctx, look, assets, ui, now, going = 0) {
             const x = Math.round(L.areaLeft * u), y = Math.round(L.areaTop * v);
             const w = Math.round(L.listWidth * u), h = Math.round(45 * v);
             const pad = Math.round(12 * u), gap = Math.round(8 * u), size = SH * 0.0375;
-            if (!drawSkin(ctx, look, assets, look.skin.titleBar, x, y, w, h))
+            if (!drawSkin(ctx, look, assets, look.skin.arcadeBar || look.skin.titleBar, x, y, w, h))
                 fillRect(ctx, x, y, w, h, look.primary);
             const page = Math.floor(ui.selected / L.perPage), pages = Math.max(1, Math.ceil(count / L.perPage));
             const right = onSearch ? `${count - 1} FOUND` : L.wheel ? `${ui.selected + 1}/${count}` : `${page + 1}/${pages}`;
