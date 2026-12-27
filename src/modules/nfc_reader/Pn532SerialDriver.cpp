@@ -244,6 +244,19 @@ QString Pn532SerialDriver::problem() const {
     return QStringLiteral("No access to %1: run scripts/setup-nfc-reader.sh").arg(paths.first());
 }
 
+void Pn532SerialDriver::unanswered(const QString &path) {
+    if (m_readers.contains(path)) return;
+    Unanswered &port = m_unanswered[path];
+    ++port.tries;
+    port.since.start();
+}
+
+bool Pn532SerialDriver::rejected(const QString &path) const {
+    const auto it = m_unanswered.constFind(path);
+    return it != m_unanswered.constEnd()
+        && (it->tries >= kMaxTries || it->since.elapsed() < retryAfterMs());
+}
+
 bool Pn532SerialDriver::ensureConnected() {
     if (m_port.isOpen()) return true;
 
@@ -268,7 +281,8 @@ bool Pn532SerialDriver::ensureConnected() {
     // was on /dev/ttyUSB0 and plugging in a reader is picked up.
     QSet<QString> present;
     for (const SerialPortInfo &info : found) present.insert(info.path);
-    m_rejected.intersect(present);
+    m_unanswered.removeIf([&present](auto it) { return !present.contains(it.key()); });
+    m_readers.intersect(present);
     m_denied.intersect(present);
     m_deniedSaid.intersect(present);
 
@@ -277,11 +291,13 @@ bool Pn532SerialDriver::ensureConnected() {
     // machine with several USB-serial devices would otherwise go quiet for long
     // enough on the first pass to trip the backend's stall watchdog, so the work
     // is spread across passes — rejections are remembered, so the list drains.
-    // A port open() refused costs nothing and spends none of it.
+    // A port open() refused, for want of permission or for anything else
+    // (another program has it), costs nothing and spends none of it. Nothing
+    // was asked of it either, so it isn't rejected: the next pass tries again.
     int budget = 2;
 
     for (const SerialPortInfo &info : found) {
-        if (m_rejected.contains(info.path)) continue;
+        if (rejected(info.path)) continue;
         if (budget <= 0) break;
         if (nfcDebugEnabled()) {
             qDebug("[NfcReader] Probing %s (vid:pid %s, %s)", qPrintable(info.path),
@@ -289,18 +305,20 @@ bool Pn532SerialDriver::ensureConnected() {
                    qPrintable(info.description));
         }
         const bool answered = probe(info.path);
-        if (denied(info.path)) continue;
+        if (denied(info.path) || m_port.openError() != 0) continue;
         --budget;
         if (!answered) {
-            m_rejected.insert(info.path);
+            unanswered(info.path);
             continue;
         }
         if (!configure()) {
             qWarning("[NfcReader] %s answered but could not be configured", qPrintable(info.path));
             close();
-            m_rejected.insert(info.path);
+            unanswered(info.path);
             continue;
         }
+        m_unanswered.remove(info.path);
+        m_readers.insert(info.path);
         return true;
     }
     return false;

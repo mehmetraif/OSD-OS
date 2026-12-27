@@ -9,8 +9,14 @@
 #include <QtTest>
 
 #ifdef Q_OS_UNIX
+#include <atomic>
 #include <csignal>
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/resource.h>
+#include <thread>
+#include <unistd.h>
 #endif
 
 // The PN532 driver with ports of the test's own in place of the USB serial
@@ -18,9 +24,81 @@
 class StandInPorts : public Pn532SerialDriver {
 public:
     QList<SerialPortInfo> ports;
+    qint64 retryMs = 10000;
 
 protected:
     QList<SerialPortInfo> candidates() const override { return ports; }
+    qint64 retryAfterMs() const override { return retryMs; }
+};
+
+#ifdef Q_OS_UNIX
+// A PN532 on a terminal of the test's own: it takes the commands the driver
+// writes and answers them, or says nothing, as a device that is no reader (or
+// a reader that is still starting) does.
+class StandInPn532 {
+public:
+    std::atomic<bool> answers{ true };
+    std::atomic<int>  probes{ 0 };   // handshakes begun, three to a probe
+
+    StandInPn532() {
+        m_master = posix_openpt(O_RDWR | O_NOCTTY);
+        if (m_master < 0 || grantpt(m_master) != 0 || unlockpt(m_master) != 0)
+            return;
+        path = QString::fromLocal8Bit(ptsname(m_master));
+        // Held open, so that the master reads on as the driver closes it.
+        m_held = ::open(ptsname(m_master), O_RDWR | O_NOCTTY);
+        m_thread = std::thread([this] { run(); });
+    }
+    ~StandInPn532() {
+        m_stop = true;
+        if (m_thread.joinable()) m_thread.join();
+        ::close(m_held);
+        ::close(m_master);
+    }
+    QString path;
+
+private:
+    int m_master = -1, m_held = -1;
+    std::atomic<bool> m_stop{ false };
+    std::thread m_thread;
+
+    void say(const QByteArray &bytes) { [[maybe_unused]] const auto n = ::write(m_master, bytes.constData(), bytes.size()); }
+    void run() {
+        QByteArray in;
+        while (!m_stop) {
+            pollfd p{ m_master, POLLIN, 0 };
+            if (::poll(&p, 1, 20) <= 0) continue;
+            char buffer[256];
+            const auto n = ::read(m_master, buffer, sizeof buffer);
+            if (n <= 0) continue;
+            in += QByteArray(buffer, int(n));
+            for (qsizetype at; (at = in.indexOf("\x55\x55")) >= 0; ++probes)
+                in.remove(0, at + 2);
+            // 00 FF, length and its checksum, D4, the command, its parameters.
+            for (qsizetype at; (at = in.indexOf(QByteArray("\x00\xFF", 2))) >= 0 && in.size() >= at + 6;) {
+                const quint8 length = quint8(in.at(at + 2));
+                const quint8 command = quint8(in.at(at + 5));
+                if (in.size() < at + 4 + length + 2) break;
+                in.remove(0, at + 4 + length + 2);
+                if (!answers) continue;
+                QByteArray data("\xD5", 1);
+                data += char(command + 1);
+                if (command == 0x02) data += QByteArray("\x32\x01\x06\x07", 4);
+                if (command == 0x4A) data += QByteArray("\x01\x01\x00\x04\x08\x04\x04\xA1\xB2\xC3", 10);
+                quint8 sum = 0;
+                for (const char c : data) sum += quint8(c);
+                QByteArray frame("\x00\x00\xFF", 3);
+                frame += char(data.size());
+                frame += char(0x100 - data.size());
+                frame += data;
+                frame += char(0x100 - sum);
+                say(QByteArray("\x00\x00\xFF\x00\xFF\x00", 6) + frame + QByteArray(1, '\0'));
+            }
+        }
+    }
+};
+#endif
+
 };
 
 // The log's lines, while a test listens.
@@ -243,6 +321,58 @@ private slots:
         QVERIFY(!driver.ensureConnected());
         QCOMPARE(driver.problem(), problem);
         QCOMPARE(g_logged.size(), 2);
+#endif
+    }
+
+    // A port that doesn't answer is tried three times in all, a while apart,
+    // and then left alone till it is plugged in again (each try resets an
+    // Arduino); one that had a reader on it is tried until it answers.
+    void aPortIsTriedAgain() {
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_BSD4)
+        QSKIP("The PN532 driver opens serial ports on Linux, macOS and the BSDs");
+#else
+        StandInPn532 chip;
+        if (chip.path.isEmpty())
+            QSKIP("No pseudo-terminal here");
+        const QList<SerialPortInfo> port{ { chip.path, QStringLiteral("1a86:7523"), QStringLiteral("USB Serial") } };
+        const auto probes = [&chip] {
+            const int begun = chip.probes.exchange(0);
+            return (begun + 2) / 3;
+        };
+        StandInPorts driver;
+        driver.ports = port;
+        chip.answers = false;
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 1);
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 0);
+        driver.retryMs = 0;
+        QVERIFY(!driver.ensureConnected());
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 2);
+        QVERIFY(!driver.ensureConnected());
+        QCOMPARE(probes(), 0);
+        // Plugged in again, still starting at the first try.
+        driver.ports.clear();
+        QVERIFY(!driver.ensureConnected());
+        driver.ports = port;
+        QVERIFY(!driver.ensureConnected());
+        chip.answers = true;
+        QVERIFY(driver.ensureConnected());
+        QCOMPARE(driver.deviceName(), QStringLiteral("PN532 v1.6 (%1)").arg(chip.path));
+        bool ok = false;
+        QCOMPARE(driver.pollUid(ok), QStringLiteral("04:A1:B2:C3"));
+        QVERIFY(ok);
+        // It says nothing for a while, longer than a port gets.
+        chip.answers = false;
+        driver.pollUid(ok);
+        QVERIFY(!ok);
+        driver.close();
+        driver.retryMs = 10000;
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(!driver.ensureConnected());
+        chip.answers = true;
+        QVERIFY(driver.ensureConnected());
 #endif
     }
 
