@@ -1041,6 +1041,82 @@ StandInRoot {
             compare(backend.remembered, [["subtitle", "eng"]])
         }
 
+        // Autoplay's next episodes keep the languages the first was started
+        // with over an episode that lacks them: it plays its first audio
+        // track without subtitles, and the one after it, which has them
+        // again, plays in them. On Plex the episode without them has no
+        // track written to the server as its own either; one with them does.
+        // Subtitles off is a choice like the others, and stays off.
+        function test_carriedLanguagesOutlastAnEpisodeWithoutThem_data() {
+            return [{ tag: "plex", module: "plex" }, { tag: "jellyfin", module: "jellyfin" },
+                    { tag: "emby", module: "emby" }]
+        }
+        function test_carriedLanguagesOutlastAnEpisodeWithoutThem(data) {
+            appCore.settings = { autoplay_next_episode: true }
+            var plex = data.module === "plex"
+            var backend = plex ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
+            var off = plex ? [track("0", "")] : []
+            var episode = function(n, audio, subtitles) {
+                return { ratingKey: "e" + n, partKey: "/library/parts/" + n, partId: "p" + n, itemId: "e" + n,
+                         mediaSourceId: "e" + n, title: "E" + n,
+                         audioStreams: audio.map(function(l, i) { return track(n + "0" + i, l) }),
+                         subtitleStreams: off.concat(subtitles.map(function(l, i) { return track(n + "1" + i, l) })) }
+            }
+            var playing = function(player) {
+                var sub = player.subtitleStreams[player.subtitleIdx]
+                return [player.audioStreams[player.audioIdx].language, sub && sub.language ? sub.language : "off"]
+            }
+            var next = function(detail) {
+                mpvController.playbackEnded(60000, 60000, "eof")
+                backend.nextEpisodeReady(detail)
+                if (!plex)
+                    backend.streamUrlReady("http://server/" + detail.itemId, "DirectPlay", true)
+            }
+            var first = episode(1, ["eng", "jpn"], ["spa", "eng"])
+            var player = open(data.module, "Player.qml", Object.assign({
+                streamUrl: "http://server/e1", plexToken: "token",
+                selectedAudioId: "101", selectedSubtitleId: "111" }, first))
+            compare(playing(player), ["jpn", "eng"])
+            next(episode(2, ["ger"], ["spa"]))
+            compare(playing(player), ["ger", "off"])
+            compare(plexBackend.trackWrites, [])
+            next(episode(3, ["eng", "jpn"], ["spa", "eng"]))
+            compare(playing(player), ["jpn", "eng"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "301", "p3"], ["subtitle", "311", "p3"]] : [])
+            compare(mpvController.loads, 3)
+
+            // One of the two lacking: the other is carried all the same.
+            plexBackend.trackWrites = []
+            next(episode(4, ["eng", "jpn"], []))
+            compare(playing(player), ["jpn", "off"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "401", "p4"]] : [])
+
+            // A track switched to during a transcode (Jellyfin and Emby) is
+            // carried from there on, and leaves the other kind's as it was.
+            if (!plex) {
+                mpvController.playbackEnded(60000, 60000, "eof")
+                backend.nextEpisodeReady(episode(5, ["eng", "jpn"], ["spa"]))
+                backend.streamUrlReady("http://server/e5", "Transcode", false)
+                compare(playing(player), ["jpn", "off"])
+                mpvController.audioCycleRequested()
+                mpvController.playbackEnded(1000, 60000, "stopped")
+                backend.streamUrlReady("http://server/e5", "Transcode", false)
+                compare(playing(player), ["eng", "off"])
+                next(episode(6, ["jpn", "eng"], ["spa", "eng"]))
+                compare(playing(player), ["eng", "eng"])
+            }
+
+            // Off stays off.
+            loader.source = ""
+            plexBackend.trackWrites = []
+            player = open(data.module, "Player.qml", Object.assign({
+                streamUrl: "http://server/e1", plexToken: "token", selectedAudioId: "100",
+                selectedSubtitleId: plex ? "0" : "" }, first))
+            next(episode(2, ["eng"], ["eng"]))
+            compare(playing(player), ["eng", "off"])
+            compare(plexBackend.trackWrites, plex ? [["audio", "200", "p2"], ["subtitle", "0", "p2"]] : [])
+        }
+
         // The server refuses the stream PLAY asked for: why, and back from
         // it to the details, which have the keys again.
         function test_plexDetailRefusedStreamSaysWhy() {

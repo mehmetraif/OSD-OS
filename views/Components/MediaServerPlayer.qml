@@ -146,13 +146,16 @@ FocusScope {
         for (var j = 0; j < subtitleStreams.length; j++) {
             if (String(subtitleStreams[j].id || "") === selSub) { subtitleIdx = j; break }
         }
-        captureCarryLanguages()
+        captureCarryAudio()
+        captureCarrySubtitle()
     }
 
-    // Record the language and metadata of the current audio/subtitle selection
-    // so the next episode (which has different per-file stream IDs) can be matched
-    // by language, with title/codec/channels used to disambiguate duplicates.
-    function captureCarryLanguages() {
+    // Record the language and metadata of the audio track, or the subtitles, this
+    // was opened with or switched to, so the next episodes (which have different
+    // per-file stream IDs) can be matched by language, with title/codec/channels
+    // used to disambiguate duplicates. Not of what an episode without that
+    // language plays with instead: the one after it may have it again.
+    function captureCarryAudio() {
         var a = audioStreams[audioIdx]
         carryAudioLang = (a && a.language) ? a.language : ""
         carryAudioPrefs = a ? {
@@ -162,7 +165,8 @@ FocusScope {
             codec: a.codec || "",
             channels: a.channels !== undefined ? a.channels : ""
         } : { language: "", title: "", displayTitle: "", codec: "", channels: "" }
-
+    }
+    function captureCarrySubtitle() {
         var s = subtitleStreams[subtitleIdx]
         carrySubLang = (subtitleIdx === -1 || !s) ? "__off__" : (s.language || "")
         carrySubPrefs = (subtitleIdx === -1 || !s)
@@ -301,7 +305,6 @@ FocusScope {
         applyCarryLanguages()
         selectedAudioId    = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? String(audioStreams[audioIdx].id) : ""
         selectedSubtitleId = (subtitleIdx >= 0 && subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? String(subtitleStreams[subtitleIdx].id) : ""
-        captureCarryLanguages()
 
         // Request the new stream URL — get_playback_url() reports the playback
         // Start to the server once PlaybackInfo resolves (correct session/method).
@@ -603,6 +606,7 @@ FocusScope {
                 reportStopped(finalPositionMs, finalDurationMs)
                 stoppedReported = false
 
+                // Kept for the next item's page, and carried to the next episode.
                 if (which === "audio") {
                     // No "off" stop in the audio cycle: silence isn't worth a
                     // transcode restart, and direct play still gets mpv's own
@@ -610,15 +614,14 @@ FocusScope {
                     audioIdx = (audioIdx + 1) % audioStreams.length
                     selectedAudioId = String(audioStreams[audioIdx].id || "")
                     backend.remember_audio(audioStreams, audioIdx)
+                    captureCarryAudio()
                 } else {
                     subtitleIdx++
                     if (subtitleIdx >= subtitleStreams.length) subtitleIdx = -1
                     selectedSubtitleId = subtitleIdx >= 0 ? subtitleStreams[subtitleIdx].id : ""
                     backend.remember_subtitle(subtitleStreams, subtitleIdx)
+                    captureCarrySubtitle()
                 }
-                // Keep the autoplay carry-over hints in step with the new choice so
-                // the next episode inherits it.
-                captureCarryLanguages()
 
                 // The loading screen up while the server is waited for.
                 playbackStarted = false

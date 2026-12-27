@@ -153,8 +153,10 @@ FocusScope {
         captureCarryLanguages()
     }
 
-    // Record the language of the current audio/subtitle selection so the next
-    // episode (which has different per-file stream IDs) can be matched by language.
+    // Record the language of the audio/subtitle selection this was opened with, so
+    // the next episodes (which have different per-file stream IDs) can be matched by
+    // language. Not of what an episode without that language plays with instead:
+    // the one after it may have it again.
     function captureCarryLanguages() {
         var a = audioStreams[audioIdx]
         carryAudioLang = (a && a.language) ? a.language : ""
@@ -165,17 +167,20 @@ FocusScope {
 
     // Select audioIdx/subtitleIdx on the current stream lists to match the carried
     // languages. Falls back to the first audio track / subtitles-off when no match.
+    // Returns which of the two the episode has: { audio, subtitle }.
     function applyCarryLanguages() {
+        var found = { audio: false, subtitle: carrySubLang === "__off__" }
         audioIdx = 0
         for (var i = 0; i < audioStreams.length; i++) {
-            if (carryAudioLang && audioStreams[i].language === carryAudioLang) { audioIdx = i; break }
+            if (carryAudioLang && audioStreams[i].language === carryAudioLang) { audioIdx = i; found.audio = true; break }
         }
         subtitleIdx = 0
         if (carrySubLang !== "__off__" && carrySubLang !== "") {
             for (var j = 1; j < subtitleStreams.length; j++) {
-                if (subtitleStreams[j].language === carrySubLang) { subtitleIdx = j; break }
+                if (subtitleStreams[j].language === carrySubLang) { subtitleIdx = j; found.subtitle = true; break }
             }
         }
+        return found
     }
 
     function buildSubArgs() {
@@ -347,14 +352,12 @@ FocusScope {
             index: detail.index
         })
 
-        // Match the carried languages onto this episode's stream lists, then
-        // remember the resulting selection for the episode after this one.
-        applyCarryLanguages()
+        // Match the carried languages onto this episode's stream lists.
+        var found = applyCarryLanguages()
         var audioId = (audioStreams[audioIdx] && audioStreams[audioIdx].id) ? audioStreams[audioIdx].id : ""
         var subId   = (subtitleStreams[subtitleIdx] && subtitleStreams[subtitleIdx].id) ? subtitleStreams[subtitleIdx].id : "0"
         selectedAudioId    = audioId
         selectedSubtitleId = subId
-        captureCarryLanguages()
 
         // Persist the chosen tracks to Plex, so the next play of this episode
         // anywhere remembers them (mirrors Item.qml's behavior before playback).
@@ -363,10 +366,11 @@ FocusScope {
         // same call for a card's first item, since a card tap must not rewrite
         // the server's stored tracks, and the languages carried onto the items
         // after it are a match, not a user choice — the transcode gets its
-        // stream IDs from request_transcode's query either way.
+        // stream IDs from request_transcode's query either way. So does an episode
+        // without the language chosen: what it plays with instead is no choice.
         if (trackProgress && moduleRoot.forCard !== true && partId) {
-            if (audioId) plexBackend.set_audio_stream(audioId, partId)
-            plexBackend.set_subtitle_stream(subId, partId)
+            if (found.audio && audioId) plexBackend.set_audio_stream(audioId, partId)
+            if (found.subtitle) plexBackend.set_subtitle_stream(subId, partId)
         }
 
         // Both paths resolve through onStreamUrlReady, which checks this flag.

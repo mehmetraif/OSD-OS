@@ -140,7 +140,7 @@ Resume points are the server's, shared with every Jellyfin app.
 
 ### Autoplay Next Episode
 
-With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one of the series, across seasons, with the same audio and subtitle languages. With no next episode, the player returns to the page.
+With **Autoplay Next Episode** on, an episode that plays to its end is followed by the next one of the series, across seasons, with the same audio and subtitle languages. An episode without one of them plays its first audio track, or no subtitles, and the one after it has them again. With no next episode, the player returns to the page.
 
 ### Tracks during playback
 
