@@ -262,17 +262,18 @@ systemd-analyze blame
 
 ## The PC image
 
-The same stage on a PC: **Debian 13 "trixie"**, as a disk image for a USB stick the PC boots from, made with [mkosi](https://github.com/systemd/mkosi) (`os/pc`) from the app's tarball for the PC's processor: `OSD-OS-<version>-pc-x86_64.img.xz` for Intel's and AMD's, `OSD-OS-<version>-pc-arm64.img.xz` for an [arm64](#an-arm64-pc) one. Nothing needs installing: write it to a stick with Raspberry Pi Imager, balenaEtcher or `dd`, pick the stick in the PC's boot menu, and the app comes up first, as on a Pi. [INSTALL.md](../INSTALL.md#on-a-pc-from-a-usb-stick) has the steps. From the stick, [Install to Disk](#install-to-disk) puts it on the PC's own disk.
+The same stage on a PC: **Debian 13 "trixie"**, as a disk image for a USB stick the PC boots from, made with [mkosi](https://github.com/systemd/mkosi) (`os/pc`) from the app's tarball for the PC's processor: `OSD-OS-<version>-pc-x86_64.img.xz` for Intel's and AMD's, `OSD-OS-<version>-pc-arm64.img.xz` for an [arm64](#an-arm64-pc) one. Nothing needs installing: write it to a stick with Raspberry Pi Imager, balenaEtcher or `dd`, pick the stick in the PC's boot menu, and the app comes up first, as on a Pi. [INSTALL.md](../INSTALL.md#on-a-pc-from-a-usb-stick) has the steps. From the stick, [Install to Disk](#install-to-disk) puts it on the PC's own disk. [An ISO](#the-iso) of the same system is there for virtual machines.
 
-- **Booting.** UEFI only, with Secure Boot on or off: Debian's shim, which Microsoft signs, then Debian's signed GRUB and kernel, with no menu. The kernel's command line is quiet, as on the Pi, with `usbhid.jspoll=1`.
-- **Kernel, GRUB and shim updates.** Debian's packages install a kernel in `/boot` and shim and GRUB in `/usr/lib`, which the PC doesn't boot from, and nothing on the image runs `grub-install` to put them on the EFI system partition. `/usr/lib/osdos/esp-update` does that instead:
+- **Booting.** By UEFI, with Secure Boot on or off: Debian's shim, which Microsoft signs, then Debian's signed GRUB and kernel, with no menu. On x86_64 by BIOS too: GRUB in the stick's first sector and a 1 MiB partition of its own, with the same configuration. The kernel's command line is quiet, as on the Pi, with `usbhid.jspoll=1`.
+- **Kernel, GRUB and shim updates.** Debian's packages install a kernel in `/boot` and shim and GRUB in `/usr/lib`, which the PC doesn't boot from, and nothing on the image runs `grub-install` to put them on the EFI system partition. (GRUB for BIOS stays as the image was made.) `/usr/lib/osdos/esp-update` does that instead:
   - **Kernels.** Debian's kernel hooks run it (`zz-osdos-esp` in `/etc/kernel/postinst.d` and `postrm.d`, after `initramfs-tools`' own, and in `/etc/initramfs/post-update.d` for an initrd made again). It copies each kernel and the initrd `initramfs-tools` made for it to `osdos-pc/<version>/` on the partition, and writes `grub/grub.cfg` anew, beside the old one, then renamed over it: the newest kernel is the default and the one before it the fallback, both booted with the command line the image was built with. The partition holds two, so the files of a kernel GRUB no longer boots, one Debian removed among them, are taken off. Until Debian's first kernel update the image's own kernel boots, with the initrds mkosi made for it; after it, the image's stays as the fallback until a second.
   - **shim and GRUB.** After each run of dpkg, apt (`/etc/apt/apt.conf.d/90osdos-esp-update`) has it copy Debian's signed GRUB, MokManager and shim to `EFI/BOOT` where they have changed, GRUB before shim, as a newer shim may refuse an older GRUB.
   - A kernel update with the partition not mounted fails, so apt says so; Debian's kernel and initrd stay in `/boot` for the next.
 - **Graphics.** Intel and AMD, through Mesa, with their firmware and VA-API video decoding (`intel-media-va-driver`, `mesa-va-drivers`), and NVIDIA's cards with [NVIDIA's own driver](#nvidias-driver).
-- **The stick.** Three partitions, then a fourth from the first boot:
+- **The stick.** Three partitions (four on x86_64), then one more from the first boot:
   - a 512 MiB EFI system partition, with shim, GRUB, MokManager and the kernels GRUB boots with their initrds, mounted at `/boot/efi` as Debian has it. Windows and macOS don't show it.
   - **bootfs**, 64 MiB of FAT of Windows' basic data type, which Windows and macOS show as a drive, as they do a Pi's boot partition. It is mounted at `/boot/firmware`, where the Pi has its boot partition: OSD/OS Setup's `osdos-setup.json` goes there, and `osdos-setup.log` comes back there, as on a Pi's card ([OSD/OS Setup](#osdos-setup)). A `README.txt` on it says so.
+  - 1 MiB for GRUB for BIOS, on x86_64.
   - the system, ext4, which Windows and macOS don't open.
   - On the first boot `osdos-disk-layout.service` (`/usr/lib/osdos/disk-layout`, through `systemd-repart`) grows the system to 16 GiB and makes the rest of the stick the exFAT **OSD-OS** partition for films and games, as on a Pi's card. It leaves the partitions before the system as they are, by their type rather than their numbers, so bootfs, of the film partition's type too, is never taken for it. With less than 2 GiB left over, the system takes the whole stick.
 - **OSD/OS Setup, not Raspberry Pi Imager's OS customisation.** Imager's customisation (the name, Wi-Fi, the user, SSH) is written for Raspberry Pi OS, into its `cmdline.txt` and cloud-init's files, which the PC image has neither of: it does nothing there. Give the stick an `osdos-setup.json` from [OSD/OS Setup](#osdos-setup) on its bootfs instead; the page's settings are the same, `osdos`'s password in place of `pi`'s, and the display output, which is the PC's own, aside.
@@ -288,6 +289,18 @@ The same stage on a PC: **Debian 13 "trixie"**, as a disk image for a USB stick 
 Settings → System → **Install to Disk**, on a PC started from the stick, puts the system on one of the PC's own disks, with its settings, Wi-Fi networks and games as they are, and the films where they fit. It lists the PC's disks by model, size and what is on them now (never the one it runs from; one too small or in use is dimmed, with why) and asks twice, as **everything on the chosen disk is erased**, another system there included: OSD/OS isn't installed beside Windows. Then the stick is taken out, and the PC starts from the disk.
 
 The app asks `osdos-disk.socket`, whose answers come from `/usr/lib/osdos/disk-install`, as root: `list`, and `install <disk> <id>`, the id being of the disk as it was listed, so that another in its place is refused. The work goes on in `osdos-disk-install.service`, whose progress is in `/run/osdos-disk/status`, whether the app is there or not. It lays the disk out as the stick (the EFI system partition, bootfs, the system and the film partition), each partition with an id of its own, copies the system file by file, writes the disk's own ids into `fstab` and GRUB's configuration, leaves out what is the stick's own (the machine's id, SSH's host keys), and adds a boot entry to the firmware. The files the PC boots with go on last: a disk left half done doesn't start, and the stick still does. A failure says what it was, and the disk can be tried again.
+
+An x86_64 disk starts by UEFI and by BIOS, whichever the PC was started by as it was installed: GRUB for BIOS goes into its first sector too (`grub-bios-setup`, from Debian's `grub-pc-bin`). Where that fails on a PC started by UEFI, the installation goes on without it.
+
+### The ISO
+
+`OSD-OS-<version>-pc-x86_64.iso` and `OSD-OS-<version>-pc-arm64.iso` hold the same system for a virtual machine's disc drive: VMware and VirtualBox start it with the settings a new machine comes with. `os/pc/iso.sh` makes them from the image `build.sh` has just built.
+
+- **What starts it.** A disc's El Torito entries, GRUB for BIOS (x86_64) and shim with Debian's signed GRUB for UEFI; the same two from a USB stick the ISO is written to, through the first sector and an EFI system partition. Secure Boot can stay on.
+- **How it runs.** The system is a compressed, read-only file on the ISO (`osdos/system.squashfs`, zstd), which the initrd mounts with a layer in memory over it (`systemd.volatile=overlay`). Nothing is written to any disk, and what is set or downloaded is gone once the PC is off. The app says so first (`views/DiscWelcome.qml`) and offers Install to Disk.
+- **Install to Disk from it** makes the same disk as from the stick. The boot partitions' files, which the stick copies from its own, come from the ISO's folders.
+- **With the ISO still in** as the machine starts again, its GRUB looks for a disk OSD/OS is installed to (`grub/osdos-installed` on its EFI system partition) and starts that after five seconds, with the ISO's own system second on the menu.
+- **What it needs.** A 64-bit processor and 2 GB of memory. GRUB says so where a virtual machine has less.
 
 ### NVIDIA's driver
 
@@ -311,7 +324,7 @@ The arm64 image is for a computer or board whose own firmware starts it by **UEF
 
 ### Building it
 
-**On GitHub:** the **OS image** workflow's **PC image** jobs build one image per processor, each on its own runner, after the app's tarballs, and start it in QEMU as a PC with UEFI (`tests/pc_image_boot_test.py`), with Secure Boot on and off: the app's first frame on a 640×480 screen, the power button shutting it down, the stick laid out on the first boot, and an OSD/OS Setup file on its bootfs applied; then OSD/OS installed to the virtual PC's disk and started from it, and, on x86_64, NVIDIA's driver approved on the MOK screen. The images are the run's `pc-image-x86_64` and `pc-image-arm64` artifacts (a week on a branch), the screens `pc-image-boot-test-…`. A release attaches both.
+**On GitHub:** the **OS image** workflow's **PC image** jobs build one image per processor, each on its own runner, after the app's tarballs, and start it in QEMU as a PC (`tests/pc_image_boot_test.py`), by UEFI with Secure Boot on and off, and by BIOS (x86_64): the app's first frame on a 640×480 screen, the power button shutting it down, the stick laid out on the first boot, and an OSD/OS Setup file on its bootfs applied; then OSD/OS installed to the virtual PC's disk and started from it, and, on x86_64, NVIDIA's driver approved on the MOK screen. The ISO is started from a stick, and installed from a disc drive to an empty disk, by BIOS on x86_64. The images are the run's `pc-image-x86_64` and `pc-image-arm64` artifacts, the ISOs `pc-iso-x86_64` and `pc-iso-arm64` (a week on a branch), the screens `pc-image-boot-test-…`. A release attaches all four.
 
 **Locally:** on a Debian or Ubuntu host of the image's processor, as root (or with `sudo`):
 
@@ -319,7 +332,7 @@ The arm64 image is for a computer or board whose own firmware starts it by **UEF
 FIRST_USER_PASS='…' os/pc/build.sh path/to/OSD-OS-<version>-linux-x86_64.tar.gz   # or -linux-arm64.tar.gz
 ```
 
-It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd, sfdisk and xz. The image lands in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
+It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3`), systemd-repart 254 or later, apt with Debian's archive keyring (`debian-archive-keyring`), dosfstools, mtools, e2fsprogs, cpio, zstd, sfdisk and xz, and for the ISO squashfs-tools, xorriso and, on x86_64, `grub-common`. The image and the ISO land in `os/pc/work/deploy/`. `FIRST_USER_PASS`, `ENABLE_SSH`, `PUBKEY_ONLY_SSH`, `OSDOS_STREAMING`, `OSDOS_YOUTUBE`, `OSDOS_ARCADE` and `WORK` are as above; besides them:
 
 | Variable | Default | |
 |---|---|---|
@@ -327,8 +340,9 @@ It needs mkosi 25.3 (`pip install git+https://github.com/systemd/mkosi.git@v25.3
 | `OSDOS_ROOT_SIZE` | `16` | GiB the system keeps of the stick; the rest becomes the film partition on the first boot. `0`: the system takes the whole stick. |
 | `OSDOS_PC_CMDLINE` | — | More for the kernel's command line (`console=ttyS0,115200` to follow a boot in a virtual machine). |
 | `OSDOS_PC_COMPRESS` | `1` | `0` leaves the image as `.img`, without xz. |
+| `OSDOS_PC_ISO` | `1` | `0`: no ISO. |
 
-To start it the way the CI does: `python3 tests/pc_image_boot_test.py <image> <folder> --secure-boot on` (QEMU with OVMF, or AAVMF for arm64; KVM when `/dev/kvm` opens), with `--install` and `--nvidia` for the rest.
+To start it the way the CI does: `python3 tests/pc_image_boot_test.py <image> <folder> --secure-boot on` (QEMU with OVMF, or AAVMF for arm64; KVM when `/dev/kvm` opens), with `--install`, `--nvidia` and `--bios` for the rest, and the ISO in the image's place to try that.
 
 ## Licences
 

@@ -314,7 +314,7 @@ The **OSD/OS image for PCs** is a whole system on a USB stick: the PC starts str
 
 ### Requirements
 
-- A PC with a 64-bit Intel or AMD processor that starts by **UEFI** (nearly every PC since 2012), and 2 GB of memory or more. Graphics by Intel, AMD, or NVIDIA from the GTX 750 on.
+- A PC with a 64-bit Intel or AMD processor and 2 GB of memory or more, whether it starts by **UEFI** (nearly every PC since 2012) or by the older **BIOS**. Graphics by Intel, AMD, or NVIDIA from the GTX 750 on.
 - Or a computer or board with an **arm64** processor whose firmware starts it by UEFI. For a Raspberry Pi, use [its own image](#on-a-raspberry-pi).
 - A USB stick of 16 GB or more, whose contents are erased. A USB 3 stick or SSD starts faster.
 - A keyboard, a remote or a gamepad.
@@ -355,13 +355,28 @@ The first time one of them opens, OSD/OS downloads Widevine, the content protect
 
 Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
 
+### In a virtual machine
+
+For VMware, VirtualBox and other virtual machines there is an ISO, `OSD-OS-<version>-pc-x86_64.iso` (`-pc-arm64.iso` on an arm64 computer, such as an Apple Silicon Mac), which OSD/OS starts and installs from.
+
+1. Download it from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or with `curl -fsSL https://osdos.tv/get.sh | sh -s -- iso` (`iex "& { $(irm https://osdos.tv/get.ps1) } iso"` in Windows PowerShell).
+2. Make a new virtual machine and choose the ISO as its installer disc image. If it asks for the system, choose **Linux**, **Debian 64-bit**. Give it 4 GB of memory (2 GB at the least) and a disk of 32 GB or more. Its firmware can stay as it is, BIOS or UEFI.
+3. Start it. OSD/OS comes up from the ISO after half a minute or so and asks whether to install: choose **Install to Disk**, then the disk.
+4. When it is done, restart it. It starts from its disk, and the ISO can stay in.
+
+**Try It First** leaves the disk alone: OSD/OS then runs from the ISO, in memory, and what you set or download is gone once the machine is off. Settings → System → **Install to Disk** installs it later.
+
+For smoother menus, turn on the virtual machine's **3D graphics** (VMware: Display → Accelerate 3D graphics; VirtualBox: Display → Enable 3D Acceleration).
+
+The ISO also starts a real PC, from a DVD or from a USB stick it was written to, to install OSD/OS to the PC's disk. To keep OSD/OS on a stick, use the image above.
+
 ### Update
 
 Settings → System → **Update**, as on a Raspberry Pi.
 
 ### Uninstall
 
-Nothing was installed until you chose Install to Disk: take the stick out. Raspberry Pi Imager's **Erase** makes it an ordinary stick again.
+Nothing was installed until you chose Install to Disk: take the stick or the ISO out. Raspberry Pi Imager's **Erase** makes it an ordinary stick again.
 
 ## On macOS (ARM)
 

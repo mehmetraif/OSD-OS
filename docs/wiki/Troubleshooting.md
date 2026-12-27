@@ -157,6 +157,8 @@ With every module off, the main menu says **No modules enabled**.
 | Black after a video, the sound still going or the menus never coming back | The `[DisplayHandoff]` lines say which step failed. Take an `mpv_video_args` of your own out of `config.json` ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv)) |
 | A PC with an NVIDIA card, black after its driver was turned on | Restart it: a start that never drew goes back to Linux's own driver by itself. Settings → System → **NVIDIA Driver** then says so and offers another try |
 | A PC that won't start the USB stick, or shows a Secure Boot message | [INSTALL.md → On a PC, from a USB stick](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick) |
+| A virtual machine that says OSD/OS needs a 64-bit processor, or more memory | Set its system to a 64-bit Linux (Debian 64-bit) and its memory to 4 GB ([INSTALL.md → In a virtual machine](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine)) |
+| What was set or downloaded in a virtual machine is gone after a restart | OSD/OS was running from the ISO, in memory: Settings → System → **Install to Disk** |
 | Black at start | OSD/OS failed to start: see [The app won't start](#the-app-wont-start) |
 
 More in [Display Output → Troubleshooting a black screen](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#troubleshooting-a-black-screen).
