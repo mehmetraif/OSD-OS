@@ -545,8 +545,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         emit fbneoChanged();
     });
     // What downloads stopped by the app closing left, before any starts.
-    ProgramInstaller::removeLeftovers(ProgramInstaller::retroarch(m_dataRoot).target);
-    ProgramInstaller::removeLeftovers(ProgramInstaller::mame(m_dataRoot).target);
+    for (const ProgramInstaller::Source &source : { ProgramInstaller::retroarch(m_dataRoot), ProgramInstaller::mame(m_dataRoot) })
+        ProgramInstaller::removeLeftovers(source.target, source.archive);
     m_retroarchInstaller = new ProgramInstaller(this);
     connect(m_retroarchInstaller, &ProgramInstaller::progressChanged, this, &ArcadeBackend::fbneoProgressChanged);
     connect(m_retroarchInstaller, &ProgramInstaller::finished, this, [this](bool ok, const QString &message) {
@@ -598,7 +598,8 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             // (OSDOS_LOBBY_URL).
             engine->service = legacy::env(QByteArray(project.pins.toLatin1() + "_ONLINE_URL").constData(),
                                           project.online);
-            ProgramInstaller::removeLeftovers(recomp::installFolder(project, m_dataRoot));
+            const ProgramInstaller::Source source = ProgramInstaller::recomp(project, m_dataRoot, recompSystem());
+            ProgramInstaller::removeLeftovers(source.target, source.archive);
             recomp::removeUnpacked(recompFolder(*engine));
             engine->installer = new ProgramInstaller(this);
             connect(engine->installer, &ProgramInstaller::progressChanged, this, &ArcadeBackend::recompProgressChanged);
@@ -7221,6 +7222,8 @@ void ArcadeBackend::removeRecomp(const QString &id) {
     if (m_packing)
         m_packing->store(false);
     const QString folder = recompFolder(*engine);
+    // What came of a download of it cut short goes too.
+    ProgramInstaller::removeLeftovers(recomp::installFolder(engine->project, m_dataRoot));
     auto *watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder, id] {
         watcher->deleteLater();

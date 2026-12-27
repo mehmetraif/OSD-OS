@@ -56,6 +56,7 @@ osd-os/
       ...
     util/
       AtomicFile.h                  # writeFileAtomically(): a state file written whole, never cut short
+      PartialDownload.h             # a large download cut short gone on with: Range, and what its .part is of
       FileText.h                    # readText(), readJsonObject(): a small file read whole, a broken JSON one told from one not there
       Looks.h/.cpp                  # Settings → Look's colour schemes, skins and themes read for QML (AppCore's skins(), theme() …)
       LogSaver.h/.cpp               # Quit → Save Logs: scripts/save-logs.sh run to copy the logs to the card (AppCore::saveLogs())
@@ -900,6 +901,8 @@ A new row in Settings is one for `site/setup/schema-extra.json` too; a module's 
 ## Updates (UpdateManager) and the QML cache
 
 `src/update/UpdateManager` checks GitHub's latest release, downloads the system's file into the data folder's `updates/` and applies it: on Linux with the launcher (each arch's tarball, `-linux-arm64.tar.gz` or `-linux-x86_64.tar.gz`: `staged.sha256` arms the stage, and the launcher from `scripts/install.sh` swaps it into `/opt/osdos` as the app starts again), an AppImage in place (x86_64's `-linux-x86_64.AppImage`, taken while the AppImage's runtime sets `APPIMAGE`), a Mac through a helper script that swaps the bundle once the app has quit.
+
+**A download cut short** (`src/util/PartialDownload.h`, the update's and the Arcade's installers', through `arcadehttp::downloadToFile()`): its `.part` stays with a note beside it (`.part.from`: the address, the file's ETag or date, its size), and the next try asks for the rest (`Range`, `If-Range`). A 200 starts the file over; a 206 is taken only when its `Content-Range` and ETag are the noted ones, since GitHub's file servers answer it whatever `If-Range` says, and a 416 or a 206 of another file asks for the whole again. The note goes as the file is whole, before its checksum is taken over all of it, so nothing goes on from a file that failed it or was being unpacked (a `.tar.gz` gives its bytes back to the disk as they are read). A part a week old, one of another address and, as the app starts, one of a release no newer than the app or of an archive it doesn't pin are removed.
 
 **The room.** A tarball unpacks to some three and a half times its size, beside the release running, and stays until the new one is in place: `noRoom()` asks for five times its size before the download and four before the stage is armed (on `/opt/osdos`'s disk, where that is another), and says how many MB are needed and free. The launcher reads what the tarball unpacks to from its last four bytes and asks `df` itself. Short of room, it writes why to `staged.sha256.failed`, disarms the stage and leaves the tarball with its `staged.json`: the app tells it, and offers that download to install once a check finds the same release. Both sides check because an update in the app doesn't replace the launcher: an older one unpacks what it can and throws the tarball away. An older app under a newer launcher tells the reason and drops the stage.
 

@@ -1,3 +1,4 @@
+#include "util/PartialDownload.h"
 #include "AppCore.h"
 #include "input/ControllerProfile.h"
 #include "modetest/GameMode.h"
@@ -7,6 +8,7 @@
 #include "modules/arcade/ProgramInstaller.h"
 #include "modules/arcade/Recomp.h"
 #include "modules/arcade/RecompNet.h"
+#include "range_server.h"
 #include "util/DisplayHandoff.h"
 #include "util/GzFile.h"
 #include "util/TarGz.h"
@@ -2253,6 +2255,70 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), cps2().version, 10000);
         QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
         QCOMPARE(message(arcade), QString());
+    }
+
+    // An engine's download the network cut short: what came of its archive
+    // stays, counts as room it needs no more, and the next download goes on
+    // from there. As the app starts, what came of the archive this version of
+    // the app pins stays too, not another's; removing an engine takes it away.
+    void downloadGoesOn() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(cps2(), data.path());
+        const QString part = folder + QStringLiteral(".tar.gz.part");
+        RangeServer server;
+        server.body = gzip(tar(release(QStringLiteral("CPS2Recomp"), QString(), cps2().version.toLatin1())));
+        const qint64 half = server.body.size() / 2;
+        const QUrl url = server.url(QStringLiteral("/a.tar.gz"));
+        {
+            AppCore core(data.path(), data.path());
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            arcade.setRecompArchive(kCps2, url, sha256(server.body));
+            const auto cutShort = [&] {
+                server.breaksOff = half;
+                arcade.downloadRecomp(kCps2);
+                const bool ended = QTest::qWaitFor([&] { return !downloading(arcade); }, 10000);
+                server.breaksOff = -1;
+                server.asked.clear();
+                return ended && !message(arcade).isEmpty() && QFileInfo(part).size() == half && partial::kept(part, url);
+            };
+            QVERIFY(cutShort());
+            // Too little room for the rest and what comes out of it.
+            const qint64 needed = qint64(double(server.body.size()) * (targz::consumes() ? 1.25 : 2.25));
+            {
+                const auto freeSpace = ProgramInstaller::freeSpace;
+                const auto restore = qScopeGuard([&] { ProgramInstaller::freeSpace = freeSpace; });
+                ProgramInstaller::freeSpace = [&](const QString &) { return needed - half - 1; };
+                arcade.downloadRecomp(kCps2);
+                QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+                QVERIFY2(message(arcade).startsWith(QStringLiteral("No room on the disk")), qPrintable(message(arcade)));
+                QCOMPARE(leftovers(data.path()), QStringList());
+            }
+            QVERIFY(cutShort());
+            arcade.downloadRecomp(kCps2);
+            QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+            QCOMPARE(message(arcade), QString());
+            QCOMPARE(server.asked, QList<QByteArray>{ "bytes=" + QByteArray::number(half) + '-' });
+            QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), cps2().version);
+            QCOMPARE(leftovers(data.path()), QStringList());
+            QVERIFY(!QFileInfo::exists(partial::noteOf(part)));
+            QVERIFY(cutShort());
+            arcade.removeRecomp(kCps2);
+            QVERIFY(!QFileInfo::exists(part) && !QFileInfo::exists(partial::noteOf(part)));
+            QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade), 10000);
+        }
+        const QUrl pinned = ProgramInstaller::recomp(cps2(), data.path(), recomp::systemOf(recomp::thisOs(), QSysInfo::currentCpuArchitecture())).archive;
+        for (const QUrl &of : { pinned, url }) {
+            writeFile(part, "what came of it");
+            writeFile(partial::noteOf(part), of.toEncoded() + "\n\"first\"\n4000\n");
+            AppCore core(data.path(), data.path());
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            QCOMPARE(QFileInfo::exists(part), of == pinned && !pinned.isEmpty());
+            QCOMPARE(QFileInfo::exists(partial::noteOf(part)), of == pinned && !pinned.isEmpty());
+        }
     }
 
     // One engine's download at a time: another asked for meanwhile waits,

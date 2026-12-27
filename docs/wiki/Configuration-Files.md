@@ -166,7 +166,7 @@ A file or folder appears only once something needs it. A module's own files are 
 | `<service>/browser/` | A Chromium profile per service, with its sign-in. Sign Out deletes it. On OpenBSD it is `~/.config/chromium/osdos-<service>/`, where its Chromium can open it |
 | `<service>/pid` | On a Mac, the process id of the service's browser, for holding back to close it |
 | `web-player-browser` | On Arm Linux, the browser's version for the web players' user agent: its file and time, then the version. Asked of the browser again when it changes; safe to delete |
-| `updates/` | The downloaded release with `staged.json` and `staged.sha256` (written at Apply), `staged.sha256.failed` (why the launcher couldn't put it in place, told once on the Software Update page; where there was no room for it the download stays), unfinished `*.part` downloads, and on an AppImage or a Mac the helper script and its `apply.log` |
+| `updates/` | The downloaded release with `staged.json` and `staged.sha256` (written at Apply), `staged.sha256.failed` (why the launcher couldn't put it in place, told once on the Software Update page; where there was no room for it the download stays), an unfinished `*.part` download with its `*.part.from` (what it is of, for the next try to go on from there; both go after a week), and on an AppImage or a Mac the helper script and its `apply.log` |
 
 ## config.json
 

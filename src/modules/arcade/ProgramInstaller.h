@@ -16,7 +16,9 @@ struct Project;
 // it is over. The last of the work, off the GUI thread, gives m_watcher ""
 // once all of it is in place, else why not, and after "" what the user
 // should know of it, where there is something; one that fails is logged, and
-// what it brought goes (removeParts()). What was installed stays as it was.
+// what it brought goes (removeParts()), but for the part of a file the next
+// download can go on with (util/PartialDownload.h). What was installed stays
+// as it was.
 class Installer : public QObject {
     Q_OBJECT
 public:
@@ -136,13 +138,16 @@ public:
     // What a download stopped by the app closing or a power cut left beside
     // target (its archive and the folder it was being unpacked in, hundreds
     // of megabytes): removed while none of it downloads, as the app starts.
-    static void removeLeftovers(const QString &target);
+    // The part of an archive the next download can go on with stays, of the
+    // one at `keep` alone.
+    static void removeLeftovers(const QString &target, const QUrl &keep = QUrl());
 
     explicit ProgramInstaller(QObject *parent = nullptr);
     ~ProgramInstaller() override;
 
-    // Downloads and unpacks it; finished() follows. A download cut short
-    // leaves what was there.
+    // Downloads and unpacks it, going on with an archive a download before
+    // was cut short of; finished() follows. One cut short leaves the version
+    // that was there.
     void start(const Source &source);
     // The version in place stays while one of its games plays: a download
     // comes in and unpacks beside it all the same, and goes into place once
@@ -157,7 +162,8 @@ private:
     void fetchArchive(const QUrl &url);
     void unpack();
     QString what() const override { return m_source.name; }
-    // Hundreds of megabytes on the disk.
+    // Hundreds of megabytes on the disk, but for what the next download can
+    // go on with.
     void removeParts() override;
     // The archive as it downloads, and the folder it is unpacked in, both
     // beside the folder it ends up as: <target>.7z.part (.tar.gz.part,
@@ -167,6 +173,5 @@ private:
 
     Source m_source;
     Failure m_failure = Failure::Unreached;
-    QString m_noRoom;   // the download stopped for want of room: why
     const std::shared_ptr<Place> m_place;
 };

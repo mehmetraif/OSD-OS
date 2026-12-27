@@ -340,9 +340,12 @@ QString ProgramInstaller::archivePart() const {
     return m_source.target + QStringLiteral(".7z.part");
 }
 
-void ProgramInstaller::removeLeftovers(const QString &target) {
-    for (const char *archive : { ".7z.part", ".tar.gz.part", ".zip.part" })
-        QFile::remove(target + QLatin1String(archive));
+void ProgramInstaller::removeLeftovers(const QString &target, const QUrl &keep) {
+    for (const char *suffix : { ".7z.part", ".tar.gz.part", ".zip.part" }) {
+        const QString part = target + QLatin1String(suffix);
+        if (keep.isEmpty() || !partial::kept(part, keep))
+            partial::remove(part);
+    }
     QDir(target + QStringLiteral(".part")).removeRecursively();
 }
 
@@ -360,7 +363,6 @@ void ProgramInstaller::start(const Source &source) {
     }
     m_source = source;
     m_failure = Failure::Unreached;
-    m_noRoom.clear();
     begin();
     QDir().mkpath(QFileInfo(archivePart()).absolutePath());
     fetchArchive(m_source.archive);
@@ -368,8 +370,10 @@ void ProgramInstaller::start(const Source &source) {
 
 void ProgramInstaller::fetchArchive(const QUrl &url) {
     // Given up on once nothing has come for a minute, and once it is bigger
-    // than the archive can be. One that failed goes (fail()). Its file that
-    // can't be written is said before this returns, and fails again.
+    // than the archive can be. What came of one the network cut short stays,
+    // for the next to go on with, and one that failed otherwise goes. Its
+    // file that can't be written is said before this returns, and fails
+    // again.
     m_failure = Failure::Lasting;
     QNetworkReply *reply = arcadehttp::downloadToFile(
         m_nam, url, archivePart(), kDownloadTimeoutMs,
@@ -386,31 +390,28 @@ void ProgramInstaller::fetchArchive(const QUrl &url) {
             if (!running())
                 return;
             if (!error.isEmpty()) {
-                fail(m_noRoom.isEmpty() ? error : m_noRoom);
+                fail(error);
                 return;
             }
             m_failure = Failure::Lasting;
             setProgress(kDownloadDone);
             unpack();
+        },
+        // Its answer, before any of the archive: stopped there where the disk
+        // hasn't the room for it, rather than filled by it, with nothing else
+        // on it saved then either. What of it is there already goes then, and
+        // counts as free.
+        [this](qint64 size, qint64 here) {
+            m_failure = Failure::CutShort;
+            const qint64 free = freeSpace(QFileInfo(archivePart()).absolutePath());
+            const qint64 needed = qint64(double(size) * m_source.room);
+            if (size <= 0 || free < 0 || free + here >= needed)
+                return QString();
+            m_failure = Failure::Lasting;
+            return noRoom(needed, free + here);
         });
-    if (!reply)
-        return;
-    m_failure = Failure::Unreached;
-    // Its answer, before any of the archive: stopped there where the disk
-    // hasn't the room for it, rather than filled by it, with nothing else on
-    // it saved then either.
-    connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply] {
-        m_failure = Failure::CutShort;
-        const qint64 length = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
-        const qint64 free = freeSpace(QFileInfo(archivePart()).absolutePath());
-        const qint64 needed = qint64(double(length) * m_source.room);
-        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 || !m_noRoom.isEmpty()
-            || length <= 0 || free < 0 || free >= needed)
-            return;
-        m_failure = Failure::Lasting;
-        m_noRoom = noRoom(needed, free);
-        reply->abort();
-    });
+    if (reply)
+        m_failure = Failure::Unreached;
 }
 
 void ProgramInstaller::unpack() {
@@ -629,6 +630,6 @@ void ProgramInstaller::unpack() {
 }
 
 void ProgramInstaller::removeParts() {
-    QFile::remove(archivePart());
+    partial::sweep(archivePart());
     QDir(unpackFolder()).removeRecursively();
 }

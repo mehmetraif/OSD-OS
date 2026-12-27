@@ -1,9 +1,9 @@
 #pragma once
+#include "util/PartialDownload.h"
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QFile>
-#include <QCryptographicHash>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <functional>
@@ -88,6 +88,9 @@ private:
     bool stageWhole(const QJsonObject &staged) const;
     void startAssetDownload();
     void finishDownload();
+    // The whole file's SHA-256, once it has been read back: checked against
+    // the release's, and the update staged.
+    void finishVerification(const QString &sha256);
     void applyLinux();
     void applyAppImage();
     // The AppImage at target replaced by the one at staged, whole or not at
@@ -130,11 +133,11 @@ private:
     QString m_expectedSha256;   // the asset's digest as GitHub keeps it, "" for none
 
     QNetworkReply *m_downloadReply = nullptr;
-    QFile m_downloadFile;
-    QCryptographicHash m_hash{QCryptographicHash::Sha256};
+    QFile m_downloadFile;               // the asset's .part (util/PartialDownload.h)
+    qint64 m_downloadedBefore = 0;      // how much of it a download cut short had left
+    partial::Answer m_downloadAnswer = partial::Answer::Other;
     // Why the download was aborted from here (a chunk that couldn't be
-    // written), and how much of it reached the file.
+    // written).
     QString m_downloadError;
     bool m_downloadCancelled = false;   // by the user (cancelDownload), not by a stalled transfer
-    qint64 m_downloadedBytes = 0;
 };

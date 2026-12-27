@@ -3,6 +3,7 @@
 #include "modules/playlists/ServerDownload.h"
 #include <QStorageInfo>
 #include "modules/weather/WeatherBackend.h"
+#include "range_server.h"
 #include "update/QmlWarmUp.h"
 #include "update/UpdateManager.h"
 #include "util/AtomicFile.h"
@@ -1327,6 +1328,94 @@ private slots:
         QVERIFY2(manager.errorMessage().contains("stalled"), qPrintable(manager.errorMessage()));
         ended(true);
         QCOMPARE(manager.state(), QString("updateAvailable"));
+    }
+
+    // An update's download cut short goes on from where it was, by the same
+    // app and by one started again, with the whole checked at the end; what
+    // came of one for another release, or can't be gone on with, goes as the
+    // app starts, and one that isn't the file GitHub has goes at once.
+    void updateDownloadGoesOn() {
+        const QString running = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([&running] { QCoreApplication::setApplicationVersion(running); });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+        QTemporaryDir tmp;
+        const QString updates = tmp.path() + "/updates";
+        RangeServer server;
+        for (int i = 0; server.body.size() < 1024 * 1024; ++i)
+            server.body += QByteArray::number(i) + '\n';
+        const qint64 half = server.body.size() / 2;
+        const QByteArray rest = "bytes=" + QByteArray::number(half) + '-';
+        const QString name = "OSD-OS-v0.1.0-linux-arm64.tar.gz";
+        const QString part = updates + "/" + name + ".part";
+        const auto offered = [&](UpdateManager &manager, const QByteArray &sha256) {
+            manager.m_latestVersion = "v0.1.0";
+            manager.m_assetName = name;
+            manager.m_assetUrl = server.url("/releases/download/v0.1.0/" + name).toString();
+            manager.m_assetSize = server.body.size();
+            manager.m_expectedSha256 = QString::fromLatin1(sha256);
+            manager.m_state = "updateAvailable";
+            manager.download();
+        };
+        const QByteArray sha256 = QCryptographicHash::hash(server.body, QCryptographicHash::Sha256).toHex();
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+            QVERIFY2(manager.errorMessage().endsWith(" The next try goes on from 50%."), qPrintable(manager.errorMessage()));
+            QCOMPARE(QFileInfo(part).size(), half);
+            // Another's: gone once this one downloads, and as the app starts.
+            QFile other(updates + "/OSD-OS-v0.0.8-linux-arm64.tar.gz.part");
+            QVERIFY(other.open(QIODevice::WriteOnly) && other.write("half") == 4);
+        }
+        {
+            UpdateManager manager(tmp.path(), tmp.path());
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList({ name + ".part", name + ".part.from" }));
+            server.breaksOff = -1;
+            server.asked.clear();
+            QList<qreal> progress;
+            connect(&manager, &UpdateManager::progressChanged, this, [&] { progress << manager.downloadProgress(); });
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("readyToApply"));
+            QCOMPARE(server.asked, QList<QByteArray>{ rest });
+            QVERIFY(progress.size() >= 2 && progress.at(1) >= 0.5);
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList({ name, "staged.json" }));
+            QFile whole(updates + "/" + name);
+            QVERIFY(whole.open(QIODevice::ReadOnly));
+            QCOMPARE(whole.readAll(), server.body);
+            QCOMPARE(manager.readStaged().value("sha256").toString(), QString::fromLatin1(sha256));
+        }
+        {
+            // What came is not of the release's file: from the start the next
+            // time, not on from there.
+            UpdateManager manager(tmp.path(), tmp.path());
+            server.breaksOff = half;
+            offered(manager, QByteArray(64, 'b'));
+            QTRY_COMPARE(manager.state(), QString("error"));
+            server.breaksOff = -1;
+            offered(manager, QByteArray(64, 'b'));
+            QTRY_COMPARE(manager.state(), QString("error"));
+            QCOMPARE(manager.errorMessage(), QString("Downloaded file failed verification — please try again."));
+            QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList());
+            // A server that can't go on is asked for the whole.
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+            server.breaksOff = -1;
+            server.asked.clear();
+            server.ranges = RangeServer::Ranges::Refused;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("readyToApply"));
+            QCOMPARE(server.asked, (QList<QByteArray>{ rest, "" }));
+            manager.discardStagedUpdate();
+            server.breaksOff = half;
+            offered(manager, sha256);
+            QTRY_COMPARE(manager.state(), QString("error"));
+        }
+        // The app is that release by now: nothing to go on with.
+        QCoreApplication::setApplicationVersion("v0.1.0");
+        UpdateManager manager(tmp.path(), tmp.path());
+        QCOMPARE(QDir(updates).entryList(QDir::Files), QStringList());
     }
 
     // The log the Windows build keeps in the data folder (util/LogFile): what

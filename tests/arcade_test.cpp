@@ -15,6 +15,7 @@
 #include "modules/arcade/RetroAchievements.h"
 #include "modules/arcade/RomCheck.h"
 #include "modetest/GameMode.h"
+#include "range_server.h"
 #include "util/DisplayHandoff.h"
 #include "util/Flatpak.h"
 
@@ -6428,6 +6429,135 @@ private slots:
         const QString diskFull = full.errorString();
         full.close();
         QCOMPARE(download(QStringLiteral("/file"), QStringLiteral("/dev/full"), 4 * 1024 * 1024, nullptr), diskFull);
+    }
+
+    // A download the network cut short: what came stays, noted for what it is
+    // of, and the next goes on from there, after a redirect too. All of it is
+    // asked for where the server knows no ranges, has another file since, or
+    // can't go on, where what came is another address's or over a week old;
+    // an error of the server's own leaves it, a file that is gone doesn't.
+    void downloadGoesOn() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        RangeServer server;
+        for (int i = 0; server.body.size() < 1024 * 1024; ++i)
+            server.body += QByteArray::number(i) + '\n';
+        const QByteArray first = server.body;
+        QByteArray second = first;
+        second.replace('1', 'x');
+        const qint64 half = 400000;
+        const QByteArray rest = "bytes=" + QByteArray::number(half) + '-';
+        const QString file = dir.path() + QStringLiteral("/file.part");
+        QNetworkAccessManager nam;
+        QObject context;
+        qint64 least = -1;    // the first progress said
+        QList<std::pair<qint64, qint64>> answers;
+        QString stop;
+        const auto download = [&](const QString &path = QStringLiteral("/file")) {
+            QString result = QStringLiteral("not done");
+            bool done = false;
+            least = -1;
+            answers.clear();
+            server.asked.clear();
+            arcadehttp::downloadToFile(
+                &nam, server.url(path), file, 10000, 4 * 1024 * 1024, QStringLiteral("the test's file"), &context,
+                [&least](qint64 got, qint64 total) {
+                    if (least < 0 && total > 0)
+                        least = got;
+                },
+                [&](const QString &error) {
+                    result = error;
+                    done = true;
+                },
+                [&](qint64 size, qint64 here) {
+                    answers << std::pair(size, here);
+                    return stop;
+                });
+            if (!QTest::qWaitFor([&done] { return done; }, 10000))
+                result = QStringLiteral("timed out");
+            return result;
+        };
+        const auto cutShort = [&] {
+            partial::remove(file);
+            server.body = first;
+            server.etag = "\"first\"";
+            server.ranges = RangeServer::Ranges::Known;
+            server.breaksOff = half;
+            const bool failed = !download().isEmpty();
+            server.breaksOff = -1;
+            return failed && QFileInfo(file).size() == half && partial::kept(file, server.url(QStringLiteral("/file")));
+        };
+        const auto whole = [&](const QByteArray &body) { return contents(file) == body && !QFileInfo::exists(partial::noteOf(file)); };
+
+        QVERIFY(cutShort());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+        QCOMPARE(download(), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ rest });
+        QVERIFY(whole(first));
+        QVERIFY2(least >= half, qPrintable(QString::number(least)));
+        QCOMPARE(answers, (QList<std::pair<qint64, qint64>>{ { first.size(), half } }));
+        // Cut short again on the way.
+        QVERIFY(cutShort());
+        server.breaksOff = 100000;
+        QVERIFY(!download().isEmpty());
+        QCOMPARE(QFileInfo(file).size(), half + 100000);
+        server.breaksOff = -1;
+        QCOMPARE(download(), QString());
+        QVERIFY(whole(first));
+
+        // Another file there since: the whole of that one, from a server that
+        // goes by If-Range at once, from one that doesn't once its answer
+        // says so.
+        for (const auto ranges : { RangeServer::Ranges::Known, RangeServer::Ranges::Careless }) {
+            QVERIFY(cutShort());
+            server.body = second;
+            server.etag = "\"second\"";
+            server.ranges = ranges;
+            QCOMPARE(download(), QString());
+            QCOMPARE(server.asked, ranges == RangeServer::Ranges::Known ? QList<QByteArray>{ rest }
+                                                                       : (QList<QByteArray>{ rest, "" }));
+            QVERIFY(whole(second));
+        }
+        // No ranges, and one refused.
+        for (const auto ranges : { RangeServer::Ranges::Unknown, RangeServer::Ranges::Refused }) {
+            QVERIFY(cutShort());
+            server.ranges = ranges;
+            QCOMPARE(download(), QString());
+            QVERIFY(whole(first));
+        }
+
+        // Another address, and a part from over a week ago.
+        QVERIFY(cutShort());
+        QCOMPARE(download(QStringLiteral("/other")), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+        QVERIFY(whole(first));
+        QVERIFY(cutShort());
+        {
+            QFile part(file);
+            QVERIFY(part.open(QIODevice::ReadWrite));
+            QVERIFY(part.setFileTime(QDateTime::currentDateTime().addDays(-8), QFileDevice::FileModificationTime));
+        }
+        QCOMPARE(download(), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+
+        // A server that is busy: nothing it says goes into the file.
+        QVERIFY(cutShort());
+        server.status = 503;
+        QCOMPARE(download(), QStringLiteral("127.0.0.1 answered 503"));
+        QCOMPARE(contents(file), first.left(half));
+        server.status = 200;
+        QCOMPARE(download(), QString());
+        QVERIFY(whole(first));
+        // One the file is gone from, and a download stopped for its size.
+        QVERIFY(cutShort());
+        server.status = 404;
+        QCOMPARE(download(), QStringLiteral("127.0.0.1 answered 404"));
+        QVERIFY(!QFileInfo::exists(file) && !QFileInfo::exists(partial::noteOf(file)));
+        server.status = 200;
+        QVERIFY(cutShort());
+        stop = QStringLiteral("No room");
+        QCOMPARE(download(), stop);
+        QVERIFY(!QFileInfo::exists(file) && !QFileInfo::exists(partial::noteOf(file)));
     }
 
     // Settings → Arcade → Check ROMs, started by the user: FinalBurn Neo's

@@ -137,7 +137,8 @@ void WidevineCdm::install(const QString &profile) {
             },
             [this](const QString &error) {
                 if (!m_running || !error.isEmpty()) {
-                    QFile::remove(part());
+                    // A few megabytes: asked for whole the next time.
+                    partial::remove(part());
                     if (m_running)
                         finish(error);
                     return;

@@ -32,7 +32,8 @@ private:
     void fetch(int index);
     void unpack();
     QString what() const override { return QStringLiteral("FinalBurn Neo"); }
-    // What the files before it brought: tens of megabytes on the card.
+    // What the files before it brought, tens of megabytes on the card, but
+    // for a file the next download can go on with.
     void removeParts() override;
 
     QString m_dataRoot;

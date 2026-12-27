@@ -342,14 +342,22 @@ void UpdateManager::evaluateApplyCapability() {
 #endif
 }
 
-// Startup pass over DATA_ROOT/updates: drop half-finished downloads, and restore
+// Startup pass over DATA_ROOT/updates: drop half-finished downloads that can't be
+// gone on with, or are of a release no newer than this one, and restore
 // readyToApply if a verified staged update is still pending from a previous run.
 void UpdateManager::reconcileStagingDir() {
     QDir dir(updatesDir());
     dir.mkpath(QStringLiteral("."));
-    const QStringList parts = dir.entryList({QStringLiteral("*.part")}, QDir::Files);
-    for (const QString &p : parts)
-        dir.remove(p);
+    const QStringList parts = dir.entryList({QStringLiteral("*.part"), QStringLiteral("*.part.from")}, QDir::Files);
+    for (const QString &p : parts) {
+        QString part = dir.filePath(p);
+        if (part.endsWith(QStringLiteral(".from")))
+            part.chop(5);
+        // ".../releases/download/v0.1.0/<asset>"
+        const QString release = partial::noted(part).url.path().section(QLatin1Char('/'), -2, -2);
+        if (release.isEmpty() || !isNewer(release, currentVersion()))
+            partial::remove(part);
+    }
 
     // A stage the launcher couldn't put in place: what it wrote of why, said
     // once, the stage's files gone with it (the launcher took the stage's
@@ -539,6 +547,17 @@ QString UpdateManager::assetDigest(const QString &digest) {
     return sha256 ? hex : QString();
 }
 
+// The SHA-256 of a file, in hex; empty when it can't be read.
+static QString sha256Of(const QString &path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&f))
+        return {};
+    return QString::fromLatin1(hash.result().toHex());
+}
+
 std::function<qint64(const QString &)> UpdateManager::freeSpace = [](const QString &folder) {
     return QStorageInfo(folder).bytesAvailable();
 };
@@ -570,44 +589,71 @@ void UpdateManager::download() {
                  QStringLiteral("Dev build — self-update is disabled."));
         return;
     }
-    // An update downloaded before, which this one replaces, goes first.
+    // An update downloaded before, which this one replaces, goes first, and
+    // so does what came of another's.
     clearStagingFiles();
-    const QString why = noRoom(m_assetName, m_assetSize, 0);
+    const QString part = updatesDir() + QStringLiteral("/") + m_assetName + QStringLiteral(".part");
+    const QDir dir(updatesDir());
+    for (const QString &p : dir.entryList({QStringLiteral("*.part")}, QDir::Files)) {
+        if (dir.filePath(p) != part)
+            partial::remove(dir.filePath(p));
+    }
+    const QUrl url(m_assetUrl);
+    const QString why = noRoom(m_assetName, m_assetSize, partial::kept(part, url) ? QFileInfo(part).size() : 0);
     if (!why.isEmpty()) {
         setState(QStringLiteral("error"), why);
         return;
     }
+    startAssetDownload();
+}
 
+// The asset downloaded into its .part, what a download cut short left of it
+// gone on with.
+void UpdateManager::startAssetDownload() {
+    const QUrl url(m_assetUrl);
     m_downloadFile.setFileName(updatesDir() + QStringLiteral("/") + m_assetName
                                + QStringLiteral(".part"));
-    if (!m_downloadFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QNetworkRequest request = githubRequest(url);
+    m_downloadedBefore = partial::ask(&request, m_downloadFile.fileName());
+    if (!m_downloadFile.open(m_downloadedBefore > 0 ? QIODevice::OpenMode(QIODevice::ReadWrite)
+                                                    : QIODevice::WriteOnly | QIODevice::Truncate)) {
         setState(QStringLiteral("error"), QStringLiteral("Could not write to the updates folder."));
         return;
     }
-    m_hash.reset();
     m_downloadProgress = 0.0;
     m_downloadError.clear();
     m_downloadCancelled = false;
-    m_downloadedBytes = 0;
+    m_downloadAnswer = partial::Answer::Other;
     emit progressChanged();
     setState(QStringLiteral("downloading"));
 
-    m_downloadReply = m_nam.get(githubRequest(QUrl(m_assetUrl)));
+    m_downloadReply = m_nam.get(request);
+    connect(m_downloadReply, &QNetworkReply::metaDataChanged, this, [this, url]() {
+        const int status = m_downloadReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (m_downloadAnswer != partial::Answer::Other || (status >= 300 && status < 400))
+            return;
+        qint64 size = 0;
+        m_downloadAnswer = partial::answered(m_downloadReply, &m_downloadFile, url, m_downloadedBefore, &size);
+        if (m_downloadAnswer == partial::Answer::Whole)
+            m_downloadedBefore = 0;
+        else if (m_downloadAnswer == partial::Answer::StartOver && status == 206)
+            m_downloadReply->abort();
+    });
     connect(m_downloadReply, &QNetworkReply::readyRead, this, [this]() {
         const QByteArray chunk = m_downloadReply->readAll();
+        // A server's error is no part of the file.
+        if (m_downloadAnswer != partial::Answer::Whole && m_downloadAnswer != partial::Answer::Rest)
+            return;
         // A chunk the card couldn't take (full) ends the download as a
         // failure of its own, not as the cancel the abort looks like.
         if (m_downloadFile.write(chunk) != chunk.size()) {
             m_downloadError = QStringLiteral("Could not write to the updates folder.");
             m_downloadReply->abort();
-            return;
         }
-        m_downloadedBytes += chunk.size();
-        m_hash.addData(chunk);
     });
     connect(m_downloadReply, &QNetworkReply::downloadProgress, this,
             [this](qint64 received, qint64 total) {
-        m_downloadProgress = total > 0 ? qreal(received) / qreal(total) : 0.0;
+        m_downloadProgress = total > 0 ? qreal(m_downloadedBefore + received) / qreal(m_downloadedBefore + total) : 0.0;
         emit progressChanged();
     });
     connect(m_downloadReply, &QNetworkReply::finished, this, &UpdateManager::finishDownload);
@@ -616,7 +662,7 @@ void UpdateManager::download() {
 void UpdateManager::cancelDownload() {
     if (m_downloadReply) {
         m_downloadCancelled = true;
-        m_downloadReply->abort();   // finishDownload cleans up and restores state
+        m_downloadReply->abort();   // finishDownload restores the state
     }
 }
 
@@ -624,35 +670,68 @@ void UpdateManager::finishDownload() {
     QNetworkReply *reply = m_downloadReply;
     m_downloadReply = nullptr;
     reply->deleteLater();
+    // The last of it written, or not (the card full), before it closes.
+    const bool written = !m_downloadFile.isOpen() || m_downloadFile.flush();
     m_downloadFile.close();
+    const QString part = m_downloadFile.fileName();
 
-    auto fail = [this](const QString &msg) {
-        m_downloadFile.remove();
+    // What came of it stays where the next try can go on from there.
+    auto fail = [this, &part](const QString &msg, bool keep) {
+        if (keep)
+            partial::sweep(part);
+        else
+            partial::remove(part);
+        const qint64 size = partial::noted(part).size;
         // A user cancel is not an error — return to the offer.
         if (msg.isEmpty())
             setState(QStringLiteral("updateAvailable"));
         else
-            setState(QStringLiteral("error"), msg);
+            setState(QStringLiteral("error"), size > 0
+                     ? QStringLiteral("%1 The next try goes on from %2%.").arg(msg).arg(QFileInfo(part).size() * 100 / size)
+                     : msg);
     };
 
     if (!m_downloadError.isEmpty())
-        return fail(std::exchange(m_downloadError, QString()));
+        return fail(std::exchange(m_downloadError, QString()), false);
     // Cancelled by the user, not by the transfer's own timeout, which ends
     // a download the network dropped with the same error.
     if (std::exchange(m_downloadCancelled, false))
-        return fail(QString());
+        return fail(QString(), true);
+    // The server has nothing to go on with: from the start.
+    if (m_downloadAnswer == partial::Answer::StartOver) {
+        partial::remove(part);
+        startAssetDownload();
+        return;
+    }
     if (reply->error() == QNetworkReply::OperationCanceledError)
-        return fail(QStringLiteral("Download stalled: the network stopped answering."));
-    if (reply->error() != QNetworkReply::NoError)
-        return fail(QStringLiteral("Download failed: %1").arg(reply->errorString()));
-    // What reached the disk is what was hashed, or the hash says nothing
-    // about the file.
-    if (m_downloadFile.size() != m_downloadedBytes)
-        return fail(QStringLiteral("Could not write to the updates folder."));
-    if (m_assetSize > 0 && m_downloadFile.size() != m_assetSize)
-        return fail(QStringLiteral("Download incomplete — please try again."));
+        return fail(QStringLiteral("Download stalled: the network stopped answering."), true);
+    if (reply->error() != QNetworkReply::NoError) {
+        partial::settle(part, reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt());
+        return fail(QStringLiteral("Download failed: %1.").arg(reply->errorString()), true);
+    }
+    if (!written)
+        return fail(QStringLiteral("Could not write to the updates folder."), false);
+    if (m_assetSize > 0 && QFileInfo(part).size() != m_assetSize)
+        return fail(QStringLiteral("Download incomplete — please try again."), true);
 
-    const QString sha256 = QString::fromLatin1(m_hash.result().toHex());
+    // Whole: read back off the GUI thread, the card's own bytes, what a
+    // download before this one left with them.
+    partial::forget(part);
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher]() {
+        watcher->deleteLater();
+        finishVerification(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(&sha256Of, part));
+}
+
+void UpdateManager::finishVerification(const QString &sha256) {
+    const auto fail = [this](const QString &msg) {
+        m_downloadFile.remove();
+        setState(QStringLiteral("error"), msg);
+    };
+    if (sha256.isEmpty())
+        return fail(QStringLiteral("Could not read the downloaded update."));
     if (!m_expectedSha256.isEmpty() && sha256 != m_expectedSha256)
         return fail(QStringLiteral("Downloaded file failed verification — please try again."));
 
@@ -764,17 +843,6 @@ void UpdateManager::applyLinux() {
         QTimer::singleShot(0, qApp, []() { QCoreApplication::exit(exitcode::kUpdateRestart); });
     else
         QTimer::singleShot(0, qApp, &QCoreApplication::quit);
-}
-
-// The SHA-256 of a file, in hex; empty when it can't be read.
-static QString sha256Of(const QString &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        return {};
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&f))
-        return {};
-    return QString::fromLatin1(hash.result().toHex());
 }
 
 // A file copied whole into a new one with these permissions, and on the disk

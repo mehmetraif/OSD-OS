@@ -121,8 +121,9 @@ FbneoInstaller::Source FbneoInstaller::defaultSource() {
 FbneoInstaller::FbneoInstaller(const QString &dataRoot, QObject *parent)
     : Installer(parent), m_dataRoot(dataRoot)
 {
-    // What a download stopped by the app closing left: up to tens of
-    // megabytes on the card, and nothing downloads yet.
+    // What a download stopped by the app closing left, up to tens of
+    // megabytes on the card, but for a file the next can go on with; nothing
+    // downloads yet.
     removeParts();
 }
 
@@ -153,7 +154,8 @@ void FbneoInstaller::fetch(int index) {
         base += kShares[i];
     // Given up on once nothing has come for a minute, and once it is bigger
     // than any of the three can be, or a server could fill the card. One
-    // that failed goes, with those before it (fail()).
+    // that failed goes, with those before it (fail()), but for what came of
+    // one the network cut short.
     arcadehttp::downloadToFile(
         m_nam, urls[index], partOf(targets[index]), kDownloadTimeoutMs, kDownloadMaxBytes,
         QStringLiteral("FinalBurn Neo's files"), this,
@@ -223,5 +225,5 @@ void FbneoInstaller::unpack() {
 void FbneoInstaller::removeParts() {
     for (const QString &path : { libretro::downloadedCore(m_dataRoot) + QStringLiteral(".zip"),
                                  libretro::downloadedDat(m_dataRoot), libretro::downloadedLicense(m_dataRoot) })
-        QFile::remove(partOf(path));
+        partial::sweep(partOf(path));
 }
