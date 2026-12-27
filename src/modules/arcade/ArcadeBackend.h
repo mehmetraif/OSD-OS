@@ -231,9 +231,11 @@ public:
     // shows them, but Not Recognized in All Games' place when none of the
     // sets is a game. The lists and the filters of rooms come with a game in
     // the folder: with none the screen says why there are no games. While
-    // MAME is being asked, only Favorites and Recently Played with a game on
-    // them, and LAN Games and Online Games while someone hosts one; the rest
-    // once it has answered: gamesChanged() follows.
+    // MAME is being asked with no game known yet (listHeld()), only Favorites
+    // and Recently Played with a game on them, and LAN Games and Online Games
+    // while someone hosts one; the rest once it has answered. With games
+    // known, a set new to the folder is on none of them until MAME has
+    // answered for it: gamesChanged() follows, a batch of them at a time.
     Q_INVOKABLE QVariantList filters();
     // A page of a filter: its games from first on, count at most, as
     // { set, name (its title), favorite }; Online Games' and LAN Games' with
@@ -890,6 +892,11 @@ public:
     // The folder being read; or a batch being asked, or more to ask once the
     // game playing has ended.
     bool    scanning() const override { return m_reading || m_scan != nullptr || !m_toAsk.isEmpty(); }
+    // The games aren't listed yet: the folder is read for the first time, or
+    // MAME asked with nothing known of any game there (the first time, Read
+    // the Games Again, another MAME). Else the list stays through both, and
+    // the sets asked about come into it as MAME answers.
+    bool    listHeld() const { return scanning() && (m_held || !m_listed); }
     bool    reading() const override { return m_reading; }
     QString problem() const { return m_problem; }
     bool    folderReadable() const { return m_folderReadable; }
@@ -1092,6 +1099,9 @@ private:
     // no game of and FinalBurn Neo doesn't play either (fbneoOnly()), or one
     // MAME can't open by its name.
     bool isUnrecognized(const QString &set) const;
+    // A set MAME is to be asked about: it could be one of its games, and
+    // MAME has said nothing of it yet.
+    bool unanswered(const QString &set) const;
     // A set MAME has no game of, as it last said: while it is asked about
     // every set again (Read the Games Again, another MAME), as it said before
     // until it has answered for the set.
@@ -2043,6 +2053,7 @@ private:
     // that is playing to end.
     QProcess *m_scan = nullptr;
     QTimer   *m_scanTimer = nullptr;
+    bool        m_held = false;   // MAME asked with no game known: listHeld()
     QStringList m_toAsk;
     QStringList m_asked;
     mame::ListXmlReader m_reader;

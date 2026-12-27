@@ -387,7 +387,7 @@ With either of those two, **►** (`[►]:SET KEY`) opens **Settings → Arcade 
 Names, years, makers, players and systems come from MAME. Those of a set only FinalBurn Neo has come from FinalBurn Neo's list.
 
 - Each time it opens, the module asks MAME about the sets new in the folder: all of them the first time.
-- Meanwhile the tree shows `loading…` and `Reading the games…`.
+- The first time, the tree shows `loading…` and `Reading the games…` until MAME has answered. After that the games it knows are listed at once, and the new ones come into the list as MAME answers, `Reading the games…` under it meanwhile.
 - What MAME said is kept in `arcade/games.json` in the data folder until MAME itself changes.
 - **Settings → Arcade → Read the Games Again** asks about every set again, then looks for every game's pictures.
 

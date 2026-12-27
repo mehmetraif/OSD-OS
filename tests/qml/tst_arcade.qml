@@ -5275,6 +5275,30 @@ StandInRoot {
             compare(screen.filterId, "genres/Fighting")
         }
 
+        // Games that come into the list as MAME answers for them: the cursor
+        // stays on its game, the list there meanwhile.
+        function test_screenListGrows() {
+            var screen = openScreen()
+            compare(screen.filterId, "all")
+            keyClick(Qt.Key_Down)
+            var set = screen.currentSet
+            var all = arcadeBackend.filterList
+            arcadeBackend.scanning = true
+            verify(findText(screen, "Reading the games") !== null)
+            // Changed in place, as the backend's lists are: read again as
+            // it says so, not before.
+            for (var i = 0; i < all.length; ++i) {
+                if (all[i].id === "all")
+                    all[i].sets = ["pacman", "xmen6p"].concat(all[i].sets)
+            }
+            arcadeBackend.gamesChanged()
+            compare(screen.filterId, "all")
+            compare(screen.currentSet, set)
+            compare(screen.selected, 3)
+            arcadeBackend.scanning = false
+            compare(screen.currentSet, set)
+        }
+
         // One whose games are still to come (RetroAchievements' list being
         // read) is waited for once MAME has answered too, and opens on its
         // first game as they come; come without it, it gives way.

@@ -1576,6 +1576,7 @@ void ArcadeBackend::forget() {
     m_unsavedAfresh = true;
     m_unknown.clear();
     m_build.clear();
+    m_held = true;
     invalidate();
 }
 
@@ -1637,18 +1638,20 @@ void ArcadeBackend::startScan() {
         return;
     QStringList ask;
     for (auto it = m_sets.cbegin(); it != m_sets.cend(); ++it) {
-        const QString &set = it.key();
-        // Not one MAME couldn't open by its name: it is under Not Recognized
-        // whatever MAME says.
-        if (mame::isShortName(set) && !m_misnamed.contains(set) && !m_machines.contains(set)
-            && !m_unknown.contains(set))
-            ask << set;
+        if (unanswered(it.key()))
+            ask << it.key();
     }
     if (ask.isEmpty())
         return;
     ask.sort();
     qInfo("[Arcade] Asking MAME about %lld games", static_cast<long long>(ask.size()));
     m_toAsk = ask;
+    // The games it has answered for before stay listed, those asked about
+    // coming in as it answers (index()); with none there is no list yet.
+    invalidate();
+    const QStringList &games = index().games;
+    m_held = std::none_of(games.cbegin(), games.cend(),
+                          [this](const QString &set) { return m_machines.contains(set) || m_unknown.contains(set); });
     // Not beside a game started while the folder was read, nor MAME's
     // download: once it has ended (scanNext()).
     scanNext();
@@ -1708,6 +1711,7 @@ void ArcadeBackend::pauseScan() {
     }
     m_asked.clear();
     m_toAsk = again + m_toAsk;
+    invalidate();
     // It had listed every set it was asked about, and only had to exit.
     // A check's part stays held: what stopped the asking (a game, MAME's
     // download) is about to start, and goes on with it should it not.
@@ -1719,10 +1723,10 @@ void ArcadeBackend::takeMachines() {
     const QList<mame::Machine> machines = m_reader.take();
     for (const mame::Machine &machine : machines) {
         // Only what was asked: the devices the games are made of come too.
+        // They are listed once their batch is done with (index()).
         if (m_asked.contains(machine.name)) {
             m_machines.insert(machine.name, machine);
             m_unsaved.append(machine);   // for the next save (saveCache())
-            invalidate();
         }
     }
 }
@@ -1764,7 +1768,11 @@ void ArcadeBackend::onScanFinished(const ProcessEnd &end) {
     QProcess *scan = std::exchange(m_scan, nullptr);
     scan->disconnect(this);
     scan->deleteLater();
+    m_asked.clear();
     if (!m_toAsk.isEmpty()) {
+        // The games answered for come into the list shown.
+        if (!m_held)
+            emitShown();
         // Not beside a game, which would share the machine with it: the rest
         // once it has ended (scanNext()).
         scanNext();
@@ -1783,8 +1791,12 @@ void ArcadeBackend::onScanFinished(const ProcessEnd &end) {
 void ArcadeBackend::finishScan() {
     // Every set answered for: what MAME said before is said again or no
     // longer so.
-    if (!m_scanFailed)
+    if (!m_scanFailed) {
         m_unknownBefore.clear();
+        m_held = false;
+    }
+    // Those it never answered for are listed by their names.
+    invalidate();
     saveCache();
     checkProblem();
     emit scanningChanged();
@@ -1812,6 +1824,12 @@ bool ArcadeBackend::isUnrecognized(const QString &set) const {
     // it whole.
     return !mame::isShortName(set) || m_misnamed.contains(set)
            || (mameLacks(set) && !fbneoHas(set) && !tadHas(set) && recompFor(set).isEmpty());
+}
+
+bool ArcadeBackend::unanswered(const QString &set) const {
+    // Not one MAME couldn't open by its name: it is under Not Recognized
+    // whatever MAME says.
+    return mame::isShortName(set) && !m_misnamed.contains(set) && !m_machines.contains(set) && !m_unknown.contains(set);
 }
 
 bool ArcadeBackend::mameLacks(const QString &set) const {
@@ -1943,8 +1961,15 @@ const ArcadeBackend::Index &ArcadeBackend::index() const {
     Index index;
     QList<std::pair<QString, QString>> byName;   // the name sorted by, the set
     byName.reserve(m_sets.size());
+    const bool asking = m_scan || !m_toAsk.isEmpty();
+    const QSet<QString> batch(m_asked.cbegin(), m_asked.cend());
     for (auto it = m_sets.cbegin(); it != m_sets.cend(); ++it) {
         const QString &set = it.key();
+        // Neither a game nor one not recognized until MAME has said, and
+        // told the views so (emitShown()): the list doesn't move under the
+        // cursor as the answer comes in.
+        if (asking && (batch.contains(set) || unanswered(set)))
+            continue;
         if (isUnrecognized(set))
             index.unknown << set;
         else if (isGame(set))
@@ -2088,7 +2113,7 @@ QStringList ArcadeBackend::filterSets(const QString &filter) const {
     if (isRoomFilter(filter))
         return roomSets(filterRooms(filter));
     // The rest once MAME has said what the sets are.
-    if (scanning())
+    if (listHeld())
         return QStringList();
     // Search's own row, then the games found.
     if (filter == QLatin1String("search"))
@@ -2121,9 +2146,9 @@ QVariantList ArcadeBackend::filterRooms(const QString &filter) const {
 QVariantList ArcadeBackend::filters() {
     QVariantList list;
     // The games read, and some among the sets: All Games first. While MAME
-    // is asked, or with none, only what has a game on it already, and with
-    // nothing the screen says why there are no games.
-    const bool haveGames = !scanning() && !index().games.isEmpty();
+    // is asked about them all, or with none, only what has a game on it
+    // already, and with nothing the screen says why there are no games.
+    const bool haveGames = !listHeld() && !index().games.isEmpty();
     if (haveGames)
         list << filter(QStringLiteral("all"), QStringLiteral("All Games"), index().games.size());
     // Favorites and Recently Played, while Menu Filters shows them, with or
@@ -2167,7 +2192,7 @@ QVariantList ArcadeBackend::filters() {
         if (const qsizetype count = filterSets(id).size(); count > 0)
             list << filter(id, name, count);
     }
-    if (scanning())
+    if (listHeld())
         return list;
     list << placeFilters();
     // Not Recognized while Menu Filters shows it, and in All Games' place
@@ -2881,7 +2906,7 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
         top << folder(QStringLiteral("Online Games"), QStringLiteral("online"));
     if (m_lanPlay && (fbneo || recompPlaysNet(true) || !lanRooms().isEmpty()))
         top << folder(QStringLiteral("LAN Games"), QStringLiteral("lan"));
-    if (scanning()) {
+    if (listHeld()) {
         // The lists at once; the rest once MAME has said what the sets are.
         if (path == QLatin1String("top"))
             return top << folder(QStringLiteral("Recently Played"), QStringLiteral("recent"))

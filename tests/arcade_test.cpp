@@ -10931,6 +10931,87 @@ private slots:
         QCOMPARE(logLines(QStringLiteral("listxml")), QStringList({ QStringLiteral("listxml newgame") }));
     }
 
+    // Sets new to a folder whose games are known come into the list as MAME
+    // answers for them, and the games stay listed meanwhile, while the
+    // folder is read again too: none of the new ones under Not Recognized
+    // before MAME has said it has no such game.
+    void newSetsJoinTheList() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/pacman.zip"));
+        writeFile(games + QStringLiteral("/galaga.zip"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        const auto countOf = [](ArcadeBackend &arcade, const char *id) {
+            for (const QVariant &f : arcade.filters()) {
+                if (f.toMap().value(QStringLiteral("id")) == QLatin1String(id))
+                    return f.toMap().value(QStringLiteral("count")).toInt();
+            }
+            return -1;
+        };
+        const QStringList known{ QStringLiteral("Galaga (Namco rev. B)"), QStringLiteral("Pac-Man (Midway)") };
+        {
+            // The first time, with nothing known: once MAME has answered.
+            ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+            QSignalSpy reading(&arcade, &ArcadeBackend::readingChanged);
+            arcade.refresh();
+            QVERIFY(reading.wait(10000));
+            QVERIFY(!arcade.reading() && arcade.scanning() && arcade.listHeld());
+            QCOMPARE(countOf(arcade, "all"), -1);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QCOMPARE(names(arcade.requestEntries(QStringLiteral("all"))), known);
+
+            // One more, with the module open.
+            writeFile(games + QStringLiteral("/a_slowlist.zip"));
+            writeFile(games + QStringLiteral("/sf2.zip"));
+            QStringList listed;
+            connect(&arcade, &ArcadeBackend::readingChanged, &arcade, [&] {
+                listed << QStringLiteral("%1 %2 %3").arg(arcade.reading()).arg(arcade.scanning()).arg(countOf(arcade, "all"));
+            });
+            arcade.refresh();
+            QTRY_COMPARE_WITH_TIMEOUT(listed, QStringList({ QStringLiteral("1 1 2"), QStringLiteral("0 1 2") }), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+            QCOMPARE(countOf(arcade, "all"), 3);
+            QCOMPARE(countOf(arcade, "unknown"), 1);
+        }
+        // More than MAME is asked about at a time, as OSD/OS starts: the
+        // first of them in while it is asked about the rest.
+        for (int i = 0; i < 300; ++i)
+            writeFile(games + QStringLiteral("/g%1.zip").arg(i, 3, 10, QLatin1Char('0')));
+        writeFile(games + QStringLiteral("/mslug.zip"));
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        QStringList meanwhile;
+        connect(&arcade, &ArcadeBackend::gamesChanged, &arcade, [&] {
+            if (arcade.scanning())
+                meanwhile << QStringLiteral("%1 %2").arg(countOf(arcade, "all")).arg(countOf(arcade, "unknown"));
+        });
+        QSignalSpy ready(&arcade, &ArcadeBackend::entriesReady);
+        arcade.refresh();
+        QVERIFY(arcade.listHeld());   // the folder not read yet
+        bool top = false;
+        QList<qsizetype> listed;
+        connect(&arcade, &ArcadeBackend::readingChanged, &arcade, [&] {
+            top = arcade.scanning() && names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("All Games"));
+            for (const char *folder : { "all", "unknown" })
+                listed << names(arcade.requestEntries(QLatin1String(folder))).size();
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.reading(), 10000);
+        QVERIFY(top);
+        QCOMPARE(listed, QList<qsizetype>({ 3, 1 }));
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.scanning(), 10000);
+        QCOMPARE(meanwhile, QStringList({ QStringLiteral("3 1"), QStringLiteral("3 301") }));
+        QVERIFY(ready.contains(QList<QVariant>{ QStringLiteral("all") }));
+        QCOMPARE(countOf(arcade, "all"), 4);
+        QCOMPARE(countOf(arcade, "unknown"), 301);
+    }
+
     // A set that comes into the folder while MAME is asked about the others
     // is asked about as that asking ends, not left for the next time the
     // list opens.
