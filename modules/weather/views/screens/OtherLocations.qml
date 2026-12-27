@@ -10,7 +10,7 @@ Item {
     property string tempUnit: "°F"
 
     readonly property real lineSize: root.sh * 0.05 //24
-    readonly property real headerSize: root.sh * 0.0333333 //16
+    readonly property real headerSize: root.noteText //16
 
     // Fixed fractions rather than content-driven widths, so the columns stay put
     // as values change length through the day.

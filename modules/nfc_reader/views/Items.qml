@@ -84,7 +84,7 @@ FocusScope {
                     anchors.centerIn: parent
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                     wrapMode: Text.WordWrap
                     lineHeight: 1.3
                 }
@@ -116,7 +116,7 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: root.sh * 0.05 //24
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
     }

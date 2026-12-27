@@ -194,7 +194,7 @@ FocusScope {
                 font.family: root.globalFont
                 // As written: it holds a command or an address to type.
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
 
             // Download progress bar
@@ -247,7 +247,7 @@ FocusScope {
                         color: root.primaryColor
                         font.family: root.globalFont
                         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        font.pixelSize: root.sh * 0.0291667 //14
+                        font.pixelSize: root.smallText //14
                     }
                 }
             }

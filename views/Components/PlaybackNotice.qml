@@ -84,7 +84,7 @@ FocusScope {
             text: notice.detail
             color: root.primaryColor
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             horizontalAlignment: Text.AlignHCenter
             maximumLineCount: 4

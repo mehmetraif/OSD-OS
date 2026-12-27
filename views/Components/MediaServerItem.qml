@@ -477,7 +477,7 @@ FocusScope {
                     font.capitalization: Font.AllUppercase
                     elide: Text.ElideRight
                     width: parent.width
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
 
                 // Summary
@@ -488,7 +488,7 @@ FocusScope {
                     height: root.sh * 0.1375 //66
                     text: detail ? detail.overview : ""
                     color: root.primaryColor
-                    font.pixelSize: root.sh * 0.0291667 //14
+                    font.pixelSize: root.smallText //14
                 }
             }
         }
@@ -504,7 +504,7 @@ FocusScope {
             anchors.topMargin: root.sh * 0.0145833 //7
             leftPadding: root.sw * 0.009375 //6
             rightPadding: root.sw * 0.009375 //6
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
         }
 
         // AUDIO row

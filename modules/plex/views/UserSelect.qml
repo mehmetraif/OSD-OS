@@ -203,7 +203,7 @@ FocusScope {
         anchors.bottom: root.monitorFramed === true ? parent.bottom : root.hintBar ? footer.top : footer.bottom
         anchors.bottomMargin: root.monitorFramed === true ? parent.height - root.paneBottom
                             : root.hintBar ? root.sh * 0.05 : 0
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
     }
 
     // Flat Panel's pages for the list (Settings → Look → Menu Layout): the

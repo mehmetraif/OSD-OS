@@ -165,7 +165,7 @@ Item {
             color: root.loadingInk
             font.family: root.globalFont
             font.capitalization: Font.AllUppercase
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
         }

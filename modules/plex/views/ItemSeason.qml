@@ -259,7 +259,7 @@ FocusScope {
                         color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
                         anchors.centerIn: parent
-                        font.pixelSize: root.sh * 0.025 //12
+                        font.pixelSize: root.tinyText //12
                     }
                 }
 
@@ -281,7 +281,7 @@ FocusScope {
                         color: focusRow === 4 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
                         anchors.centerIn: parent
-                        font.pixelSize: root.sh * 0.025 //12
+                        font.pixelSize: root.tinyText //12
                     }
                 }
             }
@@ -317,7 +317,7 @@ FocusScope {
                     font.capitalization: Font.AllUppercase
                     elide: Text.ElideRight
                     width: parent.width
-                    font.pixelSize: root.sh * 0.0333333 //16
+                    font.pixelSize: root.noteText //16
                 }
             }
         }

@@ -102,7 +102,7 @@ FocusScope {
             font.capitalization: Font.AllUppercase
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
         FolderPath {
             objectName: "emptyFolder"
@@ -142,7 +142,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
                 anchors.rightMargin: root.sw * 0.009375 //6
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
 
             // The row as a monitor layout draws one, in its frame (Main.qml's):

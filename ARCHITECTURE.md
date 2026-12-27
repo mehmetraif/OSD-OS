@@ -934,6 +934,8 @@ Please review `PlexBackend` as a reference implementation.
 
 ## QML View Patterns
 
+**Text sizes.** The rows are `root.sh * 0.0375` (18 pixels of 480) and a title `root.sh * 0.05`. Anything smaller takes one of the root's own sizes, never a share of `root.sh`: `root.noteText` (16), `root.smallText` (14) or `root.tinyText` (12). They are those pixels on 480 lines, and more of the screen where it has fewer: a 15 kHz screen's 240 or 288 lines would leave 5 to 8 pixels to a letter, so there they are never under 12 pixels, or the rows' size where that is less. The help line has `root.helpText`, 18 pixels of 480 and 11 on 240 lines. A text whose room doesn't grow with it takes `fontSizeMode` to fit.
+
 ### Root.qml — module router
 
 Every module requires `Root.qml` as its entry point. It is a **`ModuleRouter`** (`views/Components/ModuleRouter.qml`), which owns the internal nav stack, the `Loader` the views are shown in, and the way back out to the module list; the Root adds the module's id, its views' folder, and its own start and sign-in:

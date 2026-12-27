@@ -666,6 +666,19 @@ Window {
     // pixel-drawn OSD elements (Components/Osd*, PixelIcon) are built on.
     readonly property int px: Math.max(1, Math.floor(sh / 240))
 
+    // The small texts' sizes: a line under a title, a note, and the smallest
+    // there are (a button's name under its number). On a screen of few lines
+    // (a 15 kHz one has 240 or 288) they would be 5 to 8 pixels high, which
+    // can't be read: there they are never under 12 pixels, or the rows'
+    // size where that is less (9 on 240 lines).
+    readonly property real noteText: readable(0.0333333) //16
+    readonly property real smallText: readable(0.0291667) //14
+    readonly property real tinyText: readable(0.025) //12
+    // The help line's: small letters, moving, so larger still there (11 on
+    // 240 lines).
+    readonly property real helpText: Math.max(sh * 0.0375, Math.min(sh * 0.0458333, 12)) //18
+    function readable(share) { return Math.max(sh * share, Math.min(sh * 0.0375, 12)) }
+
     // The area the views lay their content out in: the title bar's logo to
     // the hint bar (74 to 566 across and 57 to 430 down, of 640×480).
     readonly property rect contentBox: Qt.rect(sw * 0.115625, sh * 0.11875, sw * 0.76875, sh * 0.7770833)

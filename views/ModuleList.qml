@@ -229,7 +229,7 @@ FocusScope {
             font.capitalization: Font.AllUppercase
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
     }
 

@@ -21,6 +21,11 @@ Rectangle {
     property real sw: width
     property real sh: height
     property real px: 2
+    readonly property real noteText: readable(0.0333333)
+    readonly property real smallText: readable(0.0291667)
+    readonly property real tinyText: readable(0.025)
+    readonly property real helpText: Math.max(sh * 0.0375, Math.min(sh * 0.0458333, 12))
+    function readable(share) { return Math.max(sh * share, Math.min(sh * 0.0375, 12)) }
     property string globalFont: "monospace"
 
     // --- THE COLOURS ---

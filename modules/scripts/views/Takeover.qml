@@ -129,7 +129,7 @@ FocusScope {
         color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
-        font.pixelSize: root.sh * 0.0333333 //16
+        font.pixelSize: root.noteText //16
         // A long error cut short at the window's edge, not run off the screen.
         width: root.sw * 0.75 //480
         elide: Text.ElideRight
@@ -147,7 +147,7 @@ FocusScope {
         color: root.primaryColor
         font.family: root.globalFont
         font.capitalization: Font.AllUppercase
-        font.pixelSize: root.sh * 0.0291667 //14
+        font.pixelSize: root.smallText //14
     }
 
     // Output is captured unless the script was given a real terminal, in which
@@ -190,7 +190,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
             }
         }
     }
@@ -234,7 +234,7 @@ FocusScope {
                 color: "#919191"
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
             }
             Text {
                 width: parent.width

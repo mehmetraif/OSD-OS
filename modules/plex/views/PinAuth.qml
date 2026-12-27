@@ -127,7 +127,7 @@ FocusScope {
             font.capitalization: Font.AllUppercase
             horizontalAlignment: Text.AlignHCenter
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: root.sh * 0.0333333 //16
+            font.pixelSize: root.noteText //16
         }
 
         // Waiting indicator with animated dots
@@ -140,7 +140,7 @@ FocusScope {
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
             }
 
             Text {
@@ -148,7 +148,7 @@ FocusScope {
                 text: "..."
                 color: root.primaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
 
                 SequentialAnimation on opacity {
                     running: waiting

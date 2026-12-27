@@ -99,7 +99,7 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             width: parent.width
             wrapMode: Text.WordWrap
-            font.pixelSize: root.sh * 0.0333333
+            font.pixelSize: root.noteText
         }
 
         // The file's path as it is: a path is case-sensitive.
@@ -111,7 +111,7 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             width: parent.width
             wrapMode: Text.WrapAnywhere
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
         }
     }
 

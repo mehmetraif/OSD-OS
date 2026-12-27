@@ -134,7 +134,7 @@ Item {
             resting: appBar.handed || root.screenSaverActive === true
             text: appBar.note
             color: root.surfaceColor
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
 
             TextMetrics {
                 id: noteCell
@@ -197,7 +197,7 @@ Item {
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
                 anchors.verticalCenter: parent.verticalCenter
-                font.pixelSize: root.sh * 0.0333333 //16
+                font.pixelSize: root.noteText //16
                 // x is this Text's Row position, i.e. everything before it
                 // (title, separator, spacings) — cap to the bar's remaining space.
                 elide: Text.ElideRight

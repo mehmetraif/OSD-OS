@@ -1600,6 +1600,24 @@ StandInRoot {
             return out
         }
 
+        // Whatever text on `page` is written too small to be read: under the
+        // rows' own size on the screen's few lines (root.smallText). What is
+        // made smaller to fit its room, and the hint bar, aren't counted.
+        function tooSmall(page) {
+            var least = Math.floor(Math.min(root.sh * 0.0375, 12)), out = []
+            var walk = function(item) {
+                if (!item.visible || item.opacity === 0)
+                    return
+                if (typeof item.text === "string" && item.text !== "" && item.fontSizeMode === Text.FixedSize
+                    && item.smallest === undefined && item.font.pixelSize < least)
+                    out.push(item.text + " at " + item.font.pixelSize)
+                for (var i = 0; i < item.children.length; i++)
+                    walk(item.children[i])
+            }
+            walk(page)
+            return out
+        }
+
         // The pages for a JAMMA board's buttons, the board itself the
         // controller (its two sticks, its buttons named as InputManager's
         // Numbers names them), on each JAMMA preset's screen, upright and
@@ -1633,7 +1651,10 @@ StandInRoot {
             inputManager.roles = { "pad-0600bbbb dpup": { action: "Up", game: "Joystick" },
                                    "pad-0600bbbb y": { action: "", game: "Button 4" },
                                    "pad-0300aaaa a": { action: "Select / OK", game: "Button 4" } }
-            var look = function(what, page) { compare(outsideFrame(page).join("; "), "", what) }
+            var look = function(what, page) {
+                compare(outsideFrame(page).join("; "), "", what)
+                compare(tooSmall(page).join("; "), "", what + ", too small to read")
+            }
 
             // Test Buttons: the board's pins, the last presses, the pins no
             // control is.

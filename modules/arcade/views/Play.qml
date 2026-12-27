@@ -135,7 +135,7 @@ FocusScope {
     readonly property bool takesCoin: arcade && phase === "opening" && takesCredits && !moduleRoot.freePlay
     // The finer print: in the Arcade screen's look, no smaller than its own
     // letters (the hint bar's).
-    readonly property real smallText: arcade ? root.sh * 0.0375 : root.sh * 0.0291667 //18, or 14
+    readonly property real smallText: arcade ? root.sh * 0.0375 : root.smallText //18, or 14
     // Hosting on the local network: the warning of this machine's link to
     // the network (2.4 GHz Wi-Fi with Bluetooth pads), then the advice on
     // which machine should host, as Host LAN Game gave them, those there

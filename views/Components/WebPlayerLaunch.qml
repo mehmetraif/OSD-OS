@@ -341,7 +341,7 @@ FocusScope {
             text: hint
             color: root.primaryColor
             font.family: root.globalFont
-            font.pixelSize: root.sh * 0.0291667 //14
+            font.pixelSize: root.smallText //14
             wrapMode: Text.WordWrap
         }
         Rectangle {
@@ -362,7 +362,7 @@ FocusScope {
                 verticalAlignment: Text.AlignBottom
                 color: root.primaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.0291667 //14
+                font.pixelSize: root.smallText //14
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
         }
