@@ -79,7 +79,9 @@ public:
     // (where a list in order stopped, -1 / 0 for none or when played from
     // fromItemId) }. What can't play (a file gone, a server signed out of, a
     // download not done) is left out. { error } when the m3u couldn't be
-    // written (a full card): nothing is played.
+    // written (a full card): nothing is played. Nor with no file, where none
+    // of the list can play, or not fromItemId: nothing is written then, and
+    // the last m3u stays for a session that may be playing it.
     Q_INVOKABLE QVariantMap prepare(const QString &playlistId, const QString &fromItemId = QString());
     // Where a list stopped: a place in the m3u of the last prepare().
     Q_INVOKABLE void savePosition(const QString &playlistId, int index, int positionMs);

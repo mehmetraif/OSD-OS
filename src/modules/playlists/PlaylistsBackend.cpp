@@ -630,6 +630,12 @@ QVariantMap PlaylistsBackend::prepare(const QString &playlistId, const QString &
         entries << Entry{item.value(QStringLiteral("id")).toString(),
                          item.value(QStringLiteral("title")).toString().simplified(), url};
     }
+    // Nothing to play, or not the video asked for: the last m3u stays, and
+    // what is on it, as a session behind the menus may be playing from it.
+    if (entries.isEmpty()
+        || (!fromItemId.isEmpty() && std::none_of(entries.cbegin(), entries.cend(),
+                                                  [&fromItemId](const Entry &e) { return e.id == fromItemId; })))
+        return {{QStringLiteral("count"), int(entries.size())}, {QStringLiteral("startIndex"), -1}};
     // Shuffled here rather than by mpv, so the m3u's order is the order it
     // plays in and a place in it names a video (savePosition). The video it
     // is played from, if any, first.

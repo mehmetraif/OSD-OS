@@ -141,6 +141,54 @@ private slots:
         QCOMPARE(playlists.prepare(id).value(QStringLiteral("count")).toInt(), 1);
     }
 
+    // PLAY FROM HERE on a video that can't play yet, and a list with nothing
+    // that can: no m3u is written, and the one before stays, as the list may
+    // be playing from it behind the menus, its places still those of the
+    // videos on it though another has come on the device since.
+    void nothingToPlayLeavesTheLastM3u() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, {});
+        const QString id = playlists.createPlaylist(QStringLiteral("Films"), QStringLiteral("online"));
+        QStringList films, ids;
+        for (const char *name : { "a", "b", "c" }) {
+            films << data.path() + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".mkv");
+            QVERIFY(writeFileAtomically(films.last(), "film"));
+            QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.local_files"),
+                                       { { "path", films.last() }, { "name", QLatin1String(name) } })
+                        .value(QStringLiteral("ok")).toBool());
+        }
+        const QVariantList items = playlists.playlist(id).value(QStringLiteral("items")).toList();
+        for (const QVariant &item : items)
+            ids << item.toMap().value(QStringLiteral("id")).toString();
+        // The second not there: the list plays the first and the third.
+        QVERIFY(QFile::remove(films.at(1)));
+        const QString playing = playlists.prepare(id).value(QStringLiteral("file")).toString();
+        const QByteArray list = contents(playing);
+        QVERIFY(list.contains(films.at(2).toUtf8()) && !list.contains(films.at(1).toUtf8()));
+
+        const QVariantMap refused = playlists.prepare(id, ids.at(1));
+        QVERIFY(!refused.contains(QStringLiteral("file")));
+        QVERIFY(!refused.contains(QStringLiteral("error")));
+        QCOMPARE(refused.value(QStringLiteral("startIndex")).toInt(), -1);
+        QCOMPARE(contents(playing), list);
+        QVERIFY(QFile::remove(films.at(0)));
+        QVERIFY(QFile::remove(films.at(2)));
+        const QVariantMap empty = playlists.prepare(id);
+        QVERIFY(!empty.contains(QStringLiteral("file")));
+        QCOMPARE(empty.value(QStringLiteral("count")).toInt(), 0);
+        QCOMPARE(contents(playing), list);
+        for (const QString &film : std::as_const(films))
+            QVERIFY(writeFileAtomically(film, "film"));
+        // The third, its place in what plays the second.
+        playlists.savePosition(id, 1, 60000);
+        const QVariantMap again = playlists.prepare(id);
+        QCOMPARE(again.value(QStringLiteral("resumeIndex")).toInt(), 2);
+        QCOMPARE(again.value(QStringLiteral("resumeMs")).toInt(), 60000);
+        QVERIFY(!exists(playing));
+        QCOMPARE(playlists.prepare(id, ids.at(1)).value(QStringLiteral("startIndex")).toInt(), 1);
+    }
+
     // A server's folder that doesn't come is listed empty and said to have
     // failed, and is asked for again a while later; one that came isn't.
     void serverFolderThatDidNotCome() {
