@@ -41,6 +41,9 @@ journalctl -u osdos-yt-dlp-update.service
 sudo systemctl start osdos-yt-dlp-update.service
 ```
 
+- **A yt-dlp two weeks old or more is updated before its first use**: YouTube was off until now, say, and nothing kept it up to date. The help line says **Updating yt-dlp first, which reads YouTube: a minute or two**. The tree can be browsed meanwhile; a search, a playlist or a video waits for the update, three minutes at most, then goes ahead with the yt-dlp there is. Back leaves a video that waits. Without a network, nothing waits.
+- An update that fails is tried again every ten minutes, five times in all, then by the timer the next day. Until the next try is due, `sudo systemctl restart osdos-yt-dlp-update.service` tries at once. After the fifth, `sudo systemctl reset-failed osdos-yt-dlp-update.service` lets it be started again.
+
 An image built with `OSDOS_YOUTUBE=0` ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)) has no yt-dlp, Deno or ffmpeg.
 
 ### On Raspberry Pi OS, SteamOS and macOS
@@ -343,14 +346,15 @@ Every `config.json` key the module reads. Edit the file only while OSD/OS is clo
 
 ## Troubleshooting
 
-The tree's help line names the problem.
+The tree's help line names the problem, in yt-dlp's own words where it gave a reason: **Could not search YouTube: Sign in to confirm you're not a bot.**
 
 | Message or symptom | What to do |
 |---|---|
 | **Searching needs yt-dlp, which is not installed.** | [Install yt-dlp](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#how-osdos-finds-yt-dlp), then open YouTube again. |
-| **Could not search YouTube: check the network, and that yt-dlp is up to date.** | Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
+| **Could not search YouTube:** and a reason | What yt-dlp said last, shortened. `HTTP Error 429: Too Many Requests` passes with time; a reason about the network is the network's; anything odd is usually a yt-dlp too old: update it, as below. |
+| **Could not search YouTube: check the network, and that yt-dlp is up to date.** | yt-dlp gave no reason. Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
 | **Could not load the subscriptions: check the network.** | No channel's feed could be fetched. |
-| **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search. |
+| **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search, a reason in its place too. Shown in a playlist's folder, it is about that playlist: `The playlist does not exist` is a wrong ID, or a private playlist without signing in. |
 | **Playback failed: Please check that yt-dlp is installed and up to date.** | Run yt-dlp by hand (below). mpv's log is `/tmp/runtime-pi/osdos-mpv.log` on the image ([elsewhere](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#logs-and-temporary-files)). |
 | `No supported JavaScript runtime could be found` | Deno is missing, or not on the `PATH` of the user or service running OSD/OS. [Install it](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-raspberry-pi-os-steamos-and-macos). |
 | `Sign in to confirm you're not a bot` | [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in) with a spare account. If it persists, compare `--force-ipv4` with `--force-ipv6` in the command below: a check on IPv4 only points at the route. |

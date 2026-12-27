@@ -4,6 +4,12 @@ Description=Update yt-dlp for OSD/OS's YouTube module
 # videos. The image's copy (stage 06-youtube) replaces itself with the latest
 # nightly build when there is one. Started by osdos-yt-dlp-update.timer, and
 # by the app as the YouTube module opens (50-osdos-yt-dlp-update.rules).
+#
+# A failed update (GitHub not answering, or asked too often from this address)
+# is tried again every ten minutes (Restart= below), five times in all, then
+# left to the timer's next.
+StartLimitIntervalSec=3h
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
@@ -35,6 +41,9 @@ ExecCondition=/usr/bin/nm-online -q -t 300
 # the unit; a failed compile doesn't (the new build goes in uncompiled, which
 # still runs): the journal says why.
 ExecStart=/usr/lib/osdos/yt-dlp-compile --update --stop-if /run/osdos-game/playing /home/@FIRST_USER_NAME@/.local/share/OSD-OS/bin/yt-dlp
+# A run skipped by a condition above is no failure, and isn't tried again.
+Restart=on-failure
+RestartSec=10min
 # Out of the way of a film that is playing.
 Nice=19
 IOSchedulingClass=idle

@@ -354,6 +354,8 @@ StandInRoot {
         id: youtubeBackend
         // Where the video was left: { pos }.
         property var saved: ({})
+        // yt-dlp's update is waited for.
+        property bool updating: false
         function playbackArgs(settings) { return [] }
         // The ADVANCED settings as the backend reads them, each at its
         // manifest default until set.
@@ -647,6 +649,7 @@ StandInRoot {
             playlistsBackend.saves = []
             playlistsBackend.unplayable = []
             youtubeBackend.saved = {}
+            youtubeBackend.updating = false
             nfcReaderBackend.saved = {}
             nfcReaderBackend.saves = []
             nfcReaderBackend.readerConnected = false
@@ -3305,6 +3308,35 @@ StandInRoot {
             player.menuAction("close")
             compare(root.leaves, 2)
             compare(root.backs, 0)
+        }
+
+        // A video chosen while yt-dlp, too old for YouTube, is updated: the
+        // loading screen says so, mpv is started once the update is over, at
+        // the point asked for, and back meanwhile leaves the player, none of
+        // its keys reaching mpv.
+        function test_youtubeWaitsForYtDlpsUpdate() {
+            var talk = { item: { url: "https://www.youtube.com/watch?v=abc123", videoId: "abc123", title: "A Talk" } }
+            appCore.settings = { resume_playback: "Always" }
+            youtubeBackend.saved = { pos: 90000 }
+            youtubeBackend.updating = true
+            var player = open("youtube", "Player.qml", talk)
+            compare(mpvController.loads, 0)
+            var tape = tapeOf(player)
+            verify(tape.visible)
+            verify(tape.title.indexOf("Updating yt-dlp") === 0)
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 1)
+            compare(mpvController.keys, [])
+
+            player = open("youtube", "Player.qml", talk)
+            compare(mpvController.loads, 0)
+            youtubeBackend.updating = false
+            compare(mpvController.loads, 1)
+            compare(player.lastStartMs, 90000)
+            compare(tapeOf(player).title, "")
+            keyClick(Qt.Key_Escape)
+            compare(mpvController.keys, ["ESC"])
+            compare(root.backs, 1)
         }
 
         // YouTube's player hands mpv the subtitle language of Subtitles In

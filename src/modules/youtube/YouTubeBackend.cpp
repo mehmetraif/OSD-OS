@@ -5,6 +5,8 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/InstallHint.h"
+#include "../../util/NetInterfaces.h"
+#include "../../util/YtDlpError.h"
 #include "../../util/YtDlpFormat.h"
 #include "../../util/YtDlpLocator.h"
 
@@ -37,6 +39,15 @@ static const char *kPlaylistsProblem     = "Could not load the playlists: check 
                                            " and that yt-dlp is installed";
 static const char *kSearchProblem        = "Could not search YouTube: check the network,"
                                            " and that yt-dlp is up to date";
+static const char *kUpdatingLine         = "Updating yt-dlp first, which reads YouTube: a minute or two";
+
+// With what yt-dlp itself said, where it said anything: "Could not search
+// YouTube: Sign in to confirm you're not a bot".
+static QString problemOf(const char *generic, const QString &said) {
+    const QString line = QString::fromLatin1(generic);
+    return said.isEmpty() ? line : line.section(QLatin1Char(':'), 0, 0) + QStringLiteral(": ") + said;
+}
+
 // With how to put yt-dlp on, for this system (util/InstallHint.h), in the
 // data folder where that is the way (SteamOS).
 static QString noYtDlpProblem(const QString &dataRoot) {
@@ -48,9 +59,22 @@ static QString watchUrlFor(const QString &videoId) {
     return QStringLiteral("https://www.youtube.com/watch?v=") + videoId;
 }
 
+// Whether the machine has an address on a network at all.
+static bool onNetwork() {
+    const QList<netif::Interface> interfaces = netif::list();
+    for (const netif::Interface &interface : interfaces) {
+        if (!interface.up || interface.kind == netif::Kind::Loopback)
+            continue;
+        for (const netif::Address &address : interface.addresses)
+            if (!address.ip.isLinkLocal() && !address.ip.isLoopback())
+                return true;
+    }
+    return false;
+}
+
 YouTubeBackend::YouTubeBackend(const QString &appRoot, const QString &dataRoot, AppCore *appCore,
                                DisplayHandoff *handoff, QObject *parent)
-    : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot), m_appCore(appCore),
+    : QObject(parent), m_onNetwork(onNetwork), m_appRoot(appRoot), m_dataRoot(dataRoot), m_appCore(appCore),
       m_history(dataRoot + "/youtube_history.json", kMaxHistoryItems)
 {
     // Google's sign-in as YouTube's own SIGN IN button opens it, back to
@@ -81,18 +105,58 @@ QString YouTubeBackend::get_auth_state() const {
 
 void YouTubeBackend::opened() {
 #ifdef Q_OS_LINUX
-    static const QString unit = QStringLiteral("osdos-yt-dlp-update.service");
-    if (m_updateStarted || !QFileInfo::exists(QStringLiteral("/etc/systemd/system/") + unit))
+    if (m_updateStarted || !QFileInfo::exists(m_updateUnit))
         return;
     m_updateStarted = true;
     // Started through systemd, which runs one update at a time, so never
     // alongside the timer's; its polkit rule lets the app's user start it.
     // Without a connection, or with nothing new, it ends by itself.
-    if (QProcess::startDetached(QStringLiteral("systemctl"),
-                                {QStringLiteral("--no-ask-password"), QStringLiteral("--no-block"),
-                                 QStringLiteral("start"), unit}))
-        qDebug("[YouTube] yt-dlp update started");
+    const QStringList start{ QStringLiteral("--no-ask-password"), QStringLiteral("start"),
+                             QFileInfo(m_updateUnit).fileName() };
+    if (!ytDlpOutdated() || !m_onNetwork()) {
+        if (QProcess::startDetached(m_systemctl, QStringList{ QStringLiteral("--no-block") } + start))
+            qDebug("[YouTube] yt-dlp update started");
+        return;
+    }
+    // systemctl ends as the update does, however that went; ended itself (the
+    // app closed), it leaves the update to go on.
+    qInfo("[YouTube] yt-dlp is out of date: updated before its first use");
+    m_updating = true;
+    auto *systemctl = new QProcess(this);
+    connect(systemctl, &QProcess::finished, this, [this, systemctl](int code) {
+        if (code != 0)
+            qWarning("[YouTube] yt-dlp's update failed: %s",
+                     qPrintable(QString::fromLocal8Bit(systemctl->readAllStandardError()).simplified()));
+        systemctl->deleteLater();
+        updateOver();
+    });
+    connect(systemctl, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            updateOver();
+    });
+    QTimer::singleShot(m_updateWaitMs, this, &YouTubeBackend::updateOver);
+    emit updatingChanged();
+    emit problemChanged();
+    systemctl->start(m_systemctl, start);
 #endif
+}
+
+bool YouTubeBackend::ytDlpOutdated() const {
+    // The one the update replaces, and that ytdlp::locate() then takes first.
+    // Its file's time is when it was last replaced.
+    const QFileInfo own(m_dataRoot + QStringLiteral("/bin/yt-dlp"));
+    return own.isExecutable() && own.lastModified().daysTo(QDateTime::currentDateTime()) >= kOutdatedDays;
+}
+
+void YouTubeBackend::updateOver() {
+    if (!m_updating)
+        return;
+    m_updating = false;
+    emit problemChanged();
+    const QList<HeldRun> held = std::exchange(m_heldRuns, {});
+    for (const HeldRun &run : held)
+        runYtDlp(run.args, run.done);
+    emit updatingChanged();
 }
 
 QString YouTubeBackend::cookiesFromBrowser() const {
@@ -189,6 +253,7 @@ void YouTubeBackend::SourceCache::store(const QString &id, const QString &title,
     source.title     = title;
     source.videos    = videos;
     source.ok        = true;
+    source.problem.clear();
     source.fetchedMs = QDateTime::currentMSecsSinceEpoch();
 }
 
@@ -485,7 +550,27 @@ static QVariantMap flatVideo(const QJsonObject &obj) {
     return v;
 }
 
+// The last reason yt-dlp gave on its way out, short enough for the TV's help
+// line; "" where it gave none.
+static QString lastErrorOf(QProcess *proc) {
+    static constexpr int kMostChars = 120;
+    QString said;
+    const QStringList lines = QString::fromUtf8(proc->readAllStandardError()).split(QLatin1Char('\n'));
+    for (const QString &line : lines)
+        if (const QString error = ytdlp::errorIn(line); !error.isEmpty())
+            said = error;
+    if (!said.isEmpty())
+        qWarning("[YouTube] yt-dlp: %s", qPrintable(said));
+    if (said.size() <= kMostChars)
+        return said;
+    return said.left(said.lastIndexOf(QLatin1Char(' '), kMostChars)).left(kMostChars) + QStringLiteral("…");
+}
+
 void YouTubeBackend::runYtDlp(const QStringList &args, std::function<void(QProcess *)> done) {
+    if (m_updating) {
+        m_heldRuns.append({ args, std::move(done) });
+        return;
+    }
     auto *proc = new QProcess(this);
     auto finish = [proc, done = std::move(done)]() {
         proc->deleteLater();
@@ -555,8 +640,10 @@ void YouTubeBackend::spawnNextPlaylistFetch() {
                 const QString path = QStringLiteral("playlist/") + playlistId;
                 if (m_playlists.waits.removeAll(path) > 0)
                     answerLater({ path });
+            } else {
+                // Any previously cached videos stay (stale beats empty).
+                m_playlists.sources[playlistId].problem = problemOf(kPlaylistsProblem, lastErrorOf(proc));
             }
-            // On failure: keep any previously cached videos (stale beats empty)
 
             if (m_playlists.landed())
                 finishPlaylistAggregate();
@@ -570,12 +657,21 @@ void YouTubeBackend::finishPlaylistAggregate() {
     if (m_playlists.finish(QDateTime::currentMSecsSinceEpoch()))
         setProblem(QString());
     else
-        setProblem(QString::fromLatin1(kPlaylistsProblem));
+        setProblem(playlistsProblem());
     // The playlists folder too: its names may have come in with the videos.
     QStringList answered = std::exchange(m_playlists.waits, {});
     if (!answered.contains(QStringLiteral("playlists")))
         answered << QStringLiteral("playlists");
     answerLater(answered);
+}
+
+// Why none of the playlists came: what yt-dlp said of the last that failed.
+QString YouTubeBackend::playlistsProblem() const {
+    QString problem = QString::fromLatin1(kPlaylistsProblem);
+    for (const QString &id : m_playlists.order)
+        if (const QString said = m_playlists.sources.value(id).problem; !said.isEmpty())
+            problem = said;
+    return problem;
 }
 
 // ---------------------------------------------------------------------------
@@ -973,15 +1069,18 @@ QVariant YouTubeBackend::playlistListing(const QString &path, bool preview) {
         ids << ref.id;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QString id = path.section(QLatin1Char('/'), 1);
-    if (m_playlists.fresh(ids, now))
-        return videoEntries(m_playlists.sources.value(id).videos);
     // A playlist whose own videos are fresh is listed as they are, the
     // others perhaps still being asked for.
     const Source entry = m_playlists.sources.value(id);
+    if (m_playlists.fresh(ids, now)) {
+        // One that failed where others came says why.
+        setProblem(entry.problem);
+        return videoEntries(entry.videos);
+    }
     if (entry.ok && now - entry.fetchedMs < kCacheTtlMs)
         return videoEntries(entry.videos);
     if (now - m_playlists.failedMs < kRetryAfterMs) {
-        setProblem(QString::fromLatin1(kPlaylistsProblem));
+        setProblem(playlistsProblem());
         return QVariantList();
     }
     if (preview)
@@ -1007,8 +1106,7 @@ QVariant YouTubeBackend::searchListing(const QString &path) {
         return entries;
     }
     if (QDateTime::currentMSecsSinceEpoch() - search.failedMs < kRetryAfterMs) {
-        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem(m_dataRoot)
-                                                       : QString::fromLatin1(kSearchProblem));
+        setProblem(ytdlp::locate(m_dataRoot).isEmpty() ? noYtDlpProblem(m_dataRoot) : search.problem);
         return QVariantList();
     }
     searchPage(path);
@@ -1096,7 +1194,8 @@ void YouTubeBackend::searchPage(const QString &path) {
             setProblem(QString());
         } else {
             search.failedMs = QDateTime::currentMSecsSinceEpoch();
-            setProblem(QString::fromLatin1(kSearchProblem));
+            search.problem = problemOf(kSearchProblem, lastErrorOf(proc));
+            setProblem(search.problem);
         }
         emit listingReady(path);
     });
@@ -1124,6 +1223,10 @@ void YouTubeBackend::answerLater(const QStringList &paths) {
         for (const QString &path : paths)
             emit listingReady(path);
     });
+}
+
+QString YouTubeBackend::problem() const {
+    return m_updating ? QString::fromLatin1(kUpdatingLine) : m_problem;
 }
 
 void YouTubeBackend::setProblem(const QString &problem) {

@@ -629,7 +629,8 @@ The image carries yt-dlp's latest nightly build in `~/.local/share/OSD-OS/bin/yt
 
 - A run is skipped unless the YouTube module is on, or a playlist holds a YouTube video.
 - It is also skipped without a connection within five minutes, and while an arcade game plays (`/run/osdos-game/playing`, [The game's socket](#the-games-socket)).
-- The YouTube module starts the update itself the first time it opens.
+- The YouTube module starts the update itself the first time it opens, and waits for it, three minutes at most, where yt-dlp is two weeks old or more ([YouTube](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-the-osdos-image)).
+- A run that fails (GitHub out of reach, or asked too often from this address) is tried again every ten minutes (`Restart=on-failure`), five runs at most in three hours, then left to the timer. A run skipped is no failure.
 - `journalctl -u osdos-yt-dlp-update` shows each run, and why one was skipped.
 - It runs as `pi` with no way to more privileges and the system out of its reach (`NoNewPrivileges`, `ProtectSystem=full`, the kernel's settings, modules and control groups protected, no setuid, `LockPersonality`): it writes only its own folder. `systemctl show osdos-yt-dlp-update -p NoNewPrivileges -p ProtectSystem` shows them.
 - Each run, new build or not, also puts the bytecode into the zip (`/usr/lib/osdos/yt-dlp-compile`), so that yt-dlp starts without compiling its sources first: about 0.4 s sooner on a PC by measure, an estimated 1.5 to 2 s on a Pi 4, for every video, search and Info Screen. A zip compiled already for this Python is left alone; a game started meanwhile stops the run, the file as it was. If the compile fails, a new build goes in uncompiled and runs from its sources, as before.

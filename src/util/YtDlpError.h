@@ -10,11 +10,11 @@ namespace ytdlp {
 // "ERROR: [youtube] aBcD3fGh1jK: Private video. Sign in if you've been
 // granted access to this video. Use --cookies …" is "Private video. Sign in
 // if you've been granted access to this video." Its extractor and the
-// video's id, and what it adds for a terminal (its options, the exception
+// video's id, or a search's words and page, and what it adds for a terminal (its options, the exception
 // under it, where to report it), are left out.
 inline QString errorIn(const QString &line) {
     static const QRegularExpression kError(
-        QStringLiteral("^ERROR:\\s*(?:\\[[A-Za-z][^\\]]*\\]\\s+(?:\\S+:\\s+)?)?(.*)$"));
+        QStringLiteral("^ERROR:\\s*(?:\\[[A-Za-z][^\\]]*\\]\\s+(?:(?:query \".*\" page \\d+|\\S+):\\s+)?)?(.*)$"));
     static const QRegularExpression kForATerminal(
         QStringLiteral("(?:;\\s+please report this issue|\\s+\\(caused by|\\s+(?:Use|Pass|Try) --|\\s+See\\s+https?://).*$"),
         QRegularExpression::CaseInsensitiveOption);

@@ -23,10 +23,18 @@ FocusScope {
     property alias  lastKnownPositionMs: session.positionMs
     property alias  lastKnownDurationMs: session.durationMs
 
+    // A yt-dlp too old for YouTube is updated before it is first used
+    // (YouTubeBackend's updating): a start asked for meanwhile waits for it on
+    // the loading screen, which says so.
+    property bool waitsForUpdate: false
+
     focus: true
 
     function play(startMs) {
         session.begin(startMs)
+        waitsForUpdate = !!youtubeBackend.updating
+        if (waitsForUpdate)
+            return
         mpvController.loadAndPlay({ url: videoUrl, startSeconds: startMs / 1000.0, subTrack: subTrack,
                                     subLangs: subLangs, extraArgs: ytdlArgs })
         // How the main menu takes it back once it plays behind the menus, and
@@ -98,6 +106,12 @@ FocusScope {
         // Main.qml (Ctrl+Q), not to mpv.
         if (resumePrompt.visible)
             return
+        // No mpv yet to end the video.
+        if (waitsForUpdate && (event.key === Qt.Key_Escape || event.key === Qt.Key_Back)) {
+            event.accepted = true
+            goBack()
+            return
+        }
         session.forwardKey(event)
     }
     Keys.onReleased: function(event) { session.releaseKey(event) }
@@ -117,6 +131,14 @@ FocusScope {
             playerRoot.readSettings()
             playerRoot.playbackStarted = false
             playerRoot.play(playerRoot.lastKnownPositionMs)
+        }
+    }
+
+    Connections {
+        target: youtubeBackend
+        function onUpdatingChanged() {
+            if (playerRoot.waitsForUpdate && !youtubeBackend.updating)
+                playerRoot.play(playerRoot.lastStartMs)
         }
     }
 
@@ -205,6 +227,7 @@ FocusScope {
             source: moduleRoot.moduleName
             startMs: playerRoot.lastStartMs
             durationMs: playerRoot.lastKnownDurationMs
+            title: playerRoot.waitsForUpdate ? "Updating yt-dlp first: a minute or two" : ""
             visible: !resumePrompt.visible && !playbackStarted && !failure.visible
         }
     }

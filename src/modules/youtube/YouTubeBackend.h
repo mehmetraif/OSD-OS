@@ -48,8 +48,12 @@ class WebPlayerBackend;
 // checks, and age-restricted videos play. SIGN OUT deletes the profile.
 class YouTubeBackend : public QObject {
     Q_OBJECT
+    friend class YouTubeTest;
     // What stands in the way of browsing, when anything does; "" otherwise.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    // yt-dlp's update is waited for (opened()): searches and lists wait here,
+    // a video in Player.qml, which says so.
+    Q_PROPERTY(bool updating READ updating NOTIFY updatingChanged)
     // SIGN IN's browser (SignIn.qml opens Google's sign-in with it).
     Q_PROPERTY(QObject *browser READ browser CONSTANT)
 public:
@@ -68,7 +72,10 @@ public:
     // Root.qml, as the module opens: brings yt-dlp up to date on OSD/OS's
     // image, where its update (osdos-yt-dlp-update.service) otherwise runs
     // only while YouTube or a playlist uses it, so a module turned on later
-    // may find it weeks old. Once an app run; nothing where the unit isn't.
+    // may find it weeks old, when YouTube no longer answers it. One that old
+    // is waited for (updating), unless there is no network to update it over;
+    // a newer one is used as it is meanwhile. Once an app run; nothing where
+    // the unit isn't.
     Q_INVOKABLE void opened();
 
     // The yt-dlp format the ADVANCED settings ask for: at most the
@@ -156,7 +163,8 @@ public:
     // and again, complete, with what yt-dlp adds (length, views, the whole
     // description).
     Q_INVOKABLE void     loadDetails(const QVariantMap &video);
-    QString problem() const { return m_problem; }
+    QString problem() const;
+    bool updating() const { return m_updating; }
     // The channels' feeds' address: YouTube's, or a stand-in's (a test's).
     void setFeedUrl(const QUrl &url) { m_feedUrl = url; }
 
@@ -165,10 +173,28 @@ signals:
     void listingReady(const QString &path);
     void detailsReady(const QString &path, const QVariantMap &details);
     void problemChanged();
+    void updatingChanged();
     void authStateChanged();
 
 private:
+    // yt-dlp's update (opened()): its unit, and what starts it.
+    QString m_updateUnit{ QStringLiteral("/etc/systemd/system/osdos-yt-dlp-update.service") };
+    QString m_systemctl{ QStringLiteral("systemctl") };
+    std::function<bool()> m_onNetwork;
     bool m_updateStarted = false;
+    bool m_updating      = false;
+    // The yt-dlp runs asked for while it is updated.
+    struct HeldRun {
+        QStringList args;
+        std::function<void(QProcess *)> done;
+    };
+    QList<HeldRun> m_heldRuns;
+    int  m_updateWaitMs  = kUpdateWaitMs;
+    // Whether the data folder's yt-dlp is kOutdatedDays old.
+    bool ytDlpOutdated() const;
+    // The update is over, or has been waited for long enough: the runs held
+    // go ahead, with the yt-dlp there is.
+    void updateOver();
 
     // A channel, from its RSS feed, or a playlist, from yt-dlp.
     struct Source {
@@ -176,6 +202,7 @@ private:
         QVariantList videos;           // newest first (a channel), or the playlist's order
         qint64       fetchedMs = 0;    // 0 = never fetched successfully
         bool         ok        = false;
+        QString      problem;          // why its last fetch failed, for the TV; "" otherwise
     };
 
     // The in-memory session cache of the channels or of the playlists, and
@@ -218,6 +245,7 @@ private:
         bool         loading   = false;
         bool         exhausted = false;
         qint64       failedMs  = 0;
+        QString      problem;          // what failed it, for the TV
     };
 
     QString      watchLaterFilePath() const;
@@ -254,11 +282,12 @@ private:
     void         ensurePlaylistsFresh(bool forceRefresh);
     void         spawnNextPlaylistFetch();
     void         finishPlaylistAggregate();
+    QString      playlistsProblem() const;
     // ytdlFormat() from the ADVANCED settings as playbackSettings() gives them.
     QString      ytdlFormat(const QVariantMap &settings) const;
     // Runs yt-dlp with the arguments and hands done the process once it has
     // ended, however that was: finished, killed at the timeout, or never
-    // started. The process is freed after.
+    // started. The process is freed after. Held while yt-dlp is updated.
     void         runYtDlp(const QStringList &args, std::function<void(QProcess *)> done);
 
     QString m_appRoot;
@@ -289,6 +318,12 @@ private:
     // run into YouTube's limits.
     static constexpr int    kMaxConcurrentChannelFetches = 4;
     static constexpr int    kPlaylistFetchTimeoutMs = 60000;
+    // YouTube's changes break a yt-dlp a few weeks old. Its nightly builds
+    // come several a week: one two weeks old hasn't been updated.
+    static constexpr int    kOutdatedDays    = 14;
+    // The longest its update is waited for: a download of a few MB and, on a
+    // Pi, a minute's compiling. It goes on after that all the same.
+    static constexpr int    kUpdateWaitMs    = 3 * 60 * 1000;
     static constexpr int    kSearchPageSize  = 20;
     // A source that failed outright is shown empty this long before the tree
     // may ask again, so a tree refreshing on the failure can't loop on it.

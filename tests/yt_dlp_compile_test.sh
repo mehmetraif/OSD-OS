@@ -459,6 +459,16 @@ start=$(sed -n 's/^ExecStart=//p' "$UNIT")
 [ -n "$flag" ] || fail "the unit has no game's flag in its condition"
 ! grep -q '^ExecStartPost=' "$UNIT" || fail "the unit still runs something after the update"
 grep -q '^User=' "$UNIT" || fail "the unit runs as root"
+# A failed update is tried again, and not for ever: all the tries fall within
+# the interval the limit counts them over.
+grep -qx 'Restart=on-failure' "$UNIT" || fail "the unit doesn't try a failed update again"
+seconds() { case "$1" in *min) echo $((${1%min} * 60)) ;; *h) echo $((${1%h} * 3600)) ;; *) echo "${1:-0}" ;; esac; }
+retry=$(seconds "$(sed -n 's/^RestartSec=//p' "$UNIT")")
+burst=$(sed -n 's/^StartLimitBurst=//p' "$UNIT")
+interval=$(seconds "$(sed -n 's/^StartLimitIntervalSec=//p' "$UNIT")")
+if [ "$retry" -lt 60 ] || [ "${burst:-0}" -lt 2 ] || [ "$interval" -le $((retry * burst)) ]; then
+    fail "the unit tries a failed update again every $retry s, $burst times in $interval s"
+fi
 
 if [ "$fails" -ne 0 ]; then
     echo "$fails failed"
