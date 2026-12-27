@@ -68,7 +68,10 @@ class PlaylistsTest : public QObject {
             && writeFileAtomically(ytdlp, "#!/bin/sh\n"
                                           "bin=\"$(dirname \"$0\")\"\n"
                                           "echo start >> \"$bin/starts\"\n"
-                                          "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && dir=\"$(dirname \"$2\")\"; shift; done\n"
+                                          "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && dir=\"$(dirname \"$2\")\"\n"
+                                          "[ \"$1\" = --windows-filenames ] && windows=1; shift; done\n"
+                                          // As yt-dlp's sanitize_path() has the folders' names then.
+                                          "[ -n \"$windows\" ] && dir=\"$(printf %s \"$dir\" | tr '<>:\"|\\\\?*' '########')\"\n"
                                               + body)
             && QFile::setPermissions(ytdlp, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     }
@@ -901,6 +904,24 @@ private slots:
         QVERIFY(!playlists.enqueue(QStringLiteral("jellyfin:abc123")));
         QVERIFY(playlists.enqueue(QStringLiteral("jellyfin:gone")));
         QCOMPARE(playlists.m_queue, QStringList({ QStringLiteral("jellyfin:gone") }));
+    }
+
+    // A download folder with characters in its name that Windows doesn't take
+    // (a Linux disk's) is where the video goes, by that name.
+    void aDownloadFolderKeepsItsName() {
+        QTemporaryDir data(QDir::tempPath() + QStringLiteral("/Films: 80s? XXXXXX"));
+        QVERIFY(data.isValid());
+        QVERIFY(standInYtDlp(data.path(),
+                             "mkdir -p \"$dir\" && echo film > \"$dir/Clip [aqz-KE-bpKQ].mp4\"\n"
+                             "echo \"$dir/Clip [aqz-KE-bpKQ].mp4\"\n"));
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, &youtube, {});
+        const QString id = clipOn(playlists);
+        QVERIFY(!id.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(firstItem(playlists, id).value(QStringLiteral("state")).toString(),
+                                  QStringLiteral("ready"), 10000);
+        QCOMPARE(playlists.m_downloads.value(QStringLiteral("youtube:aqz-KE-bpKQ")).value(QStringLiteral("path")).toString(),
+                 playlists.downloadFolder() + QStringLiteral("/YouTube/Clip [aqz-KE-bpKQ].mp4"));
     }
 
     // The pages' states of files are looked at off the app's thread: a page

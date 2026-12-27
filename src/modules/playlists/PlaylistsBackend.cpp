@@ -1025,13 +1025,15 @@ void PlaylistsBackend::startYouTube(const QString &key, const QJsonObject &item)
     // ffmpeg puts the picture and sound YouTube sends apart back together.
     QStringList args = m_youtube->downloadArgs(m_active.merges);
     args << QStringLiteral("--newline") << QStringLiteral("--no-playlist") << QStringLiteral("--no-mtime")
-         // exFAT's rules for names, which are Windows'.
-         << QStringLiteral("--windows-filenames")
          // The finished file's path in UTF-8, as it is read: piped on
          // Windows, yt-dlp writes the system's code page and drops what
          // that can't spell, so a title in another script was never found
          // and its download, though whole, retried for ever.
          << QStringLiteral("--encoding") << QStringLiteral("utf-8")
+         // The title as yt-dlp writes one in a file's name, which exFAT and
+         // Windows take too. Not --windows-filenames: it holds the folders
+         // to Windows' rules as well, and the video went to "Films# 80s" for
+         // a folder called "Films: 80s".
          << QStringLiteral("-o") << folder + QStringLiteral("/%(title).80B [%(id)s].%(ext)s")
          // The file's path once it is complete; quiet otherwise, but for the progress.
          << QStringLiteral("--print") << QStringLiteral("after_move:filepath")

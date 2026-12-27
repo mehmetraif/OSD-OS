@@ -228,7 +228,7 @@ With the YouTube module's settings at their defaults (480p, H.264, any frame rat
 yt-dlp \
   -f 'bestvideo[height<=?480][vcodec^=avc1]+bestaudio/bestvideo[height<=?480]+bestaudio/best[height<=?480]/best' \
   --merge-output-format mp4 \
-  --newline --no-playlist --no-mtime --windows-filenames \
+  --newline --no-playlist --no-mtime --encoding utf-8 \
   -o '/media/OSD-OS/Movies/Playlists/YouTube/%(title).80B [%(id)s].%(ext)s' \
   --print after_move:filepath --no-simulate --progress \
   -- 'https://www.youtube.com/watch?v=aBcD3fGh1jK'
