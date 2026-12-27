@@ -14,6 +14,7 @@
 #include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <map>
@@ -426,7 +427,9 @@ public:
     const recomp::Project *recompProject(const QString &engine) const;
     // A recomp engine plays the set: it is installed, the set is one of its
     // games' (its own or another region's, its sets file), and the set's
-    // files passed its check (recomp::checkSet(), recompVerdict()).
+    // files passed its check (recomp::checkSet(), recompVerdict()), and the
+    // version installed has a program for the game (one downloaded before an
+    // update raised the version may lack the games the new one brings).
     bool recompPlays(const QString &engine, const QString &set) const;
     // The first recomp engine, in the projects' order, that plays the set;
     // "" for none.
@@ -803,6 +806,9 @@ public:
     // it is checked against: its project's release; or a stand-in's (a
     // test's).
     void setRecompArchive(const QString &engine, const QUrl &url, const QString &sha256);
+    // How soon an engine's raise that failed is tried again (raiseRecomps()):
+    // a minute, or a test's.
+    void setRaiseRetry(int ms) { m_raiseRetryMs = m_raiseRetryFirstMs = ms; }
     // What the screens call an engine: "MAME", "FinalBurn Neo", a recomp
     // project's name ("CPS-2 Recomp"); "" for none.
     Q_INVOKABLE QString engineName(const QString &engine) const;
@@ -968,6 +974,9 @@ private:
         // Their versions, by id, as read (recompSourceVersion()): each
         // lobby's room asks, row by row, and each would read the file.
         QHash<QString, QString> recompVersions;
+        // Whether a game's program is there, by its path, as asked
+        // (recompHas()).
+        mutable QHash<QString, bool> recompHas;
         QString snapFolder;
         bool snapWritable = false;
         QElapsedTimer looked;
@@ -1511,10 +1520,30 @@ private:
     // starts or, beside a game, once it ends; with the Arcade module on
     // (else once it is turned on). A download that failed (a cold boot's,
     // before the network is up) is tried again at the next chance, the
-    // Arcade screen opened (refresh()) among them, a few times a run, and
-    // said in the log only: nobody asked for it. Never one not installed,
+    // Arcade screen opened (refresh()) among them, and after a while
+    // (m_raiseRetry), a few times a run where the server answered, and said
+    // in the log only, nobody having asked for it, till it is given up on:
+    // the engine's page then says why. Never one not installed,
     // nor the programs a package brings, which rise with the package.
     void raiseRecomps();
+    // Where the disk is short (ProgramInstaller::kRoomyBytes), the engines'
+    // programs that are there whole are packed (recomp::packProgram()), a
+    // third of their size, off the app's thread and stopped by a game: true
+    // while they are, and what waited (a download, a raise) goes on once
+    // they have been.
+    bool makeRecompRoom();
+    std::shared_ptr<std::atomic_bool> m_packing;   // while they are: false stops it
+    QFuture<QString> m_packed;
+    bool m_packFailed = false;                     // not tried again this run
+    // How many times a run an engine's download may be cut short as it is
+    // raised before it is left till the next run, or asked for on its page.
+    static constexpr int kRecompRaiseTries = 3;
+    // Tried again on its own after a failure too, the first time a minute
+    // later, then twice as long each time, a quarter of an hour at most.
+    static constexpr int kRaiseRetryMostMs = 15 * 60 * 1000;
+    QTimer *m_raiseRetry = nullptr;
+    int m_raiseRetryFirstMs = 60 * 1000;
+    int m_raiseRetryMs = m_raiseRetryFirstMs;
     // program's answer to arguments given to take as it ends, however it
     // does (it couldn't start, or was stopped after a while: timedOut), then
     // roomsChanged(); the process, till then.
@@ -1833,6 +1862,9 @@ private:
     // id: the package's, else the download's for this system.
     QString recompProgramsFolder(const RecompEngine &engine) const;
     QString recompProgram(const RecompEngine &engine, const QString &id) const;
+    // Its version here has a program for the game (its id): looked for once
+    // while the programs hold (Programs::recompHas).
+    bool recompHas(const RecompEngine &engine, const QString &game) const;
     // The list of the sets it plays: its sets file beside the app's
     // modules/arcade/recomp-projects.json.
     QString recompCatalogPath(const RecompEngine &engine) const;

@@ -227,6 +227,28 @@ QString programsFolder(const Project &project, const QString &installFolder, con
 // it).
 QString programPath(const Project &project, const QString &installFolder, const QString &system, const QString &id);
 QString launcherPath(const Project &project, const QString &installFolder, const QString &system);
+// A program kept packed where the disk is short: "<program>.gz" (gzfile), a
+// third of its size. Unpacked beside it as its game starts (readyProgram()),
+// it stays there, a few of the last played, till OSD/OS starts again.
+QString packedPath(const QString &program);
+// Programs from this size: not the small ones a launcher needs beside it.
+inline constexpr qint64 kPackedLeastBytes = 4 * 1024 * 1024;
+// Whether a system's programs are kept so: Linux's, FreeBSD's and OpenBSD's.
+bool packs(const QString &system);
+// The program there, whole or packed.
+bool hasProgram(const QString &program);
+// The program ready to start: unpacked where it is kept packed alone, and
+// the others unpacked but the last played taken away. "" or why it can't be.
+QString readyProgram(const QString &program);
+// The folder's programs (of at least kPackedLeastBytes, but `launcher`) that could be
+// packed and aren't.
+QStringList unpackedPrograms(const QString &folder, const QString &launcher);
+// One of them packed, and the whole one taken away unless it has been
+// started since. "" or why not, the whole one then as it was.
+QString packProgram(const QString &program);
+// The copies readyProgram() left, gone: made again as their games start, so
+// that one a power cut left short is never started.
+void removeUnpacked(const QString &folder);
 // The launcher's path from the archive's top, at the top or a folder down:
 // what ProgramInstaller looks for in it.
 QString archiveProgram(const Project &project, const QString &system);

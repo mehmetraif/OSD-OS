@@ -354,6 +354,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ../src/util/RecompSdl.cpp
         ../src/util/SevenZip.cpp
         ../src/util/TarGz.cpp
+        ../src/util/GzFile.cpp
         ../src/util/ZipFiles.cpp)
     function(osdos_arcade_target target)
         target_include_directories(${target} PRIVATE ../src ${Libdrm_INCLUDE_DIRS})

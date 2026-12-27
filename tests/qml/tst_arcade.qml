@@ -1706,6 +1706,7 @@ StandInRoot {
             arcadeBackend.recompMessage = "The new version is in place, but user could not be moved into it: the"
                                           + " folder before, with it, is kept as /data/arcade/cps2recomp.old"
             arcadeBackend.recomp = Object.assign({}, arcadeBackend.recomp, { notice: true })
+            tryVerify(function() { return findText(page, arcadeBackend.recompMessage) !== null }, 1000)
             page.currentIndex = page.keys.indexOf("download")
             tryVerify(function() { return findText(page, "Note") !== null }, 1000)
             verify(findText(page, "Failed") === null)
@@ -1714,6 +1715,14 @@ StandInRoot {
             arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.2.0", version: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
             tryVerify(function() { return findText(page, "Update to 2.2.0") !== null }, 1000)
+            // An update that failed: why, on the row the page opens on too.
+            arcadeBackend.recompMessage = "No room on the disk: it needs 3.3 GB free, and 1.2 GB are"
+            arcadeBackend.recompChanged()
+            tryVerify(function() { return page.valueOf("download") === "Failed" }, 1000)
+            compare(page.descriptionOf("recomp"), "Not updated: " + arcadeBackend.recompMessage)
+            compare(page.descriptionOf("download"), arcadeBackend.recompMessage)
+            arcadeBackend.recompMessage = ""
+            arcadeBackend.recompChanged()
             // Each line's label and value short enough for Camcorder.
             for (var i = 0; i < page.keys.length; ++i)
                 verify(page.labelOf(page.keys[i]).length + page.valueOf(page.keys[i]).length <= 26, page.keys[i])

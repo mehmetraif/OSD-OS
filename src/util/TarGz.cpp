@@ -1,15 +1,29 @@
 #include "TarGz.h"
+#include "GzFile.h"
 #include "SevenZip.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QtEndian>
 #include <algorithm>
 #include <cstring>
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#include <linux/falloc.h>
+#endif
 #ifdef OSDOS_MINIZIP
 #include <zlib.h>
 #endif
 
 namespace targz {
+
+bool consumes() {
+#ifdef Q_OS_LINUX
+    return true;
+#else
+    return false;
+#endif
+}
 
 #ifdef OSDOS_MINIZIP
 
@@ -280,11 +294,55 @@ QStringList list(const QString &archive, QString *error) {
     return names;
 }
 
+namespace {
+
+// The archive given back to the disk as it is read (Options::consume): holes
+// made in it a few megabytes at a time. Where the filesystem makes none, it
+// stays whole.
+class Consumer {
+public:
+    explicit Consumer(const QString &archive) : m_file(archive) {
+        m_on = consumes() && !archive.isEmpty() && m_file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly);
+    }
+    // What came before `position` won't be read again.
+    void readTo(qint64 position) {
+        const qint64 to = position - position % kStep;
+        if (!m_on || to <= m_gone)
+            return;
+#ifdef Q_OS_LINUX
+        m_on = ::fallocate(m_file.handle(), FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, m_gone, to - m_gone) == 0;
+#endif
+        m_gone = to;
+    }
+
+private:
+    static constexpr qint64 kStep = 8 * 1024 * 1024;
+    QFile  m_file;
+    qint64 m_gone = 0;
+    bool   m_on = false;
+};
+
+} // namespace
+
+qint64 unpackedSize(const QString &archive) {
+    QFile file(archive);
+    uchar end[4];
+    if (!file.open(QIODevice::ReadOnly) || file.size() < 18 || !file.seek(file.size() - 4)
+        || file.read(reinterpret_cast<char *>(end), 4) != 4)
+        return -1;
+    qint64 size = qFromLittleEndian<quint32>(end);
+    // (programs come out at some three times the archive)
+    while (size < file.size())
+        size += qint64(1) << 32;
+    return size;
+}
+
 QString extract(const QString &archive, const QString &folder, qint64 mostTotalBytes,
-                const std::function<bool(qint64 read, qint64 total)> &progress) {
+                const std::function<bool(qint64 read, qint64 total)> &progress, const Options &options) {
     Reader reader(archive);
     if (!reader.ok())
         return reader.error();
+    Consumer consumer(options.consume ? archive : QString());
     const qint64 total = reader.gz().size();
     qint64 written = 0;
     Entry entry;
@@ -312,17 +370,42 @@ QString extract(const QString &archive, const QString &folder, qint64 mostTotalB
             return QStringLiteral("The archive is bigger unpacked than it can be");
         if (!QDir().mkpath(QFileInfo(path).absolutePath()))
             return QStringLiteral("%1 could not be made").arg(QFileInfo(path).absolutePath());
+        const auto readOn = [&](qint64 *left, qint64 n) {
+            *left -= n;
+            consumer.readTo(reader.gz().position());
+            return !progress || progress(reader.gz().position(), total);
+        };
+        const auto endsEarly = [&] {
+            return reader.error().isEmpty() ? QStringLiteral("The archive ends early") : reader.error();
+        };
+        if (options.pack && options.pack(relative, entry.size, entry.mode & 0111)) {
+            const QString packed = path + QStringLiteral(".gz");
+            gzfile::Writer out(packed);
+            for (qint64 left = entry.size; left > 0;) {
+                const qint64 n = std::min<qint64>(left, buffer.size());
+                if (!reader.body(buffer.data(), n))
+                    return endsEarly();
+                if (!out.write(buffer.constData(), n))
+                    break;
+                if (!readOn(&left, n))
+                    return QStringLiteral("Stopped");
+            }
+            if (!out.finish())
+                return QStringLiteral("%1 could not be written: %2").arg(packed, out.error());
+            if (!reader.finish(entry.size))
+                break;
+            continue;
+        }
         QFile out(path);
         if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
             return QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
         for (qint64 left = entry.size; left > 0;) {
             const qint64 n = std::min<qint64>(left, buffer.size());
             if (!reader.body(buffer.data(), n))
-                return reader.error().isEmpty() ? QStringLiteral("The archive ends early") : reader.error();
+                return endsEarly();
             if (out.write(buffer.constData(), n) != n)
                 return QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
-            left -= n;
-            if (progress && !progress(reader.gz().position(), total))
+            if (!readOn(&left, n))
                 return QStringLiteral("Stopped");
         }
         // close() writes out what is left; error() says if that, or closing, failed.
@@ -352,7 +435,11 @@ QStringList list(const QString &, QString *error) {
     return {};
 }
 
-QString extract(const QString &, const QString &, qint64, const std::function<bool(qint64, qint64)> &) {
+qint64 unpackedSize(const QString &) {
+    return -1;
+}
+
+QString extract(const QString &, const QString &, qint64, const std::function<bool(qint64, qint64)> &, const Options &) {
     return QStringLiteral("This build of OSD/OS can't unpack a .tar.gz (no zlib)");
 }
 

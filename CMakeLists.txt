@@ -142,6 +142,7 @@ add_executable(osdos
     src/util/MpvLocator.cpp
     src/util/SevenZip.cpp
     src/util/TarGz.cpp
+    src/util/GzFile.cpp
     src/util/ZipFiles.cpp
     src/util/ExecPath.cpp
     src/util/DisplayHandoff.cpp

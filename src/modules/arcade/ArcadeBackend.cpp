@@ -42,6 +42,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTimeZone>
 #include <QTimer>
 #include <QUdpSocket>
@@ -417,6 +418,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                       || (reason == QLatin1String("failed") && (alone || (!m_launcher->lastRunCrashed() && !run.started)));
         } else if (const RecompEngine *engine = recompOf(m_playingEngine)) {
             m_padHold->stop();
+            engine->installer->release();
             // Hosted on the local network: announced no more, from now on
             // answered for by no one.
             m_lan->stopAnnouncing();
@@ -562,6 +564,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         resumeMame();
         emit mameChanged();
     });
+    m_raiseRetry = new QTimer(this);
+    m_raiseRetry->setSingleShot(true);
+    connect(m_raiseRetry, &QTimer::timeout, this, &ArcadeBackend::raiseRecomps);
     // The recomp engines, their projects as the app lists them, each
     // release for this machine as its project names it.
     m_recompOs = recomp::thisOs();
@@ -581,6 +586,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
             engine->service = legacy::env(QByteArray(project.pins.toLatin1() + "_ONLINE_URL").constData(),
                                           project.online);
             ProgramInstaller::removeLeftovers(recomp::installFolder(project, m_dataRoot));
+            recomp::removeUnpacked(recompFolder(*engine));
             engine->installer = new ProgramInstaller(this);
             connect(engine->installer, &ProgramInstaller::progressChanged, this, &ArcadeBackend::recompProgressChanged);
             connect(engine->installer, &ProgramInstaller::finished, this,
@@ -591,11 +597,26 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 // why, not the engine's row (nor an error on its games), and
                 // it is tried again at the next chance (raiseRecomps()).
                 if (std::exchange(engine->raising, false) && !ok) {
-                    ++engine->raiseFailures;
                     qWarning("[Arcade] %s not raised to %s: %s", qPrintable(engine->project.name),
                              qPrintable(engine->project.version), qPrintable(message));
-                    engine->message.clear();
+                    // Not counted where the server never answered (no
+                    // network yet, a Pi's clock not set yet), and not tried
+                    // again where it would fail the same way (no room on the
+                    // disk): its row then says why it is still the version
+                    // before.
+                    const ProgramInstaller::Failure failure = engine->installer->failure();
+                    if (failure == ProgramInstaller::Failure::Lasting)
+                        engine->raiseFailures = kRecompRaiseTries;
+                    else if (failure == ProgramInstaller::Failure::CutShort)
+                        ++engine->raiseFailures;
+                    const bool over = engine->raiseFailures >= kRecompRaiseTries;
+                    engine->message = over ? QStringLiteral("Not updated to %1: %2").arg(engine->project.version, message)
+                                           : QString();
                     engine->notice = false;
+                    if (!over && !m_raiseRetry->isActive()) {
+                        m_raiseRetry->start(m_raiseRetryMs);
+                        m_raiseRetryMs = std::min(m_raiseRetryMs * 2, kRaiseRetryMostMs);
+                    }
                 } else {
                     engine->message = message;
                     engine->notice = ok;
@@ -603,6 +624,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                 // In use at once: the games read again, their sets checked
                 // for it.
                 if (ok) {
+                    m_raiseRetryMs = m_raiseRetryFirstMs;
                     const QString folder = recompFolder(*engine);
                     qInfo("[Arcade] %s %s installed in %s", qPrintable(engine->project.name),
                           qPrintable(recomp::installedVersion(engine->project, folder, recompSystem())),
@@ -739,6 +761,9 @@ ArcadeBackend::~ArcadeBackend() {
     // would keep them from the next machine until its own game ended: both
     // datagrams at once, as no event loop runs on for the second.
     m_lan->releaseClaimed(true);
+    // The engines' programs being packed: the one under way finished, no more.
+    if (m_packing)
+        m_packing->store(false);
     // The pictures' records as they stand (m_pictureSaves waits for them).
     m_pictures->flushRecords();
     // The read keeps nothing of this object's: it may finish on its own.
@@ -1023,6 +1048,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
         m_programs.recompVersions.clear();
+        m_programs.recompHas.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
             // (FreeBSD's and OpenBSD's, and Linux arm64's of SF3comp), else a
@@ -1620,6 +1646,10 @@ void ArcadeBackend::scanNext() {
 }
 
 void ArcadeBackend::pauseScan() {
+    // The engines' programs being packed too (makeRecompRoom()): what isn't
+    // yet, once the game has ended.
+    if (m_packing)
+        m_packing->store(false);
     if (!m_scan)
         return;
     // Not a failure: what it listed in full is kept, nothing is taken for a
@@ -1737,7 +1767,10 @@ bool ArcadeBackend::isUnrecognized(const QString &set) const {
     // engine knows.
     if (isTadMod(set))
         return false;
-    return !mame::isShortName(set) || m_misnamed.contains(set) || (mameLacks(set) && !fbneoHas(set) && !tadHas(set));
+    // A set only a recomp engine knows is a game too, once its check found
+    // it whole.
+    return !mame::isShortName(set) || m_misnamed.contains(set)
+           || (mameLacks(set) && !fbneoHas(set) && !tadHas(set) && recompFor(set).isEmpty());
 }
 
 bool ArcadeBackend::mameLacks(const QString &set) const {
@@ -1847,7 +1880,12 @@ mame::Machine ArcadeBackend::tadModMachine(const QString &set) const {
 
 QString ArcadeBackend::descriptionOf(const QString &set) const {
     const mame::Machine *machine = machineOf(set);
-    return machine && !machine->description.isEmpty() ? machine->description : set;
+    if (machine && !machine->description.isEmpty())
+        return machine->description;
+    // One neither MAME nor FinalBurn Neo knows, as its recomp engine names it.
+    const QString engine = mameLacks(set) ? recompFor(set) : QString();
+    const recomp::Game *game = engine.isEmpty() ? nullptr : recompCatalog(engine).gameOf(set);
+    return game && !game->name.isEmpty() ? game->name : set;
 }
 
 QString ArcadeBackend::sortKey(const QString &set) const {
@@ -2210,6 +2248,15 @@ QVariantMap ArcadeBackend::gameDetails(const QString &set) {
     for (const auto &engine : m_recomps) {
         if (const recomp::Verdict *verdict = recompVerdict(engine->project.id, set); verdict && !verdict->ok)
             problems << engine->project.name + QStringLiteral(": ") + verdict->problem;
+        // One the version installed has no program for, which the version
+        // this OSD/OS plays with brings (raiseRecomps()).
+        else if (const QString here = recompSourceVersion(*engine);
+                 verdict && !recompPlays(engine->project.id, set) && !here.isEmpty())
+            problems << (here != engine->project.version
+                             ? QStringLiteral("%1: version %2 here hasn't this game, %3 has: Settings → Arcade → %1")
+                                   .arg(engine->project.name, here, engine->project.version)
+                             : QStringLiteral("%1: its program for this game is missing: download it again in"
+                                              " Settings → Arcade → %1").arg(engine->project.name));
     }
     if (!problems.isEmpty())
         details.insert(QStringLiteral("recomp"), problems.join(QStringLiteral(" • ")));
@@ -2386,6 +2433,9 @@ void ArcadeBackend::resumeMame() {
     if (!m_scan && !m_toAsk.isEmpty())
         scanNext();
     resumeRomCheck();
+    // An engine's download that waited for the game, which may never have
+    // started.
+    QTimer::singleShot(0, this, &ArcadeBackend::startWaitingRecomp);
 }
 
 void ArcadeBackend::romCheckDone(const romcheck::Results &results) {
@@ -4027,19 +4077,34 @@ QString ArcadeBackend::engineName(const QString &engine) const {
 QString ArcadeBackend::recompReady(const QString &name, const RecompEngine &engine) {
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(name);
-    if (!game || !recompInstalled(project.id)) {
-        m_lastError = QStringLiteral("%1 is not installed: Settings → Arcade → %1").arg(project.name);
+    // Not over its programs being taken away. While a newer version
+    // downloads, the one here plays on (ProgramInstaller::hold()).
+    if (engine.removing) {
+        m_lastError = QStringLiteral("%1 is being removed").arg(project.name);
         return QString();
     }
-    // Not over its programs being replaced or taken away.
-    if (engine.installer->running() || engine.removing) {
-        m_lastError = QStringLiteral("%1 is still downloading").arg(project.name);
+    if (!game || !recompInstalled(project.id)) {
+        m_lastError = (engine.installer->running() ? QStringLiteral("%1 is still downloading")
+                                                   : QStringLiteral("%1 is not installed: Settings → Arcade → %1"))
+                          .arg(project.name);
         return QString();
     }
     const QString program = recompProgram(engine, game->id);
-    if (!QFileInfo(program).isFile()) {
+    if (!recomp::hasProgram(program)) {
+        const QString version = recompSourceVersion(engine);
+        // A game of a version newer than the one installed: that one is on
+        // its way, or it is what the engine's page downloads.
         m_lastError = programs().recompPackaged.contains(project.id)
                           ? QStringLiteral("OSD/OS's package has no program of %1 for %2").arg(project.name, game->id)
+                      : engine.waiting
+                          ? QStringLiteral("%1 %2 plays this game: its download is waiting to start")
+                                .arg(project.name, project.version)
+                      : engine.installer->running()
+                          ? QStringLiteral("%1 %2 plays this game: it is still downloading")
+                                .arg(project.name, project.version)
+                      : !version.isEmpty() && version != project.version
+                          ? QStringLiteral("%1 %2 plays this game, %3 is installed: Settings → Arcade → %1 updates it")
+                                .arg(project.name, project.version, version)
                           : QStringLiteral("%1 has no program for %2: download it again in Settings → Arcade → %1")
                                 .arg(project.name, game->id);
         return QString();
@@ -4126,6 +4191,28 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
                                 const QString &setPath, const RecompNet &net) {
     const recomp::Project &project = engine.project;
     const recomp::Game *game = recompCatalog(project.id).gameOf(name);
+    // A newer version that is downloading goes into place once the game has
+    // ended.
+    if (!engine.installer->hold()) {
+        m_lastError = QStringLiteral("%1 is being updated: ready in a moment").arg(project.name);
+        resumeMame();
+        return false;
+    }
+    auto letGo = qScopeGuard([&engine] { engine.installer->release(); });
+    // Nor is its program packed and taken away as it starts: the packing
+    // stops, the one under way (a few seconds at most) finished first.
+    if (m_packing) {
+        m_packing->store(false);
+        m_packed.waitForFinished();
+    }
+    // Its program unpacked first, where the disk is short and it is kept
+    // packed: some 30 MB, a fraction of a second.
+    if (const QString why = recomp::readyProgram(program); !why.isEmpty()) {
+        m_lastError = QStringLiteral("%1's program could not be unpacked: %2").arg(project.name, why);
+        qWarning("[Arcade] %s", qPrintable(m_lastError));
+        resumeMame();
+        return false;
+    }
     const QString rom = QDir::toNativeSeparators(setPath);
     // What it keeps between games in the folder its launcher keeps for the
     // game, made first: the programs make none.
@@ -4289,6 +4376,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
         resumeMame();
         return false;
     }
+    letGo.dismiss();
     m_playing = name;
     m_playingEngine = project.id;
     m_playingNetplay = libretro::Launch::Netplay::None;
@@ -6021,9 +6109,53 @@ void ArcadeBackend::raiseOwnDownloads() {
     }
 }
 
-// How many times a run an engine's raise may fail before it is left till the
-// next run.
-static constexpr int kRecompRaiseTries = 3;
+bool ArcadeBackend::makeRecompRoom() {
+    if (m_packing)
+        return true;
+    // Whole programs of a version before (0.0.60's kept none packed), or of
+    // a disk that had more room then.
+    if (m_packFailed || running() || !recomp::packs(recompSystem()))
+        return false;
+    const qint64 free = ProgramInstaller::freeSpace(m_dataRoot);
+    if (free < 0 || free >= ProgramInstaller::kRoomyBytes)
+        return false;
+    QStringList whole;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (recompInstalled(id) && !programs().recompPackaged.contains(id) && !engine->installer->running()
+            && !engine->removing)
+            whole << recomp::unpackedPrograms(recompFolder(*engine), engine->project.launcher);
+    }
+    if (whole.isEmpty())
+        return false;
+    qInfo("[Arcade] The disk is short (%lld MB free): the recomp engines' %d programs are packed",
+          static_cast<long long>(free / 1000000), int(whole.size()));
+    m_packing = std::make_shared<std::atomic_bool>(true);
+    m_packed = QtConcurrent::run([whole, go = m_packing] {
+        QThread::currentThread()->setPriority(QThread::LowPriority);
+        QString why;
+        for (const QString &program : whole) {
+            if (!go->load() || !why.isEmpty())
+                break;
+            why = recomp::packProgram(program);
+        }
+        QThread::currentThread()->setPriority(QThread::NormalPriority);
+        return why;
+    });
+    whenDone(m_packed, [this](const QString &why) {
+        m_packing.reset();
+        if (!why.isEmpty()) {
+            m_packFailed = true;
+            qWarning("[Arcade] The recomp engines' programs stay whole: %s", qPrintable(why));
+        }
+        // The download asked for starts, and says so if there is too little
+        // room.
+        startWaitingRecomp();
+        raiseRecomps();
+    });
+    emit recompChanged();
+    return true;
+}
 
 void ArcadeBackend::raiseRecomps() {
     // An update raised the versions this OSD/OS plays with; what it
@@ -6034,6 +6166,9 @@ void ArcadeBackend::raiseRecomps() {
     // chance: the image starts the network only once the app is up, so a
     // cold boot's first try fails.
     if (running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
+        return;
+    // Where the disk is short, room first: it comes back here.
+    if (makeRecompRoom())
         return;
     for (const auto &engine : m_recomps) {
         const recomp::Project &project = engine->project;
@@ -6870,6 +7005,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
              { QStringLiteral("waiting"), engine->waiting },
+             { QStringLiteral("makingRoom"), engine->waiting && m_packing },
              { QStringLiteral("waitingFor"), engine->waiting && recompDownloading()
                                                  ? recompDownloading()->project.name : QString() },
              { QStringLiteral("progress"), engine->installer->progress() },
@@ -6888,11 +7024,15 @@ const ArcadeBackend::RecompEngine *ArcadeBackend::recompDownloading() const {
 }
 
 void ArcadeBackend::startWaitingRecomp() {
+    // Not beside a game, whose sound and picture hundreds of megabytes to
+    // download and unpack would disturb: once it has ended.
+    if (running())
+        return;
     for (const auto &engine : m_recomps) {
         if (!std::exchange(engine->waiting, false))
             continue;
         downloadRecomp(engine->project.id);
-        if (engine->installer->running())
+        if (engine->installer->running() || engine->waiting)
             return;
         // Not started (a game of its own playing): a raise is tried again
         // at the next chance.
@@ -6911,10 +7051,11 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
     engine->message.clear();
     engine->removeFailed = false;
     // One engine's download at a time: each needs room for its archive, its
-    // files unpacked and the version before at once (some 1.5 GB for CPS-2
-    // Recomp on a Pi), and two at once could fail where each alone passes.
-    // This one waits, and starts as the one under way ends.
-    if (recompDownloading()) {
+    // files unpacked and the version before at once, and two at once could
+    // fail where each alone passes. This one waits, and starts as the one
+    // under way ends; or as the programs here are packed, where the disk is
+    // short (makeRecompRoom()).
+    if (recompDownloading() || makeRecompRoom()) {
         engine->waiting = true;
         emit recompChanged();
         return;
@@ -6937,7 +7078,10 @@ void ArcadeBackend::removeRecomp(const QString &id) {
     engine->message.clear();
     engine->removeFailed = false;
     emit recompChanged();
-    // Hundreds of megabytes of files: off the app's thread.
+    // Hundreds of megabytes of files: off the app's thread. None of them
+    // being packed meanwhile.
+    if (m_packing)
+        m_packing->store(false);
     const QString folder = recompFolder(*engine);
     auto *watcher = new QFutureWatcher<bool>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder, id] {
@@ -6960,7 +7104,10 @@ void ArcadeBackend::removeRecomp(const QString &id) {
         emit gamesChanged();
         emit recompChanged();
     });
-    watcher->setFuture(QtConcurrent::run([folder] { return QDir(folder).removeRecursively(); }));
+    watcher->setFuture(QtConcurrent::run([folder, packed = m_packed]() mutable {
+        packed.waitForFinished();
+        return QDir(folder).removeRecursively();
+    }));
 }
 
 const recomp::Catalog &ArcadeBackend::recompCatalog(const QString &id) const {
@@ -6988,7 +7135,17 @@ const recomp::Verdict *ArcadeBackend::recompVerdict(const QString &id, const QSt
 
 bool ArcadeBackend::recompPlays(const QString &id, const QString &set) const {
     const recomp::Verdict *verdict = recompVerdict(id, set);
-    return verdict && verdict->ok;
+    if (!verdict || !verdict->ok)
+        return false;
+    const recomp::Game *game = recompCatalog(id).gameOf(set);
+    return game && recompHas(*recompOf(id), game->id);
+}
+
+bool ArcadeBackend::recompHas(const RecompEngine &engine, const QString &game) const {
+    const QString program = recompProgram(engine, game);
+    QHash<QString, bool> &known = programs().recompHas;
+    const auto it = known.constFind(program);
+    return it != known.cend() ? *it : *known.insert(program, recomp::hasProgram(program));
 }
 
 QString ArcadeBackend::recompFor(const QString &set) const {

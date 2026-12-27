@@ -12,11 +12,16 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QPromise>
+#include <QScopeGuard>
+#include <QStorageInfo>
 #include <QSysInfo>
 #include <QThread>
 #include <QVersionNumber>
+#include <QWaitCondition>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace {
@@ -122,6 +127,13 @@ constexpr qint64 kArchiveMaxBytes = 512 * 1024 * 1024;
 constexpr qint64 kUnpackedMaxBytes = qint64(3) * 1024 * 1024 * 1024;
 constexpr qint64 kBlockMaxBytes = qint64(1536) * 1024 * 1024;
 
+QString noRoom(qint64 needed, qint64 free) {
+    const auto gigabytes = [](qint64 bytes) { return QString::number(double(bytes) / 1e9, 'f', 1); };
+    return QStringLiteral("No room on the disk: it needs %1 GB free, and %2 GB are. Remove an engine you don't play in,"
+                          " or files you don't need")
+        .arg(gigabytes(needed), gigabytes(free));
+}
+
 // How an archive is unpacked, by its name's ending: a 7z (or MAME's
 // self-extracting one), a .tar.gz or a zip.
 enum class Format { SevenZip, TarGz, Zip };
@@ -221,8 +233,15 @@ ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project
     source.target = recomp::installFolder(project, dataRoot);
     source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt"), QStringLiteral("sets") };
     source.touch = { QStringLiteral("portable.txt") };
-    // Some 240 MB for Linux on arm64; room for the others to grow.
-    source.archiveMaxBytes = qint64(1024) * 1024 * 1024;
+    // 350 MB to over 1 GB (Neogecomp 1.0.0's 155 games), and some three
+    // times that unpacked, with room to grow.
+    source.archiveMaxBytes = qint64(4) * 1024 * 1024 * 1024;
+    source.unpackedMaxBytes = qint64(12) * 1024 * 1024 * 1024;
+    // A .tar.gz's come out packed where the disk is short, a little bigger
+    // than the archive, which is given back to the disk as they do where
+    // the system can; a zip's (Windows' and macOS's) come out whole.
+    source.packs = recomp::packs(system);
+    source.room = !source.packs ? 3.8 : targz::consumes() ? 1.25 : 2.25;
     return source;
 }
 
@@ -262,10 +281,54 @@ void Installer::fail(const QString &message) {
     emit finished(false, message);
 }
 
+std::function<qint64(const QString &)> ProgramInstaller::freeSpace = [](const QString &folder) {
+    return QStorageInfo(folder).bytesAvailable();
+};
+
+struct ProgramInstaller::Place {
+    QMutex mutex;
+    QWaitCondition changed;
+    bool held = false;     // a game of the version in place plays
+    bool taken = false;    // the new one is going into place
+    bool closed = false;   // the app closes: nothing goes into place any more
+
+    // Waits for the game to end; false once the app closes.
+    bool take() {
+        QMutexLocker lock(&mutex);
+        while (held && !closed)
+            changed.wait(&mutex);
+        taken = !closed;
+        return taken;
+    }
+    void leave() {
+        QMutexLocker lock(&mutex);
+        taken = false;
+    }
+};
+
 ProgramInstaller::ProgramInstaller(QObject *parent)
-    : Installer(parent)
+    : Installer(parent), m_place(std::make_shared<Place>())
 {
     connect(m_watcher, &QFutureWatcherBase::progressValueChanged, this, &ProgramInstaller::setProgress);
+}
+
+ProgramInstaller::~ProgramInstaller() {
+    // One that waits for a game to end: no longer.
+    QMutexLocker lock(&m_place->mutex);
+    m_place->closed = true;
+    m_place->changed.wakeAll();
+}
+
+bool ProgramInstaller::hold() {
+    QMutexLocker lock(&m_place->mutex);
+    m_place->held = !m_place->taken;
+    return m_place->held;
+}
+
+void ProgramInstaller::release() {
+    QMutexLocker lock(&m_place->mutex);
+    m_place->held = false;
+    m_place->changed.wakeAll();
 }
 
 QString ProgramInstaller::archivePart() const {
@@ -296,6 +359,8 @@ void ProgramInstaller::start(const Source &source) {
         return;
     }
     m_source = source;
+    m_failure = Failure::Unreached;
+    m_noRoom.clear();
     begin();
     QDir().mkpath(QFileInfo(archivePart()).absolutePath());
     fetchArchive(m_source.archive);
@@ -303,8 +368,10 @@ void ProgramInstaller::start(const Source &source) {
 
 void ProgramInstaller::fetchArchive(const QUrl &url) {
     // Given up on once nothing has come for a minute, and once it is bigger
-    // than the archive can be. One that failed goes (fail()).
-    arcadehttp::downloadToFile(
+    // than the archive can be. One that failed goes (fail()). Its file that
+    // can't be written is said before this returns, and fails again.
+    m_failure = Failure::Lasting;
+    QNetworkReply *reply = arcadehttp::downloadToFile(
         m_nam, url, archivePart(), kDownloadTimeoutMs,
         m_source.archiveMaxBytes > 0 ? m_source.archiveMaxBytes : kArchiveMaxBytes,
         m_source.name + QStringLiteral("'s archive"),
@@ -319,12 +386,31 @@ void ProgramInstaller::fetchArchive(const QUrl &url) {
             if (!running())
                 return;
             if (!error.isEmpty()) {
-                fail(error);
+                fail(m_noRoom.isEmpty() ? error : m_noRoom);
                 return;
             }
+            m_failure = Failure::Lasting;
             setProgress(kDownloadDone);
             unpack();
         });
+    if (!reply)
+        return;
+    m_failure = Failure::Unreached;
+    // Its answer, before any of the archive: stopped there where the disk
+    // hasn't the room for it, rather than filled by it, with nothing else on
+    // it saved then either.
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply] {
+        m_failure = Failure::CutShort;
+        const qint64 length = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+        const qint64 free = freeSpace(QFileInfo(archivePart()).absolutePath());
+        const qint64 needed = qint64(double(length) * m_source.room);
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 || !m_noRoom.isEmpty()
+            || length <= 0 || free < 0 || free >= needed)
+            return;
+        m_failure = Failure::Lasting;
+        m_noRoom = noRoom(needed, free);
+        reply->abort();
+    });
 }
 
 void ProgramInstaller::unpack() {
@@ -343,11 +429,13 @@ void ProgramInstaller::unpack() {
     const Format format = formatOf(m_source.archive.fileName());
     const QStringList keep = m_source.keep;
     const QStringList touch = m_source.touch;
+    const bool packs = m_source.packs;
+    const qint64 most = m_source.unpackedMaxBytes > 0 ? m_source.unpackedMaxBytes : kUnpackedMaxBytes;
     if (expected.isEmpty())
         qWarning("[Arcade] %s's download is not checked: no SHA-256 is known for %s",
                  qPrintable(m_source.name), qPrintable(m_source.archive.fileName()));
-    m_watcher->setFuture(QtConcurrent::run([part, staging, target, program, expected, format, keep,
-                                            touch](QPromise<QString> &promise) {
+    m_watcher->setFuture(QtConcurrent::run([part, staging, target, program, expected, format, keep, touch,
+                                            packs, most, place = m_place](QPromise<QString> &promise) {
         promise.setProgressRange(0, 100);
         const auto cleanUp = [&] {
             QDir(staging).removeRecursively();
@@ -415,9 +503,28 @@ void ProgramInstaller::unpack() {
                 promise.setProgressValue(kDownloadDone + int((100 - kDownloadDone) * written / total));
             return true;
         };
-        error = format == Format::TarGz ? targz::extract(part, staging, kUnpackedMaxBytes, step)
-                : format == Format::Zip  ? zipfiles::extract(part, staging, kUnpackedMaxBytes, step)
-                                         : sevenzip::extract(part, staging, kUnpackedMaxBytes, kBlockMaxBytes, step);
+        // The archive isn't read again. The games' programs packed as they
+        // come out, where the disk would be short with them whole: their
+        // archive's own size again, about.
+        targz::Options options;
+        options.consume = true;
+        if (const qint64 size = format == Format::TarGz ? targz::unpackedSize(part) : 0; size > 0) {
+            const qint64 free = freeSpace(QFileInfo(target).absolutePath());
+            const bool pack = packs && free >= 0 && free < size + kRoomyBytes;
+            const qint64 needed = !pack ? size : qint64(double(QFileInfo(part).size()) * (targz::consumes() ? 0.25 : 1.25));
+            if (free >= 0 && free < needed) {
+                done(noRoom(needed, free));
+                return;
+            }
+            if (pack)
+                options.pack = [launcher = wanted.last()](const QString &relative, qint64 bytes, bool executable) {
+                    return executable && bytes >= recomp::kPackedLeastBytes
+                           && relative.mid(relative.lastIndexOf(QLatin1Char('/')) + 1) != launcher;
+                };
+        }
+        error = format == Format::TarGz ? targz::extract(part, staging, most, step, options)
+                : format == Format::Zip  ? zipfiles::extract(part, staging, most, step)
+                                         : sevenzip::extract(part, staging, most, kBlockMaxBytes, step);
         if (!error.isEmpty()) {
             done(error);
             return;
@@ -427,6 +534,12 @@ void ProgramInstaller::unpack() {
             done(QStringLiteral("The download could not be written: ") + why);
             return;
         }
+        // Not under a game that plays in the one before (hold()).
+        if (!place->take()) {
+            done(QStringLiteral("The app closed before it was in place"));
+            return;
+        }
+        const auto placed = qScopeGuard([&place] { place->leave(); });
         // Into place: the one before set aside first, so that a failure
         // here leaves one or the other whole, and removed once the new one
         // is in.
