@@ -82,6 +82,7 @@ A video whose sound card couldn't be opened plays without sound. It ends as it p
 - **The deck menu** is drawn by mpv (`scripts/mpv-osc.lua`; Ambient:Mode has `mpv-osc-ambient.lua`). [Using OSD/OS](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS#the-decks-menu) lists its buttons.
 - `scripts/mpv-media-keys.lua` handles the media keys.
 - `scripts/mpv-screensaver.lua` puts the channel logo, bouncing, over a paused video, unless Settings → Screen → Screen Saver is Off.
+- `scripts/mpv-start-once.lua`, loaded when a video resumes, keeps the resume point for that video.
 
 ### A full command line on a Pi 4
 
@@ -97,6 +98,7 @@ A Local Files film on a Pi 4 with the OSD/OS image, resumed at 12:34.2. All sett
   --script=/opt/osdos/share/osdos/scripts/mpv-media-keys.lua \
   --script=/opt/osdos/share/osdos/scripts/mpv-logo.lua \
   --start=754.200 \
+  --script=/opt/osdos/share/osdos/scripts/mpv-start-once.lua \
   --subs-with-matching-audio=forced \
   --subs-fallback-forced=always \
   --script-opts=logo-corner=tr \
@@ -297,7 +299,7 @@ A player tells mpv which tracks to start with; the deck menu's AUDIO and SUBTITL
 
 - A module's Resume Playback is **Ask**, **Always** or **Never**.
 - A favourite played at startup never asks: it starts where Settings → Startup → Play From says.
-- The point reaches mpv as `--start=<seconds>`, for the first video only: a looped video or the next in a playlist starts from the beginning.
+- The point reaches mpv as `--start=<seconds>`, for the first video only: a looped video or the next in a playlist starts from the beginning, also when the first could not be opened.
 
 ## The loading screen
 

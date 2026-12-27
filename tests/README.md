@@ -246,6 +246,7 @@ A C++ test (`<name>_test.cpp`) is added with `osdos_cpp_test(<name> SOURCES … 
   - Transparent Background's value is read one way, for playing and for Settings (`asksForTransparentBackground()`): a solidity, `On` or `Dim` is on; `Off`, unset, `50%` or another word is off.
   - What mpv is handed (its control socket, log, key bindings and fontconfig file) is in the run-time folder (`XDG_RUNTIME_DIR`, the test's own), with nothing of it in the temp folder; the bindings' file is whole and its owner's alone, written again when it is gone or holds something else, and left out of mpv's options when it can't be written.
   - The app goes on while the old player quits, and the new one starts only once it has gone.
+  - Where a playlist resumes is its first video's place alone: with a resume point mpv is given `scripts/mpv-start-once.lua` and without one it isn't, a first video that doesn't open leaves the next to start at its beginning (played by libmpv; skipped without it), and a video behind the menus chosen again from the start is not begun anew for it.
   - Of several videos asked for in a row, only the last plays.
   - Stopped while it waits, nothing starts and its player is told once.
   - Stopped and followed at once by another, that one plays and the stop isn't reported.

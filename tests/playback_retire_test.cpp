@@ -1071,6 +1071,56 @@ private slots:
             QVERIFY2(at.first().toInt() > 1500, qPrintable(at.first().toString()));
     }
 
+    // Where a playlist resumes is its first video's place alone, also when
+    // that one doesn't open (deleted since): the next used to start at it,
+    // mpv loading it before the app could say otherwise. The script that
+    // sees to it is loaded with a resume point only, and is no reason to
+    // start a video behind the menus over when it is chosen again.
+    void aResumePointIsTheFirstVideosAlone() {
+        QVERIFY(QDir().mkpath(m_dir.path() + QStringLiteral("/scripts")));
+        const QString script = m_dir.path() + QStringLiteral("/scripts/mpv-start-once.lua");
+        QVERIFY(QFile::copy(QFINDTESTDATA("../scripts/mpv-start-once.lua"), script));
+        const auto away = qScopeGuard([&script] { QFile::remove(script); });
+        const QString option = QStringLiteral("--script=") + script;
+        play("A", 5);
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QVERIFY2(arguments().contains(option), qPrintable(arguments().join(QLatin1Char(' '))));
+        QVERIFY(arguments().contains(QStringLiteral("--start=5.000")));
+        play("B");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
+        QVERIFY2(!arguments().contains(option), qPrintable(arguments().join(QLatin1Char(' '))));
+
+        if (!EmbeddedMpv::available())
+            QSKIP("libmpv isn't installed here");
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        // Half a minute of a small grey picture, ten a second, which mpv
+        // can seek in (one it makes itself it can't).
+        const QString film = data.path() + QStringLiteral("/film.y4m");
+        QVERIFY(write(film, "YUV4MPEG2 W16 H16 F10:1 Ip A1:1 C420jpeg\n"
+                                + QByteArray("FRAME\n" + QByteArray(16 * 16 * 3 / 2, '\x80')).repeated(300)));
+        AppCore core(data.path(), data.path());
+        useEmbedded(core, data.path());
+        const auto end = qScopeGuard([this] { delete m_mpv; m_mpv = nullptr; });
+        int entry = -1, furthest = 0;  // what plays, and how far in it was seen
+        connect(m_mpv, &MpvController::playlistPosChanged, this, [&](int pos) { entry = pos; });
+        connect(m_mpv, &MpvController::positionChanged, this, [&](int ms) { furthest = std::max(furthest, ms); });
+        m_mpv->loadAndPlay({ { "url", film }, { "startSeconds", 15.0f }, { "muteAudio", true } });
+        QTRY_VERIFY_WITH_TIMEOUT(m_mpv->position() >= 15000 && entry == 0, 12000);
+        // Behind the menus, and chosen again from the start: the same mpv.
+        m_mpv->sendKey(QStringLiteral("ESC"));
+        QVERIFY(m_mpv->background());
+        m_mpv->loadAndPlay({ { "url", film }, { "muteAudio", true } });
+        QVERIFY(!m_mpv->background());
+        QVERIFY(m_mpv->videoActive());
+
+        furthest = 0;
+        m_mpv->loadAndPlay({ { "url", data.path() + QStringLiteral("/deleted.y4m") }, { "startSeconds", 15.0f },
+                             { "muteAudio", true }, { "extraUrls", QStringList{ film } } });
+        QTRY_VERIFY_WITH_TIMEOUT(m_mpv->position() > 300 && entry == 1, 15000);
+        QVERIFY2(furthest < 12000, qPrintable(QString::number(furthest)));
+    }
+
     // Transparent Background: a video behind the menus whose screen saver is
     // up, chosen again, carries on with the saver over it; back then goes to
     // the saver, as it did before, and the video stays in front.

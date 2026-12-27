@@ -95,6 +95,9 @@ constexpr int kWatchdogSilenceMs = 30000;
 // hear it at most this often (reportPosition()), at once where it must be
 // exact.
 constexpr int kPositionReportMs = 250;
+// Loaded with a --start, in the app's folder: only the first video asked for
+// starts there, also when it ends before it plays.
+const char kStartOnceScript[] = "/scripts/mpv-start-once.lua";
 // The key bindings every session's mpv gets, a process's and an embedded
 // session's alike (--input-conf). Back ends the video (backFromProcess), and
 // opens its player's menu if it has one; with Transparent Background it
@@ -881,8 +884,14 @@ QStringList MpvController::trackArgs(const PlaybackRequest &request, bool embedd
     QStringList args;
     if (request.playlistStart >= 0)
         args << QString("--playlist-start=%1").arg(request.playlistStart);
-    if (request.startSeconds > 0.5f)
+    if (request.startSeconds > 0.5f) {
         args << QString("--start=%1").arg(double(request.startSeconds), 0, 'f', 3);
+        // For the first video alone, though it may not open: the script
+        // clears it for the next.
+        const QString startScript = m_appRoot + QLatin1String(kStartOnceScript);
+        if (QFile::exists(startScript))
+            args << QString("--script=%1").arg(startScript);
+    }
     if (request.audioTrack > 0)
         args << QString("--aid=%1").arg(request.audioTrack);
     for (const QString &sf : request.subFiles)
@@ -1105,6 +1114,7 @@ void MpvController::play(const PlaybackRequest &request) {
         auto comparable = [&drawing](QStringList a) {
             a.erase(std::remove_if(a.begin(), a.end(), [&drawing](const QString &x) {
                         return x.startsWith(QLatin1String("--start="))
+                            || (x.startsWith(QLatin1String("--script=")) && x.endsWith(QLatin1String(kStartOnceScript)))
                             || x.startsWith(QLatin1String("--audio-device="))
                             || presentationOption(x) || drawing.contains(x);
                     }), a.end());
@@ -1928,6 +1938,8 @@ void MpvController::onIpcReadyRead() {
                 // playback-restart means the initial seek is already done — so clearing
                 // it here leaves the current playback alone while every subsequent load
                 // begins at 0. Guarded so it fires once per session, not on every seek.
+                // An entry that ends before it plays is mpv-start-once.lua's to clear it
+                // after: from here it would come too late for the next one.
                 m_pendingStartClear = false;
                 sendCommand({"set_property", "start", "none"});
             } else if (event == "client-message") {
