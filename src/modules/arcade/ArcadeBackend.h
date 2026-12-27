@@ -1628,6 +1628,11 @@ private:
     // its list is.
     int mameRoms(const QString &set) const;
     int fbneoRoms(const QString &set) const;
+    // Whether set works in MAME, and in FinalBurn Neo, by each one's own word
+    // on its driver: false for a "preliminary" one alone, true for a set it
+    // doesn't know or hasn't answered for.
+    bool mameWorks(const QString &set) const;
+    bool fbneoWorks(const QString &set) const;
     // Whole in neither engine that knows it, as last checked.
     bool romsIncomplete(const QString &set) const;
     // A set Check ROMs looks at: one recognised, not a BIOS set or a device.

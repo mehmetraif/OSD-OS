@@ -5034,6 +5034,14 @@ private slots:
         // Slower than an emulator, as interpreters: MAME's on Auto, and its
         // own where it is chosen, or where no emulator has the set.
         QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        // Or where MAME says the game doesn't work in it.
+        const QString mame = setup.data.path() + QStringLiteral("/bin/mame");
+        writeFile(mame, QByteArray(kFakeMame).replace("status=\"good\"", "status=\"preliminary\""));
+        arcade.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.engineOf(QStringLiteral("tfightu")), kCps2, 10000);
+        writeFile(mame, kFakeMame);
+        arcade.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"), 10000);
         core.save_setting(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),
                           QVariantMap{ { QStringLiteral("tfightu"), kCps2 } });
         arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("engines"),

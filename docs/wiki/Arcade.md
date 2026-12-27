@@ -485,7 +485,7 @@ FinalBurn Neo is a second arcade emulator, played here in RetroArch as a libretr
 
 | Engine | The game plays in |
 |---|---|
-| **Auto** (the default) | FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. The option names its pick: `Engine: Auto (MAME)` |
+| **Auto** (the default) | FinalBurn Neo, for a game it has, while **Online High Scores** is **RetroAchievements**, **Online Play** or **LAN Play** is on, or no MAME is installed. MAME otherwise. A game one of the two says doesn't work in it plays in the other, where it works. The option names its pick: `Engine: Auto (MAME)` |
 | **MAME** | MAME, always. With none installed the option reads `MAME (Not Installed)` |
 | **FinalBurn Neo** | FinalBurn Neo. MAME where FinalBurn Neo isn't installed or hasn't the set |
 

@@ -2507,6 +2507,16 @@ int ArcadeBackend::fbneoRoms(const QString &set) const {
     return state && !m_roms.fbneo.isEmpty() && m_roms.fbneo == m_fbneoFrom ? state->fbneo : 0;
 }
 
+bool ArcadeBackend::mameWorks(const QString &set) const {
+    const auto machine = m_machines.constFind(set);
+    return machine == m_machines.constEnd() || machine->status != QLatin1String("preliminary");
+}
+
+bool ArcadeBackend::fbneoWorks(const QString &set) const {
+    const auto machine = m_fbneoMachines.constFind(set);
+    return machine == m_fbneoMachines.constEnd() || machine->status != QLatin1String("preliminary");
+}
+
 bool ArcadeBackend::romsIncomplete(const QString &set) const {
     const int mame = mameRoms(set);
     const int fbneo = fbneoRoms(set);
@@ -3569,13 +3579,14 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
         // monitor that stays turned, a vertical one turned a way they don't
         // turn it), or would draw it far too narrow on the screen's mode
         // (recompDraws()), is passed over while MAME or FinalBurn Neo, which
-        // turn and shape every picture, can play it. So is one whose programs
+        // turn and shape every picture, can play it (not where the emulator
+        // itself says the game doesn't work). So is one whose programs
         // are OSD/OS's package's own (a Raspberry Pi's SF3comp, FreeBSD's and
         // OpenBSD's): they run the board's code in interpreters, at a
         // fraction of a release's speed, and are there to be chosen.
         const bool emulatorPlays = emulator == QLatin1String("fbneo")
-                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1
-                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1;
+                                       ? fbneoUsable && fbneoHas(set) && fbneoRoms(set) != -1 && fbneoWorks(set)
+                                       : haveMame && m_machines.contains(set) && mameRoms(set) != -1 && mameWorks(set);
         for (const auto &engine : m_recomps) {
             const QString &id = engine->project.id;
             if (recompPlays(id, set)
@@ -3598,18 +3609,23 @@ QString ArcadeBackend::emulatorFor(const QString &set, const QString &chosen, bo
     // missing of FinalBurn Neo's.
     if (chosen == QLatin1String("mame"))
         return QStringLiteral("mame");
+    if (!fbneo)
+        return QStringLiteral("mame");
+    if (chosen == QLatin1String("fbneo") || !haveMame)
+        return QStringLiteral("fbneo");
     // Auto, where Check ROMs found files missing for one engine and none
-    // for the other: the other, whatever would have it otherwise.
-    const int mameFiles = haveMame ? mameRoms(set) : 0;
-    const int fbneoFiles = fbneo ? fbneoRoms(set) : 0;
-    if (fbneo && (chosen == QLatin1String("fbneo") || fbneoWanted() || !haveMame)) {
-        if (chosen != QLatin1String("fbneo") && haveMame && fbneoFiles == -1 && mameFiles == 1)
-            return QStringLiteral("mame");
+    // for the other, or where the game doesn't work in one by its own word
+    // and does in the other, which wasn't found to lack files: the other,
+    // whatever would have it otherwise.
+    const int mameFiles = mameRoms(set);
+    const int fbneoFiles = fbneoRoms(set);
+    const bool mameWell = mameWorks(set);
+    const bool fbneoWell = fbneoWorks(set);
+    if ((fbneoFiles == -1 && mameFiles == 1) || (!fbneoWell && mameWell && mameFiles != -1))
+        return QStringLiteral("mame");
+    if ((mameFiles == -1 && fbneoFiles == 1) || (!mameWell && fbneoWell && fbneoFiles != -1))
         return QStringLiteral("fbneo");
-    }
-    if (fbneo && mameFiles == -1 && fbneoFiles == 1)
-        return QStringLiteral("fbneo");
-    return QStringLiteral("mame");
+    return fbneoWanted() ? QStringLiteral("fbneo") : QStringLiteral("mame");
 }
 
 QList<std::pair<QString, QString>> ArcadeBackend::engineLists() const {

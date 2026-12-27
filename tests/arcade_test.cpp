@@ -4989,6 +4989,70 @@ private slots:
         arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("Off"));
     }
 
+    // Auto and a game that doesn't work in one emulator, by its own word
+    // (its driver "preliminary"), and does in the other: the other's,
+    // RetroAchievements on or not, unless its files are missing there; an
+    // engine chosen for the game is kept.
+    void engineThatWorks() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        if (!libretro::corePath(data.path()).isEmpty() || !libretro::datPath(data.path()).isEmpty())
+            QSKIP("FinalBurn Neo is installed here");
+        // acefruit's zip without the file the list below has of it.
+        for (const char *set : { "acefruit.zip", "galaga.zip", "pacman.zip" })
+            writeFile(data.path() + QStringLiteral("/media/Games/Arcade/") + QLatin1String(set), zipOf({ { "another", "file" } }));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(libretro::downloadedCore(data.path()));
+        // The stand-in MAME says acefruit doesn't work, and the others do;
+        // this list that galaga doesn't.
+        writeFile(libretro::downloadedDat(data.path()), R"(<?xml version="1.0"?>
+<datafile>
+	<game name="acefruit" sourcefile="d_ace.cpp"><description>Ace (Cassette)</description><rom name="ace.1" size="4" crc="01234567"/><driver status="good"/></game>
+	<game name="galaga" sourcefile="d_galaga.cpp"><description>Galaga (Namco rev. B)</description><driver status="preliminary"/></game>
+	<game name="pacman" sourcefile="d_pacman.cpp"><description>Pac-Man (Midway)</description><driver status="imperfect"/></game>
+</datafile>
+)");
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        const QString module = QStringLiteral("com.osdos.arcade");
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        refreshed(arcade);
+        QVERIFY(arcade.fbneoReady());
+        const auto engines = [&arcade] {
+            return QStringList({ arcade.engineOf(QStringLiteral("acefruit")), arcade.engineOf(QStringLiteral("galaga")),
+                                 arcade.engineOf(QStringLiteral("pacman")) });
+        };
+        QCOMPARE(engines(), QStringList({ "fbneo", "mame", "mame" }));
+        QCOMPARE(arcade.engineChoices(QStringLiteral("acefruit")).value(0).toMap().value(QStringLiteral("label")).toString(),
+                 QStringLiteral("Auto (FinalBurn Neo)"));
+        // With RetroAchievements on, FinalBurn Neo's but the one that
+        // doesn't work there.
+        arcade.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("RetroAchievements"));
+        QCOMPARE(engines(), QStringList({ "fbneo", "mame", "fbneo" }));
+        arcade.onSettingChanged(module, QStringLiteral("online_high_scores"), QStringLiteral("Off"));
+        // An engine chosen is played, whatever it says of the game.
+        arcade.onSettingChanged(module, QStringLiteral("engines"),
+                                QVariantMap{ { QStringLiteral("acefruit"), QStringLiteral("mame") },
+                                             { QStringLiteral("galaga"), QStringLiteral("fbneo") } });
+        QCOMPARE(engines(), QStringList({ "mame", "fbneo", "mame" }));
+        arcade.onSettingChanged(module, QStringLiteral("engines"), QVariantMap());
+        // Check ROMs finds a file missing of acefruit's for FinalBurn Neo:
+        // MAME's again, whose files are whole.
+#ifdef OSDOS_MINIZIP
+        arcade.checkRoms();
+        QTRY_VERIFY_WITH_TIMEOUT(!arcade.romCheckProgress().value(QStringLiteral("active")).toBool(), 10000);
+        QCOMPARE(arcade.engineOf(QStringLiteral("acefruit")), QStringLiteral("mame"));
+#endif
+    }
+
+    // The second engine, FinalBurn Neo in RetroArch, for a game it has.
     void fbneoEngine() {
         QTemporaryDir data;
         QVERIFY(data.isValid());
