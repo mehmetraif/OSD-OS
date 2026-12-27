@@ -96,7 +96,7 @@ They are drawn behind the menus.
 | **Matrix** | A rain of glyphs falling in columns, each with a bright head and a fading trail |
 | **Fire** | Pixel flames burning up from the window's foot, about a third of the way up |
 | **Stars** | A starfield drifting from right to left in three layers, twinkling |
-| **Snow** | Snow falling in three layers, swaying |
+| **Snow** | Snow falling in three layers, swaying. Every ten seconds or so a gust runs along the foot of the screen and scatters what it catches |
 | **Checkered Flag** | A racing flag of 16-art-pixel squares, waving |
 | **Plasma** | An old demo's plasma, dithered and drifting slowly ([its shader](https://github.com/mehmetraif/OSD-OS/wiki/Shaders#plasmafrag-a-background)) |
 | **Demo** | A small demoscene demo, two minutes and 24 seconds, over and over ([below](#the-demo)) |
