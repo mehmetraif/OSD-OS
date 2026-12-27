@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 #include "ArcadePictures.h"
+#include "LanFiles.h"
 #include "Libretro.h"
 #include "Mame.h"
 #include "OwnMode.h"
@@ -622,17 +623,48 @@ public:
     // the folder's games that pass the engine's check, with watch and info
     // as rooms() has them (a game under way is watched, where the project
     // lets viewers in, and isn't listed where it doesn't). One in an engine
-    // that isn't installed here is listed too, of a set in the folder that
-    // the engine knows: not to be joined, its info saying what it needs
-    // (joinable, why, engineHere).
+    // that isn't installed here, or in another version, is listed too, of a
+    // set in the folder that the engine knows: with the engine to download
+    // first (get, below) where that has the host's version, else not to be
+    // joined, its info saying what it needs (joinable, why, engineHere).
     // refreshLanRooms() asks again, once
     // at a time, and listens a second: lanRoomsChanged(), and the LAN Games
     // folder and filter listed again (entriesReady(), gamesChanged()) once
     // the rooms, their lines or why there are none are other than they were.
     // Our versions are read for them as for the lobby's, and the rooms' lines
     // said again once they are. LAN Play turned off forgets the rooms.
+    // A game hosted there that isn't in the folder, whose files its host's
+    // OSD/OS sends (LanFiles.h, Share Games on LAN there), is listed too, of
+    // no set (""), with get: true, its info's get what there is to download
+    // ({ size, files: their names, engine, engineSize: the engine's name and
+    // about how large it is, where that is to download too }), and nothing to
+    // join until it is (getLanGame()). Each such host is asked for them as
+    // its room is heard.
     QVariantList lanRooms() const;
     Q_INVOKABLE void refreshLanRooms();
+    // Such a game made ready to play here: the engine it plays in installed
+    // as Settings → Arcade does, where it isn't here (lanEngineFor()), then
+    // its files downloaded from its host into the games folder, the folder
+    // read again and the game checked as any other new in it is. lanGame(),
+    // how that stands, as { state, title, host, size, files, needs,
+    // needsSize, error, again }, the state "offered" (nothing asked for yet:
+    // needs, the engine's name, where one is to be installed), "engine"
+    // (that being installed: waits says what for, where it hasn't begun),
+    // "getting" (the files, lanGameProgress()), "reading" (being checked),
+    // "failed" (error says why; again: it can be asked for again, a download
+    // cut short going on from where it was), "gone" (not hosted any more) or
+    // "ready": to be joined, its room then also { set, watch, password,
+    // engine (a recomp engine's id) }. One at a time: another asked for, or
+    // stopLanGame(), gives up on it (an engine being installed is installed
+    // all the same). False, with lastError(), where it can't be begun.
+    Q_INVOKABLE QVariantMap lanGame(int room) const;
+    Q_INVOKABLE bool getLanGame(int room);
+    Q_INVOKABLE void stopLanGame();
+    // { received, total }, in bytes, or in hundredths while its engine is
+    // installed; lanGameProgressChanged() as they come, a few times a second.
+    Q_INVOKABLE QVariantMap lanGameProgress() const;
+    // The port the game hosted here is sent from, 0 while none is: a test's.
+    quint16 lanFilesPort() const;
     // What LAN Games says while it lists no game, as { name, detail }:
     // FinalBurn Neo not installed, the network still being asked, why it
     // couldn't be, or that no one there hosts a game of the folder's.
@@ -967,6 +999,9 @@ signals:
     void statusIconsChanged();
     void roomsChanged();
     void lanRoomsChanged();
+    // lanGame()'s state, and lanGameProgress()'s figures.
+    void lanGameChanged();
+    void lanGameProgressChanged();
     // What the services answered to a code (lookUpCode()).
     void codeLookedUp(const QVariantMap &result);
     void fbneoChanged();
@@ -1457,10 +1492,13 @@ private:
     void showLanRooms();
     // The LAN Games folder's entries, as roomEntries().
     QVariantList lanRoomEntries() const;
+    struct LanEngine;
     // What the line under the list says of a room: who hosts it and at
     // which address, its file, and its core's and RetroArch's versions
-    // against ours, where both are known.
-    QString lanDetail(const libretro::Room &room) const;
+    // against ours, where both are known; of one that isn't here, what there
+    // is to download of it (files) in its file's place.
+    QString lanDetail(const libretro::Room &room, const QList<lanfiles::File> &files,
+                      const std::optional<LanEngine> &engine) const;
     // What is said of a room, the lobby's or one the local network answered
     // with, for the RetroArch Lobby page and the Arcade screen's box:
     // lobby()'s entry for it (its title, ROM, set, CRC, core and versions,
@@ -2002,6 +2040,84 @@ private:
     LanRooms *m_lan = nullptr;
     QVariantList m_lanShown;
     std::optional<PendingJoin> m_pendingJoin;
+    // Settings → Arcade → Share Games on LAN, and the game hosted here sent
+    // to the machines that haven't it (LanFileServer), each hosted game a
+    // number of its own: its archives are looked for off the app's thread,
+    // and may be found once it has ended.
+    void serveLanGame(const QString &set, libretro::Core core, const QString &recomp);
+    void stopLanFiles();
+    bool m_lanShare = true;
+    LanFileServer *m_lanFiles = nullptr;
+    int m_lanServing = 0;
+    // The set, then those FinalBurn Neo's list says its files go on in: its
+    // parent, its BIOS. An archive of the folder's (or of its bios folder's)
+    // for a set, "" for none.
+    QStringList fbneoFamily(const QString &set) const;
+    QString archiveOf(const QString &set) const;
+    // The sets this machine takes for a room's game, by its own lists: none
+    // where the game is here already, or wouldn't play here with them. Of
+    // what its host offers, the files that are those and aren't here.
+    QSet<QString> lanGameSets(const libretro::Room &room) const;
+    QList<lanfiles::File> lanGameFiles(const libretro::Room &room) const;
+    // The engine a room's game needs that isn't here, where it can be
+    // installed from here (downloadRecomp(), downloadRetroArch(),
+    // downloadFbneo()) and is then one that plays with its host's: a recomp
+    // engine in its host's version, missing or older here; RetroArch
+    // ("retroarch"), or FinalBurn Neo's core ("fbneo"). None where it is
+    // here, or can't be had: its room then says why.
+    struct LanEngine {
+        QString id;
+        QString name;
+        QString size;    // about: "some 700 MB"
+        QString here;    // the version here, "" for none
+    };
+    std::optional<LanEngine> lanEngineFor(const libretro::Room &room) const;
+    // Whether any engine that plays on the local network could be.
+    bool canGetLanEngine() const;
+    // What there is to download of a room's game: getInfo's and in words.
+    static QVariantMap getInfo(const QList<lanfiles::File> &files, const std::optional<LanEngine> &engine);
+    static QString getSays(const QList<lanfiles::File> &files);
+    static QString engineSays(const LanEngine &engine);
+    // A set's name for one that may not be in the folder.
+    QString lanTitle(const libretro::Room &room) const;
+    // What each host said of its game, by its room's id, and how often it
+    // has been asked (askLanGames(), as the rooms are heard).
+    struct LanOffer {
+        int asked = 0;
+        std::optional<lanfiles::Game> game;
+    };
+    QHash<int, LanOffer> m_lanOffers;
+    void askLanGames();
+    void takeLanOffer(const QString &address, const std::optional<lanfiles::Game> &game);
+    // The game downloaded, or downloaded last: its room, how it stands
+    // ("engine", "getting", "reading" or "failed"), and what lanGame() says
+    // of it; the engine installed for it, or last tried (installing: asked
+    // for here, not under way before), and whether its files have been had.
+    struct LanGet {
+        libretro::Room room;
+        QString state;
+        QString error;
+        QString title;
+        QStringList files;
+        qint64 size = 0;
+        std::optional<LanEngine> engine;
+        bool installing = false;
+        bool fetched = false;
+    };
+    std::optional<LanGet> m_lanGet;
+    LanFetch *m_lanFetch = nullptr;
+    QElapsedTimer m_lanGetSaid;
+    void failLanGame(const QString &error);
+    // What it needs next: its engine, its files, or to be checked.
+    void goOnLanGame();
+    // Its engine's download, under way or waiting; and that over.
+    bool lanEngineComing() const;
+    void onLanEngine();
+    void onLanFetched(const QString &error);
+    void readForLanGame();
+    // The folder read again with it: ready, what it still needs, or why it
+    // doesn't play; once a recomp engine has checked its set.
+    void checkLanGame();
     // catver.ini's download: from where, under way, when one that failed is
     // tried again (a minute on where the network failed it, then twice as
     // long each time, a quarter of an hour at most: a cold boot's comes up

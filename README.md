@@ -65,7 +65,7 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
   MAME's games play online, on the LAN and with RetroAchievements in FinalBurn Neo, where it has them: Auto picks FinalBurn Neo while Online Play, LAN Play or Online High Scores' RetroAchievements is on. A recomp engine's game earns achievements in FinalBurn Neo, where it has the game, chosen as its Engine in its options.
 - **A cabinet's selection screen**: a list, an arc or a 3D wheel, with pictures, high scores, filters, search and an attract mode.
 - **JAMMA cabinets**: 15, 25 and 31 kHz modes, the cabinet's sticks and buttons, Cabinet Lock, and monitors on their side (TATE).
-- **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs, Macs and the BSDs, and online play, with one Online Games list for RetroArch's lobby and the recomp engines' own lobbies (and Join by Code for a recomp match out of its lobby), and one LAN Games list for both on your network, each game marked with its engine and hosted from the same options ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
+- **Play together**: LAN Play with no internet, up to six players across Raspberry Pis, PCs, Macs and the BSDs, and online play, with one Online Games list for RetroArch's lobby and the recomp engines' own lobbies (and Join by Code for a recomp match out of its lobby), and one LAN Games list for both on your network, each game marked with its engine and hosted from the same options, and downloaded from its host where you don't have it ([Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play)).
 - **RetroAchievements**: achievements, leaderboards and game pictures.
 
 ### On every screen

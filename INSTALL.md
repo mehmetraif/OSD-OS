@@ -511,11 +511,12 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
 
 **LAN games through Windows Firewall**
 
-- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
+- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), the files of the game it hosts at TCP 55436, for the players who don't have it, and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
 
   ```powershell
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (RetroArch)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55435
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (rooms and ports)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 55435,55436
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (game files)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55436
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (recomp engines)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 7845
   ```
 

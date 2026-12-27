@@ -20,7 +20,9 @@ import "Rooms.js" as Rooms
 // shown and again every 5 s while they are. Both list the recomp engines'
 // rooms beside RetroArch's, each marked with its engine ("[CPS2R]",
 // "[RA]"): select joins one, or watches it under way, and right opens its
-// page (RecompRoom.qml). Online Games' very last line, Join by Code, opens
+// page (RecompRoom.qml). A game of LAN Games' that isn't in the folder and
+// its host sends, or whose engine isn't here, is downloaded first
+// (LanGet.qml). Online Games' very last line, Join by Code, opens
 // the keys a recomp engine's match out of its lobby is joined with by its
 // code (JoinCode.qml). A game's screen, Game Details, a room's page, the
 // code's keys and the lobby open over the tree (Root.qml's playLayer,
@@ -153,6 +155,8 @@ FocusScope {
                 gamesRoot.navigateTo("Lobby.qml", {}, {})
             else if (item.kind === "code")
                 gamesRoot.navigateTo("JoinCode.qml", {}, {})
+            else if (item.get)
+                gamesRoot.navigateTo("LanGet.qml", { room: item.room }, {})
             else if (item.game)
                 gamesRoot.play(item)
         }
@@ -217,8 +221,9 @@ FocusScope {
         visible: !tree.rootEmpty && !osk.visible && !options.menuUp
         readonly property var entry: tree.currentEntry
         text: moduleRoot.problem !== "" ? moduleRoot.problemLine
-              : entry && (entry.game || entry.kind === "unknown" || entry.kind === "message" || entry.kind === "lobby")
+              : entry && (entry.game || entry.get || entry.kind === "unknown" || entry.kind === "message" || entry.kind === "lobby")
                 ? [entry.lan && arcadeBackend ? arcadeBackend.lanLinkWarning(entry.room) : "", entry.detail || "",
+                   entry.get ? "Select to download it" : "",
                    entry.password ? "It has a password: select to type it and join" : ""].filter(Boolean).join("\n")
               : entry && entry.kind === "search" ? "Find a game by its name"
               : entry && entry.kind === "code" ? Rooms.codeAbout(entry)
@@ -244,7 +249,7 @@ FocusScope {
                                      + root.hints.browse + ":DETAILS "
                         : root.hints.arrows + ":NAVIGATE ")
               + (entry && (entry.kind === "unknown" || entry.kind === "message") ? ""
-                 : root.hints.select + (onRoom ? (entry.watch ? ":WATCH" : ":JOIN") : onGame ? ":PLAY"
+                 : root.hints.select + (onRoom ? (entry.get ? ":DOWNLOAD" : entry.watch ? ":WATCH" : ":JOIN") : onGame ? ":PLAY"
                                         : entry && entry.kind === "search" ? ":SEARCH"
                                         : entry && entry.kind === "code" ? ":TYPE CODE" : ":OPEN"))
     }

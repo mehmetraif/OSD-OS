@@ -69,8 +69,9 @@ ModuleRouter {
     // (viewCovered), which is then neither drawn nor in the frame. On a
     // monitor turned on its side the Arcade screen is taller than the stage
     // the loading screen fills, and would show round it. A page over the
-    // list that is a page of keys, as Settings' are (Join by Code's,
-    // JoinCode.qml), is in the frame itself (coverInFrame), but under a
+    // list that is a page of keys or a question, as Settings' are (Join by
+    // Code's, JoinCode.qml; a LAN game's download, LanGet.qml), is in the
+    // frame itself (coverInFrame), but under a
     // game's screen.
     viewCovered: !!playLayer.item || !!pageLayer.item || playing !== null
     coverInFrame: !playLayer.item && playing === null && !!pageLayer.item && pageLayer.item.inFrame === true
@@ -224,14 +225,15 @@ ModuleRouter {
         if (playLayer.item)
             root.changeWindow(playLayer, "", {})
     }
-    // Game Details, a room's page and Join by Code's keys over the list too
+    // Game Details, a room's page, Join by Code's keys and a LAN game's
+    // download over the list too
     // (pageLayer): back from one is the list as it was left, at once, rather
     // than made again from nothing, its rows, its dialogs and, in the Orb
     // look, its 3D scene. The list rests under a page as it does under a
     // game's screen: it is not drawn, and the keys are the page's.
     function overList(path) {
         return path === "Details.qml" || path === "Lobby.qml" || path === "RecompRoom.qml"
-               || path === "JoinCode.qml"
+               || path === "JoinCode.qml" || path === "LanGet.qml"
     }
     function openPage(path, params) {
         root.changeWindow(pageLayer, Qt.resolvedUrl(path), { "navParams": params || {} })
@@ -379,18 +381,19 @@ ModuleRouter {
             function onNavigateTo(path, params) {
                 // Join by Code's page goes once its match is chosen: the
                 // game's end is the list again, the code being good for that
-                // one match.
+                // one match. So does a LAN game's download (doneOnPlay): one
+                // with a password once that has been typed (joinPassword).
                 if (path === "Play.qml" && params && params.game) {
-                    var codePage = !!params.online && !!params.online.code
+                    var done = !!params.online && (!!params.online.code || !!pageLayer.item.doneOnPlay)
                     moduleRoot.playGame(params)
-                    if (codePage)
+                    if (done && !params.online.locked)
                         moduleRoot.closePage()
-                } else if (path === "Account.qml")
+                } else if (path === "Account.qml" || path === "LanGet.qml")
                     moduleRoot.openPage(path, params)
             }
             // A page opened from another over the list (Game Details'
-            // RetroAchievements Account, its backTo): back is that page
-            // again; else the list.
+            // RetroAchievements Account, a room's page's download, its
+            // backTo): back is that page again; else the list.
             function onGoBack() {
                 var from = pageLayer.item && pageLayer.item.navParams ? pageLayer.item.navParams.backTo : null
                 if (from && from.path)
@@ -445,6 +448,8 @@ ModuleRouter {
             game = null
             moduleRoot.netplayPassword = text
             moduleRoot.playGame(Object.assign({}, params, { online: Object.assign({}, params.online, { locked: false }) }))
+            if (pageLayer.item && pageLayer.item.doneOnPlay)
+                moduleRoot.closePage()
         }
         onCanceled: {
             game = null

@@ -625,6 +625,7 @@ QHash<QString, mame::Machine> readDat(const QString &path, QSet<QString> *biosSe
                 description.clear();
                 machine = mame::Machine();
                 machine.cloneOf = attributes.value(QLatin1String("cloneof")).toString().toLower();
+                machine.romOf = attributes.value(QLatin1String("romof")).toString().toLower();
                 // Its driver as MAME names its own (mame::systemOf()).
                 const QString source = attributes.value(QLatin1String("sourcefile")).toString();
                 const qsizetype file = source.lastIndexOf(QLatin1Char('/')) + 1;

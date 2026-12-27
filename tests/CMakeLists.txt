@@ -337,6 +337,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(osdos_arcade_sources
         ../src/modules/arcade/ArcadeBackend.cpp
         ../src/modules/arcade/ArcadePictures.cpp
+        ../src/modules/arcade/LanFiles.cpp
         ../src/modules/arcade/LanRooms.cpp
         ../src/modules/arcade/Mame.cpp
         ../src/modules/arcade/OwnMode.cpp

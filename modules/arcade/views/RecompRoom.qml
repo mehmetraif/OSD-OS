@@ -12,10 +12,11 @@ import "Rooms.js" as Rooms
 // under way, how long ago it was hosted, how it is reached, and whether it
 // can be joined, why not), with Join first for one that can be joined, or
 // Watch for one under way whose host lets viewers in, which plays it as
-// Online Games and LAN Games do. Read again while the page is shown, every
-// 20 s from the lobby and every 5 s from the network, as the lists are; a
-// room gone from there is kept as it was, with nothing to join. Back goes
-// back to where the page was opened from.
+// Online Games and LAN Games do; or Download for a game that isn't in the
+// folder and its host sends, or whose engine isn't here (LanGet.qml). Read
+// again while the page is shown, every 20 s from the lobby and every 5 s from
+// the network, as the lists are; a room gone from there is kept as it was,
+// with nothing to join. Back goes back to where the page was opened from.
 FocusScope {
     id: recompRoot
 
@@ -51,9 +52,10 @@ FocusScope {
         }
         if (now && now.kind === "recomp") {
             room = now
-        } else if (room.kind === "recomp" && room.joinable) {
+        } else if (room.kind === "recomp" && (room.joinable || room.get)) {
             room = Object.assign({}, room, {
                 joinable: false,
+                get: undefined,
                 why: lan ? "It is no longer hosted on this network" : "It is no longer in " + room.core + "'s lobby"
             })
         }
@@ -76,6 +78,10 @@ FocusScope {
     }
 
     function join() {
+        if (room.get) {
+            recompRoot.navigateTo("LanGet.qml", { room: roomId, backTo: { path: "RecompRoom.qml", params: navParams } }, {})
+            return
+        }
         if (!room.joinable)
             return
         recompRoot.navigateTo("Play.qml", { game: room.set, title: room.title,
@@ -162,14 +168,14 @@ FocusScope {
             height: root.menuRowHeight
             label: modelData.label
             value: modelData.value || ""
-            icons: modelData.type === "join" ? ["play"] : modelData.icons || []
+            icons: modelData.type === "join" ? ["play"] : modelData.type === "get" ? ["down"] : modelData.icons || []
             keepValue: true
             selected: roomLines.currentIndex === index
         }
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                if (!event.isAutoRepeat && (recompRoot.lines[currentIndex] || {}).type === "join")
+                if (!event.isAutoRepeat && (recompRoot.lines[currentIndex] || {}).type)
                     recompRoot.join()
                 event.accepted = true
             } else if (root.isBack(event)) {
@@ -190,6 +196,6 @@ FocusScope {
     HintBar {
         readonly property var line: recompRoot.lines[roomLines.currentIndex] || {}
         text: root.hintLine(["back:BACK", recompRoot.lines.length > 1 ? "navigate:NAVIGATE" : "",
-                             line.type === "join" ? "select:" + line.label.toUpperCase() : ""])
+                             line.type ? "select:" + line.label.toUpperCase() : ""])
     }
 }

@@ -5,6 +5,7 @@
 #include "modules/arcade/FbneoInstaller.h"
 #include "modules/arcade/GameSystem.h"
 #include "modules/arcade/Http.h"
+#include "modules/arcade/LanFiles.h"
 #include "modules/arcade/LanRooms.h"
 #include "modules/arcade/Libretro.h"
 #include "modules/arcade/ProgramInstaller.h"
@@ -30,6 +31,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkDatagram>
+#include <QNetworkProxy>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -10242,6 +10244,415 @@ private slots:
         QVERIFY(!names(arcade.requestEntries(QStringLiteral("top"))).contains(QStringLiteral("LAN Games")));
         QVERIFY(!arcade.statusIcons().contains(QStringLiteral("network")));
         QCOMPARE(arcade.engineOf(QStringLiteral("sf2")), QStringLiteral("mame"));
+    }
+
+    // What a host says of its game read back: its set the first file's, its
+    // files by names that go in the games folder; and nothing for an answer
+    // that isn't one, or that names what can't be a set's archive.
+    void lanFilesSaid() {
+        const lanfiles::Game game{ QStringLiteral("mslughb"), QStringLiteral("Metal Slug"),
+                                   { { QStringLiteral("mslughb.zip"), 12, QStringLiteral("/a/mslughb.zip") },
+                                     { QStringLiteral("neogeo.7z"), 30, QStringLiteral("/a/bios/NEOGEO.7Z") } } };
+        const QByteArray said = lanfiles::describe(game);
+        QVERIFY(!said.contains("/a/"));
+        const std::optional<lanfiles::Game> read = lanfiles::read(said);
+        QVERIFY(read);
+        QCOMPARE(read->set, game.set);
+        QCOMPARE(read->title, game.title);
+        QCOMPARE(read->files.size(), 2);
+        QCOMPARE(read->files.at(1).name, QStringLiteral("neogeo.7z"));
+        QCOMPARE(lanfiles::bytesOf(read->files), qint64(42));
+        const auto refused = [](const QByteArray &files, const QByteArray &set = "a", const QByteArray &version = "1") {
+            return !lanfiles::read("{\"osdos\":" + version + ",\"set\":\"" + set + "\",\"title\":\"A\",\"files\":[" + files + "]}");
+        };
+        const QByteArray file = "{\"name\":\"a.zip\",\"size\":5}";
+        QVERIFY(!refused(file));
+        QVERIFY(refused(QByteArray()));
+        QVERIFY(refused(file, "b"));
+        QVERIFY(refused(file, "a", "2"));
+        QVERIFY(refused(file + "," + file));
+        QVERIFY(refused("{\"name\":\"a.zip\",\"size\":0}"));
+        QVERIFY(refused("{\"name\":\"a.zip\",\"size\":5000000000}"));
+        for (const char *name : { "../a.zip", "x/a.zip", "x\\\\a.zip", ".a.zip", "a.txt", "a .zip", "a..zip", "a.zip.part", "" })
+            QVERIFY2(refused("{\"name\":\"" + QByteArray(name) + "\",\"size\":5}"), name);
+        QVERIFY(!lanfiles::read("not JSON"));
+        QVERIFY(!lanfiles::read(QByteArray(lanfiles::kMostSaid + 1, ' ')));
+    }
+
+    // A game's files from one machine to another (LanFileServer, LanFetch):
+    // what it is, then each file whole and by its name, one after another; a
+    // download cut short going on from where it was; one there already left
+    // as it is; and nothing but the game's files sent, whatever is asked.
+    void lanFilesSent() {
+        QTemporaryDir data;
+        const QString from = data.path() + QStringLiteral("/host");
+        const QString to = data.path() + QStringLiteral("/here");
+        QVERIFY(QDir().mkpath(to));
+        const QByteArray big = QByteArray("PK\x03\x04", 4) + QByteArray(32 * 1024 * 1024, 'x') + "end";
+        const QByteArray small = QByteArray("7z\xBC\xAF", 4) + "bios";
+        writeFile(from + QStringLiteral("/MSLUG.ZIP"), big);
+        writeFile(from + QStringLiteral("/bios/neogeo.7z"), small);
+        writeFile(from + QStringLiteral("/secret.zip"), big);
+        const lanfiles::Game game{ QStringLiteral("mslug"), QStringLiteral("Metal Slug"),
+                                   { lanfiles::fileAt(from + QStringLiteral("/MSLUG.ZIP"), QStringLiteral("mslug.zip")),
+                                     lanfiles::fileAt(from + QStringLiteral("/bios/neogeo.7z"), QStringLiteral("neogeo.7z")) } };
+        QCOMPARE(lanfiles::bytesOf(game.files), qint64(big.size() + small.size()));
+        LanFileServer host;
+        QVERIFY(host.start(game, 0));
+        const quint16 port = host.port();
+        QVERIFY(port != 0);
+        const QString address = QStringLiteral("127.0.0.1");
+
+        LanFetch fetch;
+        QSignalSpy answered(&fetch, &LanFetch::answered);
+        QSignalSpy progress(&fetch, &LanFetch::progressChanged);
+        QSignalSpy finished(&fetch, &LanFetch::finished);
+        fetch.ask(address, port);
+        QTRY_COMPARE(answered.size(), 1);
+        const auto offer = answered.first().at(1).value<std::optional<lanfiles::Game>>();
+        QVERIFY(offer);
+        QCOMPARE(offer->files.size(), 2);
+        QCOMPARE(offer->files.first().size, qint64(big.size()));
+
+        fetch.start(address, port, offer->files, to);
+        QVERIFY(fetch.active());
+        QCOMPARE(fetch.total(), qint64(big.size() + small.size()));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QCOMPARE(finished.first().first().toString(), QString());
+        QVERIFY(!fetch.active());
+        QVERIFY(progress.size() >= 2);
+        QVERIFY(contents(to + QStringLiteral("/mslug.zip")) == big);
+        QCOMPARE(contents(to + QStringLiteral("/neogeo.7z")), small);
+        QCOMPARE(QDir(to).entryList(QDir::Files | QDir::Hidden), QStringList({ QStringLiteral("mslug.zip"), QStringLiteral("neogeo.7z") }));
+
+        // Given up on part of the way, and gone on with from there; and one
+        // there already, whatever it is, left alone.
+        QVERIFY(QFile::remove(to + QStringLiteral("/mslug.zip")));
+        writeFile(to + QStringLiteral("/neogeo.7z"), "mine");
+        finished.clear();
+        progress.clear();
+        const QString part = to + QStringLiteral("/mslug.zip.part");
+        fetch.start(address, port, offer->files, to);
+        QElapsedTimer clock;
+        clock.start();
+        while (QFileInfo(part).size() == 0 && clock.elapsed() < 5000)
+            QCoreApplication::processEvents();
+        fetch.stop();
+        QVERIFY(!fetch.active());
+        QTest::qWait(100);
+        QVERIFY(finished.isEmpty());
+        QVERIFY(!QFileInfo::exists(to + QStringLiteral("/mslug.zip")));
+        const qint64 kept = QFileInfo(part).size();
+        QVERIFY2(kept > 0 && kept < big.size(), qPrintable(QString::number(kept)));
+        qint64 first = -1;
+        const auto told = connect(&fetch, &LanFetch::progressChanged, &fetch, [&fetch, &first] {
+            if (first < 0)
+                first = fetch.received();
+        });
+        fetch.start(address, port, offer->files, to);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        disconnect(told);
+        QCOMPARE(finished.first().first().toString(), QString());
+        QVERIFY2(first >= kept, qPrintable(QStringLiteral("%1 of %2 kept").arg(first).arg(kept)));
+        QVERIFY(contents(to + QStringLiteral("/mslug.zip")) == big);
+        QCOMPARE(contents(to + QStringLiteral("/neogeo.7z")), QByteArray("mine"));
+
+        // Given up on as it says how far it has come: nothing more is said.
+        QVERIFY(QFile::remove(to + QStringLiteral("/mslug.zip")));
+        finished.clear();
+        progress.clear();
+        const auto stopped = connect(&fetch, &LanFetch::progressChanged, &fetch, [&fetch] { fetch.stop(); });
+        fetch.start(address, port, { offer->files.first() }, to);
+        QTRY_VERIFY(!progress.isEmpty());
+        disconnect(stopped);
+        QTest::qWait(200);
+        QVERIFY(!fetch.active() && finished.isEmpty());
+        QCOMPARE(progress.size(), 1);
+
+        // Asked for what it doesn't send: refused, nothing said of it.
+        const auto status = [address, port](const QByteArray &request) {
+            QTcpSocket socket;
+            socket.setProxy(QNetworkProxy::NoProxy);
+            socket.connectToHost(address, port);
+            socket.write(request);
+            QByteArray answer;
+            QElapsedTimer clock;
+            clock.start();
+            while (clock.elapsed() < 3000 && (socket.state() != QAbstractSocket::UnconnectedState || socket.bytesAvailable() > 0)) {
+                QTest::qWait(10);
+                answer += socket.readAll();
+            }
+            return answer;
+        };
+        for (const char *path : { "/osdos/1/file/secret.zip", "/osdos/1/file/../secret.zip", "/osdos/1/file/%2e%2e/secret.zip",
+                                  "/osdos/1/file/", "/", "/osdos/1/file/MSLUG.ZIP" }) {
+            const QByteArray answer = status("GET " + QByteArray(path) + " HTTP/1.1\r\n\r\n");
+            QVERIFY2(answer.startsWith("HTTP/1.1 404 "), path);
+            QVERIFY(!answer.contains("PK"));
+        }
+        QVERIFY(status("POST /osdos/1/game HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 405 "));
+        QVERIFY(status("GET /" + QByteArray(9000, 'a')).startsWith("HTTP/1.1 431 "));
+
+        // The host's file another since: not the one it said, and nothing of
+        // it kept as the game's.
+        writeFile(from + QStringLiteral("/MSLUG.ZIP"), big + "more");
+        finished.clear();
+        fetch.start(address, port, { offer->files.first() }, to);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(!finished.first().first().toString().isEmpty());
+        QVERIFY(!QFileInfo::exists(to + QStringLiteral("/mslug.zip")));
+        // One that isn't the archive its name says: not put in the folder.
+        writeFile(from + QStringLiteral("/bios/neogeo.7z"), "no 7z at");
+        QVERIFY(QFile::remove(to + QStringLiteral("/neogeo.7z")));
+        finished.clear();
+        fetch.start(address, port, { offer->files.last() }, to);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QCOMPARE(finished.first().first().toString(), QStringLiteral("neogeo.7z isn't the archive it should be"));
+        QCOMPARE(QDir(to).entryList({ QStringLiteral("neogeo*") }, QDir::Files), QStringList());
+        // The host gone: said, and asked, nothing.
+        host.stop();
+        QCOMPARE(host.port(), quint16(0));
+        answered.clear();
+        finished.clear();
+        fetch.ask(address, port);
+        fetch.start(address, port, offer->files, to);
+        QTRY_VERIFY_WITH_TIMEOUT(answered.size() == 1 && finished.size() == 1, 10000);
+        QVERIFY(!answered.first().at(1).value<std::optional<lanfiles::Game>>());
+        QVERIFY(!finished.first().first().toString().isEmpty());
+    }
+
+    // LAN Games of a game FinalBurn Neo plays that isn't in the folder,
+    // hosted by a RetroArch on this machine's own network beside an OSD/OS's
+    // files (LanFileServer), or without: listed to download where they are
+    // sent, those files its list says the game is made of that aren't here,
+    // and no other the host offers; then had, the folder read again, and
+    // joined. One whose BIOS alone is missing, found so by Check ROMs, gets
+    // that. A game hosted here is sent from its archives, its BIOS out of
+    // the bios folder too, while it runs.
+    void lanPlayGetsGame() {
+        QTemporaryDir data;
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writeFile(libretro::downloadedCore(data.path()));
+        writeFile(libretro::downloadedDat(data.path()), fixture("fbneo-arcade.dat"));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        QList<QByteArray> answers{ lanAnswer("ann", "mslughb", 55435) };
+        QUdpSocket hosts;
+        QVERIFY(hosts.bind(QHostAddress::LocalHost, 0));
+        connect(&hosts, &QUdpSocket::readyRead, &hosts, [&hosts, &answers] {
+            while (hosts.hasPendingDatagrams()) {
+                const QNetworkDatagram query = hosts.receiveDatagram();
+                if (query.data() != libretro::lanQuery())
+                    continue;
+                for (const QByteArray &answer : std::as_const(answers))
+                    hosts.writeDatagram(answer, query.senderAddress(), query.senderPort());
+            }
+        });
+        const QByteArray archive("PK\x03\x04 an archive", 15);
+        const QString there = data.path() + QStringLiteral("/there/");
+        for (const char *name : { "mslughb.zip", "mslug.zip", "neogeo.zip", "kof98.zip" })
+            writeFile(there + QLatin1String(name), archive);
+        const auto offer = [&there](const QString &set, const QStringList &names) {
+            lanfiles::Game game{ set, QStringLiteral("As its host has it"), {} };
+            for (const QString &name : names)
+                game.files << lanfiles::fileAt(there + name, name);
+            return game;
+        };
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setLanDiscovery(QStringLiteral("127.0.0.1"), hosts.localPort());
+        arcade.setLanListenTime(100);
+        LanFileServer host;
+        QVERIFY(host.start(offer(QStringLiteral("mslughb"), { QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip"),
+                                                              QStringLiteral("neogeo.zip"), QStringLiteral("kof98.zip") }), 0));
+        const quint16 port = host.port();
+        arcade.setLanClaimPort(port);
+        refreshed(arcade);
+        const QString module = QStringLiteral("com.osdos.arcade");
+        arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+        const auto ask = [&arcade] {
+            QSignalSpy read(&arcade, &ArcadeBackend::lanRoomsChanged);
+            arcade.refreshLanRooms();
+            return read.wait(5000) || !read.isEmpty();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(ask() && arcade.lanRooms().size() == 1, 10000);
+        QVariantMap row = arcade.lanRooms().first().toMap();
+        const int id = row.value(QStringLiteral("id")).toInt();
+        QVERIFY(row.value(QStringLiteral("get")).toBool());
+        QCOMPARE(row.value(QStringLiteral("set")).toString(), QString());
+        QCOMPARE(row.value(QStringLiteral("title")).toString(), QStringLiteral("Metal Slug"));
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().startsWith(
+                     QStringLiteral("Hosted by ann at 127.0.0.1 on this network • Not in your games folder: "
+                                    "mslughb.zip, mslug.zip and neogeo.zip, 1 MB to download")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("offered"));
+        QCOMPARE(arcade.lanGame(id + 1).value(QStringLiteral("state")).toString(), QStringLiteral("gone"));
+        QVERIFY(!arcade.getLanGame(id + 1));
+        // The BIOS there already, in the bios folder: not downloaded again.
+        writeFile(games + QStringLiteral("/bios/NEOGEO.zip"), archive);
+        refreshed(arcade);
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("files")).toStringList(),
+                 QStringList({ QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip") }));
+
+        // Its host's OSD/OS gone as it is asked: said, and asked again.
+        host.stop();
+        QVERIFY(arcade.getLanGame(id));
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("failed"), 10000);
+        QVERIFY(!arcade.lanGame(id).value(QStringLiteral("error")).toString().isEmpty());
+        QVERIFY(arcade.lanGame(id).value(QStringLiteral("again")).toBool());
+        arcade.stopLanGame();
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("offered"));
+        QVERIFY(host.start(offer(QStringLiteral("mslughb"), { QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip"),
+                                                              QStringLiteral("neogeo.zip") }), port));
+        QVERIFY(arcade.getLanGame(id));
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("ready"), 15000);
+        QCOMPARE(QDir(games).entryList(QDir::Files, QDir::Name),
+                 QStringList({ QStringLiteral("mslug.zip"), QStringLiteral("mslughb.zip"), QStringLiteral("sf2.zip") }));
+        QCOMPARE(contents(games + QStringLiteral("/mslughb.zip")), archive);
+        const QVariantMap game = arcade.lanGame(id);
+        QCOMPARE(game.value(QStringLiteral("set")).toString(), QStringLiteral("mslughb"));
+        QCOMPARE(game.value(QStringLiteral("engine")).toString(), QString());
+        QCOMPARE(arcade.lanRooms().first().toMap().value(QStringLiteral("set")).toString(), QStringLiteral("mslughb"));
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY2(arcade.joinLanRoom(id), qPrintable(arcade.lastError()));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+
+        // A host that offers another game than its room's, or files that
+        // aren't of it: not listed.
+        QVERIFY(host.start(offer(QStringLiteral("mslug"), { QStringLiteral("mslug.zip") }), port));
+        answers = { lanAnswer("bo", "kof98", 55435) };
+        QVERIFY(ask());
+        QTest::qWait(200);
+        QVERIFY(ask());
+        QTest::qWait(200);
+        QVERIFY(ask());
+        QVERIFY(arcade.lanRooms().isEmpty());
+        // LAN Play off: nothing kept of it.
+        arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("Off"));
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("gone"));
+        arcade.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+
+        // Hosted here: its archives sent by their sets' names, whatever they
+        // are called here, till the game ends.
+        host.stop();
+        finished.clear();
+        LanFetch fetch;
+        QSignalSpy answered(&fetch, &LanFetch::answered);
+        QVERIFY2(arcade.hostLanGame(QStringLiteral("mslughb")), qPrintable(arcade.lastError()));
+        QCOMPARE(arcade.lanFilesPort(), port);
+        fetch.ask(QStringLiteral("127.0.0.1"), port);
+        QTRY_COMPARE(answered.size(), 1);
+        const auto said = answered.first().at(1).value<std::optional<lanfiles::Game>>();
+        QVERIFY(said);
+        QCOMPARE(said->title, QStringLiteral("Metal Slug"));
+        QStringList names;
+        for (const lanfiles::File &file : said->files)
+            names << file.name;
+        QCOMPARE(names, QStringList({ QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip"), QStringLiteral("neogeo.zip") }));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(arcade.lanFilesPort(), quint16(0));
+        // A game played alone sends nothing.
+        finished.clear();
+        QVERIFY(arcade.play(QStringLiteral("sf2"), 0));
+        QCOMPARE(arcade.lanFilesPort(), quint16(0));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+    }
+
+    // A game hosted on the local network where FinalBurn Neo isn't here, its
+    // core to be downloaded: listed with that and what its host sends, its
+    // list of games (which says what a game is made of) not here either; its
+    // core not downloaded said as FinalBurn Neo's page says it, tried again;
+    // once it is here, the files the list says and no others. One already in
+    // the folder needs FinalBurn Neo alone.
+    void lanPlayGetsEngine() {
+        QTemporaryDir data;
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        writeFile(data.path() + QStringLiteral("/bin/retroarch"), fixture("retroarch"));
+        for (const char *program : { "/bin/mame", "/bin/retroarch" })
+            QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
+                                          QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        const auto restore = qScopeGuard([this] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+        });
+        QUdpSocket hosts;
+        QVERIFY(hosts.bind(QHostAddress::LocalHost, 0));
+        connect(&hosts, &QUdpSocket::readyRead, &hosts, [&hosts] {
+            while (hosts.hasPendingDatagrams()) {
+                const QNetworkDatagram query = hosts.receiveDatagram();
+                if (query.data() == libretro::lanQuery())
+                    hosts.writeDatagram(lanAnswer("ann", "mslug", 55435), query.senderAddress(), query.senderPort());
+            }
+        });
+        const QByteArray archive("PK\x03\x04 an archive", 15);
+        const QString there = data.path() + QStringLiteral("/there/");
+        lanfiles::Game game{ QStringLiteral("mslug"), QStringLiteral("As its host has it"), {} };
+        for (const char *name : { "mslug.zip", "neogeo.zip", "kof98.zip" }) {
+            writeFile(there + QLatin1String(name), archive);
+            game.files << lanfiles::fileAt(there + QLatin1String(name), QLatin1String(name));
+        }
+        LanFileServer host;
+        QVERIFY(host.start(game, 0));
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        if (arcade.fbneoReady() || !arcade.fbneoInfo().value(QStringLiteral("core")).toString().isEmpty())
+            QSKIP("this machine has a FinalBurn Neo core of its own");
+        // Its download refused, at a port nothing answers at.
+        arcade.setFbneoCoreArchive(QUrl(QStringLiteral("http://127.0.0.1:1/core.zip")));
+        arcade.setLanDiscovery(QStringLiteral("127.0.0.1"), hosts.localPort());
+        arcade.setLanListenTime(100);
+        arcade.setLanClaimPort(host.port());
+        refreshed(arcade);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("lan_play"), QStringLiteral("On"));
+        const auto ask = [&arcade] {
+            QSignalSpy read(&arcade, &ArcadeBackend::lanRoomsChanged);
+            arcade.refreshLanRooms();
+            return read.wait(5000) || !read.isEmpty();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(ask() && arcade.lanRooms().size() == 1, 10000);
+        const QVariantMap row = arcade.lanRooms().first().toMap();
+        const int id = row.value(QStringLiteral("id")).toInt();
+        QVERIFY(row.value(QStringLiteral("get")).toBool());
+        QCOMPARE(row.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Hosted by ann at 127.0.0.1 on this network • Not in your games folder: mslug.zip, neogeo.zip "
+                                "and kof98.zip, 1 MB to download • FinalBurn Neo isn't installed here: it is downloaded too "
+                                "(some 35 MB)"));
+        const auto state = [&arcade, id] { return arcade.lanGame(id).value(QStringLiteral("state")).toString(); };
+        QVERIFY(arcade.getLanGame(id));
+        QCOMPARE(state(), QStringLiteral("engine"));
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("failed"), 15000);
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("error")), QVariant(arcade.fbneoMessage()));
+        QVERIFY(arcade.lanGame(id).value(QStringLiteral("again")).toBool());
+        arcade.stopLanGame();
+
+        // Here since: its list says the third isn't of it.
+        writeFile(libretro::downloadedCore(data.path()));
+        writeFile(libretro::downloadedDat(data.path()), fixture("fbneo-arcade.dat"));
+        refreshed(arcade);
+        QVERIFY(arcade.fbneoReady());
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("files")).toStringList(),
+                 QStringList({ QStringLiteral("mslug.zip"), QStringLiteral("neogeo.zip") }));
+        QVERIFY(arcade.lanGame(id).value(QStringLiteral("needs")).toString().isEmpty());
+        QVERIFY(arcade.getLanGame(id));
+        QTRY_COMPARE_WITH_TIMEOUT(state(), QStringLiteral("ready"), 15000);
+        // Gone again, the game in the folder: FinalBurn Neo alone.
+        QVERIFY(QFile::remove(libretro::downloadedCore(data.path())));
+        refreshed(arcade);
+        QCOMPARE(state(), QStringLiteral("offered"));
+        QVERIFY(arcade.lanGame(id).value(QStringLiteral("files")).toStringList().isEmpty());
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("needs")).toString(), QStringLiteral("FinalBurn Neo"));
     }
 
     // OSD/OS's LAN core: every game hosted on the local network with it, and

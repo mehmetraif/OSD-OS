@@ -80,6 +80,9 @@ struct Machine {
     // FinalBurn Neo's list says (libretro::readDat()); 0 for MAME's own,
     // which games.json doesn't keep.
     double  aspect = 0;
+    // The set its files go on in, its parent or its BIOS ("neogeo"), as
+    // FinalBurn Neo's list says; none of MAME's own, nor kept, as aspect.
+    QString romOf;
     // Its difficulty's DIP switch, where the board has one (the first such).
     Dip     difficulty;
     bool    bios = false;  // a BIOS set (neogeo), which other games start from
