@@ -552,9 +552,11 @@ FocusScope {
         // Where it is: its filter, and its row on the wheel.
         var keptFilter = filterId
         var keptRow = selectedRow
+        reloading = true
         filters = arcadeBackend.filters()
         var at = indexOfFilter(wanted)
         filterIndex = Math.max(0, at)
+        reloading = false
         // One with no games once MAME has answered gives way to the one
         // shown, which a favourite added later doesn't take the list from;
         // not one whose games are still to come (RetroAchievements' list).
@@ -738,7 +740,10 @@ FocusScope {
         cycle(direction)
     }
     // Leaving Search any other way, its keys hand the screen its keys back.
-    onFilterIdChanged: if (filterId !== "search" && typing) leaveKeys(false)
+    // The filters being read again: the one shown isn't left for the moment
+    // between the new list and its place in it.
+    property bool reloading: false
+    onFilterIdChanged: if (!reloading && filterId !== "search" && typing) leaveKeys(false)
     function openDetails(set, title) {
         navigateTo("Details.qml", { game: set, title: title }, {})
     }

@@ -6227,6 +6227,15 @@ StandInRoot {
             verify(screen.typing)
             keyClick(Qt.Key_G)
             compare(arcadeBackend.searchWords, "STRG")
+            // A filter more meanwhile (an engine's sets checked): typing goes on.
+            arcadeBackend.filterList = [arcadeBackend.filterList[0], { id: "engine", name: "Engine", sets: ["sf2"] }]
+                                       .concat(arcadeBackend.filterList.slice(1))
+            arcadeBackend.gamesChanged()
+            compare(screen.filterId, "search")
+            verify(screen.typing)
+            arcadeBackend.filterList = arcadeBackend.filterList.filter(function(f) { return f.id !== "engine" })
+            arcadeBackend.gamesChanged()
+            verify(screen.typing)
             keyClick(Qt.Key_Escape)
             verify(!screen.typing)
             compare(arcadeBackend.searchWords, "STRG")
