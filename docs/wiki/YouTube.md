@@ -143,7 +143,7 @@ https://www.youtube.com/watch?v=Eg8tK1LpLS8&list=PLv0jwu7G_DFUoByWSHHoSTlUIxY7Vk
 PL2aBZuCeDwlQTMjNAeDU5wVqqm4KPECIT
 ```
 
-yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. A fetch is given up after a minute. The list is kept for 15 minutes.
+yt-dlp lists a playlist when you open it: up to 500 videos, without private and deleted ones. It is read for as long as videos keep coming, and given up once nothing has come for a minute: the videos that came are listed all the same, and the help line says that they are only the first. The list is kept for 15 minutes.
 
 ## Browsing
 
@@ -165,7 +165,7 @@ On a video, ► opens its info screen and select plays it.
 
 ### Search
 
-Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20 (it reads **Loading…** until they come). Live streams that have not started are left out.
+Select **Search**, type on the on-screen keyboard and choose OK. The results are a folder, `Search: <words>`, with the first 20 matches and **More…** for the next 20 (it reads **Loading…** until they come). A search cut short lists what came, and **More…** goes on from there. Live streams that have not started are left out.
 
 ### Info screens
 
@@ -355,6 +355,7 @@ The tree's help line names the problem, in yt-dlp's own words where it gave a re
 | **Could not search YouTube: check the network, and that yt-dlp is up to date.** | yt-dlp gave no reason. Check the network, then update yt-dlp. On the image: `sudo systemctl start osdos-yt-dlp-update.service`. Elsewhere: `yt-dlp -U`, or `brew upgrade yt-dlp`. A [Scripts](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#1-update-yt-dlp-console) script can do it from the remote. |
 | **Could not load the subscriptions: check the network.** | No channel's feed could be fetched. |
 | **Could not load the playlists: check the network, and that yt-dlp is installed.** | As for search, a reason in its place too. Shown in a playlist's folder, it is about that playlist: `The playlist does not exist` is a wrong ID, or a private playlist without signing in. |
+| **Only the first videos of the playlist came:** and why | The connection dropped, or YouTube stopped answering, part way through the list. It is fetched afresh when opened after 15 minutes. |
 | **Playback failed: Please check that yt-dlp is installed and up to date.** | Run yt-dlp by hand (below). mpv's log is `/tmp/runtime-pi/osdos-mpv.log` on the image ([elsewhere](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#logs-and-temporary-files)). |
 | `No supported JavaScript runtime could be found` | Deno is missing, or not on the `PATH` of the user or service running OSD/OS. [Install it](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-raspberry-pi-os-steamos-and-macos). |
 | `Sign in to confirm you're not a bot` | [Sign in](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#signing-in) with a spare account. If it persists, compare `--force-ipv4` with `--force-ipv6` in the command below: a check on IPv4 only points at the route. |

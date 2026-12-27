@@ -190,6 +190,7 @@ private:
     };
     QList<HeldRun> m_heldRuns;
     int  m_updateWaitMs  = kUpdateWaitMs;
+    int  m_ytDlpSilenceMs = kYtDlpSilenceMs;
     // Whether the data folder's yt-dlp is kOutdatedDays old.
     bool ytDlpOutdated() const;
     // The update is over, or has been waited for long enough: the runs held
@@ -286,8 +287,9 @@ private:
     // ytdlFormat() from the ADVANCED settings as playbackSettings() gives them.
     QString      ytdlFormat(const QVariantMap &settings) const;
     // Runs yt-dlp with the arguments and hands done the process once it has
-    // ended, however that was: finished, killed at the timeout, or never
-    // started. The process is freed after. Held while yt-dlp is updated.
+    // ended, however that was: finished, killed as it fell silent
+    // (kYtDlpSilenceMs), or never started: what it printed until then is
+    // there to read. The process is freed after. Held while yt-dlp is updated.
     void         runYtDlp(const QStringList &args, std::function<void(QProcess *)> done);
 
     QString m_appRoot;
@@ -317,7 +319,9 @@ private:
     // Feeds asked for at once: hundreds of subscriptions at a time would
     // run into YouTube's limits.
     static constexpr int    kMaxConcurrentChannelFetches = 4;
-    static constexpr int    kPlaylistFetchTimeoutMs = 60000;
+    // A yt-dlp that prints nothing for this long is stopped. Not one that
+    // takes longer in all: a long playlist on a slow line does.
+    static constexpr int    kYtDlpSilenceMs  = 60000;
     // YouTube's changes break a yt-dlp a few weeks old. Its nightly builds
     // come several a week: one two weeks old hasn't been updated.
     static constexpr int    kOutdatedDays    = 14;

@@ -1031,6 +1031,95 @@ private slots:
         QCOMPARE(youtube.problem(), QString());
     }
 
+    // A list or a search that comes slowly is read to its end, however long
+    // that takes in all, as long as videos keep coming; one that stops coming
+    // (the line gone, yt-dlp waiting on it) is given up after the silence, and
+    // what came is listed: a playlist says that it is only the first of them
+    // and why, a search's MORE goes on from the last match that came. A
+    // refresh cut short doesn't take the place of a longer list.
+    void listingsGivenUpOnSilenceOnly() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QVERIFY(QDir(data.path()).mkpath(QStringLiteral("bin")));
+        const auto write = [&data](const QString &name, const QByteArray &text) {
+            QFile file(data.path() + QLatin1Char('/') + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        QVERIFY(write(QStringLiteral("youtube_playlists.txt"), "PLslow\nPLcut\nPLfails\n"));
+        QVERIFY(write(QStringLiteral("bin/stops"), "3\n"));
+        // Prints a video every 0.3 s, of those the -I asks for: the slow list
+        // its nine; the others as many as "stops" says, then falls silent, or
+        // fails (PLfails).
+        QVERIFY(write(QStringLiteral("bin/yt-dlp"),
+                      "#!/bin/sh\n"
+                      "here=$(dirname \"$0\")\n"
+                      "echo \"$*\" >> \"$here/asked\"\n"
+                      "while [ \"$1\" != -I ]; do shift; done\n"
+                      "first=${2%%:*}\n"
+                      "for last; do :; done\n"
+                      "stops=9\n"
+                      "case \"$last\" in *PLslow) ;; *) stops=$(cat \"$here/stops\") ;; esac\n"
+                      "i=0\n"
+                      "while [ $i -lt $stops ]; do\n"
+                      "  printf '{\"id\":\"v%s\",\"title\":\"V%s\"}\\n' $((first + i)) $((first + i))\n"
+                      "  i=$((i + 1))\n"
+                      "  sleep 0.3\n"
+                      "done\n"
+                      "case \"$last\" in\n"
+                      "  *PLslow) exit 0 ;;\n"
+                      "  *PLfails) echo 'ERROR: [youtube:tab] PLfails: Unable to download API page: timed out' >&2; exit 1 ;;\n"
+                      "esac\n"
+                      "printf '{\"id\":\"half'\n"
+                      "exec sleep 60\n"));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/yt-dlp"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto ids = [](const QVariant &listing) {
+            QStringList out;
+            for (const QVariant &entry : listing.toList())
+                out << entry.toMap().value(QStringLiteral("videoId")).toString();
+            return out.join(QLatin1Char(' '));
+        };
+        YouTubeBackend youtube(data.path(), data.path(), nullptr, nullptr);
+        youtube.m_ytDlpSilenceMs = 2000;
+        const QString slow  = QStringLiteral("playlist/PLslow");
+        const QString cut   = QStringLiteral("playlist/PLcut");
+        const QString fails = QStringLiteral("playlist/PLfails");
+        QVERIFY(!youtube.listing(slow).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.loadedMs > 0, 20000);
+        QCOMPARE(ids(youtube.listing(slow)), QStringLiteral("v1 v2 v3 v4 v5 v6 v7 v8 v9"));
+        QCOMPARE(youtube.problem(), QString());
+        QCOMPARE(ids(youtube.listing(cut)), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.problem(), QStringLiteral("Only the first videos of the playlist came: check the network"));
+        QCOMPARE(ids(youtube.listing(fails)), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.problem(),
+                 QStringLiteral("Only the first videos of the playlist came: Unable to download API page: timed out"));
+
+        // Fetched again and cut short sooner: the longer list stays.
+        QVERIFY(write(QStringLiteral("bin/stops"), "1\n"));
+        youtube.ensurePlaylistsFresh(true);
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_playlists.pending == 0, 20000);
+        QCOMPARE(ids(youtube.listing(cut)), QStringLiteral("v1 v2 v3"));
+
+        // A search cut short after three of twenty, and MORE.
+        QVERIFY(write(QStringLiteral("bin/stops"), "3\n"));
+        const QString cats = QStringLiteral("search/cats");
+        QVERIFY(!youtube.listing(cats).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(youtube.m_searches.value(cats).requested > 0, 20000);
+        QCOMPARE(ids(youtube.listing(cats)).trimmed(), QStringLiteral("v1 v2 v3"));
+        QCOMPARE(youtube.listing(cats).toList().last().toMap().value(QStringLiteral("kind")).toString(),
+                 QStringLiteral("more"));
+        QCOMPARE(youtube.problem(), QString());
+        youtube.loadMore(cats);
+        QTRY_VERIFY_WITH_TIMEOUT(!youtube.m_searches.value(cats).loading, 20000);
+        QCOMPARE(ids(youtube.listing(cats)).trimmed(), QStringLiteral("v1 v2 v3 v4 v5 v6"));
+        QFile asked(data.path() + QStringLiteral("/bin/asked"));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        const QStringList runs = QString::fromUtf8(asked.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &run : runs)
+            QVERIFY2(run.contains(QStringLiteral("--lazy-playlist")), qPrintable(run));
+        QVERIFY2(runs.last().contains(QStringLiteral("-I 4:23 ")), qPrintable(runs.last()));
+    }
+
     // The format each ADVANCED choice hands yt-dlp, character for character:
     // H.264 ahead of any codec, a dub's language ahead of the codec, and the
     // original track and plain best last.
