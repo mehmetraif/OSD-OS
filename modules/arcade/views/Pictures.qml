@@ -140,6 +140,8 @@ KeyedPage {
                              ? "Every game's pictures from " + progress.source + " being looked for"
                              : "Every game's pictures being looked for")
                             + " in the background, a game a second; a game played holds it until the game ends"
+                 : progress.noRoom
+                          ? "The games folder's disk has less than 50 MB free, so no picture can be saved • Free some room, then select this again"
                           : "Look for every game's pictures: RetroAchievements' first, then progetto-SNAPS' for the games still without any, a game a second in the background; a look cut short goes on at the next start"
         }
         return ""

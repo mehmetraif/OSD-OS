@@ -272,6 +272,7 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 - The Game Pictures page and the picture's frame say how far it has got (`Downloading 120/900`).
 - Games whose pictures couldn't be had are tried again ten minutes later, up to three looks in a row.
 - A look cut short goes on at the next start. **Read the Games Again** starts the same look.
+- With less than 50 MB free on the games folder's disk it stops and the row says `Disk Full`. Free some room, then select **Download Pictures** again; it goes on by itself at the next start too.
 - With nothing it could download, the row is dimmed and its help line says why: Source is Off, the Web API key is missing or refused while Source leaves progetto-SNAPS out, or the games folder's `snap` folder can't be written.
 
 ### Credits
@@ -875,6 +876,7 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | Some of a game's sounds are missing | Put its sample set (`dkong.zip` for Donkey Kong) in a `samples` folder in the games folder |
 | A player's controls are wrong | Check **Settings → Controls → Players**, then MAME's menu: **Tab → Input Settings** |
 | High scores aren't kept | See [High scores](#high-scores) |
+| Download Pictures says `Disk Full` | Less than 50 MB free on the games folder's disk: free some room, then select it again |
 | Download Pictures says `Not Downloaded` | No connection, or a server asked for a pause ([Download Pictures](#download-pictures)). The log has each server's answer: `journalctl -u osdos -b \| grep Arcade` |
 | The credits bought don't show in the game | The board was still starting up: insert a coin in the game with COIN. A game MAME shows a warning for first counts them once the warning is gone |
 | `FinalBurn Neo is not installed`, `FinalBurn Neo Not Installed` | Install RetroArch, and download the core in **Settings → Arcade → FinalBurn Neo**, or set the game's **Engine** to MAME. On the BSDs a build from source needs `scripts/build-fbneo.sh` ([Building from source](https://github.com/mehmetraif/OSD-OS/wiki/Building-from-Source#freebsd-and-openbsd-amd64)) |

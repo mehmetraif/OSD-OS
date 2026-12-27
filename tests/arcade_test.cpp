@@ -44,6 +44,7 @@
 #include <QtEndian>
 #include <QtTest>
 
+#include <atomic>
 #include <csignal>
 #include <cstring>
 
@@ -8562,6 +8563,83 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(data.path() + QStringLiteral("/arcade/pictures-wanted")), 10000);
         QCOMPARE(arcade.picturesProgress().value(QStringLiteral("result")).toString(), QStringLiteral("Done"));
         QVERIFY(!arcade.picturesProgress().value(QStringLiteral("active")).toBool());
+    }
+
+    // A look for pictures with the disk full: said so before anything is
+    // asked for; filling up on the way, the look ends at the picture there is
+    // no room for. Either way it is wanted still, for the next start, and
+    // Download Pictures goes on with it once there is room.
+    void pictureSweepWithTheDiskFull() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
+        const QString snap = games + QStringLiteral("/snap");
+        const QString marker = data.path() + QStringLiteral("/arcade/pictures-wanted");
+        writeFile(games + QStringLiteral("/sf2.zip"));
+        writeFile(games + QStringLiteral("/galaga.zip"));
+        QVERIFY(QDir().mkpath(data.path() + QStringLiteral("/bin")));
+        QVERIFY(QFile::copy(mamePath(), data.path() + QStringLiteral("/bin/mame")));
+        QVERIFY(QFile::setPermissions(data.path() + QStringLiteral("/bin/mame"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
+        std::atomic<qint64> free{ 49'000'000 };
+        const auto restore = qScopeGuard([this, was = ProgramInstaller::freeSpace] {
+            qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
+            ProgramInstaller::freeSpace = was;
+        });
+        ProgramInstaller::freeSpace = [&free](const QString &) { return free.load(); };
+        StandIn standIn;
+        QVERIFY(serve(standIn));
+        const QString game = QStringLiteral("/API/API_GetGame.php?i=1"), picture = QStringLiteral("/media/Images/000101.png");
+        standIn.answers = {
+            { "/API/API_GetGameList.php?i=27&h=1",
+              "[{\"ID\": 1, \"NumAchievements\": 2, \"NumLeaderboards\": 0, \"Hashes\": [\"" + hashOf("sf2") + "\"]}]" },
+            { "/API/API_GetGame.php?i=1", R"({"ImageTitle": "/Images/000101.png"})" },
+            { "/API/API_GetConsoleIDs.php?", R"([{"ID": 27, "Name": "Arcade"}])" },
+            { "/media/Images/000101.png", png("sf2 title") },
+        };
+
+        ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
+        arcade.setAchievementsServers(standIn.api(), standIn.media());
+        arcade.setPictureServer(standIn.service());
+        arcade.setPictureSweepInterval(50);
+        arcade.setPictureRetryInterval(0);
+        arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("pictures_source"),
+                                QStringLiteral("RetroAchievements"));
+        arcade.setAchievementsKey(QStringLiteral("key1"));
+        refreshed(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.achievementsKeyWorks(), 5000);
+        const auto ended = [&arcade] {
+            const QVariantMap progress = arcade.picturesProgress();
+            return !progress.value(QStringLiteral("active")).toBool()
+                   && progress.value(QStringLiteral("result")).toString() == QLatin1String("Disk Full")
+                   && progress.value(QStringLiteral("noRoom")).toBool();
+        };
+        arcade.downloadPictures();
+        QTRY_VERIFY_WITH_TIMEOUT(ended(), 5000);
+        QVERIFY(!standIn.asked.contains(game));
+        QVERIFY(QFile::exists(marker));
+
+        // Full by the time the picture has come.
+        free = 60'000'000;
+        standIn.onAsk = [&](const QString &path) {
+            if (path == picture)
+                free = 49'000'000;
+        };
+        arcade.downloadPictures();
+        QVERIFY(!arcade.picturesProgress().value(QStringLiteral("noRoom")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(standIn.asked.contains(picture), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(ended(), 5000);
+        QCOMPARE(standIn.asked.count(picture), 1);
+        QVERIFY(!QFile::exists(snap + QStringLiteral("/sf2_1.png")));
+        QVERIFY(QFile::exists(marker));
+
+        standIn.onAsk = {};
+        free = 60'000'000;
+        arcade.downloadPictures();
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(snap + QStringLiteral("/sf2_1.png")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(marker), 5000);
+        QCOMPARE(arcade.picturesProgress().value(QStringLiteral("result")).toString(), QStringLiteral("Done"));
     }
 
     // The Arcade screen's RetroAchievements filter: with Online High Scores

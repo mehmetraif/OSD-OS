@@ -173,6 +173,10 @@ private:
     void startPictureSweep();
     void sweepPictures();
     void stopPictureSweep();
+    // The look given up on with the disk full, and said so: each picture
+    // would be downloaded and not saved. It goes on at the next start, or as
+    // Download Pictures is selected again.
+    void outOfRoom();
     // The pass done: the next, or the look ended.
     void nextSweepPass();
     void finishPictureSweep();
@@ -326,6 +330,10 @@ private:
     int m_sweepFailed = 0;
     int m_sweepPasses = 0;
     QString m_sweepResult;
+    // The room on the snap folder's disk, asked as a look starts, before
+    // anything is downloaded; whether the last ended for the want of it.
+    bool m_sweepRoomAsked = false;
+    bool m_sweepNoRoom = false;
     QTimer *m_sweepTimer = nullptr;
     QTimer *m_sweepAgain = nullptr;
     int m_pictureRetryMs = 10 * 60 * 1000;   // how long before a failed game is tried again (a test's)

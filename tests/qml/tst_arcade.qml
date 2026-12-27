@@ -2024,6 +2024,13 @@ StandInRoot {
             tryVerify(function() { return findText(page, "Trying Again Soon") !== null }, 1000)
             arcadeBackend.picturesProgress = { active: false, result: "3 Not Downloaded" }
             tryVerify(function() { return findText(page, "3 Not Downloaded") !== null }, 1000)
+            // The disk full: what to do about it in the help line, and
+            // select looks again.
+            arcadeBackend.picturesProgress = { active: false, result: "Disk Full", noRoom: true }
+            tryVerify(function() { return findText(page, "Disk Full", true) !== null }, 1000)
+            verify(page.descriptionOf("download").indexOf("The games folder's disk has less than 50 MB free") === 0)
+            compare(page.offOf("download"), "")
+            arcadeBackend.picturesProgress = { active: false, result: "3 Not Downloaded" }
             arcadeBackend.pictureInfo = { games: 120, withPictures: 117, achievements: true, snaps: false, key: "refused",
                                           writable: true }
             arcadeBackend.gamesChanged()
