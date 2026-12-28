@@ -1675,6 +1675,12 @@ private:
     // that is off and here rises too, so that it is ready to be turned on.
     // Never the programs a package brings, which rise with the package.
     void raiseRecomps();
+    // The engines this version of OSD/OS offers here that the one before
+    // didn't ("recomp_known" has theirs) turned on, and so downloaded, where
+    // the user plays in one downloaded before; once a run. Nothing the first
+    // time, when all are new.
+    void takeNewRecomps();
+    bool m_recompsTaken = false;
     // Which engines are on was changed: before, m_recompOn until then. Those
     // on and not here downloaded, a download of one off stopped, the lists
     // and the checks as they are now.

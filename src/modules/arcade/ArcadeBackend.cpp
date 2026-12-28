@@ -813,7 +813,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     connect(this, &ArcadeBackend::recompProgressChanged, this, &ArcadeBackend::showRecompRows);
     connect(this, &ArcadeBackend::recompChanged, this, &ArcadeBackend::showRecompRows);
     // The recomp engines downloaded before, raised to this OSD/OS's
-    // versions, and those turned on and not here downloaded.
+    // versions, those new in it and those turned on for it downloaded.
     QTimer::singleShot(0, this, &ArcadeBackend::raiseRecomps);
 }
 
@@ -7092,6 +7092,8 @@ void ArcadeBackend::raiseRecomps() {
     // cold boot's first try fails.
     if (running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
         return;
+    // Those this OSD/OS brings, turned on beside the user's own.
+    takeNewRecomps();
     // Where the disk is short, room first: it comes back here.
     if (makeRecompRoom())
         return;
@@ -7115,6 +7117,38 @@ void ArcadeBackend::raiseRecomps() {
         downloadRecomp(project.id);
         if (!engine->installer->running() && !engine->waiting)
             engine->raising = false;
+    }
+}
+
+void ArcadeBackend::takeNewRecomps() {
+    if (std::exchange(m_recompsTaken, true) || !m_appCore)
+        return;
+    // The engines this machine has been offered before, by their ids: those
+    // new since came with an update. The first time all of them are known,
+    // whichever are here.
+    const QVariant saved = m_appCore->get_setting(kModuleId, QStringLiteral("recomp_known"));
+    const bool first = !saved.isValid() || saved.isNull();
+    const QStringList before = saved.toStringList();
+    const bool plays = std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this](const auto &engine) {
+        return recompOn(engine->project.id) && !programs().recompPackaged.contains(engine->project.id);
+    });
+    QStringList known = before;
+    QStringList fresh;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (known.contains(id) || !recompOffered(*engine))
+            continue;
+        known << id;
+        // Not one a package brings, which is here and on; nor one turned
+        // on or off already.
+        if (!first && plays && recompDownloadable(*engine) && !recompInstalled(id) && !m_recompOn.contains(id))
+            fresh << id;
+    }
+    if (known != before)
+        m_appCore->save_setting(kModuleId, QStringLiteral("recomp_known"), known);
+    for (const QString &id : std::as_const(fresh)) {
+        qInfo("[Arcade] %s is new in this OSD/OS: turned on beside the engines here", qPrintable(engineName(id)));
+        setRecompOn(id, true);
     }
 }
 

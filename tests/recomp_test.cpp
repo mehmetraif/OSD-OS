@@ -2501,6 +2501,76 @@ private slots:
         QVERIFY(rows.value(caveKey).value(QStringLiteral("on")).toBool());
     }
 
+    // An OSD/OS update that brings an engine: turned on, and so downloaded,
+    // where the user plays in one downloaded before; not where none is here
+    // or every one is off, nor one turned off itself, nor the first time all
+    // are known. And one that is on and isn't here (OSD/OS Setup's choice, a
+    // download that failed) downloaded as the app starts.
+    void newInUpdate() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeSiblingCatalogs(data.path());
+        writeFile(data.path() + QStringLiteral("/modules/arcade/manifest.json"),
+                  R"({"id": "com.osdos.arcade", "name": "Arcade", "entry_point_qml": "views/Root.qml",
+                      "settings": [{"key": "enabled", "type": "toggle", "default": "ON"}]})");
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString cave = QStringLiteral("spelunkomp");
+        const recomp::Project spelunkomp = projectOf(cave);
+        const QByteArray path = "/release/" + recomp::archiveName(spelunkomp, QStringLiteral("linux-x86_64")).toLatin1();
+        m_served.insert(path, gzip(tar({ { QStringLiteral("Spelunkomp/"), {}, 0755, '5' },
+                                         { QStringLiteral("Spelunkomp/spelunkomp-launcher"), "a stand-in launcher\n", 0755 },
+                                         { QStringLiteral("Spelunkomp/SOURCE.txt"),
+                                           "Source: https://example.invalid/spelunkomp/tree/" + spelunkomp.version.toLatin1()
+                                               + "\n" } })));
+        const QString caveFolder = recomp::installFolder(spelunkomp, data.path());
+        // A start of the app after an update, with the engines known before
+        // it and what is on; whether Spelunkomp is here after it, and was
+        // turned on.
+        const auto started = [&](const QVariant &known, const QVariantMap &on) {
+            QDir(caveFolder).removeRecursively();
+            QFile::remove(data.path() + QStringLiteral("/config.json"));
+            AppCore core(data.path(), data.path());
+            core.save_setting(module, QStringLiteral("enabled"), true);
+            if (known.isValid())
+                core.save_setting(module, QStringLiteral("recomp_known"), known);
+            core.save_setting(module, QStringLiteral("recomp_on"), on);
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            core.registerModule(module, QStringLiteral("arcadeBackend"), &arcade, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            for (const recomp::Project &project : arcade.recompProjects())
+                arcade.setRecompArchive(project.id, QUrl(base() + QStringLiteral("/release/not-there")), QString(64, QLatin1Char('0')));
+            arcade.setRecompArchive(cave, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+            QTest::qWait(300);
+            [&] {
+                QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, cave) && !downloading(arcade), 10000);
+                // Known now, whatever came of them.
+                QVERIFY(core.get_setting(module, QStringLiteral("recomp_known")).toStringList().contains(cave));
+            }();
+            return QString(arcade.recompInstalled(cave) ? QStringLiteral("here") : QStringLiteral("not here"))
+                   + (core.get_setting(module, QStringLiteral("recomp_on.") + cave).toBool() ? QStringLiteral(", on") : QString());
+        };
+        const QStringList others{ kCps2, QStringLiteral("sf3comp"), QStringLiteral("neogecomp"), QStringLiteral("tadprograms") };
+
+        // None here: nothing.
+        QCOMPARE(started(others, {}), QStringLiteral("not here"));
+        // CPS-2 Recomp here, on as one never turned is: the new one too.
+        for (const Item &item : release(QStringLiteral("CPS2Recomp"), QString(), cps2().version.toLatin1())) {
+            if (!item.path.endsWith(QLatin1Char('/')))
+                writeFile(recomp::installFolder(cps2(), data.path()) + item.path.mid(QStringLiteral("CPS2Recomp").size()), item.data);
+        }
+        QCOMPARE(started(others, {}), QStringLiteral("here, on"));
+        // The engines known for the first time, and one known before: none
+        // is new.
+        QCOMPARE(started(QVariant(), {}), QStringLiteral("not here"));
+        QCOMPARE(started(QStringList(others) << cave, {}), QStringLiteral("not here"));
+        // The one here off; the new one turned off itself.
+        QCOMPARE(started(others, { { kCps2, false } }), QStringLiteral("not here"));
+        QCOMPARE(started(others, { { cave, false } }), QStringLiteral("not here"));
+        // On and not here, new or not.
+        QCOMPARE(started(QStringList(others) << cave, { { cave, true } }), QStringLiteral("here, on"));
+    }
+
     // One engine's download at a time: another asked for meanwhile waits,
     // says for which, can't be asked for again nor removed, and starts as
     // the first ends, whether that one passed or failed.

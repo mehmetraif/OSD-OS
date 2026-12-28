@@ -561,7 +561,7 @@ The recomp engines, each a program per game, are the Arcade's modules: **Setting
 - **Off**, its list is gone and its games play in the other engines. Its programs, settings and saves stay, so it is on again at once. A download under way is stopped.
 - **Select** opens its page: **Enabled**, **Show on Main Menu**, its version, **Download Again**, the games it plays and **Remove**, which is what frees its room.
 - **Show on Main Menu**, off unless you turn it on, gives the engine a row of its own on the main menu, after the modules'. It opens the Arcade on that engine's list, whatever Start Filter says.
-- **After an OSD/OS update**, the engines that are here go up to the new version by themselves, on or off.
+- **After an OSD/OS update**, the engines that are here go up to the new version by themselves, on or off. An engine that comes new with the update is turned on and downloaded by itself too, where one you downloaded before is on; turn it off, and it stays off. With none of those on, nothing is downloaded.
 - An engine OSD/OS's package brings (SF3comp on a Raspberry Pi, four of them on FreeBSD and OpenBSD) is on from the start.
 - A LAN game played in an engine that is off here turns it on as you join.
 
@@ -802,6 +802,7 @@ Settings → Arcade. Enabled comes first, then the rows in groups under headings
 | `screen_adjustment` | How far each side is moved out (in, below 0), in 960ths of the screen's width and 720ths of its height: `{ "top": 30, "bottom": 54, "left": 12, "right": 12 }` |
 | `online_name` | The name, `""` for the default |
 | `recomp_on`, `recomp_menu` | The recomp engines turned on or off, and those with a row on the main menu, by id: `{ "cps2recomp": true, "sf3comp": false }`. The ids: `cps2recomp`, `sf3comp`, `spelunkomp`, `neogecomp`, `tadprograms`. One not in `recomp_on` is on where it is installed. One turned on in the file is downloaded as OSD/OS starts |
+| `recomp_known` | The engines this device has been offered, so that those an update brings are known. Leave it as it is |
 | `engines` | Each game's Engine, by set, except Auto: `{ "sf2": "fbneo", "mslug": "mame" }` |
 | `monitors` | Each game's Vertical Games option, by set, except Default: `{ "galaga": "Turned Right" }` |
 | `difficulties` | Each game's Difficulty, by set, as MAME names the setting: `{ "dkong": "Hard" }` |
