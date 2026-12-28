@@ -2840,6 +2840,7 @@ int InputManager::qtKeyForEvdev(int linuxCode) {
     case KEY_CHANNELDOWN: return Qt::Key_ChannelDown;
     case KEY_PAGEUP:      return Qt::Key_PageUp;
     case KEY_PAGEDOWN:    return Qt::Key_PageDown;
+    case KEY_HOMEPAGE:    return Qt::Key_HomePage;
     default:              return 0;
     }
 }

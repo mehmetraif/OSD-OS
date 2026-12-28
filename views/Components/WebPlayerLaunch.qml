@@ -207,6 +207,12 @@ FocusScope {
             return
         }
         if (launchRoot.running) {
+            // A remote's Home is OSD/OS's menus; in the browser it would be
+            // its own start page (scripts/web-keyboard.js keeps it from it).
+            if (event.key === Qt.Key_HomePage) {
+                if (!event.isAutoRepeat) launchRoot.backend.close()
+                return
+            }
             if (holdsBack(event.key) && !event.isAutoRepeat) {
                 launchRoot.backHeld = true
                 holdTimer.restart()

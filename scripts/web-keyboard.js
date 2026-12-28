@@ -347,9 +347,13 @@
 
     const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
     const BACK = new Set(["Escape", "BrowserBack", "GoBack"])
+    // What would leave the service for the browser's own pages.
+    const LEAVES = new Set(["BrowserHome", "BrowserSearch", "BrowserFavorites"])
 
     // Whether a press is the keyboard's, and no longer the page's.
     function takes(event) {
+        if (LEAVES.has(event.key))
+            return true
         const chord = event.ctrlKey || event.altKey || event.metaKey
         const letter = event.key.length === 1 && (!chord || event.getModifierState("AltGraph"))
         const arrow = ARROWS[event.key]
