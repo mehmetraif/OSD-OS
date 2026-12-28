@@ -3,16 +3,16 @@ name: Regression tests
 # Builds the app and the regression tests (tests/, see tests/README.md) on
 # both Linux architectures, and runs the tests; then once more on the Pi's own
 # system, Raspberry Pi OS, with its newer Qt and mpv. The release workflow
-# runs it too, and publishes nothing unless it passes. The engines' raise
+# runs it too, and publishes nothing unless it passes: a merge to main, tested
+# for its pull request, isn't tested again before that. The engines' raise
 # (engines.yml) starts it by hand on its branch, whose pull request, opened
 # with that workflow's own token, starts no pull_request run.
 
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: &paths
+  pull_request:
+    paths:
       - 'src/**'
       - 'scripts/**'
       - 'Main.qml'
@@ -39,8 +39,6 @@ on:
       - '.github/workflows/engines.yml'
       - '.github/workflows/release.yml'
       - '.github/workflows/regression-tests.yml'
-  pull_request:
-    paths: *paths
 
 permissions:
   contents: read
