@@ -7,10 +7,14 @@ import OSDOS.Testing
 // and what is on it; one that can't be used says why and isn't installed to;
 // two questions before anything is sent, Cancel under the cursor in both, so
 // that select pressed again and again erases nothing; how far the copy is;
-// and at the end the stick to take out.
+// and at the end the stick to take out. From the ISO the texts say the disc,
+// and it is offered as OSD/OS starts (views/DiscWelcome.qml).
 StandInRoot {
     id: root
     property int backs: 0
+    // What views/DiscWelcome.qml was answered with.
+    property var welcomed: []
+    function leaveDiscWelcome(install) { welcomed = welcomed.concat([install]) }
 
     readonly property var pcDisks: [
         { name: "nvme0n1", id: "0123456789abcdef", model: "Example NVMe", size: 1000204886016, bus: "NVMe",
@@ -22,6 +26,7 @@ StandInRoot {
     // DiskInstall as the page uses it, its calls kept in order.
     QtObject {
         id: diskInstall
+        property bool live: false
         property string state: "idle"
         property var disks: []
         property string step: ""
@@ -58,6 +63,8 @@ StandInRoot {
         when: windowShown
 
         function init() {
+            root.welcomed = []
+            diskInstall.live = false
             diskInstall.state = "idle"
             diskInstall.disks = []
             diskInstall.step = ""
@@ -211,6 +218,37 @@ StandInRoot {
             compare(diskInstall.calls, [])
             keyClick(Qt.Key_Escape)
             compare(root.backs, 1)
+        }
+
+        function test_doneFromTheDisc() {
+            diskInstall.live = true
+            diskInstall.state = "running"
+            var page = open()
+            diskInstall.state = "done"
+            var done = prompt(page, "donePrompt")
+            verify(done.subtitleText.indexOf("disc can stay in") >= 0)
+            verify(done.subtitleText.indexOf("stick") < 0)
+            compare(done.choices.map(function(c) { return c.action }), ["restart", "quit", "later"])
+            keyClick(Qt.Key_Return)
+            compare(appCore.calls, ["restart"])
+        }
+
+        // Asked as OSD/OS starts from the ISO: Install to Disk under the
+        // cursor (its own questions come before anything is erased), Try It
+        // First below it and on back.
+        function test_discWelcome_data() {
+            return [ { tag: "install", keys: [Qt.Key_Return],              said: true },
+                     { tag: "try",     keys: [Qt.Key_Down, Qt.Key_Return], said: false },
+                     { tag: "back",    keys: [Qt.Key_Escape],              said: false } ]
+        }
+        function test_discWelcome(data) {
+            loader.setSource(Qt.resolvedUrl("../../views/DiscWelcome.qml"))
+            loader.item.forceActiveFocus()
+            var question = prompt(loader.item, "discQuestion")
+            verify(question.visible)
+            compare(question.choices.map(function(c) { return c.label }), ["Install to Disk", "Try It First"])
+            data.keys.forEach(function(key) { keyClick(key) })
+            compare(root.welcomed, [data.said])
         }
 
         function test_failed() {

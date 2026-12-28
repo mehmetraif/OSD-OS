@@ -314,7 +314,7 @@ The **OSD/OS image for PCs** is a whole system on a USB stick: the PC starts str
 
 ### Requirements
 
-- A PC with a 64-bit Intel or AMD processor that starts by **UEFI** (nearly every PC since 2012), and 2 GB of memory or more. Graphics by Intel, AMD, or NVIDIA from the GTX 750 on.
+- A PC with a 64-bit Intel or AMD processor and 2 GB of memory or more, whether it starts by **UEFI** (nearly every PC since 2012) or by the older **BIOS**. Graphics by Intel, AMD, or NVIDIA from the GTX 750 on.
 - Or a computer or board with an **arm64** processor whose firmware starts it by UEFI. For a Raspberry Pi, use [its own image](#on-a-raspberry-pi).
 - A USB stick of 16 GB or more, whose contents are erased. A USB 3 stick or SSD starts faster.
 - A keyboard, a remote or a gamepad.
@@ -355,13 +355,28 @@ The first time one of them opens, OSD/OS downloads Widevine, the content protect
 
 Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
 
+### In a virtual machine
+
+For VMware, VirtualBox and other virtual machines there is an ISO, `OSD-OS-<version>-pc-x86_64.iso` (`-pc-arm64.iso` on an arm64 computer, such as an Apple Silicon Mac), which OSD/OS starts and installs from.
+
+1. Download it from the [latest release](https://github.com/mehmetraif/OSD-OS/releases/latest), or with `curl -fsSL https://osdos.tv/get.sh | sh -s -- iso` (`iex "& { $(irm https://osdos.tv/get.ps1) } iso"` in Windows PowerShell).
+2. Make a new virtual machine and choose the ISO as its installer disc image. If it asks for the system, choose **Linux**, **Debian 64-bit**. Give it 4 GB of memory (2 GB at the least) and a disk of 32 GB or more. Its firmware can stay as it is, BIOS or UEFI.
+3. Start it. OSD/OS comes up from the ISO after half a minute or so and asks whether to install: choose **Install to Disk**, then the disk.
+4. When it is done, restart it. It starts from its disk, and the ISO can stay in.
+
+**Try It First** leaves the disk alone: OSD/OS then runs from the ISO, in memory, and what you set or download is gone once the machine is off. Settings → System → **Install to Disk** installs it later.
+
+For smoother menus, turn on the virtual machine's **3D graphics** (VMware: Display → Accelerate 3D graphics; VirtualBox: Display → Enable 3D Acceleration).
+
+The ISO also starts a real PC, from a DVD or from a USB stick it was written to, to install OSD/OS to the PC's disk. To keep OSD/OS on a stick, use the image above.
+
 ### Update
 
 Settings → System → **Update**, as on a Raspberry Pi.
 
 ### Uninstall
 
-Nothing was installed until you chose Install to Disk: take the stick out. Raspberry Pi Imager's **Erase** makes it an ordinary stick again.
+Nothing was installed until you chose Install to Disk: take the stick or the ISO out. Raspberry Pi Imager's **Erase** makes it an ordinary stick again.
 
 ## On macOS (ARM)
 
@@ -511,11 +526,12 @@ For Windows 11 on x64, OSD/OS comes as a zip: one folder, `osdos`, with `osdos.e
 
 **LAN games through Windows Firewall**
 
-- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
+- Windows Defender Firewall lets in nothing that no rule allows, and the machines joining a game on the local network have to reach the PC that hosts it: RetroArch's game at TCP port 55435 and its answer to the network's question at UDP 55435, OSD/OS's own answers at UDP 55436 (the ports it gives each machine joining, and a recomp engine's game it answers for), the files of the game it hosts at TCP 55436, for the players who don't have it, and a recomp engine's game at UDP 7845. Windows asks the first time each program waits on a port (**Windows Security Alert**), in a box a game on the whole screen may hide, and lets nothing in until it is answered. OSD/OS sets no rule and never asks for an administrator; to let these in from the PC's own network alone, run this once in PowerShell as administrator (Start, right-click **Terminal**, **Run as administrator**), on each Windows PC that plays on the local network:
 
   ```powershell
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (RetroArch)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55435
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (rooms and ports)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 55435,55436
+  New-NetFirewallRule -DisplayName "OSD/OS LAN Play (game files)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 55436
   New-NetFirewallRule -DisplayName "OSD/OS LAN Play (recomp engines)" -Group "OSD/OS" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 7845
   ```
 

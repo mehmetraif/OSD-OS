@@ -7,7 +7,8 @@
 # command line exactly; an initrd made again copied; a second kernel in place
 # of the image's; versions in version order; the newest removed and the one
 # before it back; the image's kernel gone once its modules are; a copy that
-# fails leaving GRUB's configuration as it was; a partition not mounted; shim,
+# fails leaving GRUB's configuration as it was; the entries kept for BIOS's GRUB
+# too; a partition not mounted; shim,
 # GRUB and MokManager updated, GRUB first; and the hooks the image installs.
 #   pc_esp_update_test.sh <os/pc>
 set -u
@@ -138,6 +139,18 @@ check "first kernel: nothing left half-written" 0 "$(leftovers)"
 cp "$CFG" "$T/before.cfg"
 check "run again: it succeeds" 0 "$(kernels)"
 check "run again: GRUB's configuration as it was" same "$(same "$T/before.cfg" "$CFG")"
+
+# ── Where BIOS's GRUB reads it too (x86_64) ───────────────────────────────────
+cp -a "$ESP" "$T/esp-kept"
+for cfg in "$CFG" "$T/before.cfg"; do
+    sed -i 's/^if .*/if [ "${grub_platform}" == "efi" -o "${grub_platform}" == "pc" ]; then/' "$cfg"
+done
+echo "# to write it anew" >> "$CFG"
+check "for BIOS too: it succeeds" 0 "$(kernels)"
+check "for BIOS too: the entries stay for both" same "$(same "$T/before.cfg" "$CFG")"
+rm -rf "$ESP"
+mv "$T/esp-kept" "$ESP"
+cp "$CFG" "$T/before.cfg"
 
 # ── Its initrd made again ─────────────────────────────────────────────────────
 echo "initrd $D1, again" > "$BOOT/initrd.img-$D1"

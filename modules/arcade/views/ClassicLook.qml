@@ -138,11 +138,13 @@ Item {
             // A favourite's heart, but in Favorites, where every game is
             // one; Search's glass on its own row; on a room of the lobby, ▶
             // for one to join, a lock for one with a password; and the lock
-            // on a room of Online Games' or LAN Games' with one.
+            // on a room of Online Games' or LAN Games' with one, or ▼ on one
+            // of a game to download from its host first.
             PixelIcon {
                 id: markIcon
                 readonly property string mark: row.game.search ? "search"
                                                : row.game.lobby ? Rooms.mark(row.game.lobby)
+                                               : row.game.get ? "down"
                                                : row.game.password ? "lock"
                                                : row.game.favorite && arcadeScreen.filterId !== "favorites" ? "heart" : ""
                 visible: mark !== ""

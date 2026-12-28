@@ -37,6 +37,7 @@ public:
     // Where a host's OSD/OS gives the machines joining their ports
     // (libretro::kLanClaimPort), or a test's port.
     void setClaimPort(quint16 port);
+    quint16 claimPort() const { return m_claimPort; }
 
     // The query sent, unless one's answers are still listened for: the
     // answers taken as they come for the time they are listened for, then

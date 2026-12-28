@@ -813,6 +813,7 @@ Item {
                                                 id: mark
                                                 readonly property string kind: row.game.search ? "search"
                                                                                : row.game.lobby ? Rooms.mark(row.game.lobby)
+                                                                               : row.game.get ? "down"
                                                                                : row.game.password ? "lock"
                                                                                : row.game.favorite && arcadeScreen.filterId !== "favorites"
                                                                                  ? "heart" : ""

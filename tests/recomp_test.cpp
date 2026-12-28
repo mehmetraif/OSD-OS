@@ -5109,9 +5109,10 @@ private slots:
         QVERIFY(page.value(QStringLiteral("lan")).toBool());
         QVERIFY(page.value(QStringLiteral("joinable")).toBool());
 
-        // Heard by a third without the engine, nor any other that plays on
-        // the network: LAN Games is there for it, the game listed by a set
-        // of its folder the engine knows, what it needs said, and not joined.
+        // Heard by a third the engine has no release for, nor any other that
+        // plays on the network: LAN Games is there for it, the game listed by
+        // a set of its folder the engine knows, what it needs said, and
+        // neither downloaded nor joined.
         Setup without(false);
         writeFile(without.games + QStringLiteral("/tfightj.zip"));
         ArcadeBackend missing(without.data.path(), without.data.path(), nullptr, nullptr);
@@ -5119,6 +5120,7 @@ private slots:
         missing.setLanListenTime(300);
         missing.setLanClaimPort(claimPort);
         readAll(missing);
+        missing.setRecompSystem(QStringLiteral("linux"), QStringLiteral("riscv64"));
         missing.onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
         const auto topOf = [&missing] {
             return ids(missing.requestEntries(QStringLiteral("top")).toList(), "path");
@@ -5131,8 +5133,7 @@ private slots:
         QTRY_VERIFY(std::any_of(entries.cbegin(), entries.cend(), [](const QList<QVariant> &path) {
             return path.first() == QLatin1String("top");
         }));
-        const QString needs = QStringLiteral("It plays in CPS-2 Recomp, which isn't installed here: "
-                                             "Settings → Arcade → CPS-2 Recomp");
+        const QString needs = QStringLiteral("It plays in CPS-2 Recomp, which has no release for this machine");
         const QVariantMap away = missing.lanRooms().first().toMap();
         QCOMPARE(away.value(QStringLiteral("set")).toString(), QStringLiteral("tfightj"));
         QCOMPARE(away.value(QStringLiteral("detail")).toString(),
@@ -5142,8 +5143,25 @@ private slots:
         QVERIFY(!info.value(QStringLiteral("engineHere")).toBool());
         QCOMPARE(info.value(QStringLiteral("why")).toString(), needs);
         QVERIFY(info.value(QStringLiteral("yourVersion")).toString().isEmpty());
+        QVERIFY(!away.contains(QStringLiteral("get")) && !info.contains(QStringLiteral("get")));
+        QVERIFY(!missing.getLanGame(away.value(QStringLiteral("id")).toInt()));
+        QCOMPARE(missing.lanGame(away.value(QStringLiteral("id")).toInt()).value(QStringLiteral("error")).toString(), needs);
         QVERIFY(!missing.joinLanRoom(away.value(QStringLiteral("id")).toInt()));
         QCOMPARE(missing.lastError(), needs);
+        // One there is a release for: the engine to download first, and LAN
+        // Games there whether or not a game is hosted.
+        missing.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        QVERIFY(topOf().contains(QStringLiteral("lan")));
+        const QVariantMap had = missing.lanRooms().first().toMap();
+        QVERIFY(had.value(QStringLiteral("get")).toBool());
+        QCOMPARE(had.value(QStringLiteral("set")).toString(), QString());
+        QCOMPARE(had.value(QStringLiteral("info")).toMap().value(QStringLiteral("get")).toMap(),
+                 QVariantMap({ { QStringLiteral("size"), qint64(0) }, { QStringLiteral("files"), QStringList() },
+                               { QStringLiteral("engine"), cps2().name }, { QStringLiteral("engineSize"), cps2().size } }));
+        QCOMPARE(had.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Hosted by Ann at 127.0.0.1 on this network • tfightj.zip • "
+                                "CPS-2 Recomp isn't installed here: it is downloaded too (%1)").arg(cps2().size));
+        missing.setRecompSystem(QStringLiteral("linux"), QStringLiteral("riscv64"));
         // Without the game too: not listed.
         QVERIFY(QFile::remove(without.games + QStringLiteral("/tfightj.zip")));
         writeFile(without.games + QStringLiteral("/galaga.zip"));
@@ -5208,6 +5226,247 @@ private slots:
                  argsOf(host, "tbrawl", "Test Brawler")
                      + QStringLiteral(" --host 7845 --net-service off --net-name Ann --net-spectators --net-people 2 --launcher-net-delay 1"));
         QVERIFY(!hosting.announcingLan());
+    }
+
+    // LAN Play's games handed on between two backends, as lanGames(): the
+    // host's a clone's set, the rest of it in its parent's zip, the other
+    // machine without either. Listed there of no set, to download, with what
+    // there is of it (recomp::archivesOf(): the two zips it plays from, not
+    // another region's beside them); had from its host, checked and ready to
+    // be joined. Without the engine that is downloaded and installed first,
+    // as its own page does, tried again where it failed; with an older one
+    // than the host's the newer; and in a version this OSD/OS doesn't have,
+    // neither, saying why. With Share Games on LAN off, or once the game has
+    // ended, nothing of it is sent.
+    void lanGameHandedOn() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        Setup host(true);
+        Setup guest(true);
+        Setup without(false);
+        const QStringList shared{ QStringLiteral("tf.05"), QStringLiteral("tf.13m"), QStringLiteral("tf.15m"),
+                                  QStringLiteral("tf.01"), QStringLiteral("tf.11m") };
+        writeSetZip(host.games + QStringLiteral("/tfightu.zip"), { QStringLiteral("tfu.03"), QStringLiteral("tfightu.key") });
+        writeSetZip(host.games + QStringLiteral("/tfight.zip"), shared);
+        writeSetZip(host.games + QStringLiteral("/tfightj.zip"), { QStringLiteral("tfj.03"), QStringLiteral("tfightj.key") });
+        // What it plays from, by itself: a set whole in its own zip, that
+        // alone; one that isn't whole, or a folder, none.
+        const recomp::Catalog catalog = recomp::readCatalog(host.data.path() + QStringLiteral("/modules/arcade/recomp-sets.json"));
+        const recomp::Game fighter = *catalog.gameOf(QStringLiteral("tfightu"));
+        const auto archives = [&](const QString &set, const QString &path) {
+            QStringList names;
+            for (const QString &archive : recomp::archivesOf(fighter, set, path))
+                names << QFileInfo(archive).fileName();
+            return names;
+        };
+        QCOMPARE(archives(QStringLiteral("tfightu"), host.games + QStringLiteral("/tfightu.zip")),
+                 QStringList({ QStringLiteral("tfightu.zip"), QStringLiteral("tfight.zip") }));
+        writeSetZip(host.data.path() + QStringLiteral("/whole/tfightu.zip"), fighterFiles());
+        writeSetZip(host.data.path() + QStringLiteral("/whole/tfight.zip"), shared);
+        QCOMPARE(archives(QStringLiteral("tfightu"), host.data.path() + QStringLiteral("/whole/tfightu.zip")),
+                 QStringList{ QStringLiteral("tfightu.zip") });
+        writeSetZip(host.data.path() + QStringLiteral("/short/tfightu.zip"), { QStringLiteral("tfu.03") });
+        QCOMPARE(archives(QStringLiteral("tfightu"), host.data.path() + QStringLiteral("/short/tfightu.zip")), QStringList());
+        writeSetFolder(host.data.path() + QStringLiteral("/folder/tfightu"), fighterFiles());
+        QCOMPARE(archives(QStringLiteral("tfightu"), host.data.path() + QStringLiteral("/folder/tfightu")), QStringList());
+
+        for (const Setup *s : { &host, &guest }) {
+            const QString program = recomp::programPath(cps2(), s->folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+            writeFile(program, kFakeProgram);
+            QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+        const QString log = host.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "net");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        quint16 claimPort = 0;
+        {
+            QUdpSocket probe;
+            QVERIFY(probe.bind(QHostAddress::LocalHost, 0));
+            claimPort = probe.localPort();
+        }
+        QUdpSocket retroarch;
+        QVERIFY(retroarch.bind(QHostAddress::LocalHost, 0));
+        const QString module = QStringLiteral("com.osdos.arcade");
+        ArcadeBackend hosting(host.data.path(), host.data.path(), nullptr, nullptr);
+        ArcadeBackend joining(guest.data.path(), guest.data.path(), nullptr, nullptr);
+        ArcadeBackend missing(without.data.path(), without.data.path(), nullptr, nullptr);
+        for (ArcadeBackend *arcade : { &hosting, &joining, &missing }) {
+            arcade->setLanDiscovery(QStringLiteral("127.0.0.1"), retroarch.localPort());
+            arcade->setLanListenTime(200);
+            arcade->setLanClaimPort(claimPort);
+            readAll(*arcade);
+            arcade->onSettingChanged(module, QStringLiteral("lan_play"), QStringLiteral("On"));
+        }
+        hosting.onSettingChanged(module, QStringLiteral("online_name"), QStringLiteral("Ann"));
+        const auto ask = [](ArcadeBackend &arcade) {
+            QSignalSpy read(&arcade, &ArcadeBackend::lanRoomsChanged);
+            arcade.refreshLanRooms();
+            return read.wait(5000) || !read.isEmpty();
+        };
+        // The host's game played out: Coin and Start held.
+        hosting.padHold()->setHoldMs(400);
+        QSignalSpy hostEnded(&hosting, &ArcadeBackend::finished);
+        const auto endHosted = [&hosting, &hostEnded] {
+            int pipe[2];
+            if (::pipe(pipe) != 0)
+                return false;
+            hostEnded.clear();
+            hosting.padHold()->adoptForTest(pipe[0], BTN_SELECT, BTN_START);
+            key(pipe[1], BTN_SELECT, 1);
+            key(pipe[1], BTN_START, 1);
+            const bool ended = hostEnded.wait(10000) || !hostEnded.isEmpty();
+            ::close(pipe[0]);
+            ::close(pipe[1]);
+            return ended;
+        };
+        // The setting off: hosted as before, nothing sent, not listed there.
+        hosting.onSettingChanged(module, QStringLiteral("lan_share"), QStringLiteral("Off"));
+        QVERIFY(hosting.canHostLan(QStringLiteral("tfightu")));
+        QVERIFY(hosting.hostLanGame(QStringLiteral("tfightu")));
+        QTest::qWait(300);
+        QCOMPARE(hosting.lanFilesPort(), quint16(0));
+        QVERIFY(ask(joining));
+        QTest::qWait(200);
+        QVERIFY(joining.lanRooms().isEmpty());
+        QVERIFY(endHosted());
+        hosting.onSettingChanged(module, QStringLiteral("lan_share"), QStringLiteral("On"));
+
+        QVERIFY(hosting.hostLanGame(QStringLiteral("tfightu")));
+        QTRY_COMPARE_WITH_TIMEOUT(hosting.lanFilesPort(), claimPort, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(ask(joining) && joining.lanRooms().size() == 1, 10000);
+        QVariantMap row = joining.lanRooms().first().toMap();
+        const int id = row.value(QStringLiteral("id")).toInt();
+        QVERIFY(row.value(QStringLiteral("get")).toBool());
+        QCOMPARE(row.value(QStringLiteral("set")).toString(), QString());
+        QCOMPARE(row.value(QStringLiteral("title")).toString(), QStringLiteral("Test Fighter"));
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().contains(
+                     QStringLiteral("Not in your games folder: tfightu.zip and tfight.zip, 1 MB to download")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+        const QVariantMap page = joining.recompRoom(id, true);
+        QVERIFY(!page.value(QStringLiteral("joinable")).toBool());
+        const qint64 bytes = QFileInfo(host.games + QStringLiteral("/tfightu.zip")).size()
+                             + QFileInfo(host.games + QStringLiteral("/tfight.zip")).size();
+        QCOMPARE(page.value(QStringLiteral("get")).toMap().value(QStringLiteral("size")).toLongLong(), bytes);
+        QCOMPARE(ids(joining.filterGames(QStringLiteral("lan"), 0, 10), "get"), QStringList{ QStringLiteral("true") });
+        QCOMPARE(ids(joining.requestEntries(QStringLiteral("lan")).toList(), "get"), QStringList{ QStringLiteral("true") });
+        QVERIFY(!joining.joinLanRoom(id));
+        QVariantMap game = joining.lanGame(id);
+        QCOMPARE(game.value(QStringLiteral("state")).toString(), QStringLiteral("offered"));
+        QCOMPARE(game.value(QStringLiteral("files")).toStringList(),
+                 QStringList({ QStringLiteral("tfightu.zip"), QStringLiteral("tfight.zip") }));
+
+        // Without the engine: that first, then the files.
+        QTRY_VERIFY_WITH_TIMEOUT(ask(missing) && missing.lanRooms().size() == 1, 10000);
+        row = missing.lanRooms().first().toMap();
+        const int theirs = row.value(QStringLiteral("id")).toInt();
+        QVERIFY(row.value(QStringLiteral("get")).toBool());
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().contains(
+                     QStringLiteral("tfightu.zip and tfight.zip, 1 MB to download • CPS-2 Recomp isn't installed here: "
+                                    "it is downloaded too (")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+        QCOMPARE(missing.lanGame(theirs).value(QStringLiteral("needs")).toString(), QStringLiteral("CPS-2 Recomp"));
+        const QByteArray path = "/release/" + recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")).toLatin1();
+        QList<Item> items = release(QStringLiteral("CPS2Recomp"), QString(), cps2Pinned().toLatin1());
+        items << Item{ QStringLiteral("CPS2Recomp/fighter"), kFakeProgram, 0755 };
+        m_served.insert(path, gzip(tar(items)));
+        const auto stateOf = [&missing, theirs] { return missing.lanGame(theirs).value(QStringLiteral("state")).toString(); };
+        // Not the file expected: said as its own page says it, and tried
+        // again.
+        missing.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), QString(64, QLatin1Char('0')));
+        QVERIFY(missing.getLanGame(theirs));
+        QCOMPARE(stateOf(), QStringLiteral("engine"));
+        QCOMPARE(missing.lanGameProgress().value(QStringLiteral("total")).toInt(), 100);
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(), QStringLiteral("failed"), 15000);
+        QVERIFY(missing.lanGame(theirs).value(QStringLiteral("error")).toString().contains(QStringLiteral("not the file expected")));
+        QVERIFY(missing.lanGame(theirs).value(QStringLiteral("again")).toBool());
+        QVERIFY(!QFileInfo::exists(without.games + QStringLiteral("/tfightu.zip")));
+        missing.setRecompArchive(kCps2, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+        QStringList states;
+        connect(&missing, &ArcadeBackend::lanGameChanged, &missing, [&states, &stateOf] {
+            if (states.isEmpty() || states.last() != stateOf())
+                states << stateOf();
+        });
+        QVERIFY(missing.getLanGame(theirs));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(), QStringLiteral("ready"), 20000);
+        QCOMPARE(states, QStringList({ QStringLiteral("engine"), QStringLiteral("reading"), QStringLiteral("getting"),
+                                       QStringLiteral("reading"), QStringLiteral("ready") }));
+        QVERIFY(missing.recompInstalled(kCps2));
+        QVERIFY(QFileInfo::exists(without.games + QStringLiteral("/tfight.zip")));
+        QCOMPARE(missing.lanGame(theirs).value(QStringLiteral("set")).toString(), QStringLiteral("tfightu"));
+
+        // The files here, the engine an older one than the host's: that
+        // alone is downloaded, and the game is ready.
+        const QString source = recomp::installFolder(cps2(), without.data.path()) + QStringLiteral("/SOURCE.txt");
+        const QByteArray said = contents(source);
+        writeFile(source, QByteArray(said).replace(cps2Pinned().toLatin1(), "0.0.9"));
+        missing.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        QCOMPARE(stateOf(), QStringLiteral("offered"));
+        QVERIFY2(missing.lanRooms().first().toMap().value(QStringLiteral("detail")).toString().endsWith(
+                     QStringLiteral(" • tfightu.zip • Its CPS-2 Recomp is newer than yours, 0.0.9: it is downloaded too (%1)")
+                         .arg(cps2().size)),
+                 qPrintable(missing.lanRooms().first().toMap().value(QStringLiteral("detail")).toString()));
+        states.clear();
+        QVERIFY(missing.getLanGame(theirs));
+        QTRY_COMPARE_WITH_TIMEOUT(stateOf(), QStringLiteral("ready"), 20000);
+        QCOMPARE(states, QStringList({ QStringLiteral("engine"), QStringLiteral("reading"), QStringLiteral("ready") }));
+        QCOMPARE(contents(source), said);
+
+        // Had: in the folder as its host has it, on the lists, and ready.
+        QSignalSpy changed(&joining, &ArcadeBackend::lanGameChanged);
+        QVERIFY2(joining.getLanGame(id), qPrintable(joining.lastError()));
+        QCOMPARE(joining.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("getting"));
+        QTRY_COMPARE_WITH_TIMEOUT(joining.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("ready"), 15000);
+        QVERIFY(changed.size() >= 3);
+        for (const char *name : { "/tfightu.zip", "/tfight.zip" }) {
+            QFile here(guest.games + QLatin1String(name));
+            QFile there(host.games + QLatin1String(name));
+            QVERIFY(here.open(QIODevice::ReadOnly) && there.open(QIODevice::ReadOnly));
+            QCOMPARE(here.readAll(), there.readAll());
+        }
+        QVERIFY(!QFileInfo::exists(guest.games + QStringLiteral("/tfightj.zip")));
+        QCOMPARE(QDir(guest.games).entryList({ QStringLiteral("*.part*") }, QDir::Files), QStringList());
+        game = joining.lanGame(id);
+        QCOMPARE(game.value(QStringLiteral("set")).toString(), QStringLiteral("tfightu"));
+        QCOMPARE(game.value(QStringLiteral("engine")).toString(), kCps2);
+        QVERIFY(!game.value(QStringLiteral("watch")).toBool());
+        QVERIFY(ids(joining.filterGames(QStringLiteral("all"), 0, 10), "set").contains(QStringLiteral("tfightu")));
+        row = joining.lanRooms().first().toMap();
+        QVERIFY(!row.contains(QStringLiteral("get")));
+        QCOMPARE(row.value(QStringLiteral("set")).toString(), QStringLiteral("tfightu"));
+        qputenv("RECOMP_MODE", "");
+        QSignalSpy guestEnded(&joining, &ArcadeBackend::finished);
+        QVERIFY2(joining.joinLanRoom(id), qPrintable(joining.lastError()));
+        QTRY_VERIFY_WITH_TIMEOUT(!guestEnded.isEmpty(), 10000);
+        QCOMPARE(guestEnded.first().at(1).toString(), QStringLiteral("ok"));
+
+        // The host's game over: nothing of it is sent any more.
+        QVERIFY(endHosted());
+        QCOMPARE(hosting.lanFilesPort(), quint16(0));
+
+        // Hosted in a version that isn't this OSD/OS's: nothing to download
+        // that would play with it, engine or files, saying so.
+        writeFile(host.folder + QStringLiteral("/SOURCE.txt"), "Source: https://example.invalid/cps2recomp/tree/v9.9.9\n");
+        hosting.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        QVERIFY(QDir(recomp::installFolder(cps2(), without.data.path())).removeRecursively());
+        missing.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        qputenv("RECOMP_MODE", "net");
+        QVERIFY(hosting.hostLanGame(QStringLiteral("tfightu")));
+        const auto why = [&ask](ArcadeBackend &arcade) {
+            const QVariantMap room = ask(arcade) ? arcade.lanRooms().value(0).toMap() : QVariantMap();
+            return room.contains(QStringLiteral("get")) ? QStringLiteral("to download")
+                                                        : room.value(QStringLiteral("info")).toMap().value(QStringLiteral("why")).toString();
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(why(joining), QStringLiteral("Its CPS-2 Recomp is 9.9.9, yours %1: the two can't play together")
+                                                    .arg(cps2Pinned()), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(why(missing), QStringLiteral("Its CPS-2 Recomp is 9.9.9, and this OSD/OS has %1: "
+                                                               "the two can't play together").arg(cps2Pinned()), 10000);
+        QVERIFY(!missing.getLanGame(missing.lanRooms().first().toMap().value(QStringLiteral("id")).toInt()));
+        QVERIFY(endHosted());
     }
 
     // FreeBSD's and OpenBSD's packages: CPS-2 Recomp's programs the

@@ -510,6 +510,11 @@ struct Verdict {
 // would see it: where it passes only with every kind, it plays from a copy
 // (copy) where they read a folder, else not ("needs a .zip").
 Verdict checkSet(const Game &game, const QString &set, const QString &setPath, const QStringList &formats = {});
+// The archives set plays from at setPath: its own, then those beside it with a
+// file it needs, none that it plays without (which LAN Play hands to a
+// machine that hasn't the game, LanFiles.h). None for a set that doesn't
+// pass, or that is a folder. Slow as checkSet() is: never on the UI thread.
+QStringList archivesOf(const Game &game, const QString &set, const QString &setPath, const QStringList &formats = {});
 // The kind a set's own file is: "folder", "7z" or "zip".
 QString formatOf(const QString &setPath);
 

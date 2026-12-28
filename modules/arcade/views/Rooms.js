@@ -124,6 +124,27 @@ function mark(r) { return locked(r) ? "lock" : r.joinable ? "play" : "" }
 // and Recently Played name it.
 function untagged(name) { return String(name || "").replace(/^\[[A-Z0-9]+\] /, "") }
 
+// --- A game of the local network's that isn't in the games folder, whose
+// host sends its files, or whose engine isn't here (an info's get: files,
+// their names, and size, in bytes; engine, its name, and engineSize, about
+// how large it is, where that is to download too) ---
+
+// "96 MB", "0.4 MB" for one under a megabyte.
+function megabytes(bytes) {
+    var mb = (bytes || 0) / 1000000
+    return (mb > 0 && mb < 1 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb)) + " MB"
+}
+// "mslug.zip and neogeo.zip, 12 MB", "CPS-2 Recomp (some 700 MB)", or both.
+function getSays(get) {
+    var names = (get && get.files) || []
+    var engine = get && get.engine ? get.engine + " (" + get.engineSize + ")" : ""
+    if (names.length === 0)
+        return engine
+    return (engine !== "" ? engine + ", then " : "")
+           + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1]
+           + ", " + megabytes(get.size)
+}
+
 // --- A recomp engine's room ---
 
 // A version as the projects tag their releases, without its "v": "2.1.0".
@@ -146,7 +167,8 @@ function recompAbout(r) {
                                              : sameVersion(r) ? " (yours too)" : " (yours " + r.yourVersion + ")")]
     parts.push(r.lan ? "Hosted by " + r.host + " at " + r.address + " on this network"
                      : "Hosted by " + r.host + " in " + r.core + "'s lobby • Code " + r.code)
-    parts.push(!r.joinable ? r.why : watched(r) ? "Under way: select to watch it" : "Select to join it")
+    parts.push(r.get ? "Select to download what it needs here: " + getSays(r.get)
+               : !r.joinable ? r.why : watched(r) ? "Under way: select to watch it" : "Select to join it")
     return parts.join("\n")
 }
 
@@ -161,6 +183,9 @@ function recompLines(r) {
     var made = []
     var watch = watched(r)
     var where = r.lan ? " on this network" : " online"
+    if (r.get)
+        made.push({ type: "get", label: "Download",
+                    description: "What " + r.title + " needs here, to play it with " + r.host + ": " + getSays(r.get) })
     if (r.joinable)
         made.push({ type: "join", label: watch ? "Watch" : "Join",
                     description: (watch ? "Watch " + r.title + " as " + r.host + " plays it"
@@ -168,7 +193,12 @@ function recompLines(r) {
     made.push({ label: "Game", value: r.title,
                 description: r.hostTitle && r.hostTitle !== r.title ? "As its host's program names it: " + r.hostTitle
                                                                     : r.title })
-    made.push({ label: "File", value: r.file || "?", description: "The game's file in your folder, which you play it from" })
+    if (r.get && r.get.files.length > 0)
+        made.push({ label: "Files", value: r.get.files.join(", "),
+                    description: "Not in your games folder: its host sends them, " + megabytes(r.get.size) })
+    else
+        made.push({ label: "File", value: r.file || "None", description: r.file ? "The game's file in your folder, which you play it from"
+                                                                                : "It isn't in your games folder" })
     made.push({ label: "Engine", value: r.core, icons: engineHere(r) ? ["ok"] : ["no"],
                 description: "The recomp engine it is played in, a native port of the game: "
                              + (engineHere(r) ? "yours too" : "not installed here") })
@@ -192,7 +222,7 @@ function recompLines(r) {
     made.push({ label: "Connection", value: r.lan ? "LAN" : "Online",
                 description: r.lan ? "Straight to its host on this network, without " + r.core + "'s service"
                                    : "Through " + r.core + "'s own service, which joins the two" })
-    made.push({ label: "Can Join", value: yesNo(r.joinable),
+    made.push({ label: "Can Join", value: r.get ? "Once Downloaded" : yesNo(r.joinable),
                 description: !r.joinable ? r.why : watch ? "From here, to watch: the match is under way"
                                                          : "From here, in " + r.core })
     return made
@@ -259,21 +289,25 @@ function emptyLine(lobby) {
 // version and RetroArch against yours, its system, its passwords, that it
 // is reached over the local network, and the ROM's CRC and the core's
 // subsystem where the host says; its core marked as missing here where it
-// is (coreHere false: OSD/OS's own for CV1000 games). A recomp engine's
-// ("recomp") has its page's lines (recompLines(), but Join and Watch); Join
-// by Code ("code"), codeLines(). The screen shows as many as the box has
-// room for; the help line has the rest.
+// is (coreHere false: OSD/OS's own for CV1000 games); for a game its host
+// sends or whose engine isn't here (get), what there is to download in its
+// file's place. A recomp engine's ("recomp") has its page's lines
+// (recompLines(), but Join, Watch and Download); Join by Code ("code"),
+// codeLines(). The screen shows as many as the box has room for; the help
+// line has the rest.
 function roomLines(r, lobby, kind) {
     if (kind === "code")
         return codeLines(r)
     if (kind === "recomp")
-        return recompLines(r).filter(function(line) { return line.type !== "join" })
+        return recompLines(r).filter(function(line) { return !line.type })
     if (kind !== "lan") {
         return linesOf(r, lobby).filter(function(line) { return line.type !== "join" }).map(function(line) {
             return line.label === "Core Version" ? Object.assign({}, line, { label: "Version" }) : line
         })
     }
-    var made = [{ label: "Game", value: r.title }, { label: "File", value: r.file || "?" },
+    var made = [{ label: "Game", value: r.title },
+                r.get ? { label: "Download", value: r.get.engine ? r.get.engine : megabytes(r.get.size) }
+                      : { label: "File", value: r.file || "?" },
                 { label: "Host", value: r.host }, { label: "Address", value: r.address || "?" },
                 { label: "Core", value: r.core,
                   icons: r.coreHere !== false && lobby.yourCoreState !== "missing" ? ["ok"] : ["no"] }]

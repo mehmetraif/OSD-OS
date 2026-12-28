@@ -349,7 +349,7 @@ Any tag matching `v*.*.*` starts `release.yml`. A tag containing `-rc`, `-beta` 
 | Job | Runner | Makes |
 |---|---|---|
 | `build-macos-arm64` | `macos-15` | `OSD-OS-<tag>-macOS-arm64.dmg`, without mpv. Signed and notarized with the secrets `APPLE_CERT_P12_BASE64`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID`; signed ad hoc without them |
-| `build-linux-arm64` | `ubuntu-24.04-arm` and `ubuntu-24.04`, calling `os-image.yml` | `OSD-OS-<tag>-linux-arm64.tar.gz`, for Raspberry Pi OS, and `OSD-OS-<tag>-linux-x86_64.tar.gz`, for Debian 13 on a PC (`install.sh` installs either and its packages), then `OSD-OS-<tag>-raspberry-pi.img.xz`, the OSD/OS image made from arm64's |
+| `build-linux-arm64` | `ubuntu-24.04-arm` and `ubuntu-24.04`, calling `os-image.yml` | `OSD-OS-<tag>-linux-arm64.tar.gz`, for Raspberry Pi OS, and `OSD-OS-<tag>-linux-x86_64.tar.gz`, for Debian 13 on a PC (`install.sh` installs either and its packages), then `OSD-OS-<tag>-raspberry-pi.img.xz`, the OSD/OS image made from arm64's, and for each processor a PC's image and ISO, `OSD-OS-<tag>-pc-<arch>.img.xz` and `.iso` |
 | `build-linux-x86_64` | `ubuntu-24.04` | `OSD-OS-linux-x86_64.AppImage`, with mpv 0.41. No version in its name: it updates itself in place |
 | `build-windows-x64` | `windows-2022`, calling `windows.yml` | The `osdos\` folder, zipped by the `release` job as `OSD-OS-<tag>-windows-x64.zip` |
 | `build-freebsd-amd64` | A FreeBSD 15.1 virtual machine, calling `freebsd.yml` | `OSD-OS-<tag>-freebsd-amd64.pkg` |
@@ -357,7 +357,7 @@ Any tag matching `v*.*.*` starts `release.yml`. A tag containing `-rc`, `-beta` 
 
 - The first job, `hold-release`, keeps a release made on the Releases page a draft until every file is attached.
 - The last job, `release`, waits for the builds and the tests. A tag whose tests fail gets no release.
-- It writes the release notes and publishes the seven files and `install.sh`, each with a SHA-256 digest the in-app updater checks.
+- It writes the release notes and publishes the files and `install.sh`, each with a SHA-256 digest the in-app updater checks.
 - While the workflow runs, each job's file is under its run's **Artifacts**.
 
 ## Building the OSD/OS image

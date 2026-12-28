@@ -659,6 +659,8 @@ FocusScope {
             enterKeys("")
         else if (onCode)
             openCode()
+        else if (current && current.get)
+            openGet()
         else if ((lobbyRoom && !lobbyRoom.joinable) || (recompRoom && !recompRoom.joinable))
             openRoom()
         else if (recompRoom)
@@ -691,6 +693,11 @@ FocusScope {
             navigateTo("RecompRoom.qml", { room: current.room, lan: !!current.lan }, {})
         else
             navigateTo("Lobby.qml", { room: current.room }, {})
+    }
+    // A LAN game's download, over the list (LanGet.qml): one that isn't in
+    // the folder and its host sends, or whose engine isn't here.
+    function openGet() {
+        navigateTo("LanGet.qml", { room: current.room }, {})
     }
     // Join by Code's keys, over the list (JoinCode.qml).
     function openCode() {
@@ -1193,6 +1200,7 @@ FocusScope {
         : listed === 0 && emptyInfo.detail ? emptyInfo.detail
         : (current && current.lan ? [arcadeBackend ? arcadeBackend.lanLinkWarning(current.room) : "",
                                      current.detail || "",
+                                     current.get ? "Select to download it" : "",
                                      current.password ? "It has a password: select to type it and join" : ""]
                                     .filter(Boolean) : [])
           .concat([details.name || ""]).concat(boxLeaves().map(function(detail) {
@@ -1316,6 +1324,8 @@ FocusScope {
             return leave.concat(lobbyRoom.joinable ? [select("JOIN"), { key: "HOLD", word: "DETAILS" }]
                                                    : [select("DETAILS")])
         // A recomp engine's: joined, or watched under way, its page held.
+        if (current.get)
+            return leave.concat([select("DOWNLOAD")]).concat(recompRoom ? [{ key: "HOLD", word: "DETAILS" }] : [])
         if (recompRoom)
             return leave.concat(recompRoom.joinable
                                 ? [select(Rooms.watched(recompRoom) ? "WATCH" : "JOIN"), { key: "HOLD", word: "DETAILS" }]

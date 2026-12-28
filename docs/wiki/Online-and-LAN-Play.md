@@ -26,7 +26,7 @@ Every OSD/OS machine plays FinalBurn Neo's arcade games with the others, and TAD
 
 1. **On every machine**, set **Settings → Arcade → LAN Play** to **On**. The machines are on the same network, by cable or Wi-Fi.
 2. **On the machine that hosts**: the game's options (right on it in the tree, select held on the Arcade screen) → **Host LAN Game**. The host's **player 1** in **Settings → Controls → Players** is player 1.
-3. **On every other machine**: **LAN Games** lists the game, with who hosts it. Select joins it.
+3. **On every other machine**: **LAN Games** lists the game, with who hosts it. Select joins it. On a machine that doesn't have the game (▼), select downloads it from the host first ([A game you don't have](#a-game-you-dont-have)).
 4. **Each player presses COIN** (or START) as they come in, and is the next player. `Player 3 is in`, on screen, says who has come.
 5. **Coming back**: Coin and Start together, or Esc, as from any game.
 
@@ -47,12 +47,32 @@ Every system plays network games with the same FinalBurn Neo, so machines stay i
 
 ### Joining
 
-**LAN Games** lists the games hosted on your network that you have, each with who hosts it and at which address. Select joins one. It is a folder of the tree and a filter of the Arcade screen.
+**LAN Games** lists the games hosted on your network, each with who hosts it and at which address. Select joins one. It is a folder of the tree and a filter of the Arcade screen. A game you don't have is listed too where its host runs OSD/OS, which sends it to you ([A game you don't have](#a-game-you-dont-have)).
 
 - The network is asked as Arcade opens, and every 5 seconds while LAN Games is shown.
 - A game with a password has a lock, and select asks for its password first ([Passwords](#passwords)). While it lists no game, LAN Games says why.
 - On the Arcade screen, the box on the right says what the host's machine answered. ✓ marks a version that is the same as yours, ✗ one that isn't.
 - A game that can't be joined ends at once, and the screen says why in RetroArch's words: `Could not join the game: Failed to connect to host 192.168.1.20 on port 55435`. The host wasn't reached (its game ended, or a firewall there keeps the port closed), or it turned you away (another core, an old RetroArch, a full host).
+
+### A game you don't have
+
+A game that isn't in your games folder, hosted by another OSD/OS on your network, is listed in **LAN Games** with **▼**. Its host sends you its files, and then you join it:
+
+1. Select it. The page says what there is to download and from whom: `mslug.zip and neogeo.zip, 31 MB`. Choose **Download**.
+2. The files come straight from the host over your network, with no internet. Back stops the download; what has come is kept, and goes on from there the next time.
+3. OSD/OS checks the game, and the page offers **Join** (or **Watch**, for a game under way that lets others watch). A game with a password asks for it then.
+
+<table>
+<tr><th width="50%">Asked first</th><th width="50%">On its way</th></tr>
+<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-lan-asked.png" width="100%" alt="Get This Game?: Metal Slug isn't in your games folder, Living Room sends it, mslug.zip and neogeo.zip, 31 MB; Download and Not Now" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-lan-getting.png" width="100%" alt="Downloading: Metal Slug from Living Room, a bar at 13 MB of 31 MB; back cancels" /></td></tr>
+</table>
+
+- **It works for every game LAN Play plays**: FinalBurn Neo's and TAD reComp's, and the recomp engines' ([The recomp engines' games](#the-recomp-engines-games)).
+- **The engine comes too.** Where the game plays in an engine you haven't installed, or in an older version of it, that is downloaded first, as its page in Settings → Arcade downloads it: from the internet, `CPS-2 Recomp (some 700 MB), then mshvsf.zip, 24 MB`. Leaving the page doesn't stop an engine's download. Only the version this OSD/OS pins is downloaded, so a host on another release of OSD/OS may play in one you can't have: the game is listed with the reason. So is a game in an engine with no release for your machine.
+- **What is downloaded** is what the game needs and you don't have: its own archive, its parent's, its BIOS. They go into your games folder and stay there, so the game is yours to play alone afterwards. A file already there is never replaced.
+- **What a host sends** is the game it is hosting at that moment, to machines on its own network, and nothing else from its games folder. **Settings → Arcade → Share Games on LAN**, **Off**, sends nothing: only players who have the game see it and join.
+- **A game hosted by RetroArch alone**, or by an OSD/OS from before this, isn't listed unless you have it: only OSD/OS sends its files.
+- Downloading while the host plays doesn't slow its game: the files give way to the game's own traffic.
 
 ### Hosting
 
@@ -246,12 +266,12 @@ A game that plays in [CPS-2 Recomp](https://github.com/mehmetraif/OSD-OS/wiki/Ar
 | **Password** | **Host Password** hosts the match out of the lobby instead, joined with **Join by Code** | None |
 
 - **The engine's mark.** Every row of Online Games and LAN Games starts with its engine's mark: `[RA]` for RetroArch's rooms, `[CPS2R]` for CPS-2 Recomp's, `[SF3C]` for SF3comp's, `[SPLK]` for Spelunkomp's and `[NEOG]` for Neogecomp's. The room's page, and the box on the Arcade screen, name the engine in full. **RetroArch Lobby** stays RetroArch's own and lists no recomp game.
-- **What is listed.** A match is listed when you have its game, the game's set passed the engine's check, and your engine is the version of the match's host, as the two programs play only with the same version. On the local network a game of another version is listed with the reason it can't be joined, and so is one in an engine you haven't installed, when you have a set of the game: `It plays in SF3comp, which isn't installed here: Settings → Arcade → SF3comp`.
+- **What is listed.** A match is listed when you have its game, the game's set passed the engine's check, and your engine is the version of the match's host, as the two programs play only with the same version. On the local network a game you don't have is listed too, and so is one in an engine you haven't installed or have an older version of: select downloads what is missing ([A game you don't have](#a-game-you-dont-have)). What can't be downloaded is listed with the reason it can't be joined: another version (`Its CPS-2 Recomp is 2.7.0, yours 2.8.0: the two can't play together`), or an engine with no release for your machine.
 - **Joining.** Select joins a match. A match already under way shows **WATCH** where its engine lets others watch (CPS-2 Recomp, Neogecomp): select watches it. Select held on the Arcade screen, or right in the tree, opens the room's page: its game and file, its engine, its code online or its host's address and port on the local network, its version against yours, its players, whether it is under way, and whether it can be joined and why not.
 - **Hosting online.** **Host Online Game** starts the game's program as a public host, listed in the project's lobby under your **Online Name**, so it appears in every OSD/OS's Online Games and in the project's own launcher. CPS-2 Recomp's and Neogecomp's hosts let others watch, as their launchers do.
 - **Host Password.** The recomp engines take no password. With one set, **Host Online Game** hosts the match out of the lobby instead: only those given the code the game shows on screen can join it, with [Join by Code](#join-by-code) on another OSD/OS or from the project's own launcher. The password itself goes nowhere. A game that can't be hosted that way says `Host Password: Can't Take One`. On the local network a recomp game takes no password.
 - **On the local network.** **Host LAN Game** starts the game's program at UDP port 7845, without the project's service. The program tells the network nothing of its game, so OSD/OS answers for it while it runs: every OSD/OS whose LAN Games asks the network hears the game, who hosts it and its version. OSD/OS answers at its own port (UDP 55436), never at RetroArch's (55435), so RetroArch's own LAN list on another machine never lists a game it couldn't join, and a RetroArch game hosted on the same machine is never in the way: one game runs at a time. The answering stops as the game ends.
-- **Firewall.** On the OSD/OS image the [firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall) lets in UDP 7845 and 55436 from the home network's addresses alone, as it does every LAN game. The program asks the router to open no port on the local network.
+- **Firewall.** On the OSD/OS image the [firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall) lets in UDP 7845 and 55436, and TCP 55436 (the files of a game sent to those who don't have it), from the home network's addresses alone, as it does every LAN game. The program asks the router to open no port on the local network.
 - **Input delay.** **Settings → Arcade → Recomp Input Delay** sets how many frames your buttons wait before they count. Each machine plays ahead on a guess of the other's buttons, and when the guess was wrong the game is corrected: the frames since are played again, and their sound is lost, so a hit's sound comes late or cut short. A frame or two of delay leaves next to nothing to guess. **Auto** gives 1 frame on the local network on a cable and 2 over Wi-Fi, and online the game's own (CPS-2 Recomp's 0, SF3comp's and Neogecomp's 2). CPS-2 Recomp's own **Your input delay**, chosen in its menu, comes before it. In SF3comp the host's counts for both players; in Neogecomp each player's own counts for their buttons. Spelunkomp has none to set. Run-ahead in CPS-2 Recomp's menu also puts the sound behind the picture: leave it **Off** over the network.
 - **The name.** The others see your **Online Name**. Unset, a recomp game online goes under no name, and on the local network under the device's name. OSD/OS never sends an account's name or an email.
 - **Coming back.** Hold Coin and Start for two seconds, as in any recomp game; a tap opens the game's own menu.

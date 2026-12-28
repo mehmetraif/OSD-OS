@@ -10,6 +10,11 @@ A skin gives the shapes of the window's frame, the title bar, the hint bar and t
 </table>
 
 <table>
+<tr><th width="50%">Skin: Cockpit</th><th width="50%">Skin: Comic</th></tr>
+<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/skin-cockpit.png" width="100%" alt="Skin: Cockpit" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/skin-comic.png" width="100%" alt="Skin: Comic" /></td></tr>
+</table>
+
+<table>
 <tr><th width="100%">The skin template, in Video 1</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/skin-template.png" width="100%" alt="The skin template: clipped corners with brackets, a striped title bar end, a dotted hint bar, a selected line with a dark foot, and a television for the logo" /></td></tr>
 </table>
@@ -17,7 +22,8 @@ A skin gives the shapes of the window's frame, the title bar, the hint bar and t
 | Part | Key | Where it shows | Without the skin's picture |
 |---|---|---|---|
 | The window's frame | `window` | With Settings → Look → OSD Background: Box, and OSD Frame On or Shadow. Drawn over the whole window | A line an art pixel wide round the window |
-| The title bar | `titleBar` | At the top of every screen, behind the title | A solid bar |
+| The title bar | `titleBar` | At the top of every screen, behind the title. What is at its right end (the status icons, a note) stands clear of the picture's right border | A solid bar |
+| The Arcade screen's bar | `arcadeBar` | Over the Arcade's list of games and on a game's screen: half as wide as the title bar, with the page at its right end | The title bar's picture, or a solid bar |
 | The hint bar | `hintBar` | At the foot of every screen and dialog, unless Settings → Look → Hint Bar is Off | A solid bar |
 | The selected line | `selection` | Every selected line: the menus, the tree's cursor, a question's answers | A solid bar |
 | Icons | `icons` | The logo at the left end of the title bar | OSD/OS's own icons |
@@ -28,15 +34,162 @@ The on-screen keyboard's keys stay plain bars. The selector effect plays round t
 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
-| Skin | THEME (with a theme), None, DOS, Rounded, and the skins in the data folder's `skins` | THEME; without a theme, None | The shapes of the window's parts and its icons. None is OSD/OS's own drawing | `app.skin` |
+| Skin | THEME (with a theme), None, Cockpit, Comic, DOS, Rounded, and the skins in the data folder's `skins` | THEME; without a theme, None | The shapes of the window's parts and its icons. None is OSD/OS's own drawing | `app.skin` |
 
 - The row is on Settings → Look. It saves the skin's folder name, `"Off"` for None, `""` for THEME.
 - Choosing a theme sets it back to THEME ([Themes](https://github.com/mehmetraif/OSD-OS/wiki/Themes#how-a-theme-is-applied)).
 - `app.theme`, an earlier key for the skin, is read while `app.skin` is unset.
 
-## The two skins that come with OSD/OS
+## The skins that come with OSD/OS
 
 They are in [assets/skins](https://github.com/mehmetraif/OSD-OS/tree/main/assets/skins). Their pictures are drawn here as text: `#` light (the scheme's colour), `o` dark (its background), `.` clear.
+
+### Cockpit
+
+The frame of a head-up display: its corners cut and drawn thicker, three slashes at the title bar's right end, cut corners on the bars, and the selected line as a pointer. The Arcade screen's bar is the hint bar's picture, without the slashes.
+
+```json
+{
+    "name": "Cockpit",
+    "window": { "image": "window.png", "border": 13 },
+    "titleBar": { "image": "titlebar.png", "border": [5, 4, 25, 4] },
+    "arcadeBar": { "image": "hintbar.png", "border": [5, 4, 5, 4] },
+    "hintBar": { "image": "hintbar.png", "border": [5, 4, 5, 4] },
+    "selection": { "image": "selection.png", "border": [3, 5, 4, 5] }
+}
+```
+
+`window.png`, 27 × 27:
+
+```text
+......###############......
+.....#######ooo#######.....
+....####ooooooooooo####....
+...####ooooooooooooo####...
+..####ooooooooooooooo####..
+.####ooooooooooooooooo####.
+####ooooooooooooooooooo####
+###ooooooooooooooooooooo###
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+#ooooooooooooooooooooooooo#
+#ooooooooooooooooooooooooo#
+#ooooooooooooooooooooooooo#
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+##ooooooooooooooooooooooo##
+###ooooooooooooooooooooo###
+####ooooooooooooooooooo####
+.####ooooooooooooooooo####.
+..####ooooooooooooooo####..
+...####ooooooooooooo####...
+....####ooooooooooo####....
+.....#######ooo#######.....
+......###############......
+```
+
+`titlebar.png`, 32 × 14, `hintbar.png`, 12 × 10, and `selection.png`, 12 × 11:
+
+```text
+...#############..###..###..####   ...#########   #o#######...
+..##############..###..###..####   ..##########   #o########..
+.##############..###..###..#####   .###########   #o#########.
+###############..###..###..#####   ############   #o#########.
+##############..###..###..######   ############   #o##########
+##############..###..###..######   ############   #o##########
+#############..###..###..#######   ############   #o##########
+#############..###..###..#######   ###########.   #o#########.
+############..###..###..########   ##########..   #o#########.
+############..###..###..########   #########...   #o########..
+###########..###..###..#########                  #o#######...
+###########..###..###..########.
+##########..###..###..########..
+##########..###..###..#######...
+```
+
+The title bar's right border, 25, holds the slashes: they keep their size however long the bar is, and what the bar has at that end (the status icons, a note) stands clear of them.
+
+### Comic
+
+A panel of a comic: a thick line round the window with a dotted shadow under it, dots of print fading in at the title bar's right end, and a slanted selected line.
+
+```json
+{
+    "name": "Comic",
+    "window": { "image": "window.png", "border": [6, 6, 8, 8], "tile": "repeat" },
+    "titleBar": { "image": "titlebar.png", "border": [2, 6, 25, 6] },
+    "arcadeBar": { "image": "hintbar.png", "border": [3, 2, 2, 3] },
+    "hintBar": { "image": "hintbar.png", "border": [3, 2, 2, 3] },
+    "selection": { "image": "selection.png", "border": [4, 5, 4, 5] }
+}
+```
+
+`window.png`, 22 × 22:
+
+```text
+###################...
+###################...
+##ooooooooooooooo##...
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+##ooooooooooooooo###.#
+##ooooooooooooooo##.#.
+####################.#
+###################.#.
+...#.#.#.#.#.#.#.#.#.#
+....#.#.#.#.#.#.#.#.#.
+...#.#.#.#.#.#.#.#.#.#
+```
+
+`titlebar.png`, 44 × 14:
+
+```text
+############################################
+#######################################o#o##
+##########################o###o#o#o#o#o#o###
+#######################################o#o##
+########################o###o#o#o#o#o#o#o###
+#######################################o#o##
+##########################o###o#o#o#o#o#o###
+#######################################o#o##
+########################o###o#o#o#o#o#o#o###
+#######################################o#o##
+##########################o###o#o#o#o#o#o###
+#######################################o#o##
+########################o###o#o#o#o#o#o#o###
+############################################
+```
+
+`hintbar.png`, 9 × 10, and `selection.png`, 19 × 11:
+
+```text
+#########   ..#################
+#########   ..#################
+#########   ..#################
+#########   .#################.
+#########   .#################.
+#########   .#################.
+#########   .#################.
+#########   #################..
+#########   #################..
+..#######   #################..
+            #################..
+```
+
+The window's `"tile": "repeat"` keeps the shadow's dots their size along its sides: the 8 pixels between the borders are repeated.
 
 ### DOS
 
@@ -111,7 +264,7 @@ The [skin template](https://github.com/mehmetraif/OSD-OS/tree/main/docs/skin-tem
 | Key | What it is | Left out |
 |---|---|---|
 | `name` | What Settings → Look → Skin shows, 28 characters at most (runs of spaces count as one) | The folder's name |
-| `window`, `titleBar`, `hintBar`, `selection` | A part's picture ([above](#what-a-skin-dresses)) | The part as OSD/OS draws it |
+| `window`, `titleBar`, `arcadeBar`, `hintBar`, `selection` | A part's picture ([above](#what-a-skin-dresses)) | The part as OSD/OS draws it |
 | `icons` | Icons of its own, by name ([below](#icons)) | OSD/OS's icons |
 
 Every key is optional. Unknown keys are ignored.
@@ -258,7 +411,7 @@ It prints each picture and its size (`hintbar.png: 8x7`). It stops at a drawing 
    curl -L https://github.com/mehmetraif/OSD-OS/archive/refs/heads/main.tar.gz | tar -xz -C /tmp
    ```
 
-2. **Copy it into the data folder's `skins`**, under a folder name of your own, which is what Settings saves. A folder named `dos` or `rounded` replaces OSD/OS's of that name.
+2. **Copy it into the data folder's `skins`**, under a folder name of your own, which is what Settings saves. A folder named `cockpit`, `comic`, `dos` or `rounded` replaces OSD/OS's of that name.
 
    ```sh
    mkdir -p ~/.local/share/OSD-OS/skins
@@ -335,7 +488,7 @@ A theme names a skin (`"skin": "cassette"`), or brings one of its own: a `skin` 
 
 ## Early skins: theme.json in themes
 
-A `theme.json` in the data folder's `themes` is read as a skin, and listed under Skin, when it holds window pictures only. That is: at least one of `window`, `titleBar`, `hintBar` and `selection`, and none of `colors`, `skin`, `effects` and `music`.
+A `theme.json` in the data folder's `themes` is read as a skin, and listed under Skin, when it holds window pictures only. That is: at least one of `window`, `titleBar`, `arcadeBar`, `hintBar` and `selection`, and none of `colors`, `skin`, `effects` and `music`.
 
 - A skin of the same folder name in `skins` comes first.
 - To make it a skin like any other, move the folder to `skins` and rename `theme.json` to `skin.json`.

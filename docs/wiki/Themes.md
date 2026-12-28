@@ -187,7 +187,7 @@ Settings saves the rows under `app` in `config.json` ([Configuration files](http
 - Yours replaces OSD/OS's of the same folder name, unless its `theme.json` isn't JSON.
 - Of two themes with one name, Settings shows the second as `Name (folder)`.
 - Settings reads the list each time it opens. The theme in use is read at start and each time it is chosen.
-- A `theme.json` with `window`, `titleBar`, `hintBar` or `selection` and none of `colors`, `skin`, `effects` and `music` is listed under Skin ([Skins](https://github.com/mehmetraif/OSD-OS/wiki/Skins#early-skins-themejson-in-themes)).
+- A `theme.json` with `window`, `titleBar`, `arcadeBar`, `hintBar` or `selection` and none of `colors`, `skin`, `effects` and `music` is listed under Skin ([Skins](https://github.com/mehmetraif/OSD-OS/wiki/Skins#early-skins-themejson-in-themes)).
 
 ## theme.json reference
 
@@ -244,7 +244,7 @@ With Settings → Look → OSD Background: Off, the menus are drawn on black in 
 Either:
 
 - **A skin's folder name**: `"dos"`, `"rounded"`, or one in the data folder's `skins`. `"Off"` isn't a skin: leave `skin` out for OSD/OS's own window.
-- **A skin of its own**: an object with the parts of a `skin.json` (`window`, `titleBar`, `hintBar`, `selection`, `icons`), its pictures in the theme's folder ([skin.json reference](https://github.com/mehmetraif/OSD-OS/wiki/Skins#skinjson-reference)).
+- **A skin of its own**: an object with the parts of a `skin.json` (`window`, `titleBar`, `arcadeBar`, `hintBar`, `selection`, `icons`), its pictures in the theme's folder ([skin.json reference](https://github.com/mehmetraif/OSD-OS/wiki/Skins#skinjson-reference)).
 
 A missing skin, or any other value, is logged and the window is OSD/OS's own.
 

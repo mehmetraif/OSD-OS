@@ -1,12 +1,13 @@
 import QtQuick
 import Components
 
-// Settings → System → Install to Disk: OSD/OS, run from a USB stick on a PC,
-// put on one of the PC's own disks (diskInstall, src/system/DiskInstall.h,
-// which has the state this draws). The disks first, each with its size, what
-// is on it now in the help line; select on one asks twice before it is
-// erased, Cancel under the cursor both times. Then how far the copy is, which
-// goes on with the page left, and at the end the stick to take out.
+// Settings → System → Install to Disk: OSD/OS, run from a USB stick or the ISO
+// on a PC, put on one of the PC's own disks (diskInstall,
+// src/system/DiskInstall.h, which has the state this draws). The disks first,
+// each with its size, what is on it now in the help line; select on one asks
+// twice before it is erased, Cancel under the cursor both times. Then how far
+// the copy is, which goes on with the page left, and at the end how to start
+// from the disk.
 FocusScope {
     id: diskRoot
     // In the layout's frame (Main.qml): its rows in the pane, beside the
@@ -33,6 +34,11 @@ FocusScope {
 
     property bool autostartSession: false
     property bool canRestart: false
+
+    // What OSD/OS runs from: the ISO is a disc, in a drive or written to a
+    // stick.
+    readonly property bool live: diskInstall ? diskInstall.live === true : false
+    readonly property string medium: live ? "disc" : "USB stick"
 
     // As disks are sold: in thousands, not 1024s.
     function sizeText(bytes) {
@@ -124,7 +130,7 @@ FocusScope {
                 switch (diskRoot.diskState) {
                 case "ready":  return diskRoot.message !== "" ? diskRoot.message : "This PC has no other disk"
                 case "failed": return "Not installed: " + diskRoot.message
-                               + "\n\nThe USB stick starts OSD/OS as before"
+                               + "\n\nThe " + diskRoot.medium + " starts OSD/OS as before"
                 case "done":   return "OSD/OS is on the disk"
                 default:       return "Looking for disks..."
                 }
@@ -169,7 +175,7 @@ FocusScope {
             }
             Text {
                 width: parent.width
-                text: "Leave the USB stick in and the PC on. You can leave this page: the copy goes on."
+                text: "Leave the " + diskRoot.medium + " in and the PC on. You can leave this page: the copy goes on."
                 color: root.primaryColor
                 font.family: root.globalFont
                 wrapMode: Text.WordWrap
@@ -222,12 +228,16 @@ FocusScope {
         anchors.fill: parent
         promptKind: "notice"
         promptText: "OSD/OS is on the disk"
-        subtitleText: "Take the USB stick out once the PC is off, then turn it on"
+        // A disc left in starts the disk's OSD/OS (os/pc/iso.sh).
+        subtitleText: (diskRoot.live ? "Restart the PC to start it from there: the disc can stay in"
+                                     : "Take the USB stick out once the PC is off, then turn it on")
                       + (diskInstall && diskInstall.films === "left"
                          ? "\nThe films didn't fit: they are on the stick" : "")
-        choices: (diskRoot.autostartSession ? [{ label: "Power Off", action: "quit" }] : [])
-                 .concat(diskRoot.autostartSession && diskRoot.canRestart ? [{ label: "Restart", action: "restart" }] : [])
-                 .concat([{ label: "Later", action: "later" }])
+        choices: {
+            var off = diskRoot.autostartSession ? [{ label: "Power Off", action: "quit" }] : []
+            var again = diskRoot.autostartSession && diskRoot.canRestart ? [{ label: "Restart", action: "restart" }] : []
+            return (diskRoot.live ? again.concat(off) : off.concat(again)).concat([{ label: "Later", action: "later" }])
+        }
         onClosed: keys.forceActiveFocus()
         onCanceled: diskRoot.goBack()
         onActivated: function(act) {

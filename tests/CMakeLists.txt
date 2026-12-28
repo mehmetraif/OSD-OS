@@ -337,6 +337,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(osdos_arcade_sources
         ../src/modules/arcade/ArcadeBackend.cpp
         ../src/modules/arcade/ArcadePictures.cpp
+        ../src/modules/arcade/LanFiles.cpp
         ../src/modules/arcade/LanRooms.cpp
         ../src/modules/arcade/Mame.cpp
         ../src/modules/arcade/OwnMode.cpp
@@ -682,6 +683,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # before shim, and the hooks the image installs.
     add_test(NAME pc_esp_update COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pc_esp_update_test.sh
                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+
+    # The stick shared between the system and the films on its first start
+    # (os/pc/files/disk-layout), with a stand-in /sys and stand-ins for
+    # systemd-repart and the rest, udev too slow to know the new partition.
+    add_test(NAME pc_disk_layout COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_layout_test.sh
+                                         ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
 
     # The PC image put on one of the PC's disks (os/pc/files/disk-install), on
     # a system of its own with stand-ins for the commands that touch disks:

@@ -414,6 +414,25 @@ StandInRoot {
         property var recompStore: ({ data: {} })
         function recompRoom(id, lan) { return recompStore.data[id] || {} }
         signal lanRoomsChanged()
+        // A LAN game that isn't here made ready (lanGame()), by its room's
+        // id: how each stands, how far one has come, and the ones asked for
+        // and given up on. As with the backend's, a page sees them change
+        // only on their signals.
+        property var lanGameStore: ({ games: {}, progress: { received: 0, total: 0 } })
+        property var lanGot: []
+        property int lanStops: 0
+        property bool lanGetResult: true
+        function lanGame(id) { return lanGameStore.games[id] || { state: "gone" } }
+        function lanGameProgress() { return lanGameStore.progress }
+        function getLanGame(id) { lanGot = lanGot.concat([id]); return lanGetResult }
+        function stopLanGame() { lanStops++ }
+        signal lanGameChanged()
+        signal lanGameProgressChanged()
+        // The game as it goes on: what is other than before.
+        function setLanGame(id, with_) {
+            lanGameStore.games[id] = Object.assign({}, lanGameStore.games[id] || {}, with_)
+            lanGameChanged()
+        }
         // What LAN Games says while it has no game, and what any other filter
         // says with nothing on it (filterStatus(): LAN Games as lanStatus()).
         property var lanState: ({})
@@ -738,6 +757,10 @@ StandInRoot {
             arcadeBackend.advice = ""
             arcadeBackend.lanJoined = []
             arcadeBackend.lanHosted = []
+            arcadeBackend.lanGameStore = { games: {}, progress: { received: 0, total: 0 } }
+            arcadeBackend.lanGot = []
+            arcadeBackend.lanStops = 0
+            arcadeBackend.lanGetResult = true
             arcadeBackend.passwordNotes = {}
             arcadeBackend.recompStore = { data: {} }
             arcadeBackend.codeEngineNames = ["CPS-2 Recomp", "SF3comp"]
@@ -4060,6 +4083,282 @@ StandInRoot {
                                          matches: [codeMatch("cps2recomp", "CPS-2 Recomp", "ssf2t", "Super Street Fighter II Turbo"),
                                                    codeMatch("sf3comp", "SF3comp", "sfiii3", "Street Fighter III 3rd Strike")] })
             look("which engine", page)
+        }
+
+        // Whether a PixelIcon of this name shows in it.
+        function hasIcon(item, name) {
+            if (item.visible && item.name === name && item.pixel !== undefined)
+                return true
+            for (var i = 0; i < item.children.length; i++) {
+                if (hasIcon(item.children[i], name))
+                    return true
+            }
+            return false
+        }
+
+        // A game of the local network's that isn't here (lanGame()): Metal
+        // Slug, whose files its host sends, in FinalBurn Neo.
+        function slug(with_) {
+            return Object.assign({ state: "offered", title: "Metal Slug", host: "ann", size: 12400000,
+                                   files: ["mslug.zip", "neogeo.zip"], needs: "", needsSize: "", error: "", again: true },
+                                 with_)
+        }
+
+        // Its page: what there is to download and from whom, asked; how far
+        // it has come, back giving up on it; checked; then Join, or Watch in
+        // its engine, or its password first. What stands in the way, tried
+        // again, and a host that has gone, said by the names it had.
+        function test_lanGetPage() {
+            arcadeBackend.lanGameStore.games[7] = slug()
+            var page = open("LanGet.qml", { room: 7 })
+            compare(arcadeBackend.lanReads, 1)
+            verify(findText(page, "Get This Game?") !== null)
+            verify(findText(page, "Metal Slug isn't in your games folder: ann sends it", true) !== null)
+            verify(findText(page, "mslug.zip and neogeo.zip, 12 MB", true) !== null)
+            compare(page.choices.map(function(choice) { return choice.label }), ["Download", "Not Now"])
+            // Not now: back, nothing asked for.
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(root.backs, 1)
+            compare(arcadeBackend.lanGot, [])
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.lanGot, [7])
+            arcadeBackend.setLanGame(7, { state: "getting" })
+            verify(findText(page, "Metal Slug from ann", true) !== null)
+            compare(page.choices.length, 0)
+            verify(findText(page, ":CANCEL") !== null)
+            var bar = findChild(page, "lanGetBar")
+            compare(bar.width, 0)
+            arcadeBackend.lanGameStore.progress = { received: 6200000, total: 12400000 }
+            arcadeBackend.lanGameProgressChanged()
+            verify(findText(page, "6 MB of 12 MB", true) !== null)
+            fuzzyCompare(bar.width, (bar.parent.width - 4 * root.px) / 2, 1)
+            // Select has nothing to do meanwhile.
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.lanGot, [7])
+            arcadeBackend.setLanGame(7, { state: "reading" })
+            verify(findText(page, "Checking the Game") !== null)
+            compare(findText(page, "MB"), null)
+            arcadeBackend.setLanGame(7, { state: "failed", error: "ann's mslug.zip has changed" })
+            verify(findText(page, "Not Downloaded") !== null)
+            verify(findText(page, "ann's mslug.zip has changed", true) !== null)
+            compare(page.choices.map(function(choice) { return choice.label }), ["Try Again", "Back"])
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.lanGot, [7, 7])
+            // Ready: joined as a listed room is, with its password asked.
+            arcadeBackend.setLanGame(7, { state: "ready", set: "mslug", password: true, watch: false, engine: "" })
+            verify(findText(page, "Metal Slug is ready here now", true) !== null)
+            compare(page.choices.map(function(choice) { return choice.label }), ["Join", "Not Now"])
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "Play.qml")
+            compare(root.navigations[0].params.game, "mslug")
+            compare(root.navigations[0].params.title, "Metal Slug")
+            compare(root.navigations[0].params.online.room, 7)
+            verify(root.navigations[0].params.online.lan)
+            verify(root.navigations[0].params.online.locked)
+            compare(root.navigations[0].params.online.engine, undefined)
+            // One that can't be, whose host still hosts it: back alone.
+            arcadeBackend.setLanGame(7, { state: "failed", error: "Files of it are missing", again: false })
+            compare(page.choices.map(function(choice) { return choice.label }), ["Back"])
+            // Its host gone: by the names it had.
+            arcadeBackend.lanGameStore.games = {}
+            arcadeBackend.lanRoomsChanged()
+            verify(findText(page, "No Longer Hosted") !== null)
+            verify(findText(page, "ann no longer hosts Metal Slug on this network", true) !== null)
+            var stops = arcadeBackend.lanStops
+            keyClick(Qt.Key_Escape)
+            compare(root.backs, 2)
+            compare(arcadeBackend.lanStops, stops + 1)
+        }
+        // One whose engine isn't here: that first, as its page in Settings
+        // downloads it, waiting for another's where it does; its files after;
+        // or that alone, the game being here. Under way, Watch. Refused, why.
+        function test_lanGetEngine() {
+            arcadeBackend.lanGameStore.games[8] = slug({ title: "Test Fighter", files: ["tfight.zip"], size: 400000,
+                                                         needs: "CPS-2 Recomp", needsSize: "some 700 MB" })
+            var page = open("LanGet.qml", { room: 8 })
+            verify(findText(page, "CPS-2 Recomp (some 700 MB), then tfight.zip, 0.4 MB", true) !== null)
+            arcadeBackend.lanGetResult = false
+            arcadeBackend.error = "A game is still running"
+            keyClick(Qt.Key_Return)
+            verify(findText(page, "A game is still running", true) !== null)
+            compare(page.choices.map(function(choice) { return choice.label }), ["Try Again", "Back"])
+            arcadeBackend.lanGetResult = true
+            keyClick(Qt.Key_Return)
+            arcadeBackend.setLanGame(8, { state: "engine", waits: "Waiting for SF3comp's download" })
+            verify(findText(page, "CPS-2 Recomp, which Test Fighter plays in", true) !== null)
+            verify(findText(page, "Waiting for SF3comp's download", true) !== null)
+            arcadeBackend.setLanGame(8, { waits: undefined })
+            arcadeBackend.lanGameStore.progress = { received: 45, total: 100 }
+            arcadeBackend.lanGameProgressChanged()
+            verify(findText(page, "45%, some 700 MB", true) !== null)
+            // It goes on by itself: back isn't cancel.
+            compare(findText(page, ":CANCEL"), null)
+            // Its files next, from nothing.
+            arcadeBackend.lanGameStore.progress = { received: 0, total: 400000 }
+            arcadeBackend.setLanGame(8, { state: "getting" })
+            verify(findText(page, "0 MB of 0.4 MB", true) !== null)
+            compare(findChild(page, "lanGetBar").width, 0)
+            arcadeBackend.setLanGame(8, { state: "ready", set: "tfight", watch: true, engine: "cps2recomp" })
+            compare(page.choices[0].label, "Watch")
+            keyClick(Qt.Key_Return)
+            compare(root.navigations[0].params.online.engine, "cps2recomp")
+            verify(root.navigations[0].params.online.watch)
+            // The engine alone.
+            arcadeBackend.lanGameStore.games[8] = slug({ title: "Test Fighter", files: [], size: 0,
+                                                         needs: "CPS-2 Recomp", needsSize: "some 700 MB" })
+            page = open("LanGet.qml", { room: 8 })
+            verify(findText(page, "Test Fighter plays in CPS-2 Recomp, which isn't ready here", true) !== null)
+            verify(findText(page, "CPS-2 Recomp (some 700 MB)", true) !== null)
+        }
+        // On each JAMMA preset's screen, upright and turned, in each Menu
+        // Layout: nothing of it crosses the layout's frame.
+        function test_lanGetInFrame_data() { return test_joinCodeInFrame_data() }
+        function test_lanGetInFrame(data) {
+            tryVerify(function() { return vcrFont.status === FontLoader.Ready })
+            root.globalFont = vcrFont.name
+            root.width = data.w
+            root.height = data.h
+            root.px = data.px
+            root.menuLayout = data.layout
+            root.framed = data.layout === "Camcorder"
+            root.setFrame([{ icon: "tv" }, { icon: "joystick" }, { icon: "gamepad" }, { icon: "gear" }], 1, false, false)
+            arcadeBackend.lanGameStore.games[7] = slug({ title: "Super Street Fighter II Turbo", host: "living-room",
+                                                         files: ["ssf2tu.zip", "ssf2t.zip"],
+                                                         needs: "CPS-2 Recomp", needsSize: "some 700 MB" })
+            var page = open("LanGet.qml", { room: 7 })
+            var look = function(what) { compare(outsideFrame(page).join("; "), "", what) }
+            look("what there is to download")
+            arcadeBackend.lanGameStore.progress = { received: 45, total: 100 }
+            arcadeBackend.setLanGame(7, { state: "engine" })
+            arcadeBackend.lanGameProgressChanged()
+            look("the engine")
+            arcadeBackend.setLanGame(7, { state: "getting" })
+            look("the files")
+            arcadeBackend.setLanGame(7, { state: "failed",
+                                          error: "There is no room for ssf2tu.zip in the games folder: it needs 137 MB" })
+            look("no room")
+            arcadeBackend.setLanGame(7, { state: "ready", set: "ssf2tu" })
+            look("ready")
+        }
+
+        // In LAN Games, on the Arcade screen: marked with ▼, its box and the
+        // help line saying what there is to download, select opening its page
+        // over the list; joined, the page goes, and the game's end is the
+        // list again. In a recomp engine, held select has its page, whose
+        // Download opens it too, back from which is that page.
+        function test_rootLanGet() {
+            var ann = { kind: "lan", id: 7, title: "Metal Slug", host: "ann", address: "192.168.1.20", core: "FinalBurn Neo",
+                        coreHere: true, joinable: false, get: { files: ["mslug.zip", "neogeo.zip"], size: 12400000 } }
+            var bo = recompInfo(8, "Test Fighter", "Bo",
+                                { lan: true, address: "192.168.1.30", port: 7845, minutes: -1, code: "", joinable: false,
+                                  engineHere: false, yourVersion: "", file: "", set: "",
+                                  why: "CPS-2 Recomp isn't installed here: it is downloaded too (some 700 MB)",
+                                  get: { files: ["tfight.zip"], size: 400000, engine: "CPS-2 Recomp", engineSize: "some 700 MB" } })
+            arcadeBackend.recompStore = { data: { 8: bo } }
+            arcadeBackend.lanGameStore.games = { 7: slug(), 8: slug({ title: "Test Fighter", host: "Bo" }) }
+            arcadeBackend.filterList = [{ id: "lan", name: "LAN Games", sets: ["", ""],
+                                          rows: [{ set: "", name: "[RA] Metal Slug (ann)", room: 7, host: "ann", lan: true, get: true,
+                                                   detail: "Hosted by ann at 192.168.1.20 on this network", info: ann },
+                                                 Object.assign(recompRow(bo), { set: "", get: true })] }]
+                                       .concat(arcadeBackend.filterList)
+            var router = openRoot({ screen: "Arcade", start_filter: "lan" })
+            var screen = shown(router)
+            var page = findChild(router, "pageLayer")
+            compare(screen.roomLines[1].label, "Download")
+            compare(screen.roomLines[1].value, "12 MB")
+            verify(findText(screen, "Select to download it") !== null)
+            verify(findText(screen, ":DOWNLOAD") !== null)
+            compare(findText(screen, ":JOIN"), null)
+            verify(hasIcon(screen, "down"))
+            keyPress(Qt.Key_Return)
+            keyRelease(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null && page.item.objectName === "lanGet" })
+            verify(router.viewCovered)
+            verify(router.coverInFrame)
+            verify(!screen.visible)
+            tryVerify(function() { return page.item.activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.lanGot, [7])
+            arcadeBackend.setLanGame(7, { state: "ready", set: "mslug", password: false, watch: false, engine: "" })
+            keyClick(Qt.Key_Return)
+            tryCompare(page, "item", null)
+            compare(shownFile(router), "Play.qml")
+            tryCompare(shown(router), "phase", "running", 6000)
+            compare(arcadeBackend.lanJoined, [7])
+            arcadeBackend.running = false
+            arcadeBackend.finished(0, "ok", "")
+            tryCompare(router, "viewCovered", false)
+            compare(shown(router), screen)
+            tryVerify(function() { return screen.activeFocus })
+            // The recomp engine's: what it needs, the engine marked missing.
+            keyClick(Qt.Key_Down)
+            verify(findText(screen, "Select to download what it needs here: CPS-2 Recomp (some 700 MB), then tfight.zip, 0.4 MB") !== null)
+            verify(findText(screen, ":DOWNLOAD") !== null)
+            verify(findText(screen, ":DETAILS") !== null)
+            compare(screen.roomLines.map(function(line) { return line.label }),
+                    ["Game", "Files", "Engine", "Host", "Address", "Port", "Version", "Players", "Match", "Connection",
+                     "Can Join"])
+            compare(screen.roomLines[10].value, "Once Downloaded")
+            screen.navigateTo("RecompRoom.qml", { room: 8, lan: true }, {})
+            tryVerify(function() { return page.item !== null && page.item.lines !== undefined })
+            compare(page.item.lines.slice(0, 3).map(function(line) { return line.label }), ["Download", "Game", "Files"])
+            verify(findText(page.item, ":DOWNLOAD") !== null)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return page.item !== null && page.item.objectName === "lanGet" })
+            tryVerify(function() { return page.item.activeFocus })
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return page.item !== null && page.item.lines !== undefined })
+            tryVerify(function() { return page.item.activeFocus })
+            keyClick(Qt.Key_Escape)
+            tryCompare(page, "item", null)
+            tryVerify(function() { return screen.activeFocus })
+            compare(root.backs, 0)
+        }
+        // One with a password: typed first, the page gone with it.
+        function test_rootLanGetPassword() {
+            arcadeBackend.lanGameStore.games = { 7: slug({ state: "ready", set: "mslug", password: true, watch: false, engine: "" }) }
+            var router = openRoot({ screen: "Arcade" })
+            var page = findChild(router, "pageLayer")
+            shown(router).navigateTo("LanGet.qml", { room: 7 }, {})
+            tryVerify(function() { return page.item !== null && page.item.objectName === "lanGet" })
+            tryVerify(function() { return page.item.activeFocus })
+            keyClick(Qt.Key_Return)
+            compare(arcadeBackend.lanJoined, [])
+            verify(page.item !== null)
+            var prompt = findText(router, "Password", false)
+            verify(prompt !== null)
+            // Back from it: the page again, still ready.
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return page.item !== null && page.item.activeFocus })
+            keyClick(Qt.Key_Return)
+            keyClick("a")
+            keyClick("b")
+            keyClick(Qt.Key_Return)
+            tryCompare(page, "item", null)
+            compare(shownFile(router), "Play.qml")
+            tryVerify(function() { return arcadeBackend.lanJoined.length === 1 }, 6000)
+        }
+        // In the tree: the line says so, and select opens the page.
+        function test_lanGetTree() {
+            arcadeBackend.entries = Object.assign({}, arcadeBackend.entries, {
+                "top": [{ name: "LAN Games", path: "lan", isFolder: true }].concat(arcadeBackend.entries.top),
+                "lan": [{ name: "Metal Slug (ann)", path: "lan:7", isFolder: false, kind: "room", game: "", get: true,
+                          room: 7, host: "ann", lan: true,
+                          detail: "Hosted by ann at 192.168.1.20 on this network • Not in your games folder: mslug.zip, 12 MB to download" }]
+            })
+            var games = open("Games.qml")
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return findText(games, "Metal Slug (ann)") !== null })
+            keyClick(Qt.Key_Down)
+            verify(findText(games, "Not in your games folder: mslug.zip, 12 MB to download\nSelect to download it") !== null)
+            verify(findText(games, ":DOWNLOAD") !== null)
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].path, "LanGet.qml")
+            compare(root.navigations[0].params.room, 7)
         }
 
         // LAN Games in the tree: select joins a room at its host on the

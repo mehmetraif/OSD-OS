@@ -72,14 +72,16 @@ export function drawText(ctx, s, x, top, size, color) {
     ctx.textBaseline = "alphabetic";
     ctx.fillText(s, x, top + ascentOf(size));
 }
-// Cut short with "…" as Text.ElideRight cuts it.
-export function elided(ctx, size, s, width) {
+// Cut short with "…" as Text.ElideRight cuts it, or with it in the middle, as
+// Text.ElideMiddle does.
+export function elided(ctx, size, s, width, middle = false) {
     if (measure(ctx, size, s) <= width + 0.01)
         return s;
-    let n = s.length;
-    while (n > 0 && measure(ctx, size, s.slice(0, n) + "…") > width + 0.01)
+    const cut = n => middle ? s.slice(0, Math.ceil(n / 2)) + "…" + s.slice(s.length - Math.floor(n / 2)) : s.slice(0, n) + "…";
+    let n = s.length - 1;
+    while (n > 0 && measure(ctx, size, cut(n)) > width + 0.01)
         --n;
-    return s.slice(0, n) + "…";
+    return cut(n);
 }
 export function clipped(ctx, x, y, w, h, draw) {
     ctx.save();
@@ -94,6 +96,10 @@ export function clipped(ctx, x, y, w, h, draw) {
 // line scrolling through): it is drawn again as it does.
 let moving = false;
 export const screenMoves = () => moving;
+// A screen drawn from its start (moves false), or something on it that moves.
+export function screenMoving(moves) {
+    moving = moves;
+}
 
 // A value scrolled through as MenuRow's and the selected names are: still a
 // second and a half, along at 20 ms a pixel, still two seconds, back.
@@ -102,7 +108,7 @@ export function scrollOffset(elapsed, by) {
     const t = elapsed % (1500 + move + 2000);
     return t < 1500 ? 0 : t < 1500 + move ? by * (t - 1500) / move : by;
 }
-function scrolled(elapsed, by) {
+export function scrolled(elapsed, by) {
     moving = true;
     return scrollOffset(elapsed, by);
 }
@@ -161,7 +167,9 @@ function drawStatus(ctx, icons, x, y, color) {
 
 // One of the skin's pictures over a part of the window (Components/SkinImage):
 // in the scheme's two colours, nine slices as its border has them, on art
-// pixels. False while there is none to draw.
+// pixels, its edges and middle stretched, or repeated at their own size from
+// the top left ("round": as many as fit, scaled to it). False while there is
+// none to draw.
 function drawSkin(ctx, look, assets, part, x, y, w, h) {
     const image = part && assets.skin(part.source, look.primary, look.surface);
     if (!image)
@@ -177,8 +185,20 @@ function drawSkin(ctx, look, assets, part, x, y, w, h) {
         for (let j = 0; j < 3; ++j) {
             const sw = cols[i + 1] - cols[i], sh = rows[j + 1] - rows[j];
             const dw = to[i + 1] - to[i], dh = down[j + 1] - down[j];
-            if (sw > 0 && sh > 0 && dw > 0 && dh > 0)
-                ctx.drawImage(image, cols[i], rows[j], sw, sh, to[i], down[j], dw, dh);
+            if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
+                continue;
+            // How large one copy is: across the middle column, down the
+            // middle row; everywhere else the piece is stretched whole.
+            const size = (tiled, piece, room) => !tiled || part.tile === "stretch" ? room
+                                               : part.tile === "round" ? room / Math.ceil(room / (piece * PX)) : piece * PX;
+            const tw = size(i === 1, sw, dw), th = size(j === 1, sh, dh);
+            for (let ty = 0; ty < dh; ty += th) {
+                for (let tx = 0; tx < dw; tx += tw) {
+                    // The last copy cut where the part ends.
+                    const w1 = Math.min(tw, dw - tx), h1 = Math.min(th, dh - ty);
+                    ctx.drawImage(image, cols[i], rows[j], sw * w1 / tw, sh * h1 / th, to[i] + tx, down[j] + ty, w1, h1);
+                }
+            }
         }
     }
     return true;
@@ -186,7 +206,7 @@ function drawSkin(ctx, look, assets, part, x, y, w, h) {
 
 // The selected line's box (Components/SelectionBox): the skin's picture of
 // one, or a solid bar of the scheme's colour.
-function drawSelection(ctx, look, assets, x, y, w, h) {
+export function drawSelection(ctx, look, assets, x, y, w, h) {
     if (!drawSkin(ctx, look, assets, look.skin.selection, x, y, w, h))
         fillRect(ctx, x, y, w, h, look.primary);
 }
@@ -240,14 +260,14 @@ export function drawGround(ctx, look, assets) {
 }
 
 // --- The bars every view has.
-// The title bar (Components/AppBar): the logo in the bar's colour on its own
-// ground, then the bar with the title, the status icons at its end.
-function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
+// The title bar (Components/AppBar): the logo, or a module's own (`icon`), in
+// the bar's colour on its own ground, then the bar with the title, the status icons at its end.
+export function drawAppBar(ctx, look, assets, x, y, title, subtitle = "", icon = "img/logo.svg") {
     const width = SW * 0.75;
     const contentHeight = Math.max(lineHeight(SH * 0.05), SH * 0.05);
     const height = contentHeight + 2 * PX;
     const logoHeight = Math.round(height * 1.2 / PX) * PX;
-    const logo = assets.logo(look.primary, logoHeight);
+    const logo = assets.logo(look.primary, logoHeight, icon);
     let barX = 0;
     if (logo) {
         const lx = x + PX, ly = y + Math.round((height - logo.height) / 2);
@@ -256,14 +276,17 @@ function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
         barX = PX + logo.width + PX;
     }
     const bx = x + barX, bw = width - barX;
-    if (!drawSkin(ctx, look, assets, look.skin.titleBar, bx, y, bw, height))
+    const skinned = drawSkin(ctx, look, assets, look.skin.titleBar, bx, y, bw, height);
+    if (!skinned)
         fillRect(ctx, bx, y, bw, height, look.primary);
     const contentX = SW * 0.0125;
     const rowY = y + (height - contentHeight) / 2;
     const size = SH * 0.05;
     const status = look.statusIcons;
     const statusW = status.length ? statusWidth(status) : 0;
-    const room = bw - 2 * contentX - (statusW ? statusW + SW * 0.025 : 0);
+    // Clear of what a skin draws at the bar's right end.
+    const endMargin = Math.max(contentX, skinned ? look.skin.titleBar.border[2] * PX : 0);
+    const room = bw - contentX - endMargin - (statusW ? statusW + SW * 0.025 : 0);
     clipped(ctx, bx + contentX, y, Math.max(0, room), height, () => {
         drawText(ctx, title.toUpperCase(), bx + contentX, rowY + (contentHeight - lineHeight(size)) / 2, size, look.surface);
         // The subtitle after a rule, smaller, a spacing either side.
@@ -276,7 +299,7 @@ function drawAppBar(ctx, look, assets, x, y, title, subtitle = "") {
         drawText(ctx, subtitle.toUpperCase(), sx, y + (height - lineHeight(small)) / 2, small, look.surface);
     });
     if (statusW)
-        drawStatus(ctx, status, bx + bw - contentX - statusW, y + (height - 7 * PX) / 2, look.surface);
+        drawStatus(ctx, status, bx + bw - endMargin - statusW, y + (height - 7 * PX) / 2, look.surface);
 }
 
 // The hint bar (Components/HintBar), from its bottom margin, at its own size
@@ -290,7 +313,7 @@ function hintBar(ctx, text, { x = SW * 0.125, bottom = SH * 0.1041667, width = S
     const height = lineHeight(size) + 2 * PX;
     return { x, y: SH - bottom - height, w: width, h: height, size, leftPadding, rightPadding };
 }
-function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
+export function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
     if (!drawSkin(ctx, look, assets, look.skin.hintBar, bar.x, bar.y, bar.w, bar.h))
         fillRect(ctx, bar.x, bar.y, bar.w, bar.h, look.primary);
     drawText(ctx, elided(ctx, bar.size, text, bar.w - bar.leftPadding - bar.rightPadding), bar.x + bar.leftPadding,
@@ -300,7 +323,7 @@ function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
 
 // The help line (Components/HelpLine): the line in an outlined box, centred,
 // or scrolled through as a ticker when it is too long.
-function drawHelpLine(ctx, look, text, x, y, width, elapsed) {
+export function drawHelpLine(ctx, look, text, x, y, width, elapsed) {
     const height = SH * 0.0583333;
     const pad = SW * 0.0125, spacing = SW * 0.0625, speed = SW * 0.09375;
     const size = SH * 0.0375;
@@ -649,7 +672,7 @@ export function mainMenuTop(look, index, top) {
 // (scripts/../tests' kind of data: the sets' names, descriptions, years,
 // makers and players as MAME's list has them), no pictures or high scores
 // yet, as on a card freshly made.
-const GAMES = [
+export const GAMES = [
     ["1942", "1942 (Revision B)", "1984", "Capcom", 2],
     ["dkong", "Donkey Kong (US set 1)", "1981", "Nintendo", 2],
     ["frogger", "Frogger", "1981", "Konami", 2],
@@ -947,7 +970,7 @@ export function drawArcade(ctx, look, assets, ui, now, going = 0) {
             const x = Math.round(L.areaLeft * u), y = Math.round(L.areaTop * v);
             const w = Math.round(L.listWidth * u), h = Math.round(45 * v);
             const pad = Math.round(12 * u), gap = Math.round(8 * u), size = SH * 0.0375;
-            if (!drawSkin(ctx, look, assets, look.skin.titleBar, x, y, w, h))
+            if (!drawSkin(ctx, look, assets, look.skin.arcadeBar || look.skin.titleBar, x, y, w, h))
                 fillRect(ctx, x, y, w, h, look.primary);
             const page = Math.floor(ui.selected / L.perPage), pages = Math.max(1, Math.ceil(count / L.perPage));
             const right = onSearch ? `${count - 1} FOUND` : L.wheel ? `${ui.selected + 1}/${count}` : `${page + 1}/${pages}`;

@@ -126,10 +126,17 @@ export function lookOf(looks, settings) {
         // Settings → Look → Menu Layout.
         menuLayout: ["Camcorder", "Studio Monitor", "Broadcast", "Flat Panel"].includes(app.menu_layout)
             ? app.menu_layout : "Standard",
-        orb: theme.arcade === "orb",
+        orb: theme.arcade === "orb" && arcadeValues.screen !== "Original",
+        // Settings → Look → Screen Saver: after how many seconds without a
+        // key, 0 for never.
+        saverAfter: Number(app.screensaver_timeout ?? 300) || 0,
         orbFogLive: app.orb_fog === "Live",
         arcade: {
-            screen: arcadeValues.screen || "Arcade",
+            // The Arcade screen, or OSD/OS's own tree, with what is played
+            // online and on the local network in it while those are on.
+            original: arcadeValues.screen === "Original",
+            online: on(arcadeValues.online_play),
+            lan: on(arcadeValues.lan_play),
             listStyle: arcadeValues.list_style || "Curved",
             border: on(arcadeValues.border ?? true),
             infoBackground: Number(arcadeValues.info_background ?? 100),

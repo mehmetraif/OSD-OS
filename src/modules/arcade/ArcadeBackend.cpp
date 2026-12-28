@@ -491,8 +491,9 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         // A snapshot taken in the game (F12) is its picture now.
         if (!m_playing.isEmpty())
             m_pictures->gameEnded(m_playing);
-        // Over the network: no more ports given, and this machine's given
-        // back to the host that gave them.
+        // Over the network: no more ports given, nor its files sent, and
+        // this machine's ports given back to the host that gave them.
+        stopLanFiles();
         m_lan->stopClaims();
         m_lan->releaseClaimed();
         m_playing.clear();
@@ -700,10 +701,34 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     // them (or hasn't).
     m_lan = new LanRooms(this);
     connect(m_lan, &LanRooms::roomsRead, this, [this] {
+        askLanGames();
         emit lanRoomsChanged();
         showLanRooms();
     });
     connect(m_lan, &LanRooms::portsAnswered, this, &ArcadeBackend::startPendingJoin);
+    // Its games' files: a game hosted here sent to those who haven't it, and
+    // one hosted there had from its host.
+    m_lanFiles = new LanFileServer(this);
+    m_lanFetch = new LanFetch(this);
+    connect(m_lanFetch, &LanFetch::answered, this, &ArcadeBackend::takeLanOffer);
+    connect(m_lanFetch, &LanFetch::progressChanged, this, [this] {
+        // A few times a second, not with each piece of it.
+        if (m_lanGetSaid.isValid() && m_lanGetSaid.elapsed() < 200)
+            return;
+        m_lanGetSaid.start();
+        emit lanGameProgressChanged();
+    });
+    connect(m_lanFetch, &LanFetch::finished, this, &ArcadeBackend::onLanFetched);
+    connect(this, &ArcadeBackend::recompChanged, this, &ArcadeBackend::checkLanGame);
+    // And its engine's.
+    connect(this, &ArcadeBackend::recompChanged, this, &ArcadeBackend::onLanEngine);
+    connect(this, &ArcadeBackend::fbneoChanged, this, &ArcadeBackend::onLanEngine);
+    const auto engineProgress = [this] {
+        if (m_lanGet && m_lanGet->state == QLatin1String("engine"))
+            emit lanGameProgressChanged();
+    };
+    connect(this, &ArcadeBackend::recompProgressChanged, this, engineProgress);
+    connect(this, &ArcadeBackend::fbneoProgressChanged, this, engineProgress);
 
     m_scanTimer = new QTimer(this);
     m_scanTimer->setSingleShot(true);
@@ -721,7 +746,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                              "screen_shape",
                              "integer_scale", "game_picture", "vertical_monitor", "difficulties", "monitors",
                              "menu_filters", "online_high_scores", "online_play", "engines",
-                             "online_name", "relay_server", "lan_play", "lan_sync", "recomp_input_delay", "pictures_source",
+                             "online_name", "relay_server", "lan_play", "lan_share", "lan_sync", "recomp_input_delay", "pictures_source",
                              "frame_buffers", "sound_buffer", "show_ping", "mame_vsync", "show_stats",
                              "own_video_mode" }) {
         const QString k = QLatin1String(key);
@@ -969,6 +994,11 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         // Auto's engine may be another for it (recompDraws()).
         if (m_ownMode != before)
             emit gamesChanged();
+    } else if (key == QLatin1String("lan_share")) {
+        // On unless it is turned off: unset too.
+        m_lanShare = value.toString() != QLatin1String("Off");
+        if (!m_lanShare)
+            stopLanFiles();
     } else if (key == QLatin1String("lan_sync")) {
         // Smooth unless it says otherwise: unset too.
         m_lanFollow = value.toString() != QLatin1String("Responsive");
@@ -984,6 +1014,8 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         if (!m_lanPlay) {
             m_lan->forget();
             m_lanShown.clear();
+            m_lanOffers.clear();
+            stopLanGame();
         }
         emit gamesChanged();
         emit statusIconsChanged();
@@ -2273,6 +2305,8 @@ QVariantList ArcadeBackend::filterGames(const QString &filter, int first, int co
                 row.insert(QStringLiteral("info"), room.value(QStringLiteral("info")));
                 // A recomp engine's: its engine, and whether it is watched
                 // rather than joined.
+                if (room.value(QStringLiteral("get")).toBool())
+                    row.insert(QStringLiteral("get"), true);
                 if (room.contains(QStringLiteral("watch"))) {
                     row.insert(QStringLiteral("engine"), room.value(QStringLiteral("engine")));
                     row.insert(QStringLiteral("watch"), room.value(QStringLiteral("watch")));
@@ -2926,12 +2960,13 @@ QVariant ArcadeBackend::requestEntries(const QString &path) {
     }
     // Online Games and LAN Games first, with Online Play and LAN Play on,
     // and FinalBurn Neo or a recomp engine that plays so; LAN Games also
-    // with a game hosted there in one that isn't here.
+    // with one that a game hosted there could bring (getLanGame()), or a game
+    // hosted there in one that can't be had here.
     QVariantList top;
     const bool fbneo = (m_onlinePlay || m_lanPlay) && fbneoReady();
     if (m_onlinePlay && (fbneo || recompPlaysNet(false)))
         top << folder(QStringLiteral("Online Games"), QStringLiteral("online"));
-    if (m_lanPlay && (fbneo || recompPlaysNet(true) || !lanRooms().isEmpty()))
+    if (m_lanPlay && (fbneo || recompPlaysNet(true) || canGetLanEngine() || !lanRooms().isEmpty()))
         top << folder(QStringLiteral("LAN Games"), QStringLiteral("lan"));
     if (listHeld()) {
         // The lists at once; the rest once MAME has said what the sets are.
@@ -4501,8 +4536,10 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // Hosted on the local network: said there while it runs, for LAN Games
     // on the other machines, as its program says nothing of it. The game is
     // hosted all the same where it can't be (LanRooms::startAnnouncing()).
-    if (net.announce)
+    if (net.announce) {
         m_lan->startAnnouncing(*net.announce);
+        serveLanGame(name, libretro::Core::FbNeo, project.id);
+    }
     // Coin and Start held: the way back (Linux), over the network too.
     m_padHold->start(controllers::padMappings());
     if (!m_played) {
@@ -5022,6 +5059,9 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     m_playingLanSync = launch.lanSync;
     m_playingRelay = launch.relay;
     m_playingPassword = !launch.password.isEmpty();
+    // Its files for the machines of the local network that haven't them.
+    if (netplay == libretro::Launch::Netplay::LanHost)
+        serveLanGame(name, kind, QString());
     m_playClock.start();
     m_gameSystem->started(netplay != libretro::Launch::Netplay::None);
     m_padHold->start(controllers::padMappings(), true);
@@ -5499,6 +5539,35 @@ void ArcadeBackend::setLanClaimPort(quint16 port) {
     m_lan->setClaimPort(port);
 }
 
+QVariantMap ArcadeBackend::getInfo(const QList<lanfiles::File> &files, const std::optional<LanEngine> &engine) {
+    QStringList names;
+    for (const lanfiles::File &file : files)
+        names << file.name;
+    QVariantMap get{ { QStringLiteral("size"), lanfiles::bytesOf(files) }, { QStringLiteral("files"), names } };
+    if (engine) {
+        get.insert(QStringLiteral("engine"), engine->name);
+        get.insert(QStringLiteral("engineSize"), engine->size);
+    }
+    return get;
+}
+
+QString ArcadeBackend::getSays(const QList<lanfiles::File> &files) {
+    // "mslug.zip and neogeo.zip, 12 MB".
+    QStringList names;
+    for (const lanfiles::File &file : files)
+        names << file.name;
+    const QString last = names.takeLast();
+    return QStringLiteral("%1, %2 MB")
+        .arg(names.isEmpty() ? last : names.join(QStringLiteral(", ")) + QStringLiteral(" and ") + last)
+        .arg(std::max<qint64>(1, (lanfiles::bytesOf(files) + 500000) / 1000000));
+}
+
+QString ArcadeBackend::engineSays(const LanEngine &engine) {
+    return engine.here.isEmpty()
+               ? QStringLiteral("%1 isn't installed here: it is downloaded too (%2)").arg(engine.name, engine.size)
+               : QStringLiteral("Its %1 is newer than yours, %2: it is downloaded too (%3)").arg(engine.name, engine.here, engine.size);
+}
+
 QVariantList ArcadeBackend::lanRooms() const {
     QVariantList list;
     if (!m_lanPlay || m_lan->rooms().isEmpty())
@@ -5518,9 +5587,12 @@ QVariantList ArcadeBackend::lanRooms() const {
             continue;
         }
         // TAD reComp's, where it is here; else FinalBurn Neo's.
+        // One whose engine isn't here is listed where that can be had.
         const libretro::Core core = libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo);
         const bool tad = core == libretro::Core::Tad;
-        if (!(tad ? tadHere : ready))
+        const bool engineHere = tad ? tadHere : ready;
+        const std::optional<LanEngine> engine = engineHere ? std::nullopt : lanEngineFor(room);
+        if (!engineHere && !engine)
             continue;
         // As rooms(): a game in the folder its core plays, whole as far as
         // Check ROMs found, with the memory to join it on the core it is
@@ -5528,8 +5600,14 @@ QVariantList ArcadeBackend::lanRooms() const {
         // OSD/OS's own core while it isn't here is listed all the same,
         // saying so.
         const bool lanCore = core == libretro::Core::Lan;
-        if (!netplayRefusal(room.game, core, false).isEmpty())
+        // One that isn't, where its host sends the files it lacks here.
+        const bool mine = engineHere ? netplayRefusal(room.game, core, false).isEmpty()
+                          : tad      ? tadHas(room.game)
+                                     : fbneoHas(room.game);
+        const QList<lanfiles::File> files = mine ? QList<lanfiles::File>() : lanGameFiles(room);
+        if (!mine && files.isEmpty())
             continue;
+        const bool get = !mine || engine;
         // What its host answered with, as the lobby's rooms are told of
         // (FinalBurn Neo is ready, so ours are what is known of them; a room
         // of OSD/OS's LAN core, against that core, and whether it is here,
@@ -5541,13 +5619,23 @@ QVariantList ArcadeBackend::lanRooms() const {
                                     m_retroarchVersion);
         info.insert(QStringLiteral("coreHere"), coreHere);
         info.insert(QStringLiteral("address"), room.joinAddress.section(QLatin1Char('|'), 0, 0));
-        info.insert(QStringLiteral("file"), m_sets.value(room.game));
-        list << QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), room.game },
-                             { QStringLiteral("title"), titleOf(room.game) }, { QStringLiteral("host"), room.host },
-                             { QStringLiteral("detail"), lanDetail(room) },
-                             { QStringLiteral("password"), room.asksPassword() },
-                             { QStringLiteral("engine"), tad ? QStringLiteral("tadrecomp") : QStringLiteral("fbneo") },
-                             { QStringLiteral("tag"), QLatin1String(kRetroArchTag) }, { QStringLiteral("info"), info } };
+        info.insert(QStringLiteral("file"), mine ? m_sets.value(room.game) : QString());
+        const QString title = mine ? titleOf(room.game) : lanTitle(room);
+        if (get) {
+            info.insert(QStringLiteral("title"), title);
+            info.insert(QStringLiteral("set"), QString());
+            info.insert(QStringLiteral("get"), getInfo(files, engine));
+        }
+        QVariantMap row{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), get ? QString() : room.game },
+                         { QStringLiteral("title"), title }, { QStringLiteral("host"), room.host },
+                         { QStringLiteral("detail"), lanDetail(room, files, engine) },
+                         // (typed as it is joined, once it is here)
+                         { QStringLiteral("password"), !get && room.asksPassword() },
+                         { QStringLiteral("engine"), tad ? QStringLiteral("tadrecomp") : QStringLiteral("fbneo") },
+                         { QStringLiteral("tag"), QLatin1String(kRetroArchTag) }, { QStringLiteral("info"), info } };
+        if (get)
+            row.insert(QStringLiteral("get"), true);
+        list << row;
     }
     return list;
 }
@@ -5646,30 +5734,45 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     // under way, only where the project lets viewers in, which watch it.
     const QString set = recompSetOf(*engine, room.rom, room.game);
     const bool watch = room.playing;
-    if (set.isEmpty() || (watch && !(room.watchable && recompnet::canWatch(project, true))))
+    if (watch && !(room.watchable && recompnet::canWatch(project, true)))
         return std::nullopt;
-    const recomp::Game *game = recompCatalog(project.id).gameOf(set);
+    // One that isn't in the folder, where its host sends its files.
+    const QList<lanfiles::File> files = set.isEmpty() ? lanGameFiles(room) : QList<lanfiles::File>();
+    if (set.isEmpty() && files.isEmpty())
+        return std::nullopt;
+    const recomp::Game *game = recompCatalog(project.id).gameOf(set.isEmpty() ? room.game : set);
+    const QString title = set.isEmpty() ? lanTitle(room) : titleOf(set);
     const QString yours = here ? recompVersion(*engine) : QString();
     const bool same = here && bareVersion(room.coreVersion) == bareVersion(yours);
+    // The engine first, where it isn't here, or is older than its host's.
+    const std::optional<LanEngine> needs = lanEngineFor(room);
     const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
-    const QString why = !here  ? recompMissing(*engine)
-                        : same ? QString()
-                               : QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
-                                     .arg(project.name, room.coreVersion, yours);
+    const bool get = needs || (same && set.isEmpty());
+    const QString why = needs   ? engineSays(*needs)
+                        : !here ? recompOffered(*engine)
+                                      ? QStringLiteral("Its %1 is %2, and this OSD/OS has %3: the two can't play together")
+                                            .arg(project.name, room.coreVersion, project.version)
+                                      : recompMissing(*engine)
+                        : !same ? QStringLiteral("Its %1 is %2, yours %3: the two can't play together")
+                                      .arg(project.name, room.coreVersion, yours)
+                        : get ? QStringLiteral("It isn't in your games folder: its host sends it")
+                              : QString();
     // What the line under the list says: who hosts it and where, the file,
-    // and the versions.
+    // or what there is to download, and the versions.
     const QString detail = QStringList{ QStringLiteral("Hosted by %1 at %2 on this network")
                                             .arg(room.host.isEmpty() ? QStringLiteral("someone") : room.host, address),
-                                        m_sets.value(set),
+                                        !set.isEmpty() ? m_sets.value(set)
+                                        : get ? QStringLiteral("Not in your games folder: %1 to download").arg(getSays(files))
+                                              : QStringLiteral("Not in your games folder"),
                                         same ? QStringLiteral("%1 %2, the same as yours").arg(project.name, yours) : why }
                                .join(QStringLiteral(" • "));
-    const QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("recomp") },
+    QVariantMap info{ { QStringLiteral("kind"), QStringLiteral("recomp") },
                             { QStringLiteral("id"), room.id },
                             { QStringLiteral("engine"), project.id },
                             { QStringLiteral("engineHere"), here },
                             { QStringLiteral("core"), project.name },
                             { QStringLiteral("tag"), project.tag },
-                            { QStringLiteral("title"), titleOf(set) },
+                            { QStringLiteral("title"), title },
                             { QStringLiteral("set"), set },
                             { QStringLiteral("file"), m_sets.value(set) },
                             { QStringLiteral("game"), room.rom },
@@ -5682,14 +5785,517 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
                             { QStringLiteral("watching"), watch },
                             { QStringLiteral("action"), watch ? QStringLiteral("watch") : QStringLiteral("join") },
                             { QStringLiteral("players"), game ? game->players : room.players },
-                            { QStringLiteral("joinable"), same },
+                            { QStringLiteral("joinable"), same && !get },
                             { QStringLiteral("why"), why },
                             { QStringLiteral("lan"), true } };
-    return QVariantMap{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), set },
-                        { QStringLiteral("title"), titleOf(set) }, { QStringLiteral("host"), room.host },
-                        { QStringLiteral("detail"), detail }, { QStringLiteral("password"), false },
-                        { QStringLiteral("engine"), project.id }, { QStringLiteral("tag"), project.tag },
-                        { QStringLiteral("watch"), watch }, { QStringLiteral("info"), info } };
+    if (get)
+        info.insert(QStringLiteral("get"), getInfo(files, needs));
+    QVariantMap row{ { QStringLiteral("id"), room.id }, { QStringLiteral("set"), get ? QString() : set },
+                     { QStringLiteral("title"), title }, { QStringLiteral("host"), room.host },
+                     { QStringLiteral("detail"), detail }, { QStringLiteral("password"), false },
+                     { QStringLiteral("engine"), project.id }, { QStringLiteral("tag"), project.tag },
+                     { QStringLiteral("watch"), watch }, { QStringLiteral("info"), info } };
+    if (get)
+        row.insert(QStringLiteral("get"), true);
+    return row;
+}
+
+// --- A LAN game's files, sent and downloaded (LanFiles.h) ---
+
+QStringList ArcadeBackend::fbneoFamily(const QString &set) const {
+    QStringList family{ set };
+    for (QString at = set;;) {
+        const auto machine = m_fbneoMachines.constFind(at);
+        if (machine == m_fbneoMachines.constEnd())
+            return family;
+        at = machine->romOf.isEmpty() ? machine->cloneOf : machine->romOf;
+        if (at.isEmpty() || family.contains(at))
+            return family;
+        family << at;
+    }
+}
+
+QString ArcadeBackend::archiveOf(const QString &set) const {
+    if (m_sets.contains(set))
+        return m_folders.contains(set) ? QString() : m_gamesFolder + QLatin1Char('/') + m_sets.value(set);
+    if (const QString bios = otherFolder(QStringLiteral("bios")); !bios.isEmpty()) {
+        const QFileInfoList files = QDir(bios).entryInfoList({ QStringLiteral("*.zip"), QStringLiteral("*.7z") }, QDir::Files);
+        for (const QFileInfo &file : files) {
+            if (lanfiles::setOf(file.fileName()) == set)
+                return file.filePath();
+        }
+    }
+    return QString();
+}
+
+void ArcadeBackend::serveLanGame(const QString &set, libretro::Core core, const QString &recomp) {
+    const int serving = ++m_lanServing;
+    if (!m_lanShare)
+        return;
+    const auto serve = [this, set, serving, title = titleOf(set)](const QStringList &paths) {
+        // The game over, or the setting off, by the time they were found.
+        if (serving != m_lanServing)
+            return;
+        lanfiles::Game game{ set, title, {} };
+        for (const QString &path : paths) {
+            // By its set's name, as every engine looks for it.
+            const QString name = lanfiles::setOf(path) + QLatin1Char('.') + QFileInfo(path).suffix().toLower();
+            const lanfiles::File file = lanfiles::fileAt(path, name);
+            if (file.size > 0 && lanfiles::isArchiveName(name) && game.files.size() < lanfiles::kMostFiles)
+                game.files << file;
+        }
+        if (!game.files.isEmpty() && lanfiles::setOf(game.files.constFirst().name) == set)
+            m_lanFiles->start(game, m_lan->claimPort());
+    };
+    // FinalBurn Neo's: the set, its parent and its BIOS, as its list has them.
+    if (recomp.isEmpty() && core != libretro::Core::Tad) {
+        QStringList paths;
+        for (const QString &of : fbneoFamily(set)) {
+            if (const QString path = archiveOf(of); !path.isEmpty())
+                paths << path;
+        }
+        serve(paths);
+        return;
+    }
+    // A recomp engine's, and TAD reComp's core's by its programs' list: those
+    // its check finds the files in, read off the app's thread. A mod of
+    // TAD's is whole in its own.
+    const QString path = archiveOf(set);
+    const RecompEngine *engine = recompOf(recomp.isEmpty() ? QStringLiteral("tadprograms") : recomp);
+    const recomp::Game *game = engine ? recompCatalog(engine->project.id).gameOf(set) : nullptr;
+    if (path.isEmpty() || !game) {
+        serve({ path });
+        return;
+    }
+    const QStringList formats = recomp.isEmpty() ? QStringList{ QStringLiteral("zip") } : recompFormats(*engine);
+    whenDone(QtConcurrent::run([game = *game, set, path, formats] { return recomp::archivesOf(game, set, path, formats); }),
+             [serve, path](const QStringList &paths) { serve(paths.isEmpty() ? QStringList{ path } : paths); });
+}
+
+void ArcadeBackend::stopLanFiles() {
+    ++m_lanServing;
+    m_lanFiles->stop();
+}
+
+quint16 ArcadeBackend::lanFilesPort() const {
+    return m_lanFiles->port();
+}
+
+std::optional<ArcadeBackend::LanEngine> ArcadeBackend::lanEngineFor(const libretro::Room &room) const {
+#ifdef OSDOS_MINIZIP
+    if (!room.engine.isEmpty()) {
+        const RecompEngine *engine = recompOf(room.engine);
+        if (!engine || programs().recompPackaged.contains(room.engine) || !recompDownloadable(*engine))
+            return std::nullopt;
+        // Its download is this OSD/OS's version of it (engines.env): only
+        // where that is its host's too does it help.
+        const recomp::Project &project = engine->project;
+        const QString here = recompInstalled(project.id) ? recompVersion(*engine) : QString();
+        if (bareVersion(room.coreVersion) != bareVersion(project.version) || bareVersion(here) == bareVersion(project.version))
+            return std::nullopt;
+        return LanEngine{ project.id, project.name, project.size, here };
+    }
+    // RetroArch's: RetroArch itself (Windows), then FinalBurn Neo's core. The
+    // others come with OSD/OS alone.
+    const libretro::Core core = libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo);
+    const bool coreHere = core == libretro::Core::Tad ? !programs().tadCore.isEmpty()
+                          : core == libretro::Core::Lan ? !libretro::lanCorePath(m_dataRoot).isEmpty() && !programs().core.isEmpty()
+                                                        : !programs().core.isEmpty();
+    const bool canGetCore = core == libretro::Core::FbNeo
+                            && (!m_fbneoCoreArchive.isEmpty() || !FbneoInstaller::defaultSource().core.isEmpty());
+    if (!coreHere && !canGetCore)
+        return std::nullopt;
+    if (programs().retroarch.isEmpty())
+        return ProgramInstaller::retroarch(m_dataRoot).available
+                   ? std::optional<LanEngine>({ QStringLiteral("retroarch"), QStringLiteral("RetroArch"),
+                                                QStringLiteral("some 200 MB"), QString() })
+                   : std::nullopt;
+    if (!coreHere)
+        return LanEngine{ QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo"), QStringLiteral("some 35 MB"), QString() };
+#else
+    Q_UNUSED(room)
+#endif
+    return std::nullopt;
+}
+
+bool ArcadeBackend::canGetLanEngine() const {
+    return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this](const auto &engine) {
+        return recompnet::playsOnLan(engine->project) && recompDownloadable(*engine);
+    });
+}
+
+QSet<QString> ArcadeBackend::lanGameSets(const libretro::Room &room) const {
+    // A set's own folder, or a file no engine opens, is in its way.
+    if (room.game.isEmpty() || m_folders.contains(room.game) || m_misnamed.contains(room.game))
+        return {};
+    QStringList sets;
+    const auto ofCatalog = [&sets, &room](const recomp::Game &game) {
+        sets << room.game << game.own.set << game.parent;
+        for (const recomp::Variant &other : game.others)
+            sets << other.set;
+    };
+    if (!room.engine.isEmpty()) {
+        const RecompEngine *engine = recompOf(room.engine);
+        if (!engine || !recompnet::playsOnLan(engine->project) || !recompSetOf(*engine, room.rom, room.game).isEmpty())
+            return {};
+        const recomp::Game *game = recompCatalog(room.engine).gameOf(room.game);
+        if (!game || game->id != room.rom)
+            return {};
+        ofCatalog(*game);
+    } else if (libretro::coreNamed(room.core) == libretro::Core::Tad) {
+        if ((!tadReady() && !lanEngineFor(room)) || tadHas(room.game)
+            || (!libretro::tadPlays(room.game) && libretro::tadModOf(room.game).isEmpty()))
+            return {};
+        sets << room.game;
+        if (const recomp::Game *game = recompCatalog(QStringLiteral("tadprograms")).gameOf(room.game))
+            ofCatalog(*game);
+    } else {
+        const libretro::Core core = libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo);
+        const bool lanCore = core == libretro::Core::Lan;
+        const bool ready = fbneoReady();
+        if (!ready && (!lanEngineFor(room) || fbneoHas(room.game)))
+            return {};
+        // FinalBurn Neo's list, which says what a game is made of, comes with
+        // its core: until then it is as its host says, and gone by again once
+        // the list is here (checkLanGame()).
+        if (!ready && m_fbneoMachines.isEmpty()) {
+            sets << room.game;
+            for (const lanfiles::File &file : m_lanOffers.value(room.id).game.value_or(lanfiles::Game()).files)
+                sets << lanfiles::setOf(file.name);
+            return QSet<QString>(sets.cbegin(), sets.cend());
+        }
+        if (!m_fbneoMachines.contains(room.game) || (ready && netplayRefusal(room.game, core, false).isEmpty())
+            || !netplayTooBig(room.game, lanCore, false).isEmpty()
+            || (lanCore && libretro::lanCorePath(m_dataRoot).isEmpty()))
+            return {};
+        sets = fbneoFamily(room.game);
+    }
+    sets.removeAll(QString());
+    return QSet<QString>(sets.cbegin(), sets.cend());
+}
+
+QList<lanfiles::File> ArcadeBackend::lanGameFiles(const libretro::Room &room) const {
+    const auto offer = m_lanOffers.constFind(room.id);
+    if (offer == m_lanOffers.constEnd() || !offer->game)
+        return {};
+    const QSet<QString> sets = lanGameSets(room);
+    const bool tad = room.engine.isEmpty() && libretro::coreNamed(room.core) == libretro::Core::Tad;
+    QList<lanfiles::File> files;
+    bool own = m_sets.contains(room.game);
+    for (const lanfiles::File &file : offer->game->files) {
+        const QString set = lanfiles::setOf(file.name);
+        // Here already: in the folder, or for RetroArch in its bios folder,
+        // where a recomp engine doesn't look.
+        if (!sets.contains(set) || (room.engine.isEmpty() ? !archiveOf(set).isEmpty() : m_sets.contains(set))
+            || (tad && !file.name.endsWith(QLatin1String(".zip"))))
+            continue;
+        own = own || set == room.game;
+        files << file;
+    }
+    return own ? files : QList<lanfiles::File>();
+}
+
+QString ArcadeBackend::lanTitle(const libretro::Room &room) const {
+    // As the lists here would name it, else as its host does.
+    const auto known = [&room](const QHash<QString, mame::Machine> &machines) {
+        const auto machine = machines.constFind(room.game);
+        return machine == machines.constEnd() ? QString() : machine->description;
+    };
+    QString name = known(m_machines);
+    if (name.isEmpty())
+        name = known(m_fbneoMachines);
+    if (name.isEmpty() && !room.engine.isEmpty()) {
+        if (const recomp::Game *game = recompCatalog(room.engine).gameOf(room.game))
+            name = game->name;
+    }
+    if (name.isEmpty())
+        name = m_lanOffers.value(room.id).game.value_or(lanfiles::Game()).title;
+    return name.isEmpty() ? room.game : mame::titleOf(name);
+}
+
+void ArcadeBackend::askLanGames() {
+    QSet<int> heard;
+    for (const libretro::Room &room : m_lan->rooms()) {
+        heard.insert(room.id);
+        if (lanGameSets(room).isEmpty())
+            continue;
+        // Asked as its room is first heard and the few times after it, as it
+        // may still be looking for the files, then once in a while: one that
+        // doesn't say is no OSD/OS, or shares no games.
+        LanOffer &offer = m_lanOffers[room.id];
+        if (!offer.game && (++offer.asked <= 5 || offer.asked % 12 == 0))
+            m_lanFetch->ask(room.joinAddress.section(QLatin1Char('|'), 0, 0), m_lan->claimPort());
+    }
+    for (auto offer = m_lanOffers.begin(); offer != m_lanOffers.end();)
+        offer = heard.contains(offer.key()) ? std::next(offer) : m_lanOffers.erase(offer);
+}
+
+void ArcadeBackend::takeLanOffer(const QString &address, const std::optional<lanfiles::Game> &game) {
+    if (!game || !m_lanPlay)
+        return;
+    bool taken = false;
+    for (const libretro::Room &room : m_lan->rooms()) {
+        // Its answer, of the game its room is of: not of another it has gone
+        // on to since.
+        if (room.joinAddress.section(QLatin1Char('|'), 0, 0) != address || room.game != game->set
+            || !m_lanOffers.contains(room.id))
+            continue;
+        m_lanOffers[room.id].game = game;
+        taken = true;
+    }
+    if (!taken)
+        return;
+    emit lanRoomsChanged();
+    showLanRooms();
+}
+
+QVariantMap ArcadeBackend::lanGame(int room) const {
+    QVariantMap game;
+    // The room as it is listed now: its game to download, or to join.
+    for (const QVariant &value : lanRooms()) {
+        const QVariantMap row = value.toMap();
+        if (row.value(QStringLiteral("id")).toInt() != room)
+            continue;
+        const QVariantMap info = row.value(QStringLiteral("info")).toMap();
+        const QVariantMap get = info.value(QStringLiteral("get")).toMap();
+        const bool joinable = info.value(QStringLiteral("joinable")).toBool();
+        game = { { QStringLiteral("state"), !get.isEmpty() ? QStringLiteral("offered")
+                                            : joinable     ? QStringLiteral("ready")
+                                                           : QStringLiteral("failed") },
+                 { QStringLiteral("error"), !get.isEmpty() || joinable ? QString() : info.value(QStringLiteral("why")).toString() },
+                 { QStringLiteral("again"), !get.isEmpty() },
+                 { QStringLiteral("title"), row.value(QStringLiteral("title")) },
+                 { QStringLiteral("host"), row.value(QStringLiteral("host")) },
+                 { QStringLiteral("size"), get.value(QStringLiteral("size")) },
+                 { QStringLiteral("files"), get.value(QStringLiteral("files")).toStringList() },
+                 { QStringLiteral("needs"), get.value(QStringLiteral("engine")).toString() },
+                 { QStringLiteral("needsSize"), get.value(QStringLiteral("engineSize")).toString() },
+                 { QStringLiteral("set"), row.value(QStringLiteral("set")) },
+                 { QStringLiteral("password"), row.value(QStringLiteral("password")) },
+                 { QStringLiteral("watch"), row.value(QStringLiteral("watch")).toBool() },
+                 { QStringLiteral("engine"), row.contains(QStringLiteral("watch")) ? row.value(QStringLiteral("engine"))
+                                                                                    : QVariant(QString()) } };
+        break;
+    }
+    const bool ours = m_lanGet && m_lanGet->room.id == room;
+    if (game.isEmpty())
+        game = { { QStringLiteral("state"), QStringLiteral("gone") } };
+    if (!ours)
+        return game;
+    // Being downloaded, or what came of it, whatever the room has become: a
+    // host that has stopped ends the download itself, and one gone since it
+    // failed is said to be gone.
+    game.insert(QStringLiteral("title"), m_lanGet->title);
+    game.insert(QStringLiteral("host"), m_lanGet->room.host);
+    game.insert(QStringLiteral("size"), m_lanGet->size);
+    game.insert(QStringLiteral("files"), m_lanGet->files);
+    if (m_lanGet->engine) {
+        game.insert(QStringLiteral("needs"), m_lanGet->engine->name);
+        game.insert(QStringLiteral("needsSize"), m_lanGet->engine->size);
+        // Queued behind another engine's, or while the disk is made room on.
+        const RecompEngine *engine = recompOf(m_lanGet->engine->id);
+        if (engine && engine->waiting)
+            game.insert(QStringLiteral("waits"),
+                        recompDownloading() ? QStringLiteral("Waiting for %1's download").arg(recompDownloading()->project.name)
+                                            : QStringLiteral("Making room on the disk"));
+    }
+    if (m_lanGet->state != QLatin1String("failed") || game.value(QStringLiteral("state")) != QLatin1String("gone")) {
+        game.insert(QStringLiteral("state"), m_lanGet->state);
+        game.insert(QStringLiteral("error"), m_lanGet->error);
+    }
+    return game;
+}
+
+QVariantMap ArcadeBackend::lanGameProgress() const {
+    if (m_lanGet && m_lanGet->state == QLatin1String("engine")) {
+        const QString &id = m_lanGet->engine->id;
+        const RecompEngine *engine = recompOf(id);
+        return { { QStringLiteral("received"), engine ? engine->installer->running() ? engine->installer->progress() : 0
+                                               : id == QLatin1String("retroarch") ? retroarchProgress()
+                                                                                  : fbneoProgress() },
+                 { QStringLiteral("total"), 100 } };
+    }
+    return { { QStringLiteral("received"), m_lanFetch->received() }, { QStringLiteral("total"), m_lanFetch->total() } };
+}
+
+bool ArcadeBackend::getLanGame(int id) {
+    if (running()) {
+        m_lastError = QStringLiteral("A game is still running");
+        return false;
+    }
+    // Under way already.
+    if (m_lanGet && m_lanGet->room.id == id && m_lanGet->state != QLatin1String("failed"))
+        return true;
+    // As it is listed: not one whose engine isn't to be had here, or not in
+    // its host's version, which couldn't be joined with its files either.
+    const bool offered = lanGame(id).value(QStringLiteral("again")).toBool();
+    for (const libretro::Room &room : m_lan->rooms()) {
+        if (!offered || room.id != id)
+            continue;
+        // Another's download given up on, if one is under way.
+        m_lanFetch->stop();
+        m_lanGet = LanGet{ room, QString(), QString(), lanTitle(room), {}, 0, std::nullopt, false, false };
+        goOnLanGame();
+        return true;
+    }
+    m_lastError = QStringLiteral("Its host doesn't send it any more");
+    return false;
+}
+
+void ArcadeBackend::failLanGame(const QString &error) {
+    qWarning("[Arcade] %s: %s", qPrintable(m_lanGet->room.game), qPrintable(error));
+    m_lanGet->state = QStringLiteral("failed");
+    m_lanGet->error = error;
+    emit lanGameChanged();
+}
+
+bool ArcadeBackend::lanEngineComing() const {
+    if (!m_lanGet || !m_lanGet->engine)
+        return false;
+    const QString &id = m_lanGet->engine->id;
+    if (const RecompEngine *engine = recompOf(id))
+        return engine->installer->running() || engine->waiting;
+    return id == QLatin1String("retroarch") ? m_retroarchInstaller->running() : m_installer->running();
+}
+
+void ArcadeBackend::goOnLanGame() {
+    const libretro::Room room = m_lanGet->room;
+    const QList<lanfiles::File> files = lanGameFiles(room);
+    if (!files.isEmpty()) {
+        m_lanGet->files = getInfo(files, std::nullopt).value(QStringLiteral("files")).toStringList();
+        m_lanGet->size = lanfiles::bytesOf(files);
+    }
+    if (const std::optional<LanEngine> engine = lanEngineFor(room)) {
+        m_lanGet->engine = engine;
+        m_lanGet->state = QStringLiteral("engine");
+        const QString id = engine->id;
+        const bool coming = lanEngineComing();
+        m_lanGet->installing = !coming;
+        qInfo("[Arcade] %s needs %s: it is installed first", qPrintable(room.game), qPrintable(engine->name));
+        // Said as it starts (recompChanged(), fbneoChanged()), and as it is
+        // over (onLanEngine()).
+        if (coming)
+            emit lanGameChanged();
+        else if (id == QLatin1String("retroarch"))
+            downloadRetroArch();
+        else if (id == QLatin1String("fbneo"))
+            downloadFbneo();
+        else
+            downloadRecomp(id);
+        // Not begun: it is being removed.
+        if (m_lanGet && m_lanGet->state == QLatin1String("engine") && !lanEngineComing())
+            onLanEngine();
+        return;
+    }
+    if (files.isEmpty()) {
+        m_lanGet->state = QStringLiteral("reading");
+        emit lanGameChanged();
+        afterRead([this] { checkLanGame(); });
+        return;
+    }
+    m_lanGet->state = QStringLiteral("getting");
+    m_lanGetSaid.invalidate();
+    const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
+    qInfo("[Arcade] %s from its host at %s: %s", qPrintable(room.game), qPrintable(address), qPrintable(getSays(files)));
+    m_lanFetch->start(address, m_lan->claimPort(), files, m_gamesFolder);
+    emit lanGameChanged();
+}
+
+void ArcadeBackend::onLanEngine() {
+    if (!m_lanGet || m_lanGet->state != QLatin1String("engine"))
+        return;
+    if (lanEngineComing()) {
+        emit lanGameChanged();
+        return;
+    }
+    const LanEngine engine = *m_lanGet->engine;
+    if (const std::optional<LanEngine> still = lanEngineFor(m_lanGet->room); still && still->id == engine.id) {
+        const RecompEngine *recomp = recompOf(engine.id);
+        const QString why = recomp ? recomp->message
+                            : engine.id == QLatin1String("retroarch") ? m_retroarchMessage : m_fbneoMessage;
+        failLanGame(why.isEmpty() ? QStringLiteral("%1 could not be installed: Settings → Arcade → %1").arg(engine.name) : why);
+        return;
+    }
+    // Here now: the folder read with it, its sets checked, then the files.
+    m_lanGet->state = QStringLiteral("reading");
+    emit lanGameChanged();
+    readForLanGame();
+}
+
+void ArcadeBackend::readForLanGame() {
+    markChanged();
+    refresh();
+    afterRead([this] { checkLanGame(); });
+}
+
+void ArcadeBackend::stopLanGame() {
+    m_lanFetch->stop();
+    if (!m_lanGet)
+        return;
+    const LanGet get = *std::exchange(m_lanGet, std::nullopt);
+    // An engine being installed goes on, as from its own page; one that
+    // hasn't begun, asked for by this alone, doesn't.
+    if (RecompEngine *engine = get.engine && get.installing && get.state == QLatin1String("engine")
+                                   ? recompOf(get.engine->id) : nullptr;
+        engine && std::exchange(engine->waiting, false))
+        emit recompChanged();
+    emit lanGameChanged();
+}
+
+void ArcadeBackend::onLanFetched(const QString &error) {
+    if (!m_lanGet)
+        return;
+    if (error.isEmpty()) {
+        qInfo("[Arcade] %s: downloaded", qPrintable(m_lanGet->room.game));
+        m_lanGet->state = QStringLiteral("reading");
+        m_lanGet->fetched = true;
+        emit lanGameChanged();
+    } else {
+        failLanGame(error);
+    }
+    // Whatever came of it, the folder may have a file it hadn't: read again.
+    readForLanGame();
+}
+
+void ArcadeBackend::checkLanGame() {
+    if (!m_lanGet || m_lanGet->state != QLatin1String("reading") || m_reading || m_dirty)
+        return;
+    const libretro::Room &room = m_lanGet->room;
+    // Another engine still to be had (FinalBurn Neo's core, once RetroArch
+    // is here).
+    if (const std::optional<LanEngine> engine = lanEngineFor(room);
+        engine && !(m_lanGet->engine && m_lanGet->engine->id == engine->id)) {
+        goOnLanGame();
+        return;
+    }
+    QString why;
+    if (room.engine.isEmpty()) {
+        why = netplayRefusal(room.game, libretro::coreNamed(room.core).value_or(libretro::Core::FbNeo), false);
+    } else if (const RecompEngine *engine = recompOf(room.engine)) {
+        // Its set check first, which says so (recompChanged()).
+        if (engine->checking || engine->checkAgain)
+            return;
+        if (recompSetOf(*engine, room.rom, room.game).isEmpty()) {
+            const recomp::Verdict *verdict = recompVerdict(room.engine, room.game);
+            why = verdict && !verdict->problem.isEmpty()
+                      ? QStringLiteral("%1 doesn't play it: %2").arg(engine->project.name, verdict->problem)
+                      : QStringLiteral("%1 doesn't play it").arg(engine->project.name);
+        }
+    }
+    if (!why.isEmpty() && !m_lanGet->fetched && !lanGameFiles(room).isEmpty()) {
+        // Its engine is here, and says what it lacks.
+        goOnLanGame();
+        return;
+    }
+    if (why.isEmpty()) {
+        m_lanGet.reset();
+        emit lanGameChanged();
+    } else {
+        failLanGame(why);
+    }
+    // Its room, of a game of the folder now.
+    emit lanRoomsChanged();
+    showLanRooms();
 }
 
 QVariantMap ArcadeBackend::recompRoom(int id, bool lan) const {
@@ -6579,6 +7185,9 @@ static QVariantMap roomEntry(const QVariantMap &room, bool lan, const QString &d
                        { QStringLiteral("password"), room.value(QStringLiteral("password")).toBool() } };
     if (lan)
         entry.insert(QStringLiteral("lan"), true);
+    // Its files to be had from its host first (getLanGame()).
+    if (room.value(QStringLiteral("get")).toBool())
+        entry.insert(QStringLiteral("get"), true);
     if (room.contains(QStringLiteral("watch"))) {
         entry.insert(QStringLiteral("engine"), room.value(QStringLiteral("engine")));
         entry.insert(QStringLiteral("watch"), room.value(QStringLiteral("watch")));
@@ -6765,12 +7374,16 @@ QString ArcadeBackend::nickname(bool lan) const {
     return m_account->user().isEmpty() ? QStringLiteral("OSD-OS") : m_account->user();
 }
 
-QString ArcadeBackend::lanDetail(const libretro::Room &room) const {
+QString ArcadeBackend::lanDetail(const libretro::Room &room, const QList<lanfiles::File> &files,
+                                 const std::optional<LanEngine> &engine) const {
     // Who hosts it, and where: two cabinets of one name told apart.
     QStringList parts{ QStringLiteral("Hosted by %1 at %2 on this network")
                            .arg(room.host.isEmpty() ? QStringLiteral("someone") : room.host,
                                 room.joinAddress.section(QLatin1Char('|'), 0, 0)),
-                       m_sets.value(room.game) };
+                       files.isEmpty() ? m_sets.value(room.game)
+                                       : QStringLiteral("Not in your games folder: %1 to download").arg(getSays(files)) };
+    if (engine)
+        return (parts << engineSays(*engine)).join(QStringLiteral(" • "));
     // Its core and RetroArch against ours, as the lobby's rooms are matched
     // (a room of OSD/OS's LAN core against that core, one of TAD reComp's
     // against its core).

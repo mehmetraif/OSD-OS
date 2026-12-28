@@ -64,7 +64,7 @@ Arcade opens on a tree, which works as Local Files' does ([The tree](https://git
 
 | Folder | What it holds |
 |---|---|
-| **Online Games**, **LAN Games** | With **Online Play** or **LAN Play** on: the games others host that you have ([Playing together](#playing-together)) |
+| **Online Games**, **LAN Games** | With **Online Play** or **LAN Play** on: the games others host that you have, and on your network the ones you don't too ([Playing together](#playing-together)) |
 | **Recently Played** | The games played last, latest first, up to 30 |
 | **Favorites** | The games added from a game's options, up to 100 |
 | **Search** | The games whose name or set has every word typed |
@@ -170,7 +170,7 @@ On a CRT, move each side to where the tube's edge cuts the picture off.
 |---|---|
 | **All Games** | Every game, by name. Always there |
 | **Favorites**, **Recently Played** | The favorites, by name; the games played last, up to 30 |
-| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby and the recomp engines' lobbies, that you have, each marked with its engine (`[RA]`, `[CPS2R]`...). Select joins one. With none, it says why. Online Games ends with **Join by Code**, which joins a recomp engine's match out of its lobby by its code |
+| **LAN Games**, **Online Games** | With **LAN Play** or **Online Play** on: the games hosted on your network, or in RetroArch's lobby and the recomp engines' lobbies, that you have, each marked with its engine (`[RA]`, `[CPS2R]`...). Select joins one. LAN Games has the ones you don't have too, marked **▼**: select downloads one from its host. With none, it says why. Online Games ends with **Join by Code**, which joins a recomp engine's match out of its lobby by its code |
 | **RetroArch Lobby** | With **Online Play** on: every game hosted in RetroArch's lobby |
 | **RetroAchievements** | With **Online High Scores** on and a Web API key: the games RetroAchievements has achievements or a leaderboard for that play in FinalBurn Neo |
 | **Playable Online** | With **Online Play** on: the games FinalBurn Neo has that your machine has the memory to host, and the recomp engines' games |
@@ -554,7 +554,7 @@ A remap file of your own (**Save Core Remap File**, **Save Content Directory Rem
 
 ## CPS-2 Recomp
 
-[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 90 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
 
 **Installing it**
 
@@ -606,7 +606,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Spelunkomp
 
-[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's SPI (Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's boards (Raiden, Raiden II, Raiden DX and Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Spelunkomp → Download**, into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/spelunkomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/spelunkomp/`.
@@ -619,7 +619,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Neogecomp
 
-[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, fighting games first, with a training mode, match replays and its own menu: 46 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, with a training mode, match replays and its own menu: 155 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Settings → Arcade → Neogecomp → Download**, into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/neogecomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/neogecomp/`.
@@ -629,7 +629,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 - Each player's Game Buttons reach it as Buttons 1 to 4 (the board's A to D), Coin and Start, its training tools turned off on a button they use, as in [Spelunkomp](#spelunkomp).
 - Its **Aspect** has no choice that fills the screen, so on a screen whose pixels aren't square (a TV's 720 x 480 over composite) its games look a little narrower than they should, black at their sides. OSD/OS leaves its menu's choice as it is. On a 15 kHz screen of 240 or 288 lines, where they would be a strip a third as wide as they should be, the game plays on an arcade monitor's mode or [a mode of its own](#a-games-own-video-mode), and where there is neither, Auto gives it to FinalBurn Neo or MAME.
 - Online, a match is joined or watched by its code, and on the LAN a game hosted can be watched as well as joined ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)).
-- The version OSD/OS pins is one of its pre-releases (`0.4.0-beta.1`), and newer pre-releases are taken as releases would be.
+- Its pre-releases are taken as its releases are.
 
 ## TAD reComp
 
@@ -668,7 +668,7 @@ A recomp engine is a program per game, some 20 MB each, and every new version br
 
 **Online Play** and **LAN Play**, in Settings → Arcade, play the games FinalBurn Neo has with others, and the recomp engines' games in their own programs: see [Online and LAN Play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play).
 
-- **LAN Play**: up to six players across the machines of your network, with no internet.
+- **LAN Play**: up to six players across the machines of your network, with no internet. A player who doesn't have the game downloads it from its host, and its engine from the internet, and then joins ([A game you don't have](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#a-game-you-dont-have)).
 - **Online Play**: through RetroArch's lobby and a relay, or a recomp engine's own lobby and service.
 - **LAN Games**, **Online Games** and **RetroArch Lobby** list the games others host, LAN Games and Online Games each row with its engine's mark. **Join by Code**, Online Games' last row, joins a recomp engine's match out of its lobby by the code its host's game shows ([Join by Code](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#join-by-code)). **Host LAN Game** and **Host Online Game** host one, in the engine the game plays in.
 - On a room of **LAN Games**, the line under the list (the help line on the Arcade screen) opens with `Wi-Fi is on 2.4 GHz with Bluetooth pads: use 5 GHz or a cable` where that is how this machine reaches the host. **Host LAN Game** says the same of this machine's link under the options while the cursor is on it, then `The fastest machine on a cable should host` where that applies, and the page shown while it hosts says both again ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)).
@@ -759,6 +759,7 @@ Settings → Arcade. Enabled comes first, then the rows in groups under headings
 | Online Play | Off, On | Off | Play over the internet, in FinalBurn Neo, or a recomp engine's game in its own program | `modules.com.osdos.arcade.online_play` |
 | Relay Server | New York, Madrid, São Paulo, Singapore, Chuncheon | The nearest to the time zone | Where a game you host is relayed from. Unset, the one nearest the time zone of **Settings → System → Time Zone**: Madrid for Europe and Africa, São Paulo for South America, New York for the rest of the Americas, Chuncheon for Korea and Japan, Singapore for the rest of Asia and Oceania; New York for UTC. The row shows that one while nothing is saved, without saving it. Shown while Online Play is On | `modules.com.osdos.arcade.relay_server` |
 | LAN Play | Off, On | Off | Play on the same network, in FinalBurn Neo, or a recomp engine's game in its own program | `modules.com.osdos.arcade.lan_play` |
+| Share Games on LAN | Off, On | On | Whether a game you host on the network is sent to the players there who don't have it ([A game you don't have](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#a-game-you-dont-have)). Only the game being hosted, and only to your own network. **Off**: only players who have it can join. Shown while LAN Play is On | `modules.com.osdos.arcade.lan_share` |
 | LAN Sync | Smooth, Responsive | Smooth | How a game you host keeps its machines together. **Smooth**: the joiners follow the host, so host on the fastest machine, on a cable. **Responsive**: every machine plays ahead, with a frame of input latency ([Speed](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#speed)). Shown while LAN Play is On | `modules.com.osdos.arcade.lan_sync` |
 | Recomp Input Delay | Auto, 0 Frames to 4 Frames | Auto | How many frames your buttons wait before they count in a recomp engine's game over the network, so the game is seldom corrected and no sound is cut short by a correction. **Auto**: on the local network 1 frame on a cable and 2 over Wi-Fi; online, the game's own. CPS-2 Recomp's own Your input delay comes first; SF3comp takes the host's ([The recomp engines' games](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#the-recomp-engines-games)). Shown while Online Play or LAN Play is On | `modules.com.osdos.arcade.recomp_input_delay` |
 | Online Name | (on-screen keyboard) | Online, the RetroAchievements account's, else OSD-OS, and none in a recomp engine's game; on the local network, the device's name | The name the others see, shown on the row: the one typed, else the default (with LAN Play on, the device's name). Shown while Online Play or LAN Play is On | `modules.com.osdos.arcade.online_name` |
@@ -888,7 +889,7 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | The account says **Not Signed In** or **At the Next Game** | The reason is on the **Account** line. Type the password again and **Sign In**, once there is a connection |
 | Coin, Start or a stick does nothing in a FinalBurn Neo game on the JAMMA board | Restart the cabinet once after updating OSD/OS. Check **Settings → Controls → Players** gives player 1 the P1 stick and player 2 the P2 one |
 | `Lobby Not Reachable`, `No Games Online` | No connection or the lobby is down; or no one there hosts a game you have, without a password. It is read again every 20 seconds |
-| `No LAN Games` | No one on your network hosts a game you have, without a password. A guest Wi-Fi, a router's client isolation or a VPN lets no game be found. Both machines need an address of a private network ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)). On a Mac, turn on **System Settings → Privacy & Security → Local Network** for OSD-OS |
+| `No LAN Games` | No one on your network hosts a game. One you don't have is listed only where its host is an OSD/OS with **Share Games on LAN** on. A guest Wi-Fi, a router's client isolation or a VPN lets no game be found. Both machines need an address of a private network ([LAN play](https://github.com/mehmetraif/OSD-OS/wiki/Online-and-LAN-Play#lan-play)). On a Mac, turn on **System Settings → Privacy & Security → Local Network** for OSD-OS |
 | `Network Not Reachable` | This machine isn't on a network. It is asked again every 5 seconds. On a Mac, check **Local Network** as above |
 | `Could not join the game: …` | The line says why, in RetroArch's words: `A netplay peer is running a different core`, another core on the host; `Netplay host full`, no port left. A host on Windows must let the game's ports through Windows Defender Firewall ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules) |
 | `Core does not support netplay`, then `Failed to initialize netplay` | Update OSD/OS on the machines that host and join. `Failed to initialize netplay` alone follows a connection that failed, which the screen names |

@@ -56,7 +56,7 @@ fi
 # Each partition the disk has, in its order on the disk, as a definition of
 # its own type: systemd-repart matches the partitions of a type to its
 # definitions of that type in order, so each is taken for itself. The
-# system's grows; the others (the ESP, bootfs) stay as they are, and bootfs,
+# system's grows; the others (the ESP, bootfs, GRUB's for BIOS) stay, and bootfs,
 # whose type the film partition has too, is never taken for that one, which
 # is made after them all. Their numbers and their number don't matter.
 rm -rf "${DEFS}"
@@ -75,7 +75,9 @@ for part in $(for start in "/sys/block/${DISK_NAME}/${DISK_NAME}"*/start; do
 	n=$((n + 1))
 	conf=$(printf '%s/%02d-%s.conf' "${DEFS}" "${n}" "${name}")
 	if [ "${name}" != "${ROOT_NAME}" ]; then
-		printf '[Partition]\nType=%s\n' "${type}" > "${conf}"
+		# Without a least size, systemd-repart wants 10 MiB of each, more
+		# than GRUB's for BIOS has.
+		printf '[Partition]\nType=%s\nSizeMinBytes=4096\n' "${type}" > "${conf}"
 	elif [ "${FILMS}" = 1 ]; then
 		# The system takes ROOT_GIB before the films take anything: space
 		# goes by weight, up to a partition's most.
@@ -101,8 +103,21 @@ if ! resize2fs "${ROOT_DEV}"; then
 	echo "The system's filesystem couldn't grow into its partition" >&2
 fi
 
-MEDIA=$(lsblk -lnpo NAME,PARTLABEL "${DISK}" | awk '$2 == "OSD-OS" { print $1; exit }')
-if [ -n "${MEDIA}" ]; then
+# The film partition by its name in the partition table itself. lsblk has it from
+# udev, which on a slow PC hasn't come to the new partition yet as settle gives
+# up: it would be left without a file system.
+MEDIA=
+for number in "/sys/block/${DISK_NAME}/${DISK_NAME}"*/partition; do
+	[ -r "${number}" ] || continue
+	if [ "$(sfdisk --part-label "${DISK}" "$(cat "${number}")" 2> /dev/null)" = OSD-OS ]; then
+		name=${number%/partition}
+		MEDIA="/dev/${name##*/}"
+		break
+	fi
+done
+if [ -z "${MEDIA}" ] && [ "${FILMS}" = 1 ]; then
+	echo "The film partition isn't on ${DISK}" >&2
+elif [ -n "${MEDIA}" ]; then
 	# The film partition's mount (05-media's fstab line) was tried before it
 	# was there; it is tried again once this is done, before the app starts.
 	if mkfs.exfat -L OSD-OS "${MEDIA}"; then

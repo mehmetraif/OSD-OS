@@ -8,10 +8,11 @@
 # game's host (CPS-2 Recomp's, SF3comp's, Spelunkomp's or Neogecomp's own
 # program, UDP 7845, each project's lan port in
 # modules/arcade/recomp-projects.json,
-# with no password) and OSD/OS's answer to the machines asking which recomp
-# game it hosts (UDP 55436 too), avahi (UDP 5353). With a global IPv6
-# address behind a router that doesn't filter, a forwarded port, a DMZ or a
-# public IPv4 address, all of them would answer the internet too.
+# with no password), OSD/OS's answer to the machines asking which recomp
+# game it hosts (UDP 55436 too) and the hosted game's files for the ones
+# that don't have it (TCP 55436, LanFileServer), avahi (UDP 5353). With a
+# global IPv6 address behind a router that doesn't filter, a forwarded port,
+# a DMZ or a public IPv4 address, all of them would answer the internet too.
 #
 # So what comes in is taken only when it is:
 # - an answer to what this machine sent (connection tracking): DNS, NTP,

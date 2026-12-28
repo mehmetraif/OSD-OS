@@ -271,7 +271,16 @@
       "type": "list_single",
       "options": ["Off", "On"],
       "default": "Off",
-      "description": "Playing a game with someone on the same network, in FinalBurn Neo, or a recomp engine's game in its own program: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network that you have, each marked with its engine, and a game's options can host one. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto and no recomp engine plays it"
+      "description": "Playing a game with someone on the same network, in FinalBurn Neo, or a recomp engine's game in its own program: straight from one machine to the other, without the internet\n[ON] LAN Games lists the games hosted on the network, each marked with its engine, and a game's options can host one. A game you don't have is downloaded from its host first, and an engine you don't have from the internet. Up to six players across the machines: the host's take the first ports, each machine joining the next. Played alone, a game FinalBurn Neo has plays in it too, while its Engine is Auto and no recomp engine plays it"
+    },
+    {
+      "key": "lan_share",
+      "label": "Share Games on LAN",
+      "type": "list_single",
+      "options": ["Off", "On"],
+      "default": "On",
+      "shown_with": { "key": "lan_play", "value": "On" },
+      "description": "Whether a game you host on the network is sent to the players there who don't have it: their LAN Games lists it too, and downloads it from this machine before they join\n[ON] While you host a game, the OSD/OS machines on your network can download its files, and no others  [OFF] Only players who have the game can join"
     },
     {
       "key": "lan_sync",

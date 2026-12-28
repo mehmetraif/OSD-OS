@@ -32,6 +32,7 @@ Or let a terminal download the file for this computer and check it:
 - Windows PowerShell: `irm https://osdos.tv/get.ps1 | iex`, which also unzips it
 - The OSD/OS image, on any of them: `curl -fsSL https://osdos.tv/get.sh | sh -s -- image`, or `iex "& { $(irm https://osdos.tv/get.ps1) } image"` in PowerShell
 - The OSD/OS image for a PC, on any of them: the same with `pc` in place of `image`, or `pc-arm64` for an arm64 PC
+- The ISO, for a virtual machine: the same with `iso`, or `iso-arm64` on an arm64 computer
 
 Each downloads into the current folder, deletes a file that doesn't match its SHA-256, and installs nothing.
 
@@ -248,13 +249,23 @@ Plug the cable in: there is nothing to set up.
 
 ## A PC, from a USB stick
 
-`OSD-OS-<version>-pc-x86_64.img.xz` is the whole system for a PC with an Intel or AMD processor, and `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 computer or board that starts by UEFI (not a Raspberry Pi). Write it to a USB stick of 16 GB or more, choose the stick in the PC's boot menu, and the PC starts straight into OSD/OS. Its own disk isn't touched.
+`OSD-OS-<version>-pc-x86_64.img.xz` is the whole system for a PC with an Intel or AMD processor, and `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 computer or board that starts by UEFI (not a Raspberry Pi). Write it to a USB stick of 16 GB or more, choose the stick in the PC's boot menu, and the PC starts straight into OSD/OS. Its own disk isn't touched. An x86_64 PC can start by UEFI or by the older BIOS.
 
 - The steps, and what to do when Secure Boot refuses the stick: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick).
 - Settings → System → **Install to Disk** puts it on one of the PC's disks. It erases that whole disk, Windows included.
 - Settings → System → **NVIDIA Driver**, on a PC with such a card, turns NVIDIA's driver on and off, and has it approved once where Secure Boot is on.
 - Settings → Screen → **Display Output** puts the picture on a 15 kHz arcade monitor or a CRT TV on the PC's VGA, DVI, HDMI or DisplayPort output ([Display Output → On a PC](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc)). It is new, and hasn't been tried on a real monitor yet.
 - What the image is made of: [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).
+
+### In a virtual machine
+
+`OSD-OS-<version>-pc-x86_64.iso` (`-pc-arm64.iso` on an arm64 computer) is the same system for VMware, VirtualBox and other virtual machines.
+
+1. Choose it as the installer disc image of a new virtual machine: Linux, Debian 64-bit, 4 GB of memory (2 GB at the least) and a disk of 32 GB or more. BIOS and UEFI both work.
+2. Start the machine. OSD/OS comes up from the ISO and offers **Install to Disk**.
+3. Restart it when that is done. The ISO can stay in.
+
+With **Try It First** OSD/OS runs from the ISO, in memory: what you set or download is gone once the machine is off. The rest: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine).
 
 ## As an app on Raspberry Pi OS
 

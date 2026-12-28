@@ -104,13 +104,17 @@ Item {
             anchors.fill: parent
             part: root.skin.titleBar
         }
+        // How far from the bar's right end what is written on it stops: the
+        // gutter the title has at its left, or clear of the skin's drawing
+        // at that end (its picture's right border), where that is wider.
+        readonly property real endMargin: Math.max(content.x, skinnedBar.shown ? skinnedBar.side(2) * root.px : 0)
 
         // What is on, at the bar's right end, in the title's colour, and the
         // note before it.
         StatusIcons {
             id: statusRow
             anchors.right: parent.right
-            anchors.rightMargin: content.x
+            anchors.rightMargin: bar.endMargin
             anchors.verticalCenter: parent.verticalCenter
             color: root.surfaceColor
         }
@@ -122,13 +126,13 @@ Item {
         ScrolledText {
             id: noteClip
             readonly property real cell: Math.max(1, noteCell.advanceWidth)
-            readonly property real room: bar.width - 2 * content.x
+            readonly property real room: bar.width - content.x - bar.endMargin
                                          - (statusRow.visible ? statusRow.width + content.spacing : 0)
                                          - appBar.headWidth - content.spacing
             visible: appBar.note !== "" && room >= 4 * cell
             width: Math.max(0, Math.min(implicitWidth, Math.floor(room / cell) * cell))
             anchors.right: statusRow.visible ? statusRow.left : parent.right
-            anchors.rightMargin: statusRow.visible ? content.spacing : content.x
+            anchors.rightMargin: statusRow.visible ? content.spacing : bar.endMargin
             anchors.verticalCenter: parent.verticalCenter
             on: true
             resting: appBar.handed || root.screenSaverActive === true
@@ -148,7 +152,7 @@ Item {
             x: root.sw * 0.0125 //8
             // The bar but for the note and the status icons, a spacing short
             // of them.
-            width: bar.width - 2 * x - (statusRow.visible ? statusRow.width + spacing : 0)
+            width: bar.width - x - bar.endMargin - (statusRow.visible ? statusRow.width + spacing : 0)
                    - (noteClip.visible ? noteClip.width + spacing : 0)
             // A line of title text, subtitle or not.
             height: Math.max(implicitHeight, root.sh * 0.05) //24

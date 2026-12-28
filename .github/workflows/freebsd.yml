@@ -124,9 +124,10 @@ jobs:
           key: ${{ steps.pins.outputs.key }}-${{ hashFiles('scripts/build-recomp-bsd.sh', format('scripts/{0}-bsd.patch', matrix.id)) }}
 
       # The tag scripts/engines.env names, checked to be its commit, and the
-      # archives its build compiles in (libarchive's, and FAAC's where it
-      # records video), checked against their SHA-256: downloaded once here,
-      # not once a game in the machine.
+      # archives its build compiles in (libarchive's, FAAC's where it records
+      # video, and libchdr's, libogg's and libvorbis's where it reads a CD),
+      # checked against their SHA-256: downloaded once here, not once a game
+      # in the machine.
       - name: Download the source
         if: steps.cache.outputs.cache-hit != 'true'
         run: bash scripts/build-recomp-bsd.sh "$ID" download

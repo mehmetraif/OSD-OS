@@ -31,6 +31,17 @@ of a CRT's picture asked for as Settings → Screen → Display Output does, thr
 osdos-display.socket: the virtual display takes none but its own, and the PC
 comes up on that.
 
+With --bios (x86_64), the stick, and the disk it was installed to, are then
+started once more in a PC that has BIOS and no UEFI, as an old PC or a virtual
+machine's default is: through GRUB in the first sectors, to the app.
+
+The ISO (os/pc/iso.sh) in the image's place is started from a stick by UEFI, as
+--secure-boot says, to the app; then, with --install, in a PC with 2 GB of
+memory and an empty disk, from its disc drive, by BIOS on x86_64 as in a virtual
+machine left as it comes. There OSD/OS is put on the disk as above, and the PC
+started from it twice: with the disc still in and first, whose GRUB starts the
+disk's system, and with the disc out.
+
 An image for arm64 (its name's, or --arch arm64) is started the same way in
 QEMU's arm64 virtual board, whose firmware is UEFI too.
 
@@ -38,14 +49,14 @@ The first frame is a screen mostly not black: the firmware's logo and the
 kernel's quiet boot leave it black but for a corner, while the app's boot
 screen fills it with its background.
 
-  pc_image_boot_test.py <image.img[.xz]> <out dir> [--secure-boot on|off]
+  pc_image_boot_test.py <image.img[.xz]|.iso> <out dir> [--secure-boot on|off]
                         [--root-gib 16] [--timeout 900] [--settle 45]
-                        [--nvidia] [--install] [--user osdos]
+                        [--nvidia] [--install] [--bios] [--user osdos]
                         [--arch x86_64|arm64]
 
 Needs qemu-system-x86_64 and OVMF, or qemu-system-aarch64 and AAVMF (Ubuntu's
-and Debian's paths), xz, sfdisk, blkid, debugfs and mtools. Uses KVM when /dev/kvm can be opened, else QEMU's own
-emulation, which is many times slower.
+and Debian's paths), xz, sfdisk, blkid, debugfs and mtools. Uses KVM when
+/dev/kvm can be opened, else QEMU's own emulation, which is many times slower.
 """
 
 import argparse
@@ -101,6 +112,8 @@ DISK_GIB = 24
 ESP_TYPE = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 # Microsoft basic data: bootfs and the film partition.
 BASIC_DATA_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+# Where GRUB for BIOS is, on x86_64.
+BIOS_BOOT_TYPE = "21686148-6449-6E6F-744E-656564454649"
 # OSD/OS Setup's file, as the page makes one: settings the PC sets without
 # raspi-config, each said in the log it leaves on bootfs.
 SETUP = {"osdos_setup": 1, "device": {"name": "osdos-pc-test"},
@@ -141,6 +154,16 @@ except Exception as error:
     say("end", repr(error))
 '''
 
+
+# What the system's files are on: "ext4" of a disk, "overlay" in memory over the
+# ISO's.
+ROOT = r'''
+import subprocess
+def say(*words):
+    with open("/dev/@SERIAL@", "w") as port:
+        print("\nOSDOS-TEST", *words, file=port)
+say("root", subprocess.run(["findmnt", "-no", "FSTYPE", "/"], capture_output=True, text=True).stdout.strip())
+'''
 
 # A CRT's picture asked for of Settings' Display Output (--nvidia, before its
 # restart): what the PC is offered, and after the restart what became of it.
@@ -343,6 +366,16 @@ def no_crash(check, where, disk, root_type, user):
     check(f"no crash of the app {where}", not report, report.replace("\n", " | "))
 
 
+def layout(arch):
+    """An image's partitions as it is written, by name and type."""
+    bios = [("bios", BIOS_BOOT_TYPE)] if arch == "x86_64" else []
+    return [("esp", ESP_TYPE), ("bootfs", BASIC_DATA_TYPE), *bios, ("root", ARCHES[arch]["root"])]
+
+
+def laid_out(parts):
+    return [(p.get("name"), p["type"].upper()) for p in parts]
+
+
 def bootfs_of(parts):
     return next((p for p in parts if p["type"].upper() == BASIC_DATA_TYPE and p.get("name") == "bootfs"), None)
 
@@ -360,9 +393,10 @@ def kvm(arch=None):
 
 
 class Pc:
-    """The virtual PC, on while the `with` lasts."""
+    """The virtual PC, on while the `with` lasts: with UEFI, Secure Boot on or
+    off, or with BIOS ("bios", x86_64 alone)."""
 
-    def __init__(self, arch, out, secure_boot, serial, options):
+    def __init__(self, arch, out, firmware, serial, options, memory=4096):
         pc = ARCHES[arch]
         self.out = out
         self.serial = os.path.join(out, serial)
@@ -370,9 +404,11 @@ class Pc:
         self.shot = os.path.join(out, "screen.ppm")
         accel = ["-accel", "kvm", "-cpu", "host"] if kvm(arch) else ["-accel", "tcg", "-cpu", pc["emulated"]]
         self.qemu = [
-            *pc["machine"](secure_boot), *accel, "-m", "4096", "-smp", "4",
-            "-drive", f"if=pflash,format=raw,unit=0,file={pc['firmware'][secure_boot][0]},readonly=on",
-            "-drive", f"if=pflash,format=raw,unit=1,file={os.path.join(out, 'vars.fd')}",
+            *(["qemu-system-x86_64", "-machine", "q35"] if firmware == "bios" else [
+                *pc["machine"](firmware),
+                "-drive", f"if=pflash,format=raw,unit=0,file={pc['firmware'][firmware][0]},readonly=on",
+                "-drive", f"if=pflash,format=raw,unit=1,file={os.path.join(out, 'vars.fd')}"]),
+            *accel, "-m", str(memory), "-smp", "4",
             "-device", "qemu-xhci,id=xhci",
             # A screen whose own mode is 640x480, the app's screenshots' size.
             *pc["devices"],
@@ -517,61 +553,135 @@ def approve_nvidia(check, args, out, stick):
         pc.power_button(check)
 
 
-def install_to_disk(check, args, out, stick, stick_ids):
-    """OSD/OS put on the PC's disk from the stick, and started from it."""
-    root_type = ARCHES[args.arch]["root"]
+def disk_in_pc(disk, device="nvme"):
+    """The PC's own disk, as QEMU has it: an NVMe one unless said otherwise."""
+    return ["-drive", f"if=none,id=disk,format=raw,file={disk}", "-device", f"{device},drive=disk,serial=OSDOSTEST"]
+
+
+def empty_disk(out):
+    """The PC's own disk, with nothing on it: its file, and it in the PC."""
     disk = os.path.join(out, "disk.img")
     with open(disk, "wb") as f:
         os.truncate(f.fileno(), DISK_GIB * 1024 ** 3)
-    nvme = ["-drive", f"if=none,id=disk,format=raw,file={disk}", "-device", "nvme,drive=disk,serial=OSDOSTEST"]
+    return disk, disk_in_pc(disk)
+
+
+def install(check, args, pc):
+    """OSD/OS put on the PC's disk by what the PC started from."""
     said = []
+    while time.monotonic() - pc.started < args.timeout * 2 and pc.vm.poll() is None:
+        time.sleep(3)
+        said = pc.said()
+        if any(line.startswith("end ") for line in said):
+            break
+    print("\n".join(said), flush=True)
+    check("OSD/OS installed to the PC's disk", "end done" in said, said[-1] if said else "nothing said")
+    return "end done" in said
+
+
+def install_to_disk(check, args, out, stick, stick_ids):
+    """OSD/OS put on the PC's disk from the stick, and started from it."""
+    root_type = ARCHES[args.arch]["root"]
+    disk, nvme = empty_disk(out)
     with Pc(args.arch, out, args.secure_boot, "serial-install.log",
             [*stick, *nvme, *credentials(args.arch, args.user, INSTALL)]) as pc:
-        while time.monotonic() - pc.started < args.timeout * 2 and pc.vm.poll() is None:
-            time.sleep(3)
-            said = pc.said()
-            if any(line.startswith("end ") for line in said):
-                break
-        print("\n".join(said), flush=True)
-        check("OSD/OS installed to the PC's disk", "end done" in said, said[-1] if said else "nothing said")
+        installed = install(check, args, pc)
         pc.power_button(check)
-    if "end done" not in said:
+    if not installed:
         return
     with Pc(args.arch, out, args.secure_boot, "serial-disk.log", nvme) as pc:
         pc.first_frame(check, "the app's first frame from the disk, the stick out", args.timeout, args.settle,
                        "screen-installed.png")
         pc.power_button(check)
+    if args.bios:
+        # On SATA, as in the PCs that have BIOS alone. QEMU's BIOS doesn't see an
+        # NVMe disk in a PC with memory above 4 GiB whose processor says how
+        # wide its addresses are, as KVM's does: it puts the disk's registers
+        # up there, where it can't reach them itself.
+        sata = disk_in_pc(disk, "ide-hd,bus=ide.0")
+        with Pc(args.arch, out, "bios", "serial-disk-bios.log", sata) as pc:
+            pc.first_frame(check, "the app's first frame from the disk, by BIOS", args.timeout, args.settle,
+                           "screen-installed-bios.png")
+            pc.power_button(check)
 
-    parts, sector = partitions(disk)
-    print(json.dumps(parts, indent=1))
-    check("the disk's partitions: the ESP, bootfs, the system and the films",
-          [p.get("name") for p in parts] == ["esp", "bootfs", "root", "OSD-OS"]
-          and [p["type"].upper() for p in parts] == [ESP_TYPE, BASIC_DATA_TYPE, root_type, BASIC_DATA_TYPE])
-    if len(parts) != 4:
-        return
-    ids = [p["uuid"].lower() for p in parts]
-    check("none of the stick's partitions' ids", not set(ids) & stick_ids)
-    found = [probe(disk, p, sector) for p in parts]
-    check("their file systems", [f.get("TYPE") for f in found] == ["vfat", "vfat", "ext4", "exfat"]
-          and (found[1].get("LABEL"), found[3].get("LABEL")) == ("bootfs", "OSD-OS"), str(found))
-    grub = mtools("mtype", disk, parts[0], sector, "::grub/grub.cfg").stdout.lower()
-    check("GRUB starts the disk's own system",
-          set(re.findall(r"root=partuuid=(\S+)", grub)) == {ids[2]})
-    fstab = in_system(disk, parts[2], sector, "cat /etc/fstab")
-    named = {line.split()[1]: line.split()[0] for line in fstab.splitlines() if line[:1] not in ("", "#")}
-    check("fstab mounts the disk's own partitions",
-          named == {"/boot/efi": f"PARTUUID={ids[0]}", "/boot/firmware": f"PARTUUID={ids[1]}",
-                    "/media/OSD-OS": f"PARTUUID={ids[3]}"}, str(named))
-    check("SSH, which is off, has no host key of the stick's", not ssh_host_keys(disk, parts[2], sector))
+    machine = installed_disk(check, args, disk, stick_ids)
     stick_disk = os.path.join(out, "stick.img")
     no_crash(check, "from the stick, while it is installed", stick_disk, root_type, args.user)
-    no_crash(check, "from the disk", disk, root_type, args.user)
     stick_parts, stick_sector = partitions(stick_disk)
     stick_root = next(p for p in stick_parts if p["type"].upper() == root_type)
-    machines = [in_system(d, p, s, "cat /etc/machine-id").strip()
-                for d, p, s in ((stick_disk, stick_root, stick_sector), (disk, parts[2], sector))]
-    check("the machine's id its own", all(re.fullmatch(r"[0-9a-f]{32}", m) for m in machines)
-          and machines[0] != machines[1])
+    stick_machine = in_system(stick_disk, stick_root, stick_sector, "cat /etc/machine-id").strip()
+    check("the machine's id its own", all(re.fullmatch(r"[0-9a-f]{32}", m) for m in (stick_machine, machine))
+          and stick_machine != machine)
+
+
+def installed_disk(check, args, disk, others_ids):
+    """The disk OSD/OS was put on, read: its machine's id."""
+    parts, sector = partitions(disk)
+    print(json.dumps(parts, indent=1))
+    wanted = [*layout(args.arch), ("OSD-OS", BASIC_DATA_TYPE)]
+    check(f"the disk's partitions: {', '.join(name for name, _ in wanted)}", laid_out(parts) == wanted,
+          str(laid_out(parts)))
+    if laid_out(parts) != wanted:
+        return ""
+    by_name = {p["name"]: p for p in parts}
+    ids = {name: p["uuid"].lower() for name, p in by_name.items()}
+    check("none of the image's partitions' ids", not set(ids.values()) & others_ids)
+    found = {name: probe(disk, p, sector) for name, p in by_name.items() if name != "bios"}
+    check("their file systems", {name: f.get("TYPE") for name, f in found.items()}
+          == {"esp": "vfat", "bootfs": "vfat", "root": "ext4", "OSD-OS": "exfat"}
+          and (found["bootfs"].get("LABEL"), found["OSD-OS"].get("LABEL")) == ("bootfs", "OSD-OS"), str(found))
+    grub = mtools("mtype", disk, by_name["esp"], sector, "::grub/grub.cfg").stdout.lower()
+    check("GRUB starts the disk's own system",
+          set(re.findall(r"root=partuuid=(\S+)", grub)) == {ids["root"]})
+    fstab = in_system(disk, by_name["root"], sector, "cat /etc/fstab")
+    named = {line.split()[1]: line.split()[0] for line in fstab.splitlines() if line[:1] not in ("", "#")}
+    check("fstab mounts the disk's own partitions",
+          named == {"/boot/efi": f"PARTUUID={ids['esp']}", "/boot/firmware": f"PARTUUID={ids['bootfs']}",
+                    "/media/OSD-OS": f"PARTUUID={ids['OSD-OS']}"}, str(named))
+    check("SSH, which is off, has no host key", not ssh_host_keys(disk, by_name["root"], sector))
+    no_crash(check, "from the disk", disk, ARCHES[args.arch]["root"], args.user)
+    return in_system(disk, by_name["root"], sector, "cat /etc/machine-id").strip()
+
+
+def iso_test(check, args, out):
+    """The ISO: started from a stick, then from a disc in an empty PC, put on
+    its disk and started from there."""
+    iso = os.path.abspath(args.image)
+    label = subprocess.run(["blkid", "-p", "-s", "LABEL", "-o", "value", iso], capture_output=True, text=True).stdout
+    check("the ISO's label, by which it finds itself", label.strip() == "OSDOS_ISO", label.strip())
+
+    stick = ["-drive", f"if=none,id=stick,format=raw,readonly=on,file={iso}",
+             "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0"]
+    with Pc(args.arch, out, args.secure_boot, "serial.log", [*stick, *credentials(args.arch, args.user, ROOT)]) as pc:
+        pc.first_frame(check, f"the app's first frame from a stick, Secure Boot {args.secure_boot}", args.timeout,
+                       args.settle, f"screen-secure-boot-{args.secure_boot}.png")
+        check("the system in memory over the ISO's", "root overlay" in pc.said(), " | ".join(pc.said()))
+        pc.power_button(check)
+    if not args.install:
+        return
+
+    firmware = "bios" if args.arch == "x86_64" else args.secure_boot
+    drive = "ide-cd,bus=ide.0" if args.arch == "x86_64" else "usb-storage,bus=xhci.0"
+    disc = ["-drive", f"if=none,id=disc,media=cdrom,format=raw,readonly=on,file={iso}",
+            "-device", f"{drive},drive=disc,bootindex=0"]
+    disk, nvme = empty_disk(out)
+    with Pc(args.arch, out, firmware, "serial-install.log",
+            [*disc, *nvme, *credentials(args.arch, args.user, INSTALL)], memory=2048) as pc:
+        pc.first_frame(check, "the app's first frame from the disc, with 2 GB of memory", args.timeout, 0,
+                       "screen-disc.png")
+        installed = install(check, args, pc)
+        pc.power_button(check)
+    if not installed:
+        return
+    for what, options, tag in (("the disc still in", disc, "disc-in"), ("the disc out", [], "installed")):
+        with Pc(args.arch, out, firmware, f"serial-{tag}.log",
+                [*options, *nvme, *credentials(args.arch, args.user, ROOT)], memory=2048) as pc:
+            pc.first_frame(check, f"the app's first frame from the disk, {what}", args.timeout, args.settle,
+                           f"screen-{tag}.png")
+            check(f"the disk's own system, {what}", "root ext4" in pc.said(), " | ".join(pc.said()))
+            pc.power_button(check)
+    machine = installed_disk(check, args, disk, set())
+    check("the machine has an id", bool(re.fullmatch(r"[0-9a-f]{32}", machine)), machine)
 
 
 def main():
@@ -585,6 +695,7 @@ def main():
     parser.add_argument("--install", action="store_true", help="then install it to a disk, and start that")
     parser.add_argument("--nvidia", action="store_true",
                         help="then approve NVIDIA's driver's key (Secure Boot on)")
+    parser.add_argument("--bios", action="store_true", help="then start it by BIOS too (x86_64)")
     parser.add_argument("--user", default="osdos", help="the user the app runs as")
     parser.add_argument("--arch", choices=ARCHES, help="the image's architecture; else as its name says")
     args = parser.parse_args()
@@ -592,6 +703,8 @@ def main():
         args.arch = "arm64" if "-arm64." in os.path.basename(args.image) else "x86_64"
     if args.nvidia and args.arch != "x86_64":
         parser.error("NVIDIA's driver is in the x86_64 image alone")
+    if args.bios and args.arch != "x86_64":
+        parser.error("BIOS is x86_64's alone")
     root_type = ARCHES[args.arch]["root"]
 
     failures = []
@@ -603,6 +716,13 @@ def main():
 
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
+    vars_file = os.path.join(out, "vars.fd")
+    shutil.copyfile(ARCHES[args.arch]["firmware"][args.secure_boot][1], vars_file)
+    if args.image.endswith(".iso"):
+        iso_test(check, args, out)
+        print(f"Totals: {len(failures)} failed")
+        return 1 if failures else 0
+
     disk = os.path.join(out, "stick.img")
     if args.image.endswith(".xz"):
         with open(disk, "wb") as f:
@@ -611,10 +731,12 @@ def main():
         shutil.copyfile(args.image, disk)
     image_bytes = os.path.getsize(disk)
 
-    # The stick as written: the ESP, bootfs and the system, in that order.
+    # The stick as written: the ESP, bootfs, GRUB for BIOS and the system, in
+    # that order.
     parts, sector = partitions(disk)
-    types = [p["type"].upper() for p in parts]
-    check("as written: the ESP, bootfs and the system", types == [ESP_TYPE, BASIC_DATA_TYPE, root_type],
+    wanted = layout(args.arch)
+    check(f"as written: {', '.join(name for name, _ in wanted)}",
+          [kind for _, kind in laid_out(parts)] == [kind for _, kind in wanted],
           " ".join(p.get("name", "?") for p in parts))
     written = {p["type"].upper() + p.get("name", ""): (p["start"], p["size"]) for p in parts}
     esp = next((p for p in parts if p["type"].upper() == ESP_TYPE), None)
@@ -647,8 +769,6 @@ def main():
         check("no SSH host key in the image", not keys, " ".join(keys))
     os.truncate(disk, STICK_GIB * 1024 ** 3)
 
-    vars_file = os.path.join(out, "vars.fd")
-    shutil.copyfile(ARCHES[args.arch]["firmware"][args.secure_boot][1], vars_file)
     stick = ["-drive", f"if=none,id=stick,format=raw,file={disk}",
              "-device", "usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=0"]
     with Pc(args.arch, out, args.secure_boot, "serial.log", stick) as pc:
@@ -659,10 +779,10 @@ def main():
     # The disk as the first boot left it.
     parts, sector = partitions(disk)
     print(json.dumps(parts, indent=1))
-    check("four partitions: the ESP, bootfs, the system and the films", len(parts) == 4, f"{len(parts)}")
+    check("the film partition added to them, and no other", len(parts) == len(wanted) + 1, f"{len(parts)}")
     kept = all(written.get(p["type"].upper() + p.get("name", "")) == (p["start"], p["size"])
                for p in parts if p["type"].upper() != root_type and p.get("name") != "OSD-OS")
-    check("the ESP and bootfs as they were written", kept)
+    check("the partitions before the system's as they were written", kept)
     root = next((p for p in parts if p["type"].upper() == root_type), None)
     if root:
         root_gib = root["size"] * sector / 1024 ** 3
@@ -697,6 +817,11 @@ def main():
     if args.nvidia:
         approve_nvidia(check, args, out, stick)
         no_crash(check, "with NVIDIA's driver there", disk, root_type, args.user)
+    if args.bios:
+        with Pc(args.arch, out, "bios", "serial-bios.log", stick) as pc:
+            pc.first_frame(check, "the app's first frame, by BIOS", args.timeout, args.settle, "screen-bios.png")
+            pc.power_button(check)
+        no_crash(check, "from the stick, by BIOS", disk, root_type, args.user)
     if args.install:
         install_to_disk(check, args, out, stick, {p["uuid"].lower() for p in parts})
 

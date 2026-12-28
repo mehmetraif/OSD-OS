@@ -60,7 +60,7 @@ images=$(row_files "$work/images.yml") || images=
 apps=$(row_files "$work/apps.yml") || apps=
 check "every row under one of the two headings" test "$(($(count "$images") + $(count "$apps")))" -eq "$rows"
 check "the images, and they alone, under the operating system" \
-    test "$images" == "$(printf '%s\n' "$files" | grep '\.img\.xz$')"
+    test "$images" == "$(printf '%s\n' "$files" | grep -E '\.(img\.xz|iso)$')"
 check "the images' rows in the order of the release's Assets" in_assets_order "$images"
 check "the app's rows in the order of the release's Assets" in_assets_order "$apps"
 

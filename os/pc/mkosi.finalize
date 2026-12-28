@@ -5,6 +5,10 @@
 # beside BOOTX64.EFI (mmaa64.efi beside BOOTAA64.EFI on arm64). mkosi copies
 # it under its package's name, mmx64.efi.signed, where shim can't find it.
 # esp-update (files/) keeps that name as apt updates it.
+#
+# Then the system for the ISO (iso.sh), compressed, in $OUTPUTDIR: the same
+# files as the disk image's system partition gets, and how many bytes they
+# take there, which disk-install can't ask a system that runs from the ISO.
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -14,3 +18,19 @@ for manager in mmx64.efi mmaa64.efi; do
 		mv -f "${BOOT}/${manager}.signed" "${BOOT}/${manager}"
 	fi
 done
+
+# GRUB for BIOS, as mkosi made it for the image's own disk: disk-install puts
+# the same on a PC's disk (files/disk-install).
+GRUB="${BUILDROOT}/usr/lib/grub/i386-pc"
+if [ -f "${GRUB}/core.img" ]; then
+	install -D -m 644 -t "${BUILDROOT}/usr/lib/osdos/bios" "${GRUB}/boot.img" "${GRUB}/core.img"
+fi
+
+if [ "${OSDOS_PC_ISO:-0}" = "1" ]; then
+	# What goes on the EFI system partition is on the ISO as it is, for GRUB
+	# to read.
+	mksquashfs "${BUILDROOT}" "${OUTPUTDIR}/osdos-pc.squashfs" -noappend -no-progress \
+		-comp zstd -Xcompression-level 19 -b 1M -wildcards -e 'boot/*' 'efi/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
+	du -s -B1 --exclude="${BUILDROOT}/boot/*" --exclude="${BUILDROOT}/efi/*" "${BUILDROOT}" | cut -f1 \
+		> "${OUTPUTDIR}/osdos-pc.size"
+fi

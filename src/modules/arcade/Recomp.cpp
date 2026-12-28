@@ -1124,10 +1124,14 @@ QString needs(const QStringList &formats) {
                                   : QStringLiteral("needs a folder of its files");
 }
 
+Verdict checkPlaces(const Game &game, const QString &set, const QString &setPath, const QList<Place> &places);
+
 // The set checked as a program that reads formats (every kind for none)
 // looks for its files: the set's own file of a kind it doesn't read is no
-// set to it, an archive beside it of such a kind not looked in.
-Verdict checkAs(const Game &game, const QString &set, const QString &setPath, const QStringList &formats) {
+// set to it, an archive beside it of such a kind not looked in. The places
+// read, for whoever asks (kept).
+Verdict checkAs(const Game &game, const QString &set, const QString &setPath, const QStringList &formats,
+                QList<Place> *kept = nullptr) {
     Verdict verdict;
     const auto reads = [&formats](const QString &kind) { return formats.isEmpty() || formats.contains(kind); };
     if (!reads(formatOf(setPath))) {
@@ -1154,6 +1158,14 @@ Verdict checkAs(const Game &game, const QString &set, const QString &setPath, co
         }
         places.append(place);
     }
+    if (kept)
+        *kept = places;
+    return checkPlaces(game, set, setPath, places);
+}
+
+// The set checked in those places alone.
+Verdict checkPlaces(const Game &game, const QString &set, const QString &setPath, const QList<Place> &places) {
+    Verdict verdict;
     if (places.isEmpty()) {
         verdict.problem = QStringLiteral("There is no %1").arg(setPath);
         return verdict;
@@ -1238,6 +1250,27 @@ Verdict checkSet(const Game &game, const QString &set, const QString &setPath, c
         verdict.problem = needs(formats);
     }
     return verdict;
+}
+
+QStringList archivesOf(const Game &game, const QString &set, const QString &setPath, const QStringList &formats) {
+    if (formatOf(setPath) == kFolder)
+        return {};
+    // Those its programs read, where they do; else every kind's, which it
+    // plays a copy of.
+    QList<Place> places;
+    if ((formats.isEmpty() || !checkAs(game, set, setPath, formats, &places).ok)
+        && !checkAs(game, set, setPath, {}, &places).ok)
+        return {};
+    // Each one beside it that the set passes its check without, left out.
+    for (qsizetype i = places.size() - 1; i > 0; --i) {
+        const Place place = places.takeAt(i);
+        if (!checkPlaces(game, set, setPath, places).ok)
+            places.insert(i, place);
+    }
+    QStringList paths;
+    for (const Place &place : std::as_const(places))
+        paths << place.path;
+    return paths;
 }
 
 QString copiesFolder(const Project &project, const QString &dataRoot) {

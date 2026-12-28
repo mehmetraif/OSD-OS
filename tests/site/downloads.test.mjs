@@ -49,8 +49,8 @@ test("each download button is a file the release workflow publishes", () => {
     assert.ok(suffixes.length >= 6, `the buttons' files: ${suffixes.join(" ")}`);
     for (const suffix of suffixes)
         assert.equal(published.filter(f => f.endsWith(suffix)).length, 1, `${suffix} among ${published.join(" ")}`);
-    // The PC's images are there for both processors.
-    for (const suffix of ["-pc-x86_64.img.xz", "-pc-arm64.img.xz"])
+    // The PC's images and ISOs are there for both processors.
+    for (const suffix of ["-pc-x86_64.img.xz", "-pc-arm64.img.xz", "-pc-x86_64.iso", "-pc-arm64.iso"])
         assert.ok(suffixes.includes(suffix), suffix);
     // Each line under a button is about a button's file.
     for (const { suffix } of lines(source))
@@ -60,10 +60,12 @@ test("each download button is a file the release workflow publishes", () => {
 test("with the release's record, each button leads to its file, named with its size", () => {
     const sizes = { "-raspberry-pi.img.xz": 1192510000, "-macOS-arm64.dmg": 61078313, "-linux-x86_64.AppImage": 131258872,
                     "-windows-x64.zip": 66787209, "-freebsd-amd64.pkg": 19151243,
-                    "-pc-x86_64.img.xz": 1610612736, "-pc-arm64.img.xz": 1288490189 };
+                    "-pc-x86_64.img.xz": 1610612736, "-pc-arm64.img.xz": 1288490189,
+                    "-pc-x86_64.iso": 1932735283, "-pc-arm64.iso": 1503238554 };
     const shown = { "-raspberry-pi.img.xz": "1.11 GB", "-macOS-arm64.dmg": "58.2 MB", "-linux-x86_64.AppImage": "125 MB",
                     "-windows-x64.zip": "63.7 MB", "-freebsd-amd64.pkg": "18.3 MB",
-                    "-pc-x86_64.img.xz": "1.50 GB", "-pc-arm64.img.xz": "1.20 GB" };
+                    "-pc-x86_64.img.xz": "1.50 GB", "-pc-arm64.img.xz": "1.20 GB",
+                    "-pc-x86_64.iso": "1.80 GB", "-pc-arm64.iso": "1.40 GB" };
     // OpenBSD's package left out: a file the release hasn't.
     const assets = Object.entries(sizes).map(([suffix, size]) => {
         const name = suffix === "-linux-x86_64.AppImage" ? "OSD-OS-linux-x86_64.AppImage" : `OSD-OS-v9.8.7${suffix}`;
@@ -140,7 +142,7 @@ test("the images are offered as the operating system, the rest as the app", () =
     const panels = [...source.matchAll(/<div class="hardware-panel"[^>]* id="([^"]+)"[^]*?(?=<div class="hardware-panel"|<p class="hardware-note">)/g)];
     assert.ok(panels.length >= 7, `${panels.length} panels`);
     for (const [html, id] of panels) {
-        const image = links(html).map(l => l.suffix.endsWith(".img.xz"));
+        const image = links(html).map(l => /\.(img\.xz|iso)$/.test(l.suffix));
         assert.ok(image.length && image.every(i => i === (kinds[id] === "os")), `${id} as ${kinds[id]}`);
         assert.match(html, kinds[id] === "os" ? /<b>OPERATING SYSTEM<\/b>/ : /<b>APP<\/b>/, id);
     }

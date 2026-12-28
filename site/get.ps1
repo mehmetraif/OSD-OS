@@ -2,12 +2,13 @@
 # the current folder, checks it against the SHA-256 GitHub keeps for it, and
 # unzips it there into an osdos folder, when there isn't one yet. With image,
 # it downloads the OSD/OS image for a Raspberry Pi instead, with pc the one for
-# an x64 PC, and with pc-arm64 the one for an arm64 PC. It installs nothing and
-# needs no administrator.
+# an x64 PC, with pc-arm64 the one for an arm64 PC, and with iso or iso-arm64 the
+# ISO for a virtual machine. It installs nothing and needs no administrator.
 #
 #   irm https://osdos.tv/get.ps1 | iex
 #   iex "& { $(irm https://osdos.tv/get.ps1) } image"
 #   iex "& { $(irm https://osdos.tv/get.ps1) } pc"
+#   iex "& { $(irm https://osdos.tv/get.ps1) } iso"
 #
 # For Windows PowerShell 5.1, which comes with Windows 11, and PowerShell 7.
 # The release is read from GitHub's API, or, when that doesn't answer, from the
@@ -171,7 +172,9 @@
             'image' { $suffix = '-raspberry-pi.img.xz'; $kind = 'Raspberry Pi image' }
             'pc' { $suffix = '-pc-x86_64.img.xz'; $kind = 'image for x64 PCs' }
             'pc-arm64' { $suffix = '-pc-arm64.img.xz'; $kind = 'image for arm64 PCs' }
-            default { throw "get.ps1 downloads the app for Windows, or the OSD/OS image: with image a Raspberry Pi's, with pc an x64 PC's, with pc-arm64 an arm64 PC's. '$What' is none of them." }
+            'iso' { $suffix = '-pc-x86_64.iso'; $kind = 'ISO for x64 PCs' }
+            'iso-arm64' { $suffix = '-pc-arm64.iso'; $kind = 'ISO for arm64 PCs' }
+            default { throw "get.ps1 downloads the app for Windows, or the OSD/OS image: with image a Raspberry Pi's, with pc an x64 PC's, with pc-arm64 an arm64 PC's, with iso or iso-arm64 a virtual machine's ISO. '$What' is none of them." }
         }
         $location = Get-Location
         if ($location.Provider.Name -ne 'FileSystem') {
@@ -264,6 +267,13 @@
             Write-Host 'Next: write it to an SD card with Raspberry Pi Imager (Choose OS, Use Custom),'
             Write-Host 'and choose what the card starts with on OSD/OS Setup: https://osdos.tv/setup/'
             Write-Host "More: https://github.com/$repo/blob/main/os/README.md#flashing"
+            return
+        }
+        if ($What -like 'iso*') {
+            Write-Host 'Next: choose it as the installer disc image of a new virtual machine, with 4 GB'
+            Write-Host 'of memory and a disk of 32 GB, and start it: OSD/OS comes up, and Install to'
+            Write-Host "Disk puts it on the machine's disk."
+            Write-Host "More: $install#in-a-virtual-machine"
             return
         }
         if ($What -ne 'app') {

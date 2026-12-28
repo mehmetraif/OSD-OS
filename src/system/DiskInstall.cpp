@@ -3,6 +3,7 @@
 #include "util/LegacyNames.h"
 #include "util/RootRequest.h"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,14 +18,20 @@ namespace {
 constexpr int kTimeoutMs = 30 * 1000;
 constexpr int kPollMs = 500;
 
+QString inRun(const QString &path) {
+    return legacy::env("RUN_DIR", QStringLiteral("/run")) + path;
+}
+
 QString statusFile() {
-    return legacy::env("RUN_DIR", QStringLiteral("/run")) + QStringLiteral("/osdos-disk/status");
+    return inRun(QStringLiteral("/osdos-disk/status"));
 }
 
 } // namespace
 
 DiskInstall::DiskInstall(QObject *parent)
-    : QObject(parent), m_available(rootrequest::available(QStringLiteral("disk"), 0)) {
+    : QObject(parent), m_available(rootrequest::available(QStringLiteral("disk"), 0)),
+      // Where the ISO is mounted, and the system on it.
+      m_live(m_available && QFileInfo::exists(inRun(QStringLiteral("/osdos-iso/osdos/system.squashfs")))) {
     m_poll.setInterval(kPollMs);
     connect(&m_poll, &QTimer::timeout, this, &DiskInstall::readStatus);
     // One that runs, or has ended, since this PC was started: the app was

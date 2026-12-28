@@ -9,7 +9,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,9 @@ import { fromQt, fromQt3D, uniformsOf } from "../../site/setup/js/preview/glsl.m
 import { lookOf, partAt, ARCADE } from "../../site/setup/js/preview/look.mjs";
 import { SelectorFx } from "../../site/setup/js/preview/selector.mjs";
 import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu,
-         monitorFxArea, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
+         monitorFxArea, GAMES, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
+import { Tree, gamesTree, treePane, rowWidth, drawTree, eachDot, ROW, SPINE } from "../../site/setup/js/preview/tree.mjs";
+import { Saver, LOGO, LOGO_HEIGHT } from "../../site/setup/js/preview/saver.mjs";
 import { MATERIALS, SHADER_FILES, tube, slab, chamfered, bar, node, point, IDENTITY, linear }
     from "../../site/setup/js/preview/orb.mjs";
 
@@ -294,6 +296,178 @@ test("Settings in the main menu, or left out of it", () => {
     assert.deepEqual(camcorderGroups(look.menu, look.settingsInMenu).map(g => g.label), ["TV / Movie", "Arcade"]);
     // With no module on, there all the same.
     assert.equal(lookOf(looks, settings({ menu_settings: "Off" }, [])).settingsInMenu, true);
+});
+
+// A canvas's context that keeps what is written on it, and where; its letters
+// six tenths of their size wide, as VCR OSD Mono's nearly are.
+function paper() {
+    const texts = [];
+    return { texts, ctx: {
+        save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, drawImage() {}, fillRect() {},
+        measureText(s) { return { width: s.length * parseFloat(this.font) * 0.6 }; },
+        fillText(s, x, y) { texts.push({ s, x, y }); },
+    } };
+}
+const noAssets = { logo: () => null, skin: () => null };
+const arcadeWith = values => [{ id: ARCADE, name: "Arcade", folder: "arcade", group: "Arcade", enabled: true, values }];
+
+test("Arcade's Original screen: its folders, as ArcadeBackend lists them", () => {
+    let look = lookOf(looks, settings({ osd_theme: "orb" }, arcadeWith({ screen: "Original" })));
+    assert.deepEqual([look.arcade.original, look.orb], [true, false], "the Orb look is the Arcade screen's alone");
+    assert.equal(lookOf(looks, settings({ osd_theme: "orb" }, arcadeWith({ screen: "Arcade" }))).orb, true);
+    const names = (fetch, path) => fetch(path).map(item => item.name);
+    const plain = gamesTree(GAMES, look.arcade);
+    assert.deepEqual(names(plain, "top"), ["Recently Played", "Favorites", "Search", "All Games", "Players", "Years", "Makers"]);
+    look = lookOf(looks, settings({}, arcadeWith({ screen: "Original", online_play: "On", lan_play: "On" })));
+    const fetch = gamesTree(GAMES, look.arcade);
+    assert.deepEqual(names(fetch, "top").slice(0, 3), ["Online Games", "LAN Games", "Recently Played"]);
+    // Named as the backend names them, and in its order.
+    const backend = readFileSync(join(root, "src/modules/arcade/ArcadeBackend.cpp"), "utf8");
+    const entries = backend.slice(backend.indexOf("QVariant ArcadeBackend::requestEntries("));
+    const listed = entries.slice(entries.indexOf('"Online Games"'));
+    let at = -1;
+    for (const name of ["Online Games", "LAN Games", "Search", "All Games", "Players", "Years", "Makers"]) {
+        const found = listed.indexOf(`"${name}"`, at + 1);
+        assert.ok(found > at, `${name} in requestEntries()`);
+        at = found;
+    }
+    for (const { name, detail } of [...fetch("online"), ...fetch("lan")]) {
+        assert.ok(backend.includes(`"${name}"`), name);
+        assert.ok(backend.replace(/"\s*\n\s*"/g, "").includes(detail), detail);
+    }
+    // Every game under All Games by its name, and in one folder of each kind.
+    const all = names(fetch, "all");
+    assert.equal(all.length, GAMES.length);
+    assert.ok(all.every((name, i) => !i || all[i - 1].toLowerCase() < name.toLowerCase()));
+    assert.equal(fetch("all", true), null, "not listed for a glance");
+    for (const kind of ["players", "years", "makers"])
+        assert.deepEqual(fetch(kind).flatMap(folder => names(fetch, folder.path)).sort(), all.slice().sort(), kind);
+    for (const list of ["recent", "favorites"])
+        assert.ok(fetch(list).length > 1 && fetch(list).every(item => all.includes(item.name)), list);
+    assert.deepEqual(names(fetch, "players"), ["1 Player", "2 Players", "4 Players"]);
+    assert.equal(fetch("years/1990s").find(g => g.game === "sf2").detail, "1991\nCapcom\n2 players\nsf2.zip");
+});
+
+test("the tree's rows round its line, its branches and its keys, as TreeBrowser has them", () => {
+    const look = lookOf(looks, settings({ hint_bar: "On", help_line: "On" }, arcadeWith({ screen: "Original" })));
+    const { ctx, texts } = paper();
+    const tree = new Tree(gamesTree(GAMES, look.arcade), rowWidth(ctx), treePane(look), 0);
+    const draw = now => { texts.length = 0; return drawTree(ctx, look, noAssets, tree, now, false); };
+    const written = () => texts.map(t => t.s);
+    // The first row on the line through the middle, the others under it, and
+    // no row cut by the help line.
+    draw(0);
+    const first = draw(200);
+    assert.deepEqual([first.box.x, Math.round(first.box.y), first.box.h], [SW * 0.115625, Math.round(SH * 0.2083333 + SPINE - ROW / 2), ROW]);
+    for (const s of ["ARCADE", "RECENTLY PLAYED", "FAVORITES", "PAC-MAN (MIDWAY)", "Games folder: /media/OSD-OS/Games/Arcade",
+                     "[ESC]:BACK [▲▼◄►]:NAVIGATE [ENTER]:OPEN"])
+        assert.ok(written().includes(s), `${s} in ${written()}`);
+    assert.ok(!written().includes("MAKERS"), "seven rows down is under the help line");
+    // Up from the first is the last; the branches go, and grow again once
+    // the cursor has rested.
+    assert.equal(tree.key("ArrowUp", 1000), true);
+    assert.equal(tree.current.name, "Makers");
+    assert.ok(draw(1050).sliding && !written().includes("CAPCOM"));
+    draw(1200);
+    assert.ok(draw(1400).sliding === false && written().includes("CAPCOM"), `${written()}`);
+    // A row at a time slides: halfway there it is between two rows.
+    tree.key("ArrowUp", 2000);
+    const going = draw(2020).box.y;
+    assert.ok(going < first.box.y && going > first.box.y - ROW, `${going}`);
+    assert.equal(draw(2500).box.y, first.box.y);
+    // Into a folder: its name in the title bar, its rows beside the folder's.
+    assert.equal(tree.current.name, "Years");
+    tree.key("ArrowRight", 3000);
+    assert.equal(tree.folderName, "Years");
+    draw(4000);
+    assert.ok(["YEARS", "1980S", "1990S"].every(s => written().includes(s)), `${written()}`);
+    tree.key("ArrowDown", 4000);
+    tree.key("Enter", 4100);
+    draw(5000);
+    assert.equal(tree.current.game, "sf2");
+    assert.ok(written().includes("[ESC]:BACK [▲▼◄]:NAVIGATE [►]:OPTIONS [ENTER]:PLAY"), `${written()}`);
+    assert.ok(written().includes("1991  •  Capcom  •  2 players  •  sf2.zip"), `${written()}`);
+    // Out again, back on the row it was left on; back at the top leaves.
+    tree.key("ArrowLeft", 5000);
+    assert.deepEqual([tree.folderName, tree.current.name], ["Years", "1990s"]);
+    tree.key("Escape", 5000);
+    assert.equal(tree.key("ArrowLeft", 5000), true);
+    assert.equal(tree.key("Escape", 5000), "leave");
+    assert.equal(tree.key("5", 5000), false);
+    // Held still, all of it at rest at once.
+    tree.key("ArrowUp", 6000);
+    assert.equal(drawTree(ctx, look, noAssets, tree, 6000, true).sliding, false);
+    // Laid out again with other folders, those open stay open.
+    tree.key("ArrowDown", 7000);
+    tree.key("Enter", 7000);
+    assert.equal(tree.folderName, "Years");
+    const online = lookOf(looks, settings({ hint_bar: "Off", help_line: "Off" }, arcadeWith({ screen: "Original", online_play: "On" })));
+    tree.fit(gamesTree(GAMES, online.arcade), rowWidth(ctx), treePane(online), 8000);
+    assert.equal(tree.folderName, "Years");
+    tree.key("Escape", 8000);
+    assert.equal(tree.current.name, "Years");
+    // With neither bar, down to the content box's foot.
+    assert.deepEqual(treePane(online).reserved, 0);
+    assert.ok(treePane(online).bottom > treePane(look).bottom);
+});
+
+test("the tree's branches keep within its area and out of each other's way", () => {
+    const look = lookOf(looks, settings({ hint_bar: "On", help_line: "On" }, arcadeWith({ screen: "Original", online_play: "On", lan_play: "On" })));
+    const { ctx } = paper();
+    const tree = new Tree(gamesTree(GAMES, look.arcade), rowWidth(ctx), treePane(look), 0);
+    const pane = treePane(look);
+    for (let row = 0; row < tree.items().length; ++row) {
+        tree.key("ArrowDown", row * 1000);
+        const view = tree.at(row * 1000 + 900, true);
+        for (const block of view.blocks) {
+            assert.ok(SPINE + block.top >= 0 && SPINE + block.top + block.rows.length * ROW <= tree.height + 1e-6 || !block.faint,
+                      `${tree.current.name}: ${block.rows[0].label}`);
+            assert.ok(view.x + block.x + block.width <= pane.right + 1e-6, `${tree.current.name}: ${block.rows[0].label} on the screen`);
+            for (const other of view.blocks)
+                assert.ok(other === block || other.x !== block.x || other.top + other.rows.length * ROW <= block.top
+                          || block.top + block.rows.length * ROW <= other.top, "no two on one another");
+        }
+        // The line to the folder under the cursor's in full, the others' half
+        // as dense.
+        assert.ok(view.wires.filter(wire => !wire.faint).length <= 1);
+        let dots = 0;
+        eachDot(view.wires, tree.height, (x, y, size) => {
+            ++dots;
+            assert.ok(y > -size && y <= tree.height, `a dot at ${y}`);
+        });
+        assert.equal(dots > 0, view.wires.length > 0);
+    }
+});
+
+test("the screen saver: the app's logo, as large and as fast as there, never off the screen", () => {
+    const qml = readFileSync(join(root, "views/Components/ScreenSaver.qml"), "utf8");
+    assert.ok(qml.includes("sourceSize.height: Math.round(saver.height * 0.07)") && qml.includes("speed: height / 8")
+              && qml.includes("(1 + Math.random() * 1.5) * speed"), "ScreenSaver.qml's own numbers");
+    assert.equal(LOGO_HEIGHT, Math.round(SH * 0.07));
+    assert.ok(existsSync(join(out, "setup", LOGO)));
+    const width = 73;
+    for (let n = 0; n < 20; ++n) {
+        const saver = new Saver();
+        assert.ok(saver.v.every(v => Math.abs(v) >= SH / 8 && Math.abs(v) <= 2.5 * SH / 8), `${saver.v}`);
+        saver.step(0, width);
+        const from = [saver.x, saver.y];
+        const turned = new Set();
+        for (let now = 16; now < 30000; now += 16) {
+            const before = saver.v.slice();
+            saver.step(now, width);
+            assert.ok(saver.x >= 0 && saver.x <= SW - width && saver.y >= 0 && saver.y <= SH - LOGO_HEIGHT, `${saver.x},${saver.y}`);
+            saver.v.forEach((v, i) => { if (v !== before[i]) turned.add(i); });
+        }
+        assert.equal(turned.size, 2, "off the sides and off the top and the foot");
+        assert.notDeepEqual([saver.x, saver.y], from);
+        // A long wait counted as a tenth of a second.
+        const x = saver.x, y = saver.y;
+        saver.step(90000, width);
+        assert.ok(Math.abs(saver.x - x) <= 15.001 && Math.abs(saver.y - y) <= 15.001);
+    }
+    // After how long: its row's time, or never.
+    assert.deepEqual(["OFF", "60", "600", undefined].map(time => lookOf(looks, settings({ screensaver_timeout: time })).saverAfter),
+                     [0, 60, 600, 300]);
 });
 
 test("each selector effect, drawn the same from the same start, round the box", () => {

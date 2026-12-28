@@ -33,11 +33,14 @@ case "${ACTION}" in
 add)
 	# The system's own, never: mounted already (what /etc/fstab mounts, the
 	# card's OSD-OS partition), or on the disk the system runs from (a USB
-	# disk it boots from).
+	# disk it boots from, the PC image's ISO on a stick).
 	if findmnt -rn -S "${DEV}" > /dev/null; then
 		exit 0
 	fi
-	root_disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2> /dev/null)
+	root=$(findmnt -no SOURCE /run/osdos-iso || findmnt -no SOURCE /)
+	root_disk=$(lsblk -dno PKNAME "${root}" 2> /dev/null)
+	# The ISO is on the whole of its stick.
+	[ -n "${root_disk}" ] || root_disk=$(lsblk -dno KNAME "${root}" 2> /dev/null)
 	disk=$(lsblk -no PKNAME "${DEV}" 2> /dev/null)
 	if [ -n "${root_disk}" ] && [ "${disk:-${NAME}}" = "${root_disk}" ]; then
 		exit 0

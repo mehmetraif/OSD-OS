@@ -17,7 +17,7 @@ A skin to copy and make your own. A skin dresses the window: it gives the shapes
    - Linux and the OSD/OS image: `~/.local/share/OSD-OS/skins/<name>/`
    - macOS: `~/Library/Application Support/OSD-OS/skins/<name>/`
 
-   The folder's name is what Settings saves. A folder named like one of OSD/OS's own (`dos`, `rounded`) is used in its place. A skin made before skins had their name, a `theme.json` of these parts in the data folder's `themes`, is read as a skin too.
+   The folder's name is what Settings saves. A folder named like one of OSD/OS's own (`cockpit`, `comic`, `dos`, `rounded`) is used in its place. A skin made before skins had their name, a `theme.json` of these parts in the data folder's `themes`, is read as a skin too.
 2. **Name it.** `"name"` in `skin.json` is what Settings → Look → Skin shows: 28 characters at most, else the folder's name is shown.
 3. **Draw it**, either way:
    - in `make-pictures.py`: change the drawings and run `python3 make-pictures.py`, which writes the PNGs beside it. In a drawing `#` is light, `o` dark and `.` clear.
@@ -43,7 +43,8 @@ To see a picture you changed in a skin already in use, restart OSD/OS: a picture
 |---|---|
 | `name` | What Settings shows |
 | `window` | The frame of OSD Background's window, drawn over the whole window, its middle filling it |
-| `titleBar` | The bar at the top of every screen, behind the title |
+| `titleBar` | The bar at the top of every screen, behind the title; what is at its right end stands clear of the picture's right border |
+| `arcadeBar` | The Arcade screen's bar, half as wide: the title bar's picture when left out |
 | `hintBar` | The bar at the foot, behind the keys' hints |
 | `selection` | The selected line: menus, the file tree's cursor, a question's answers |
 | `icons` | Icons of its own, below |
