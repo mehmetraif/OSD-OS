@@ -36,9 +36,11 @@ permissions:
 
 # A newer push cancels the run before it: only the newest commit's result
 # matters.
+# A run on main fills the cache a release takes from: the next merge waits for
+# it, and finds what it kept, rather than starting it over.
 concurrency:
   group: retroarch-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:

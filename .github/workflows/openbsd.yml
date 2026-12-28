@@ -78,9 +78,11 @@ permissions:
 
 # A newer push cancels the run before it: only the newest commit's result
 # matters.
+# A run on main fills the cache a release takes from: the next merge waits for
+# it, and finds what it kept, rather than starting it over.
 concurrency:
   group: openbsd-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # The OpenBSD the package is built on, and for: an OpenBSD package installs
@@ -156,7 +158,7 @@ jobs:
 
       # CMake, Ninja, SDL 3, Python 3 (SF3comp's build writes each game's
       # settings with it) and ccache; the compiler, zlib and patch are the
-      # system's.
+      # system's. The install is tried three times, as the package's job's.
       - name: Build in an OpenBSD VM
         if: steps.cache.outputs.cache-hit != 'true'
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
@@ -166,7 +168,13 @@ jobs:
           mem: 6144
           sync: rsync
           copyback: true
-          prepare: pkg_add -I cmake ninja bash sdl3 python%3 ccache
+          prepare: |
+            for try in 1 2 3; do
+              pkg_add -I cmake ninja bash sdl3 python%3 ccache && break
+              if [ "$try" = 3 ]; then exit 1; fi
+              echo "pkg_add failed (try $try of 3); trying again in a minute"
+              sleep 60
+            done
           run: bash scripts/build-recomp-bsd.sh "$ID" build "recomp/$ID/lib/osdos/$ID" "recomp/$ID/share/osdos/$ID"
 
       - name: Keep the programs
@@ -287,7 +295,9 @@ jobs:
       # LibreSSL; pkg-config is in the base system. Then scripts/bsd-ci.sh,
       # which the FreeBSD build runs too: the build, the tests, the cores,
       # CPS-2 Recomp's programs, the package, and the package installed,
-      # tried and removed.
+      # tried and removed. The mirror can drop a download halfway, so the
+      # install is tried three times, a minute apart: pkg_add takes what is
+      # installed already as it is.
       - name: Build, test and package in an OpenBSD VM
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
@@ -297,8 +307,13 @@ jobs:
           sync: rsync
           copyback: true
           prepare: |
-            pkg_add -I cmake ninja bash lua%5.4 gmake \
-              qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv sdl3 python%3 ccache curl
+            for try in 1 2 3; do
+              pkg_add -I cmake ninja bash lua%5.4 gmake \
+                qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv sdl3 python%3 ccache curl && break
+              if [ "$try" = 3 ]; then exit 1; fi
+              echo "pkg_add failed (try $try of 3); trying again in a minute"
+              sleep 60
+            done
           run: bash scripts/bsd-ci.sh "$VERSION"
 
       # The package's file, named by its version (pkg_add takes a package's
