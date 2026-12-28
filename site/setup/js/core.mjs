@@ -341,6 +341,13 @@ export function deletePath(object, path) {
     return object;
 }
 
+// A row's key as a path: one in dot-notation ("recomp_on.cps2recomp") is
+// saved as the part of an object, as the app keeps it.
+export function keyPath(key) {
+    const parts = key.split(".");
+    return parts.length === 2 ? parts : [key];
+}
+
 // Whether a row shows, as the app has it: shown_with (one condition or a
 // list, any of which is enough) holding, and shown_unless not, each against
 // valueOf(key), the value the row's neighbour has now.
@@ -691,9 +698,20 @@ export function fitImport(read, schema) {
         }
         const keys = new Set(["enabled", ...module.settings.map(row => row.key).filter(Boolean)]);
         for (const [key, value] of Object.entries(settings)) {
-            if (keys.has(key))
+            if (keys.has(key)) {
                 setPath(config, ["modules", id, key], value);
-            else
+                continue;
+            }
+            // Rows of keys in dot-notation, their parts one by one
+            // (keyPath()).
+            const parts = isPlainObject(value) && [...keys].some(k => k.startsWith(`${key}.`)) ? Object.keys(value) : [];
+            for (const part of parts) {
+                if (keys.has(`${key}.${part}`))
+                    setPath(config, ["modules", id, key, part], value[part]);
+                else
+                    dropped.push(`modules.${id}.${key}.${part}`);
+            }
+            if (!parts.length)
                 dropped.push(`modules.${id}.${key}`);
         }
     }

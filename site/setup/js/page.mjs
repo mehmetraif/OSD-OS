@@ -369,7 +369,7 @@ const theme = () => core.getPath(state.config, ["app", "osd_theme"]) || "";
 // part left at THEME without a theme as what it is then (its first choice);
 // an old word for a number as that number.
 function valueAt(scope, row) {
-    const set = core.getPath(state.config, [...scope, row.key]);
+    const set = core.getPath(state.config, [...scope, ...core.keyPath(row.key)]);
     let value = set === undefined ? row.default : set;
     if (row.theme_part && !theme() && value === "")
         value = themeless(row)[0][1];
@@ -384,7 +384,7 @@ function themeless(row) {
 }
 
 function setValue(scope, key, value) {
-    core.setPath(state.config, [...scope, key], value);
+    core.setPath(state.config, [...scope, ...core.keyPath(key)], value);
     if (scope.length === 1 && key === "startup_module")
         state.autoStartup = null;
     // As Settings does: a theme chosen sets its parts back to THEME.
@@ -396,7 +396,7 @@ function setValue(scope, key, value) {
 }
 
 function unset(scope, key) {
-    core.deletePath(state.config, [...scope, key]);
+    core.deletePath(state.config, [...scope, ...core.keyPath(key)]);
     if (scope.length === 1 && key === "startup_module")
         state.autoStartup = null;
     render();
@@ -406,7 +406,7 @@ function settingLine(scope, row) {
     if (row.type === "heading")
         return el("h3", { class: "subheading", text: row.label });
     const value = valueAt(scope, row);
-    const changed = core.getPath(state.config, [...scope, row.key]) !== undefined;
+    const changed = core.getPath(state.config, [...scope, ...core.keyPath(row.key)]) !== undefined;
     const id = idFor(...scope, row.key);
     let control;
     switch (row.type) {
@@ -458,16 +458,16 @@ function settingLine(scope, row) {
         // A key or a password of a module's ("secret"): hidden until shown,
         // as the Wi-Fi's is.
         if (row.secret) {
-            control = secret(String(value ?? ""), v => { core.setPath(state.config, [...scope, row.key], v.trim()); markChanged(id, true); },
+            control = secret(String(value ?? ""), v => { core.setPath(state.config, [...scope, ...core.keyPath(row.key)], v.trim()); markChanged(id, true); },
                              { id, placeholder: row.placeholder || "" });
             break;
         }
-        control = text(String(value ?? ""), v => { core.setPath(state.config, [...scope, row.key], v); markChanged(id, true); },
+        control = text(String(value ?? ""), v => { core.setPath(state.config, [...scope, ...core.keyPath(row.key)], v); markChanged(id, true); },
                        { id, placeholder: row.placeholder || "", maxlength: row.max_length || null,
                          // As the app keeps it: without spaces at either end.
                          onchange: row.trim ? e => {
                              e.target.value = e.target.value.trim();
-                             core.setPath(state.config, [...scope, row.key], e.target.value);
+                             core.setPath(state.config, [...scope, ...core.keyPath(row.key)], e.target.value);
                          } : null });
     }
     return line(row.label, control, { id, help: row.help, changed, onReset: () => unset(scope, row.key) });
@@ -488,7 +488,7 @@ function slider(row, id, value, enabled, onchange) {
 function settingLines(scope, rows) {
     const valueOf = key => {
         const row = rows.find(r => r.key === key);
-        return row ? valueAt(scope, row) : core.getPath(state.config, [...scope, key]);
+        return row ? valueAt(scope, row) : core.getPath(state.config, [...scope, ...core.keyPath(key)]);
     };
     return rows.filter(row => shows(row.view) && core.shown(row, valueOf)).map(row => settingLine(scope, row));
 }
@@ -561,7 +561,7 @@ function favoritesLine(module) {
 // reads it), each module on or off as the file would leave it.
 function previewSettings() {
     const values = (scope, rows) => Object.fromEntries(rows.filter(row => row.key).map(row => {
-        const set = core.getPath(state.config, [...scope, row.key]);
+        const set = core.getPath(state.config, [...scope, ...core.keyPath(row.key)]);
         return [row.key, set === undefined ? row.default : set];
     }));
     return {

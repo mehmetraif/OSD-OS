@@ -630,17 +630,25 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
                     [this, id = project.id](bool ok, const QString &message) {
                 RecompEngine *engine = recompOf(id);
                 forgetPrograms();
+                const bool raising = std::exchange(engine->raising, false);
+                // Stopped, the engine turned off meanwhile (turnRecomp()).
+                const bool canceled = !ok && message.isEmpty();
                 // A raise that failed, which nobody asked for: the log says
-                // why, not the engine's row (nor an error on its games), and
-                // it is tried again at the next chance (raiseRecomps()).
-                if (std::exchange(engine->raising, false) && !ok) {
+                // why, not the engine's row (nor an error on its games)
+                // while the version before plays, and it is tried again at
+                // the next chance (raiseRecomps()). One turned on and not
+                // here says why it isn't.
+                if (raising && !ok && !canceled) {
                     qWarning("[Arcade] %s not raised to %s: %s", qPrintable(engine->project.name),
                              qPrintable(engine->project.version), qPrintable(message));
                     // Given up on, its row says why it is still the version
-                    // before.
+                    // before, or not here at all.
                     const bool over = raiseGivenUp(engine->raiseFailures, *engine->installer);
-                    engine->message = over ? QStringLiteral("Not updated to %1: %2").arg(engine->project.version, message)
-                                           : QString();
+                    if (recompInstalled(id))
+                        engine->message = !over ? QString()
+                                                : QStringLiteral("Not updated to %1: %2").arg(engine->project.version, message);
+                    else
+                        engine->message = over ? message : message + QStringLiteral(" • It is tried again by itself in a while");
                     engine->notice = false;
                 } else {
                     engine->message = message;
@@ -745,7 +753,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     for (const char *key : { "games_directory", "hide_bootlegs", "hide_incomplete", "regions", "high_scores", "video",
                              "screen_shape",
                              "integer_scale", "game_picture", "vertical_monitor", "difficulties", "monitors",
-                             "menu_filters", "online_high_scores", "online_play", "engines",
+                             "menu_filters", "online_high_scores", "online_play", "engines", "recomp_on", "recomp_menu",
                              "online_name", "relay_server", "lan_play", "lan_share", "lan_sync", "recomp_input_delay", "pictures_source",
                              "frame_buffers", "sound_buffer", "show_ping", "mame_vsync", "show_stats",
                              "own_video_mode" }) {
@@ -800,8 +808,12 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     // favourites once the games have been read.
     QTimer::singleShot(0, this, &ArcadeBackend::takeSetupAccount);
     QTimer::singleShot(0, this, &ArcadeBackend::afterReadTakeSetupFavorites);
+    // Settings → Arcade's rows of the recomp engines, as their downloads go
+    // on, and as they come and go.
+    connect(this, &ArcadeBackend::recompProgressChanged, this, &ArcadeBackend::showRecompRows);
+    connect(this, &ArcadeBackend::recompChanged, this, &ArcadeBackend::showRecompRows);
     // The recomp engines downloaded before, raised to this OSD/OS's
-    // versions.
+    // versions, and those turned on and not here downloaded.
     QTimer::singleShot(0, this, &ArcadeBackend::raiseRecomps);
 }
 
@@ -841,12 +853,20 @@ void ArcadeBackend::onSettingChanged(const QString &moduleId, const QString &key
     // map read again, an entry gone going too.
     static const QStringList kMaps = { QStringLiteral("regions"), QStringLiteral("menu_filters"),
                                        QStringLiteral("difficulties"), QStringLiteral("monitors"),
-                                       QStringLiteral("engines") };
-    if (const QString map = key.section(QLatin1Char('.'), 0, 0); map != key && kMaps.contains(map) && m_appCore) {
+                                       QStringLiteral("engines"), QStringLiteral("recomp_on"),
+                                       QStringLiteral("recomp_menu") };
+    const QString map = key.section(QLatin1Char('.'), 0, 0);
+    const QVariantMap before = m_recompOn;
+    if (map != key && kMaps.contains(map) && m_appCore)
         applySetting(map, m_appCore->get_setting(kModuleId, map));
+    else
+        applySetting(key, value);
+    // A recomp engine turned on or off: downloaded where it isn't here, or
+    // its download stopped.
+    if (map == QLatin1String("recomp_on"))
+        turnRecomps(before);
+    if (map != key && kMaps.contains(map) && m_appCore)
         return;
-    }
-    applySetting(key, value);
     // Start Filter offers Online Games and RetroArch Lobby while Online Play
     // is on, and LAN Games while LAN Play is: its choices again, for the
     // Settings page that has them all. Online Name's row follows the name
@@ -965,6 +985,16 @@ void ArcadeBackend::applySetting(const QString &key, const QVariant &value) {
         // RetroAchievements filter.
         m_engines = value.toMap();
         emit gamesChanged();
+    } else if (key == QLatin1String("recomp_on")) {
+        // An engine's own ("recomp_on.neogecomp"), as its row or its page
+        // turned it (turnRecomps()); one never turned is on where it is
+        // installed (recompWanted()).
+        m_recompOn = value.toMap();
+    } else if (key == QLatin1String("recomp_menu")) {
+        // The engines whose lists have a row on the main menu
+        // (get_menu_entries()).
+        m_recompMenu = value.toMap();
+        emit recompChanged();
     } else if (key == QLatin1String("online_name")) {
         m_onlineName = value.toString().trimmed();
     } else if (key == QLatin1String("relay_server")) {
@@ -1492,7 +1522,7 @@ bool ArcadeBackend::mameMissed() const {
     QSet<QString> parents;
     for (const auto &engine : m_recomps) {
         const QString &id = engine->project.id;
-        if (!recompInstalled(id))
+        if (!recompOn(id))
             continue;
         for (const QString &set : games) {
             const recomp::Game *game = recompCatalog(id).gameOf(set);
@@ -2138,7 +2168,7 @@ QVariantList ArcadeBackend::placeFilters() const {
 }
 
 bool ArcadeBackend::menuShows(const QString &filter) const {
-    return m_menuFilters.value(filter, shownByDefault(filter)).toBool();
+    return (!m_menuList.isEmpty() && filter == m_menuList) || m_menuFilters.value(filter, shownByDefault(filter)).toBool();
 }
 
 QStringList ArcadeBackend::filterSets(const QString &filter) const {
@@ -3678,6 +3708,13 @@ QString ArcadeBackend::engineOf(const QString &set) const {
     return here.isEmpty() ? engineFor(set, fbneoReady(), !mamePath().isEmpty()) : here;
 }
 
+void ArcadeBackend::setMenuList(const QString &engine) {
+    if (engine == m_menuList)
+        return;
+    m_menuList = engine;
+    emit menuListChanged();
+}
+
 void ArcadeBackend::setOpenList(const QString &list) {
     const QString engine = isEngineList(list) ? list : QString();
     if (engine == m_openList)
@@ -3793,14 +3830,14 @@ QList<std::pair<QString, QString>> ArcadeBackend::engineLists() const {
     if (tadReady())
         lists.append({ QStringLiteral("tadrecomp"), QStringLiteral("TAD reComp") });
     for (const auto &engine : m_recomps) {
-        if (recompInstalled(engine->project.id))
+        if (recompOn(engine->project.id))
             lists.append({ engine->project.id, engine->project.name });
     }
     return lists;
 }
 
 bool ArcadeBackend::isEngineList(const QString &id) const {
-    return (id == QLatin1String("tadrecomp") && tadReady()) || (recompOf(id) && recompInstalled(id));
+    return (id == QLatin1String("tadrecomp") && tadReady()) || (recompOf(id) && recompOn(id));
 }
 
 QStringList ArcadeBackend::madeSets(const QString &filter) const {
@@ -3844,7 +3881,7 @@ QStringList ArcadeBackend::madeSets(const QString &filter) const {
         // whichever engine Auto or the game's choice plays them in, and the
         // TAD reComp mods of its games (TAD reComp Programs'), which play in
         // the core.
-        if (recompInstalled(filter)) {
+        if (recompOn(filter)) {
             const recomp::Catalog &catalog = recompCatalog(filter);
             const bool mods = tadReady();
             for (const QString &set : index().games) {
@@ -3867,6 +3904,8 @@ QStringList ArcadeBackend::madeSets(const QString &filter) const {
 }
 
 bool ArcadeBackend::filterPending(const QString &filter) const {
+    if (const RecompEngine *engine = recompOf(filter))
+        return menuShows(filter) && recompOn(filter) && (engine->checking || !engine->verdictsLoaded);
     return filter == QLatin1String("achievements") && m_achievements && !m_account->key().isEmpty() && menuShows(filter)
            && m_retroAchievements->listPending();
 }
@@ -4272,6 +4311,10 @@ QString ArcadeBackend::recompReady(const QString &name, const RecompEngine &engi
         m_lastError = (engine.installer->running() ? QStringLiteral("%1 is still downloading")
                                                    : QStringLiteral("%1 is not installed: Settings → Arcade → %1"))
                           .arg(project.name);
+        return QString();
+    }
+    if (!recompOn(project.id)) {
+        m_lastError = QStringLiteral("%1 is off: Settings → Arcade → %1").arg(project.name);
         return QString();
     }
     const QString program = recompProgram(engine, game->id);
@@ -5207,7 +5250,7 @@ const ArcadeBackend::RecompEngine *ArcadeBackend::netRecomp(const QString &set, 
     // where its project plays over that network; else RetroArch's, as a
     // game MAME plays here is over the network.
     const RecompEngine *engine = recompOf(engineOf(set));
-    if (!engine || !recompInstalled(engine->project.id))
+    if (!engine || !recompOn(engine->project.id))
         return nullptr;
     const bool plays = lan ? recompnet::playsOnLan(engine->project) : recompnet::playsOnline(engine->project);
     return plays ? engine : nullptr;
@@ -5215,7 +5258,7 @@ const ArcadeBackend::RecompEngine *ArcadeBackend::netRecomp(const QString &set, 
 
 bool ArcadeBackend::recompPlaysNet(bool lan) const {
     return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, lan](const auto &engine) {
-        return recompInstalled(engine->project.id)
+        return recompOn(engine->project.id)
                && (lan ? recompnet::playsOnLan(engine->project) : recompnet::playsOnline(engine->project));
     });
 }
@@ -5433,7 +5476,7 @@ QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
 
 QString ArcadeBackend::recompSetOf(const RecompEngine &engine, const QString &game, const QString &preferred) const {
     const recomp::Catalog &catalog = recompCatalog(engine.project.id);
-    const bool here = recompInstalled(engine.project.id);
+    const bool here = recompOn(engine.project.id);
     const auto ofGame = [&](const QString &set) {
         const recomp::Game *g = catalog.gameOf(set);
         return g && g->id == game && m_sets.contains(set) && (!here || recompPlays(engine.project.id, set));
@@ -5498,7 +5541,7 @@ bool ArcadeBackend::joinLanRoom(int id, const QString &password) {
         // the two of the same version alone.
         if (!room.engine.isEmpty()) {
             const RecompEngine *engine = recompOf(room.engine);
-            if (engine && !recompInstalled(room.engine)) {
+            if (engine && !recompOn(room.engine)) {
                 m_lastError = recompMissing(*engine);
                 return false;
             }
@@ -5609,6 +5652,8 @@ QString ArcadeBackend::getSays(const QList<lanfiles::File> &files) {
 }
 
 QString ArcadeBackend::engineSays(const LanEngine &engine) {
+    if (engine.off)
+        return QStringLiteral("%1 is off here: it is turned on too").arg(engine.name);
     return engine.here.isEmpty()
                ? QStringLiteral("%1 isn't installed here: it is downloaded too (%2)").arg(engine.name, engine.size)
                : QStringLiteral("Its %1 is newer than yours, %2: it is downloaded too (%3)").arg(engine.name, engine.here, engine.size);
@@ -5713,7 +5758,7 @@ QVariantList ArcadeBackend::rooms() const {
     // Beside them, each recomp engine's matches its lobby lists, of the
     // folder's games it plays (recompMatchRow()).
     for (const auto &engine : m_recomps) {
-        if (engine->matches.isEmpty() || !recompInstalled(engine->project.id))
+        if (engine->matches.isEmpty() || !recompOn(engine->project.id))
             continue;
         for (const recompnet::Match &match : std::as_const(engine->matches)) {
             if (const std::optional<QVariantMap> row = recompMatchRow(*engine, match, engine->matchIds.value(match.code)))
@@ -5765,6 +5810,8 @@ std::optional<QVariantMap> ArcadeBackend::recompMatchRow(const RecompEngine &eng
 }
 
 QString ArcadeBackend::recompMissing(const RecompEngine &engine) const {
+    if (recompInstalled(engine.project.id))
+        return QStringLiteral("It plays in %1, which is off here: Settings → Arcade → %1").arg(engine.project.name);
     return (recompOffered(engine) ? QStringLiteral("It plays in %1, which isn't installed here: Settings → Arcade → %1")
                                   : QStringLiteral("It plays in %1, which has no release for this machine"))
         .arg(engine.project.name);
@@ -5775,7 +5822,7 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     if (!engine || !recompnet::playsOnLan(engine->project))
         return std::nullopt;
     const recomp::Project &project = engine->project;
-    const bool here = recompInstalled(project.id);
+    const bool here = recompOn(project.id);
     // A game of the folder the engine plays, the host's set where it is one;
     // under way, only where the project lets viewers in, which watch it.
     const QString set = recompSetOf(*engine, room.rom, room.game);
@@ -5795,7 +5842,7 @@ std::optional<QVariantMap> ArcadeBackend::recompLanRow(const libretro::Room &roo
     const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
     const bool get = needs || (same && set.isEmpty());
     const QString why = needs   ? engineSays(*needs)
-                        : !here ? recompOffered(*engine)
+                        : !here ? recompOffered(*engine) && !recompInstalled(project.id)
                                       ? QStringLiteral("Its %1 is %2, and this OSD/OS has %3: the two can't play together")
                                             .arg(project.name, room.coreVersion, project.version)
                                       : recompMissing(*engine)
@@ -5931,13 +5978,18 @@ std::optional<ArcadeBackend::LanEngine> ArcadeBackend::lanEngineFor(const libret
 #ifdef OSDOS_MINIZIP
     if (!room.engine.isEmpty()) {
         const RecompEngine *engine = recompOf(room.engine);
-        if (!engine || programs().recompPackaged.contains(room.engine) || !recompDownloadable(*engine))
+        if (!engine)
             return std::nullopt;
-        // Its download is this OSD/OS's version of it (engines.env): only
-        // where that is its host's too does it help.
         const recomp::Project &project = engine->project;
         const QString here = recompInstalled(project.id) ? recompVersion(*engine) : QString();
-        if (bareVersion(room.coreVersion) != bareVersion(project.version) || bareVersion(here) == bareVersion(project.version))
+        // Here in its host's version: turned on, where it is off.
+        if (!here.isEmpty() && bareVersion(here) == bareVersion(room.coreVersion))
+            return recompOn(project.id) ? std::nullopt
+                                        : std::optional<LanEngine>({ project.id, project.name, QString(), here, true });
+        // Its download is this OSD/OS's version of it (engines.env): only
+        // where that is its host's too does it help.
+        if (programs().recompPackaged.contains(room.engine) || !recompDownloadable(*engine)
+            || bareVersion(room.coreVersion) != bareVersion(project.version))
             return std::nullopt;
         return LanEngine{ project.id, project.name, project.size, here };
     }
@@ -6213,10 +6265,18 @@ void ArcadeBackend::goOnLanGame() {
     }
     if (const std::optional<LanEngine> engine = lanEngineFor(room)) {
         m_lanGet->engine = engine;
-        m_lanGet->state = QStringLiteral("engine");
         const QString id = engine->id;
+        m_lanGet->installing = !lanEngineComing();
+        // A recomp engine that is off is turned on, which downloads it where
+        // it isn't here: nothing of this game is gone on with meanwhile
+        // (onLanEngine(), checkLanGame()).
+        if (recompOf(id) && !recompWanted(id)) {
+            m_lanGet->state.clear();
+            m_lanGet->turnedOn = true;
+            setRecompOn(id, true);
+        }
+        m_lanGet->state = QStringLiteral("engine");
         const bool coming = lanEngineComing();
-        m_lanGet->installing = !coming;
         qInfo("[Arcade] %s needs %s: it is installed first", qPrintable(room.game), qPrintable(engine->name));
         // Said as it starts (recompChanged(), fbneoChanged()), and as it is
         // over (onLanEngine()).
@@ -6226,9 +6286,10 @@ void ArcadeBackend::goOnLanGame() {
             downloadRetroArch();
         else if (id == QLatin1String("fbneo"))
             downloadFbneo();
-        else
+        else if (!engine->off)
             downloadRecomp(id);
-        // Not begun: it is being removed.
+        // Not begun: it is being removed; or done already, one that was
+        // here and off.
         if (m_lanGet && m_lanGet->state == QLatin1String("engine") && !lanEngineComing())
             onLanEngine();
         return;
@@ -6280,11 +6341,15 @@ void ArcadeBackend::stopLanGame() {
         return;
     const LanGet get = *std::exchange(m_lanGet, std::nullopt);
     // An engine being installed goes on, as from its own page; one that
-    // hasn't begun, asked for by this alone, doesn't.
+    // hasn't begun, asked for by this alone, doesn't, and is off again.
     if (RecompEngine *engine = get.engine && get.installing && get.state == QLatin1String("engine")
                                    ? recompOf(get.engine->id) : nullptr;
-        engine && std::exchange(engine->waiting, false))
-        emit recompChanged();
+        engine && std::exchange(engine->waiting, false)) {
+        if (get.turnedOn)
+            setRecompOn(get.engine->id, false);
+        else
+            emit recompChanged();
+    }
     emit lanGameChanged();
 }
 
@@ -6513,9 +6578,9 @@ void ArcadeBackend::refreshRooms() {
 
 void ArcadeBackend::readRecompLobby(RecompEngine &engine) {
     const recomp::Project &project = engine.project;
-    // Only an engine installed here, which joins what its lobby lists; once
+    // Only an engine that is here and on, which joins what its lobby lists; once
     // at a time.
-    if (!recompInstalled(project.id) || !recompnet::playsOnline(project)) {
+    if (!recompOn(project.id) || !recompnet::playsOnline(project)) {
         forgetRecompLobby(engine);
         return;
     }
@@ -6606,7 +6671,7 @@ QStringList ArcadeBackend::codeEngines() const {
     if (!m_onlinePlay)
         return names;
     for (const auto &engine : m_recomps) {
-        if (recompInstalled(engine->project.id) && recompnet::joinsByCode(engine->project))
+        if (recompOn(engine->project.id) && recompnet::joinsByCode(engine->project))
             names << engine->project.name;
     }
     return names;
@@ -6633,16 +6698,16 @@ QVariantMap ArcadeBackend::lookUpCode(const QString &typed) {
     if (!m_onlinePlay)
         return refused(QStringLiteral("Online Play Is Off"),
                        QStringLiteral("A code is looked up online: turn on Settings → Arcade → Online Play"));
-    // The engines whose services are asked: those installed here whose
-    // service has the route; and every project that has one, for the
-    // message where none is installed.
+    // The engines whose services are asked: those on here whose service has
+    // the route; and every project that has one, for the message where none
+    // is on.
     QList<RecompEngine *> asked;
     QStringList could;
     for (const auto &engine : m_recomps) {
         if (!recompnet::joinsByCode(engine->project))
             continue;
         could << engine->project.name;
-        if (recompInstalled(engine->project.id))
+        if (recompOn(engine->project.id))
             asked << engine.get();
     }
     if (asked.isEmpty()) {
@@ -6650,7 +6715,7 @@ QVariantMap ArcadeBackend::lookUpCode(const QString &typed) {
         if (could.size() > 1)
             which = could.mid(0, could.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" or ") + which;
         return refused(QStringLiteral("No Engine Joins by Code"),
-                       QStringLiteral("Install %1 in Settings → Arcade to join a match by its code").arg(which));
+                       QStringLiteral("Turn on %1 in Settings → Arcade to join a match by its code").arg(which));
     }
     const QString code = recompnet::typedCode(typed);
     if (code.isEmpty())
@@ -6833,7 +6898,7 @@ bool ArcadeBackend::joinCode(const QString &engineId, const QString &code) {
             // Its set as it was: still in the folder, its check passed.
             const QString set = found.value(QStringLiteral("set")).toString();
             const recomp::Game *game = recompCatalog(engineId).gameOf(set);
-            if (!game || !recompInstalled(engineId) || !recompnet::joinsByCode(engine->project)
+            if (!game || !recompOn(engineId) || !recompnet::joinsByCode(engine->project)
                 || recompSetOf(*engine, game->id, set) != set)
                 break;
             recompnet::Play play;
@@ -7032,15 +7097,20 @@ void ArcadeBackend::raiseRecomps() {
         return;
     for (const auto &engine : m_recomps) {
         const recomp::Project &project = engine->project;
+        const bool here = recompInstalled(project.id);
         if (engine->raising || engine->raiseFailures >= kRecompRaiseTries || engine->installer->running()
-            || engine->waiting || engine->removing || !recompInstalled(project.id)
+            || engine->waiting || engine->removing || (!here && !recompWanted(project.id))
             || programs().recompPackaged.contains(project.id) || !recompDownloadable(*engine))
             continue;
-        const QString have = recomp::installedVersion(project, recompFolder(*engine), recompSystem());
-        if (!recomp::olderVersion(have, project.version))
+        const QString have = here ? recomp::installedVersion(project, recompFolder(*engine), recompSystem()) : QString();
+        if (here && !recomp::olderVersion(have, project.version))
             continue;
-        qInfo("[Arcade] %s %s downloaded before: %s in its place, as this OSD/OS plays with",
-              qPrintable(project.name), qPrintable(have), qPrintable(project.version));
+        if (here)
+            qInfo("[Arcade] %s %s downloaded before: %s in its place, as this OSD/OS plays with",
+                  qPrintable(project.name), qPrintable(have), qPrintable(project.version));
+        else
+            qInfo("[Arcade] %s is on, and not here yet: %s downloaded", qPrintable(project.name),
+                  qPrintable(project.version));
         engine->raising = true;
         downloadRecomp(project.id);
         if (!engine->installer->running() && !engine->waiting)
@@ -7349,7 +7419,7 @@ QVariantMap ArcadeBackend::lanStatus() const {
 
 QVariantMap ArcadeBackend::lobbyStatus() const {
     // As the tree's Online Games says it (roomEntries()): RetroArch's lobby
-    // where FinalBurn Neo is ready, and each installed recomp engine's.
+    // where FinalBurn Neo is ready, and that of each recomp engine on here.
     const bool retroarch = fbneoReady();
     QStringList lobbies;
     QStringList problems;
@@ -7360,7 +7430,7 @@ QVariantMap ArcadeBackend::lobbyStatus() const {
             problems << m_roomsProblem;
     }
     for (const auto &engine : m_recomps) {
-        if (!recompInstalled(engine->project.id) || !recompnet::playsOnline(engine->project))
+        if (!recompOn(engine->project.id) || !recompnet::playsOnline(engine->project))
             continue;
         lobbies << engine->project.name + QStringLiteral("'s");
         reading = reading || !engine->lobbyRead;
@@ -7831,6 +7901,142 @@ bool ArcadeBackend::recompInstalled(const QString &engine) const {
     return programs().recomp.contains(engine);
 }
 
+bool ArcadeBackend::recompWanted(const QString &engine) const {
+    const auto saved = m_recompOn.constFind(engine);
+    return saved == m_recompOn.cend() ? recompInstalled(engine) : isOn(*saved, false);
+}
+
+bool ArcadeBackend::recompOn(const QString &engine) const {
+    return recompInstalled(engine) && recompWanted(engine);
+}
+
+void ArcadeBackend::setRecompOn(const QString &id, bool on) {
+    if (!recompOf(id))
+        return;
+    // Comes back through onSettingChanged(), where the app hands it on.
+    if (m_appCore && !m_appCore->save_setting(kModuleId, QStringLiteral("recomp_on.") + id, on))
+        return;
+    const QVariantMap before = m_recompOn;
+    m_recompOn.insert(id, on);
+    turnRecomps(before);
+    // On already, and not here: its download failed, and is asked for again.
+    if (on && !recompInstalled(id))
+        downloadRecomp(id);
+}
+
+void ArcadeBackend::turnRecomps(const QVariantMap &before) {
+    bool changed = false;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        const auto saved = before.constFind(id);
+        const bool here = recompInstalled(id);
+        const bool on = recompWanted(id);
+        if (on == (saved == before.cend() ? here : isOn(*saved, false)))
+            continue;
+        changed = true;
+        qInfo("[Arcade] %s turned %s", qPrintable(engine->project.name), on ? "on" : "off");
+        engine->raiseFailures = 0;
+        if (here) {
+            // Its sets checked, or what it said of them forgotten, and its
+            // rooms.
+            if (!on)
+                forgetRecompLobby(*engine);
+            startRecompCheck(*engine);
+        } else if (on) {
+            downloadRecomp(id);
+        } else {
+            // Its download stopped, or no longer waited for. One being
+            // unpacked is there in a moment, and off.
+            engine->message.clear();
+            if (!engine->installer->cancel() && std::exchange(engine->waiting, false))
+                engine->raising = false;
+        }
+    }
+    if (!changed)
+        return;
+    // The lists that have its games, and what stands in the games' way.
+    invalidate();
+    emit gamesChanged();
+    if (!m_dirty)
+        tellProblem();
+    emit recompChanged();
+}
+
+QVariantMap ArcadeBackend::recompQuestion(const RecompEngine &engine) {
+    QString size = engine.project.size;
+    if (!size.isEmpty())
+        size[0] = size.at(0).toUpper();
+    return { { QStringLiteral("question"), QStringLiteral("Download %1?").arg(engine.project.name) },
+             { QStringLiteral("about"), QStringLiteral("%1 to download, and up to three times that on the disk")
+                                            .arg(size.isEmpty() ? QStringLiteral("Hundreds of megabytes") : size) },
+             { QStringLiteral("verb"), QStringLiteral("Download") } };
+}
+
+QVariantMap ArcadeBackend::recompRow(const RecompEngine &engine) const {
+    const QString &id = engine.project.id;
+    const bool here = recompInstalled(id);
+    const bool on = recompWanted(id);
+    // How it stands, in a word, and what more there is to say of it.
+    QString label;
+    QString note;
+    if (engine.removing) {
+        label = QStringLiteral("Removing");
+    } else if (!on) {
+        label = QStringLiteral("Off");
+    } else if (engine.installer->running()) {
+        label = QStringLiteral("%1%").arg(engine.installer->progress());
+    } else if (engine.waiting) {
+        label = QStringLiteral("Waiting");
+        note = recompDownloading() ? QStringLiteral("Its download starts once %1's has ended").arg(recompDownloading()->project.name)
+                                   : QStringLiteral("Its download starts once there is more room on the disk");
+    } else if (here) {
+        label = QStringLiteral("On");
+        note = engine.message;
+    } else if (!engine.message.isEmpty()) {
+        label = QStringLiteral("Failed");
+        note = QStringLiteral("Not downloaded: %1").arg(engine.message);
+    } else {
+        label = QStringLiteral("Waiting");
+        note = QStringLiteral("Not downloaded yet: it is tried again by itself in a while");
+    }
+    QVariantMap row{ { QStringLiteral("id"), on ? QStringLiteral("on") : QStringLiteral("off") },
+                     { QStringLiteral("label"), label }, { QStringLiteral("on"), on }, { QStringLiteral("note"), note } };
+    if (!here)
+        row.insert(QStringLiteral("ask"), recompQuestion(engine));
+    return row;
+}
+
+void ArcadeBackend::recompRows() {
+    m_recompRowsAsked = true;
+    for (const auto &engine : m_recomps)
+        emit dynamicOptionsReady(QStringLiteral("recomp_on.") + engine->project.id, QVariantList{ recompRow(*engine) });
+}
+
+void ArcadeBackend::showRecompRows() {
+    if (m_recompRowsAsked)
+        recompRows();
+}
+
+QVariantList ArcadeBackend::get_menu_entries() {
+    QVariantList rows;
+    for (const auto &engine : m_recomps) {
+        const QString &id = engine->project.id;
+        if (isOn(m_recompMenu.value(id), false) && recompOn(id))
+            rows << QVariantMap{ { QStringLiteral("name"), engine->project.name },
+                                 { QStringLiteral("params"), QVariantMap{ { QStringLiteral("engineList"), id } } } };
+    }
+    return rows;
+}
+
+void ArcadeBackend::setRecompOnMenu(const QString &id, bool shown) {
+    if (!recompOf(id) || !m_appCore)
+        return;
+    if (m_appCore->save_setting(kModuleId, QStringLiteral("recomp_menu.") + id, shown)) {
+        m_recompMenu.insert(id, shown);
+        emit recompChanged();
+    }
+}
+
 QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
     const RecompEngine *engine = recompOf(id);
     if (!engine)
@@ -7867,13 +8073,16 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("why"), why },
              { QStringLiteral("packaged"), packaged },
              { QStringLiteral("installed"), installed },
+             { QStringLiteral("on"), recompWanted(id) },
+             { QStringLiteral("onMenu"), isOn(m_recompMenu.value(id), false) },
+             { QStringLiteral("ask"), installed ? QVariantMap() : recompQuestion(*engine) },
              { QStringLiteral("folder"), folder },
              { QStringLiteral("version"), version },
              { QStringLiteral("pinned"), project.version },
              { QStringLiteral("canDownload"), !packaged && recompDownloadable(*engine) && unpacks },
              { QStringLiteral("archive"), recomp::archiveName(project, system) },
              { QStringLiteral("games"), int(played) },
-             { QStringLiteral("failed"), installed ? int(failed) : 0 },
+             { QStringLiteral("failed"), recompOn(id) ? int(failed) : 0 },
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
              { QStringLiteral("waiting"), engine->waiting },
@@ -7946,6 +8155,8 @@ void ArcadeBackend::removeRecomp(const QString &id) {
     if (!engine || engine->installer->running() || engine->waiting || engine->removing
         || recompBusy(id) || programs().recompPackaged.contains(id))
         return;
+    // Off, or it would be downloaded again (raiseRecomps()).
+    setRecompOn(id, false);
     engine->removing = true;
     engine->message.clear();
     engine->removeFailed = false;
@@ -8001,7 +8212,7 @@ const recomp::Catalog &ArcadeBackend::recompCatalog(const QString &id) const {
 
 const recomp::Verdict *ArcadeBackend::recompVerdict(const QString &id, const QString &set) const {
     const RecompEngine *engine = recompOf(id);
-    if (!engine || !recompInstalled(id))
+    if (!engine || !recompOn(id))
         return nullptr;
     const auto it = engine->verdicts.constFind(set);
     return it == engine->verdicts.constEnd() ? nullptr : &*it;
@@ -8028,7 +8239,7 @@ bool ArcadeBackend::recompAwaited(const QString &set) const {
         return false;
     return std::any_of(m_recomps.cbegin(), m_recomps.cend(), [this, &set](const auto &engine) {
         const QString &id = engine->project.id;
-        return (engine->checking || !engine->verdictsLoaded) && !engine->verdicts.contains(set) && recompInstalled(id)
+        return (engine->checking || !engine->verdictsLoaded) && !engine->verdicts.contains(set) && recompOn(id)
                && recompCatalog(id).gameOf(set);
     });
 }
@@ -8112,8 +8323,10 @@ void ArcadeBackend::startRecompChecks() {
 
 void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
     const QString id = engine.project.id;
-    // Not installed: nothing of it holds, and nothing is read.
-    if (!recompInstalled(id)) {
+    // Not installed, or off: nothing of it holds, and nothing is read. What
+    // it said of the sets is in its file, for when it is back.
+    if (!recompOn(id)) {
+        engine.verdictsLoaded = false;
         if (!engine.verdicts.isEmpty()) {
             engine.verdicts.clear();
             invalidate();
@@ -8169,8 +8382,9 @@ void ArcadeBackend::startRecompCheck(RecompEngine &engine) {
         // The games list only what plays and why not: a check that found
         // every set as it was leaves the list alone.
         bool changed = false;
-        // Taken away meanwhile: nothing of it holds.
-        if (!recompInstalled(id)) {
+        // Taken away meanwhile, or turned off: nothing of it holds.
+        if (!recompOn(id)) {
+            engine->verdictsLoaded = false;
             changed = !engine->verdicts.isEmpty();
             engine->verdicts.clear();
         } else {

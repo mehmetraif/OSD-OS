@@ -212,9 +212,9 @@ void AppCore::scan_for_modules() {
     //
     // Appended AFTER all module rows on purpose: module row indices then stay
     // stable, so the saved menu position still restores onto the same row when a
-    // contributed row is added or removed. Scripts, the one module that adds
-    // rows (its favourites), comes last in the main menu's order, so they follow
-    // its own row; in Camcorder they are in its group, More.
+    // contributed row is added or removed. Arcade adds its recomp engines'
+    // lists (Show on Main Menu) and Scripts its favourites, in the modules'
+    // order; in Camcorder each is in its module's group.
     for (const auto &m : m_modules) {
         if (!isModuleEnabled(m, modulesConfig)) continue;
         const QVariantList extras = menuEntriesForModule(m.id);

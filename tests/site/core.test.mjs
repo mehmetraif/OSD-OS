@@ -110,6 +110,13 @@ test("what a file leaves out stays as it is", () => {
     core.setPath(config, ["app", "hint_bar"], "Off");
     core.deletePath(config, ["modules", "com.osdos.arcade", "lan_play"]);
     assert.deepEqual(config, { app: { hint_bar: "Off" } }, "the emptied objects go with it");
+    // A row's key in dot-notation is a part of an object, as the app saves it.
+    assert.deepEqual(core.keyPath("lan_play"), ["lan_play"]);
+    const engine = ["modules", "com.osdos.arcade", ...core.keyPath("recomp_on.cps2recomp")];
+    core.setPath(config, engine, true);
+    assert.deepEqual(config.modules, { "com.osdos.arcade": { recomp_on: { cps2recomp: true } } });
+    core.deletePath(config, engine);
+    assert.deepEqual(config, { app: { hint_bar: "Off" } });
 });
 
 test("a row shows as the app shows it", () => {

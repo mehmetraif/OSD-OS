@@ -281,8 +281,10 @@ ModuleRouter {
     onPlayingChanged: root.restFor(moduleRoot, playing !== null)
     Component.onDestruction: {
         root.restFor(moduleRoot, false)
-        if (arcadeBackend)
+        if (arcadeBackend) {
             arcadeBackend.openList = ""
+            arcadeBackend.menuList = ""
+        }
     }
     // A game chosen and not yet back on the list, whichever way it went:
     // started from the list (playing), or Play.qml over it, how to come back,
@@ -469,7 +471,11 @@ ModuleRouter {
         helpLine = isOn(own.help_line)
         startInfo = isOn(own.start_info)
         freePlay = own.play_mode === "Free Play"
-        startFilter = own.start_filter || "all"
+        // A recomp engine's row on the main menu (ArcadeBackend::
+        // get_menu_entries()) opens the games on its list.
+        startFilter = navParams.engineList || own.start_filter || "all"
+        if (arcadeBackend)
+            arcadeBackend.menuList = navParams.engineList || ""
         listStyle = own.list_style || "Curved"
         attractMode = own.attract_mode === "In Order" || own.attract_mode === "Random" ? own.attract_mode : "Off"
         // Attract After, by the id saved (the row shows 30 sec, 1 min…).
@@ -494,6 +500,7 @@ ModuleRouter {
         else if (settingsPage)
             navigateToView(settingsFile, settingsFile === "Recomp.qml" ? { project: navParams.recomp } : {})
         else
-            navigateToView(arcadeScreen ? "ArcadeScreen.qml" : "Games.qml", { startupPlay: navParams.startupPlay })
+            navigateToView(arcadeScreen ? "ArcadeScreen.qml" : "Games.qml", { startupPlay: navParams.startupPlay,
+                                                                                  openList: navParams.engineList })
     }
 }

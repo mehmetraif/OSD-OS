@@ -70,6 +70,7 @@ Each setting is an object:
 | `confirm` | `action` | A question asked before the slot is called, for a row that deletes or signs out (`"Delete Watch Later?"`): Cancel, under the cursor as it opens, then the row's verb. The row's `description` is shown under it |
 | `verb` | `action` | The question's second answer, the action's own word (`"Delete"`), also on the hint bar on the row. Without it, the label (`Sign Out`) |
 | `params` | `module_view` | The `navParams` the module's `Root.qml` opens with |
+| `on_off` | `module_view` | `true` on a row that is on or off as well as opening its page (Arcade's recomp engines). Its `options_slot` sends one choice, `{ "id": "on" or "off", "label", "on", "note", "ask" }`: `label` is shown (`On`, `45%`), `on` which of its `[ON]` and `[OFF]` the help line reads, `note` a line put before them, and `ask` (`{ "question", "about", "verb" }`), where it is there, asked before it is turned on |
 | `account` | `module_view` | `true` on the module's SIGN IN row: it shows who is signed in, the one choice its `options_slot` sends (`dynamicOptionsReady("sign_in", [{ "id", "label" }])`), else SIGNED IN, or SIGNED OUT while `get_auth_state()` is `"none"`; rows with `requires_auth` then say `Sign in first (SIGN IN above)` |
 | `settings` | `submenu` | Its own rows, in this same format |
 | `step`, `start_text`, `end_text` | `slider` | How far ◄ ► move it (10 unless given), and the names under the bar's two ends |
@@ -86,7 +87,7 @@ The types, as Settings shows and saves them:
 | `list_single` with `"options_source": "dynamic"` | The backend's labels. Unset, the row shows the first choice, so put the default first | The choice's `id` |
 | `multiselect_submenu` | Select opens a page of the backend's choices, each switched on or off. A heading (`{ "label": "Genres", "heading": true }`) turns the choices under it on or off together | `{ "<id>": true, … }` under the key, saved whole at every change. A choice is on until switched off, unless sent with `"default": false` |
 | `submenu` | Select opens its rows on a page of their own, titled `MODULE / LABEL` | Its rows' keys, flat under `modules.<id>` |
-| `module_view` | Select opens the module itself, its `Root.qml` with `params` | Nothing |
+| `module_view` | Select opens the module itself, its `Root.qml` with `params`; with `on_off`, ◄ ► turns it on and off too | Nothing; with `on_off`, `true` or `false` |
 | `directory_browser` | Select opens the folder picker. The row shows the path, or `Default` | The folder's path; `""` for **Default Folder**, which the module gives a meaning |
 | `slider` | The deck's tape bar under its label; ◄ ► move it a `step`. Each step reaches `onSettingChanged()` and `get_setting()` at once; `config.json` has it once the steps rest | A number from 0 to 100 |
 | `action` | Select calls `action_slot`, after its `confirm` question when it has one, and the help line says what became of it (`done`) | Nothing |
@@ -885,7 +886,7 @@ A view that names `helloChannelBackend` runs only in a build with the backend.
 | To | Do as | See |
 |---|---|---|
 | Sign in to a service | `get_auth_state()`, `authStateChanged()`, `requires_auth` | `PlexBackend`, the most complete backend |
-| Put rows on the main menu | `get_menu_entries()`; its `params` reach `Root.qml` as `navParams` | `ScriptsBackend` |
+| Put rows on the main menu | `get_menu_entries()`; its `params` reach `Root.qml` as `navParams` | `ScriptsBackend`, `ArcadeBackend` |
 | Hand the whole screen to another program | `DisplayHandoff`, never your own VT or DRM calls | `ScriptLauncher`, and [Adding a different hand-off target](https://github.com/mehmetraif/OSD-OS/blob/main/ARCHITECTURE.md#adding-a-different-hand-off-target) |
 | Play sound of its own in the menus | `MenuMusic::hold(who)` first, `release(who)` after | `WeatherBackend`, `AmbientModeBackend` |
 | Play from an NFC card | A `CardPlay.qml`, a `cardRef` branch in `Root.qml` ahead of any sign-in screen, a row in the NFC Reader's `kHandoffModules` | [Card Hand-off](https://github.com/mehmetraif/OSD-OS/blob/main/ARCHITECTURE.md#card-hand-off-nfc--a-module), Plex's `CardPlay.qml` |

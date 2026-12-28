@@ -155,12 +155,16 @@ private slots:
                             { { QStringLiteral("enabled"), false }, { QStringLiteral("border"), true },
                               { QStringLiteral("screen"), QStringLiteral("Arcade") },
                               { QStringLiteral("subscriptions"), QJsonArray() },
-                              { QStringLiteral("playlists"), QJsonArray() } });
+                              { QStringLiteral("playlists"), QJsonArray() },
+                              { QStringLiteral("recomp_on.cps2recomp"), false },
+                              { QStringLiteral("recomp_on.sf3comp"), false } });
         const QJsonObject config = json(R"({
             "app": { "monitor": "Turned Right", "hint_bar": "On", "osd_theme": "orb", "volume": 80 },
             "modules": {
                 "com.osdos.arcade": { "enabled": true, "border": "ON", "screen": "List", "engines": { "sf2": "mame" },
-                                      "subscriptions": ["UCexampleChannel0000000000"], "playlists": [] },
+                                      "subscriptions": ["UCexampleChannel0000000000"], "playlists": [],
+                                      "recomp_on": { "cps2recomp": true, "sf3comp": false, "another": true },
+                                      "recomp_known": ["cps2recomp"] },
                 "com.osdos.plex": { "enabled": true } } })");
         setupexport::System system;
         system.name = QStringLiteral("cabinet");
@@ -191,11 +195,13 @@ private slots:
         QCOMPARE(setup.value(QStringLiteral("retroachievements")).toObject(), account);
         // At their defaults (On, and ON for true, a list with no lines), not
         // on the form (volume, engines), or a module the page hasn't: left
-        // out. A list of typed lines goes whole.
+        // out. A list of typed lines goes whole, and of the rows whose keys
+        // are in dot-notation those that are not at their default.
         QCOMPARE(setup.value(QStringLiteral("config")).toObject(),
                  json(R"({ "app": { "monitor": "Turned Right", "osd_theme": "orb" },
                            "modules": { "com.osdos.arcade": { "enabled": true, "screen": "List",
-                                                              "subscriptions": ["UCexampleChannel0000000000"] } } })"));
+                                                              "subscriptions": ["UCexampleChannel0000000000"],
+                                                              "recomp_on": { "cps2recomp": true } } } })"));
 
         // The Arcade's favourites, by set.
         const QJsonObject withFavorites = setupexport::build(QJsonObject(), form, QJsonObject(), setupexport::System(),

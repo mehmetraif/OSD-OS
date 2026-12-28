@@ -2139,6 +2139,95 @@ StandInRoot {
             compare(root.navigations[0].params, { onlineName: true })
         }
 
+        // A module_view row that is on or off too (Arcade's engines):
+        // ◄ ► turn it, its key saved true or false in dot-notation, and select
+        // opens its page, as a module's row on Settings' pages; what is sent
+        // of it is its value, and its note comes first on the help line. One
+        // that asks first is turned on by its verb alone, Cancel and back
+        // leaving it off. A slot that several rows share is called once, once
+        // the capabilities say they can be used. In the two-step layouts ►
+        // and select open its page, and ◄ ► turn nothing.
+        function test_switchRows() {
+            appCore.schema = [
+                { key: "enabled", label: "Enabled", type: "toggle", default: "OFF" },
+                { key: "engine_on.one", label: "One", type: "module_view", on_off: true, params: { engine: "one" },
+                  options_source: "dynamic", options_slot: "engineRows",
+                  requires_capability: { name: "engine_one", slot: "machine", reason: "Not here" },
+                  description: "The first. [ON] It plays [OFF] It doesn't" },
+                { key: "engine_on.two", label: "Two", type: "module_view", on_off: true, params: { engine: "two" },
+                  options_source: "dynamic", options_slot: "engineRows",
+                  requires_capability: { name: "engine_two", slot: "machine", reason: "Not here" } },
+                { key: "engine_on.three", label: "Three", type: "module_view", on_off: true, params: { engine: "three" },
+                  options_source: "dynamic", options_slot: "engineRows",
+                  requires_capability: { name: "engine_three", slot: "machine", reason: "Not here" } }
+            ]
+            var sendRow = function(id, row) { appCore.dynamicOptionsReady("com.osdos.test", "engine_on." + id, [row]) }
+            var page = open()
+            compare(appCore.actions, ["machine"])
+            verify(menuRow(page, 1).dimmed)
+            appCore.dynamicOptionsReady("com.osdos.test", "_capabilities", ["engine_one", "engine_two"])
+            compare(appCore.actions, ["machine", "engineRows"])
+            sendRow("one", { id: "on", label: "On", on: true, note: "" })
+            sendRow("two", { id: "off", label: "Off", on: false, note: "",
+                             ask: { question: "Download Two?", about: "Some 9 MB", verb: "Download" } })
+            compare(menuRow(page, 1).value, "On")
+            compare(menuRow(page, 2).value, "Off")
+            verify(menuRow(page, 1).opens && !menuRow(page, 1).changes)
+            verify(menuRow(page, 3).dimmed)
+            var help = findChild(page, "helpLine"), hints = findChild(page, "hintBar")
+
+            keyClick(Qt.Key_Down)
+            compare(cursor(page), "engine_on.one")
+            compare(help.shownText, "The first.\n[ON] It plays")
+            compare(page.hintParts(page.schemaItems[1], false, false), ["back:BACK", "", "change:ON/OFF", "select:SETTINGS"])
+            compare(page.hintParts(page.schemaItems[1], false, true), ["back:BACK", "", "select:SETTINGS"])
+            keyClick(Qt.Key_Left)
+            compare(appCore.values.engine_on.one, false)
+            sendRow("one", { id: "off", label: "Off", on: false, note: "" })
+            compare(help.shownText, "The first.\n[OFF] It doesn't")
+            compare(root.navigations.length, 0)
+            keyClick(Qt.Key_Right)
+            compare(appCore.values.engine_on.one, true)
+            sendRow("one", { id: "on", label: "Waiting", on: true, note: "After Two's" })
+            compare(menuRow(page, 1).value, "Waiting")
+            compare(help.shownText, "After Two's\nThe first.\n[ON] It plays")
+
+            // Asked first.
+            keyClick(Qt.Key_Down)
+            compare(cursor(page), "engine_on.two")
+            var saves = appCore.writes
+            var prompt = findChild(page, "confirmPrompt")
+            keyClick(Qt.Key_Right)
+            tryCompare(prompt, "visible", true)
+            compare(prompt.promptText, "Download Two?")
+            compare(prompt.subtitleText, "Some 9 MB")
+            keyClick(Qt.Key_Escape)
+            tryCompare(prompt, "visible", false)
+            compare(appCore.writes, saves)
+            keyClick(Qt.Key_Left)
+            tryCompare(prompt, "visible", true)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return appCore.writes === saves + 1 }, 1000)
+            compare(appCore.values.engine_on.two, true)
+            tryCompare(prompt, "visible", false)
+            sendRow("two", { id: "on", label: "45%", on: true, note: "" })
+            compare(menuRow(page, 2).value, "45%")
+
+            // Its page.
+            keyClick(Qt.Key_Return)
+            compare(root.navigations.length, 1)
+            compare(root.navigations[0].params, { engine: "two" })
+
+            // One that can't be used: nothing.
+            keyClick(Qt.Key_Down)
+            compare(cursor(page), "engine_on.three")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            compare(appCore.writes, saves + 1)
+            compare(root.navigations.length, 1)
+        }
+
         // The file picker (views/FilePicker.qml), as a directory_browser row
         // opens it: a drive's folders, and the picker's tree and its open
         // folders' paths.

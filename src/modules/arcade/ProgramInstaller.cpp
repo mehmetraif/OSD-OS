@@ -282,6 +282,11 @@ void Installer::fail(const QString &message) {
     emit finished(false, message);
 }
 
+void Installer::stopped() {
+    m_running = false;
+    m_progress = 0;
+}
+
 std::function<qint64(const QString &)> ProgramInstaller::freeSpace = [](const QString &folder) {
     return QStorageInfo(folder).bytesAvailable();
 };
@@ -367,6 +372,28 @@ void ProgramInstaller::start(const Source &source) {
     begin();
     QDir().mkpath(QFileInfo(archivePart()).absolutePath());
     fetchArchive(m_source.archive);
+}
+
+bool ProgramInstaller::cancel() {
+    const auto fetching = [this]() -> QNetworkReply * {
+        const QList<QNetworkReply *> replies = m_nam->findChildren<QNetworkReply *>();
+        for (QNetworkReply *reply : replies) {
+            if (reply->isRunning())
+                return reply;
+        }
+        return nullptr;
+    };
+    if (!running() || !fetching())
+        return false;
+    qInfo("[Arcade] %s's download stopped, as asked", qPrintable(what()));
+    stopped();
+    // Its request, and the one that takes its place where it asked for an
+    // archive's rest in vain (arcadehttp::downloadToFile()).
+    while (QNetworkReply *reply = fetching())
+        reply->abort();
+    removeLeftovers(m_source.target);
+    emit finished(false, QString());
+    return true;
 }
 
 void ProgramInstaller::fetchArchive(const QUrl &url) {

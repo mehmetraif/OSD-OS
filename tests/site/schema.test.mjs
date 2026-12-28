@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as core from "../../site/setup/js/core.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const out = mkdtempSync(join(tmpdir(), "osdos-site-"));
@@ -408,11 +409,33 @@ test("Arcade's rows without the headings Settings groups them under, each shown 
     const rows = read("arcade");
     assert.equal(rows[0].key, "enabled");
     assert.deepEqual(rows.filter(r => r.type === "section").map(r => r.label),
-                     ["Games", "Arcade Screen", "Playing", "Scores and Pictures", "Online and LAN", "Emulators"]);
+                     ["Modules", "Games", "Arcade Screen", "Playing", "Scores and Pictures", "Online and LAN", "Emulators"]);
     assert.equal(read("highscores")[0].label, "High Scores");
     const walk = list => list.flatMap(r => [r, ...walk(r.settings || [])]);
     for (const row of walk(rows).concat(read("highscores")).filter(r => r.type !== "section"))
         assert.ok(row.description, `${row.key} has a help line`);
+});
+
+// The recomp engines, on or off as the Arcade's modules are on the device,
+// first of its rows, in the projects' order, off unless set (a device's
+// package may bring one, on there), and read back from a device's codes.
+test("Arcade's recomp engines are toggles, first of its rows", () => {
+    const projects = JSON.parse(readFileSync(join(root, "modules/arcade/recomp-projects.json"), "utf8")).projects;
+    const arcade = schema.modules.find(m => m.id === "com.osdos.arcade").settings;
+    const engines = arcade.filter(r => r.key?.startsWith("recomp_on."));
+    assert.deepEqual(engines.map(r => r.key), projects.map(p => `recomp_on.${p.id}`));
+    assert.deepEqual(engines.map(r => r.label), projects.map(p => p.name));
+    assert.deepEqual(arcade.slice(0, engines.length), engines);
+    for (const row of engines) {
+        assert.deepEqual([row.type, row.on, row.off, row.default], ["toggle", true, false, false]);
+        // Without what the device's help line says of the page it opens.
+        assert.doesNotMatch(row.help, /Select|removal/);
+        assert.match(row.help, /\. \[ON\] Downloaded from its project's releases the first time/);
+    }
+    const read = core.fitImport({ config: { modules: { "com.osdos.arcade": {
+        recomp_on: { cps2recomp: true, another: true }, recomp_known: ["cps2recomp"] } } } }, schema);
+    assert.deepEqual(read.state.config, { modules: { "com.osdos.arcade": { recomp_on: { cps2recomp: true } } } });
+    assert.deepEqual(read.dropped, ["modules.com.osdos.arcade.recomp_on.another", "modules.com.osdos.arcade.recomp_known"]);
 });
 
 // The rows for how the emulators play and how a game over the network is

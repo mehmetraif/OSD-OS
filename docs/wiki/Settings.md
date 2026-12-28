@@ -538,7 +538,7 @@ Each module's wiki page explains its rows. A module's own **Scaling** is **Defau
 | `directory_browser` | Select opens the folder picker: **Default Folder**, the places, and **Use This Folder** in every folder | The folder's path; `""` for the module's own |
 | `slider` | ◄ ► move it a step | A number from 0 to 100 |
 | `action` | Select runs it; one that deletes or signs out asks first, Cancel under the cursor, then its verb (Sign Out, Delete) | Nothing |
-| `module_view` | Select opens one of the module's own screens (Sign in) | Nothing |
+| `module_view` | Select opens one of the module's own screens (Sign in). One that is on or off too (Arcade's recomp engines) shows which, and ◄ ► turns it | Nothing, or `true` or `false` |
 
 The manifest's fields are in [Writing a module](https://github.com/mehmetraif/OSD-OS/wiki/Writing-a-Module#the-manifest). A row is dimmed, its help line saying why, until:
 

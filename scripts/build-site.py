@@ -196,7 +196,13 @@ def module_settings(manifest, extra):
             if kind == "module_view":
                 # A page of the module's own may hold a setting of its own
                 # (Arcade's Game Pictures, its Source), there in its
-                # place among the rows.
+                # place among the rows. One that is on or off too (Arcade's
+                # recomp engines) is a toggle here, off unless it is set,
+                # without what its help says of the page it opens.
+                if s.get("on_off"):
+                    row.update(type="toggle", on=True, off=False, default=False,
+                               help=help_text(re.sub(r" Select opens its page: .*", "", s.get("description", ""))))
+                    out.append(row)
                 walk(s.get("settings", []))
                 continue
             if key == "enabled":
