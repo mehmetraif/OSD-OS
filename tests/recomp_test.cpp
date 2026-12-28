@@ -3615,8 +3615,34 @@ private slots:
         QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
         QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
         QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
-        QCOMPARE(arcade.engineChoices(QStringLiteral("tstreet3")).at(0).toMap().value(QStringLiteral("label")).toString(),
-                 QStringLiteral("Auto (MAME)"));
+        const auto autoLabel = [&](const QString &set) {
+            return arcade.engineChoices(set).at(0).toMap().value(QStringLiteral("label")).toString();
+        };
+        QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (MAME)"));
+        // In an engine's own list Auto is that engine for the games it
+        // plays, whatever Auto is elsewhere, and a choice made for a game
+        // still goes before it; any other list, and another engine's games,
+        // as ever.
+        {
+            QSignalSpy opened(&arcade, &ArcadeBackend::openListChanged);
+            arcade.setOpenList(sf3);
+            QCOMPARE(arcade.openList(), sf3);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+            QCOMPARE(arcade.gameDetails(QStringLiteral("tstreet3")).value(QStringLiteral("engineName")).toString(),
+                     QStringLiteral("SF3comp"));
+            QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (SF3comp)"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+            arcade.setEngine(QStringLiteral("tstreet3"), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+            QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (SF3comp)"));
+            arcade.setEngine(QStringLiteral("tstreet3"), QStringLiteral("auto"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+            arcade.setOpenList(QStringLiteral("all"));
+            QCOMPARE(arcade.openList(), QString());
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+            arcade.setOpenList(QStringLiteral("players"));
+            QCOMPARE(opened.count(), 2);
+        }
         arcade.setEngine(QStringLiteral("tstreet3"), sf3);
         QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
@@ -3771,6 +3797,13 @@ private slots:
         QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("mame"));
         arcade.setEngine(QStringLiteral("bloodbro"), QStringLiteral("auto"));
         QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        // Each in its own list.
+        arcade.setOpenList(QStringLiteral("tadrecomp"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        arcade.setOpenList(tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro-hack")), QStringLiteral("tadrecomp"));
+        arcade.setOpenList(QString());
 
         // Played in its program, its settings and saves in the game's folder.
         QSignalSpy finished(&arcade, &ArcadeBackend::finished);

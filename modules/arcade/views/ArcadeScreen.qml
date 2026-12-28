@@ -302,6 +302,14 @@ FocusScope {
     property string wanted: moduleRoot.startFilter || "all"
     readonly property var filter: filters.length > 0 ? filters[Math.min(filterIndex, filters.length - 1)] : null
     readonly property string filterId: filter ? filter.id : ""
+    // A list named after an engine plays its games in it. Kept as the screen
+    // goes for a game's own (Details.qml, Play.qml), which are of its list.
+    Binding {
+        target: arcadeBackend
+        property: "openList"
+        value: arcadeScreen.filterId
+        restoreMode: Binding.RestoreNone
+    }
     readonly property int count: filter ? filter.count : 0
     // Online Games' last row, Join by Code (ArcadeBackend::codeRow()), is in
     // its count: what is said of its rooms goes by the rest (listed).
@@ -398,7 +406,8 @@ FocusScope {
     // Counted up as a game's pictures come in (RetroAchievements'), so its
     // details are read again.
     property int picturesRevision: 0
-    readonly property var details: (revision, picturesRevision, arcadeBackend && currentSet !== ""
+    readonly property var details: (revision, picturesRevision, arcadeBackend ? arcadeBackend.openList : "",
+                                                                arcadeBackend && currentSet !== ""
                                                                 ? arcadeBackend.gameDetails(currentSet) : ({}))
     // The game's pictures (gameDetails()'s, ArcadePictures::picturesOf), one
     // after another every few seconds while it has more than one, from the

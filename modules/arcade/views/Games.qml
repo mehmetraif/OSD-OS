@@ -171,6 +171,14 @@ FocusScope {
         }
         onLeaveRequested: gamesRoot.goBack()
     }
+    // A folder named after an engine plays its games in it. Kept as the tree
+    // goes for a game's own screen, which is of that folder.
+    Binding {
+        target: arcadeBackend
+        property: "openList"
+        value: tree.openPath
+        restoreMode: Binding.RestoreNone
+    }
 
     // Whether the rooms are worth asking for again: the list is on the
     // screen, no game is playing over it, and the screen saver isn't up. A

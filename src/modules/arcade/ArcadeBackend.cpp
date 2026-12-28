@@ -1501,7 +1501,7 @@ bool ArcadeBackend::mameMissed() const {
         }
     }
     return std::any_of(games.cbegin(), games.cend(), [this, &parents](const QString &set) {
-        return engineOf(set) == QLatin1String("mame") && !recompAwaited(set)
+        return engineFor(set, fbneoReady(), false) == QLatin1String("mame") && !recompAwaited(set)
                && (!parents.contains(set) || m_engines.contains(set));
     });
 }
@@ -3674,7 +3674,33 @@ ArcadeBackend::ScreenColumns ArcadeBackend::recompColumns(const recomp::Project 
 }
 
 QString ArcadeBackend::engineOf(const QString &set) const {
-    return engineFor(set, fbneoReady(), !mamePath().isEmpty());
+    const QString here = listEngine(set);
+    return here.isEmpty() ? engineFor(set, fbneoReady(), !mamePath().isEmpty()) : here;
+}
+
+void ArcadeBackend::setOpenList(const QString &list) {
+    const QString engine = isEngineList(list) ? list : QString();
+    if (engine == m_openList)
+        return;
+    m_openList = engine;
+    emit openListChanged();
+}
+
+bool ArcadeBackend::tadHere(const QString &set) const {
+    return libretro::tadPlays(set) && tadHas(set) && tadReady();
+}
+
+QString ArcadeBackend::listEngine(const QString &set, const std::optional<QString> &choice) const {
+    const auto plays = [&](const QString &engine) {
+        return engine == QLatin1String("tadrecomp") ? tadHere(set) : recompPlays(engine, set);
+    };
+    if (m_openList.isEmpty() || isTadMod(set) || !plays(m_openList))
+        return QString();
+    // One chosen that no longer plays it is Auto, as in engineFor().
+    const QString chosen = choice ? *choice : m_engines.value(set).toString();
+    const bool chose = chosen == QLatin1String("mame") || chosen == QLatin1String("fbneo")
+                       || (!chosen.isEmpty() && plays(chosen));
+    return chose ? QString() : m_openList;
 }
 
 QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool haveMame,
@@ -3696,7 +3722,7 @@ QString ArcadeBackend::engineFor(const QString &set, bool fbneoUsable, bool have
     // programs before it where they are installed and play the set, as
     // they were downloaded to, but where they can't stand the picture up
     // on a turned monitor, which RetroArch's core turns.
-    if (recomp && libretro::tadPlays(set) && tadHas(set) && tadReady()) {
+    if (recomp && tadHere(set)) {
         if (chosen != QLatin1String("tadrecomp")) {
             for (const auto &engine : m_recomps) {
                 const QString &id = engine->project.id;
@@ -3857,7 +3883,7 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
     if (recompOf(chosen) && !recompPlays(chosen, set))
         chosen.clear();
     // TAD reComp, chosen while it was here: Auto's, as it no longer is.
-    const bool tad = libretro::tadPlays(set) && tadHas(set) && tadReady();
+    const bool tad = tadHere(set);
     if (chosen == QLatin1String("tadrecomp") && !tad)
         chosen.clear();
     const auto choice = [&chosen](const QString &id, const QString &label) {
@@ -3877,11 +3903,13 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
         if (recompPlays(engine->project.id, set))
             recompChoices << choice(engine->project.id, engine->project.name);
     }
-    // Auto as it stands: what the game would play in left to it
-    // (engineFor()). MAME with none installed says so, as
+    // Auto as it stands: what the game would play in left to it (its list's
+    // engine, else engineFor()'s). MAME with none installed says so, as
     // choosing it has the game say so too.
     const bool haveMame = !mamePath().isEmpty();
-    const QString autoLabel = QStringLiteral("Auto (%1)").arg(engineName(engineFor(set, fbneoReady(), haveMame, QString())));
+    const QString listed = listEngine(set, QString());
+    const QString autoLabel = QStringLiteral("Auto (%1)").arg(
+        engineName(listed.isEmpty() ? engineFor(set, fbneoReady(), haveMame, QString()) : listed));
     if (only)
         return QVariantList{ choice(QStringLiteral("auto"), autoLabel),
                              choice(QStringLiteral("fbneo"), QStringLiteral("FinalBurn Neo")) }
@@ -5204,8 +5232,7 @@ libretro::Core ArcadeBackend::hostCore(const QString &set) const {
     // here too: they have no netcode of their own, and the core is the same
     // board over the network.
     const QString engine = engineOf(set);
-    if (engine == QLatin1String("tadrecomp")
-        || (recompOf(engine) && libretro::tadPlays(set) && tadHas(set) && tadReady()))
+    if (engine == QLatin1String("tadrecomp") || (recompOf(engine) && tadHere(set)))
         return libretro::Core::Tad;
     return libretro::Core::FbNeo;
 }
