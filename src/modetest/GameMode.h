@@ -86,4 +86,12 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
 // was where either mode has no picture or no blanking.
 ModeLine shapedLike(const ModeLine &mode, const ModeLine &screen);
 
+// The mode a screen is on with `columns` pixels across in place of its own:
+// the picture's lines, the line rate, the refresh rate and the sync as they
+// are, and the picture as wide on the glass at the same place, its pixels
+// alone wider or narrower. To the monitor it is the signal it is on
+// already, so one that holds the menus' mode holds this one too. The mode
+// as it was where it has no picture or no blanking, or for no columns.
+ModeLine withColumns(const ModeLine &screen, int columns);
+
 } // namespace modetest

@@ -1698,13 +1698,24 @@ private:
     // The figures and columns its own mode is made of (ownModeFor()): a
     // vertical game's stood up on pixels that are square on the glass.
     static std::pair<mame::Machine, int> recompOwnFigures(const RecompPicture &picture, double glass);
-    // Its row's "crt" on the display output's mode (recomp::crtArguments()),
-    // on the console, for a game whose lines lie along the screen's.
-    QStringList recompCrt(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
-    // The game is to have a video mode of its own (Game's Own Mode): with the
-    // setting On; on Auto where the display output's mode would show its
-    // programs' menu or picture far too narrow, and its own wouldn't.
-    bool recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
+    // Its row's "crt" on a mode of that size at the display output's refresh
+    // rate (recomp::crtArguments()), on the console, for a game whose lines
+    // lie along the screen's.
+    QStringList recompCrt(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture,
+                          const QSize &mode) const;
+    // Game's Own Mode on Auto, where the display output's mode would show its
+    // programs' menu or picture far too narrow: the output's mode with that
+    // many pixels across instead, everything else of it as it is
+    // (DisplayHandoff::setColumns()), so that a monitor that holds the menus
+    // holds the game. 1920 where its programs then take the mode for an
+    // arcade monitor's, with crt their arguments for one; else as many as
+    // make its pixels square. 0 for none.
+    struct ScreenColumns {
+        int across = 0;
+        QStringList crt;
+    };
+    ScreenColumns recompColumns(const recomp::Project &project, const recomp::Game &game,
+                                const RecompPicture &picture) const;
     // A recomp engine's programs can show the game upright on its monitor
     // (recompTurn()) and near its shape on the screen's mode: not where they
     // would draw it far too narrow (recomp::squeezed()).
@@ -1840,10 +1851,10 @@ private:
     libretro::Stats m_stats = libretro::Stats::Off;   // Show Stats
     QString m_mameVsync;
     // Emulator Video → Game's Own Mode: for every game, for none, or (Auto,
-    // unless it is set) for a recomp engine's that the display output's mode
-    // would show squeezed (recompWantsOwnMode()); the monitor's ranges it
-    // makes each mode within (setMonitor()), and a test's osdos_keepmode.so
-    // (setKeepModeLibrary()).
+    // unless it is set) no other mode than the display output's, but on
+    // other columns for a recomp engine's game that it would show squeezed
+    // (recompColumns()); the monitor's ranges it makes each mode within
+    // (setMonitor()), and a test's osdos_keepmode.so (setKeepModeLibrary()).
     enum class OwnModes { Auto, On, Off };
     OwnModes m_ownMode = OwnModes::Auto;
     QString m_monitor;

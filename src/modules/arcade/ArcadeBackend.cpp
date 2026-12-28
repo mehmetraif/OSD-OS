@@ -3636,33 +3636,41 @@ bool ArcadeBackend::recompDraws(const QString &engine, const QString &set) const
     if (!recomp::squeezed(*project, glass, m_screenSize))
         return true;
     // Its picture its own shape there all the same: told of the arcade
-    // monitor, or on the game's own mode (startRecomp()).
+    // monitor, on other columns, or on the game's own mode (startRecomp()).
     const RecompPicture picture = recompPicture(*game, set, turn);
-    if (!recompCrt(*project, *game, picture).isEmpty())
+    if (!recompCrt(*project, *game, picture, m_screenSize).isEmpty()
+        || recompColumns(*project, *game, picture).across > 0)
         return true;
-    if (!recompWantsOwnMode(*project, *game, picture))
+    if (m_ownMode != OwnModes::On)
         return false;
     const auto [figures, across] = recompOwnFigures(picture, glass);
     return ownModeOf(set, figures, across).mode.has_value();
 }
 
 QStringList ArcadeBackend::recompCrt(const recomp::Project &project, const recomp::Game &game,
-                                     const RecompPicture &picture) const {
+                                     const RecompPicture &picture, const QSize &mode) const {
     if (!picture.across || recompsdl::consoleEnvironment(libretro::packageLibraryFolder()).isEmpty())
         return {};
-    return recomp::crtArguments(project, QSize(game.width, game.height), game.refresh, m_screenSize, m_screenRefresh);
+    return recomp::crtArguments(project, QSize(game.width, game.height), game.refresh, mode, m_screenRefresh);
 }
 
-bool ArcadeBackend::recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game,
-                                       const RecompPicture &picture) const {
-    if (m_ownMode != OwnModes::Auto)
-        return m_ownMode == OwnModes::On;
-    // Its menu squeezed, or its picture, and the mode's to mend: told of the
-    // arcade monitor there, or stood up on pixels that are square.
+ArcadeBackend::ScreenColumns ArcadeBackend::recompColumns(const recomp::Project &project, const recomp::Game &game,
+                                                          const RecompPicture &picture) const {
+    // Its menu squeezed, or its picture, by the screen's own columns, which
+    // its programs aren't told are an arcade monitor's.
     const double glass = screenGlass();
-    return recomp::narrowPixels(glass, m_screenSize) && (project.menu || recomp::squeezed(project, glass, m_screenSize))
-           && (picture.standing || (picture.across && !project.crt.isEmpty()))
-           && recompCrt(project, game, picture).isEmpty();
+    if (m_ownMode != OwnModes::Auto || !recomp::narrowPixels(glass, m_screenSize)
+        || !(project.menu || recomp::squeezed(project, glass, m_screenSize)) || !ownModeUnavailable().isEmpty()
+        || !recompCrt(project, game, picture, m_screenSize).isEmpty())
+        return {};
+    // 240 lines of 720 columns: 1920 of them are what its programs take.
+    const QSize wide(mame::kOwnModeWidth, m_screenSize.height());
+    if (const QStringList crt = recompCrt(project, game, picture, wide); !crt.isEmpty())
+        return { wide.width(), crt };
+    // (a PC's graphics card makes no picture with so few: kPcLeastClockMHz)
+    if (m_board == board::Family::Other)
+        return {};
+    return { mame::squareColumns(m_screenSize.height(), glass), {} };
 }
 
 QString ArcadeBackend::engineOf(const QString &set) const {
@@ -3870,8 +3878,8 @@ QVariantList ArcadeBackend::engineChoices(const QString &set) const {
             recompChoices << choice(engine->project.id, engine->project.name);
     }
     // Auto as it stands: what the game would play in left to it
-    // (engineFor()). MAME with none installed says so, as choosing it has
-    // the game say so too.
+    // (engineFor()). MAME with none installed says so, as
+    // choosing it has the game say so too.
     const bool haveMame = !mamePath().isEmpty();
     const QString autoLabel = QStringLiteral("Auto (%1)").arg(engineName(engineFor(set, fbneoReady(), haveMame, QString())));
     if (only)
@@ -4425,7 +4433,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // Own Mode, below, and for a game that may be told of it there: on the
     // mode's columns taken for square its menu would be a sixth as wide as
     // it should, and so would Neogecomp's and Spelunkomp's picture.
-    const QStringList crt = recompCrt(project, *game, picture);
+    const QStringList crt = recompCrt(project, *game, picture, m_screenSize);
     // (one --features of them all: Spelunkomp's programs read the last alone)
     const QStringList args = recomp::joinFeatures(
         start + recomp::shapeArguments(project, shown, screen, m_screenSize, m_fitScreen)
@@ -4484,7 +4492,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     if (!AudioOutput::hasPlaybackCard())
         entry.environment << qMakePair(QStringLiteral("SDL_AUDIO_DRIVER"), QStringLiteral("dummy"));
     entry.nice = GameSystem::emulatorNice();
-    // Emulator Video → Game's Own Mode: the screen on the board's lines and
+    // Emulator Video → Game's Own Mode, On: the screen on the board's lines and
     // rate (its program's, as its list of sets says: 224 at 59.637 Hz on a
     // CPS-1 or CPS-2), with what keeps the mode found, as for MAME. Its
     // program draws full screen on the mode the screen is on, told it is an
@@ -4498,18 +4506,29 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // nor is a game whose turn none of the lists knows (CPS-2 Recomp's
     // list has none: Dimahoo's is MAME's), which may be such a game.
     const auto [upright, across] = recompOwnFigures(picture, screen);
+    // (the picture's shape in the mode's pixels: a board's lines across a
+    // screen's columns)
+    const auto onMode = [&](const QSize &mode, const QStringList &told) {
+        entry.modeArgv = recomp::joinFeatures(start + recomp::shapeArguments(project, shown, screen, mode, m_fitScreen)
+                                              + recomp::fitArguments(project, pictureLines, mode.height()) + told
+                                              + turned + net.args);
+        entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
+    };
     // (none for a picture its programs don't turn for the monitor)
-    if (const std::optional<modetest::ModeLine> mode = turn && recompWantsOwnMode(project, *game, picture)
+    if (const std::optional<modetest::ModeLine> mode = turn && m_ownMode == OwnModes::On
                                                            ? ownMode(name, project.name, upright, across)
                                                            : std::nullopt) {
         entry.mode = mode;
-        // (the picture's shape in the mode's pixels: a board's lines across
-        // a screen's columns)
-        entry.modeArgv = recomp::joinFeatures(
-            start + recomp::shapeArguments(project, shown, screen, QSize(mode->hdisplay, mode->vdisplay), m_fitScreen)
-            + recomp::fitArguments(project, pictureLines, mode->vdisplay) + (picture.across ? project.crt : QStringList())
-            + turned + net.args);
-        entry.modeEnvironment = { { QStringLiteral("LD_PRELOAD"), keepModeLibrary() } };
+        onMode(QSize(mode->hdisplay, mode->vdisplay), picture.across ? project.crt : QStringList());
+    } else if (const ScreenColumns columns = recompColumns(project, *game, picture); columns.across > 0) {
+        // On Auto, the display output's own mode with its pixels as wide as
+        // the programs take them to be: the signal the monitor holds for the
+        // menus, never another refresh rate, which it may not hold.
+        const QSize mode(columns.across, m_screenSize.height());
+        qInfo("[Arcade] %s in %s: the screen's own mode asked for with %d pixels across, not %d", qPrintable(name),
+              qPrintable(project.name), columns.across, m_screenSize.width());
+        entry.modeColumns = columns.across;
+        onMode(mode, columns.crt);
     }
     qInfo("[Arcade] %s in %s: %s %s", qPrintable(name), qPrintable(project.name),
           qPrintable(QFileInfo(program).fileName()), qPrintable(args.join(QLatin1Char(' '))));

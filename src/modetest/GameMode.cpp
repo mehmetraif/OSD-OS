@@ -239,6 +239,25 @@ bool modeFor(int width, int lines, double refreshHz, const MonitorRange &range, 
     return true;
 }
 
+ModeLine withColumns(const ModeLine &screen, int columns) {
+    if (columns <= 0 || screen.clockMHz <= 0 || screen.hdisplay <= 0 || screen.hdisplay >= screen.hsyncStart
+        || screen.hsyncStart >= screen.hsyncEnd || screen.hsyncEnd >= screen.htotal || screen.vtotal <= 0)
+        return screen;
+    const auto scaled = [&](int pixels) { return roundNear(double(pixels) * columns / screen.hdisplay); };
+    ModeLine out = screen;
+    out.hdisplay = columns;
+    // At least a pixel to each of the blanking's parts.
+    out.hsyncStart = std::max(scaled(screen.hsyncStart), columns + 1);
+    out.hsyncEnd = std::max(scaled(screen.hsyncEnd), out.hsyncStart + 1);
+    out.htotal = std::max(scaled(screen.htotal), out.hsyncEnd + 1);
+    // The line as long, whatever the rounding made of its pixels.
+    out.clockMHz = screen.clockMHz * out.htotal / screen.htotal;
+    char text[32];
+    std::snprintf(text, sizeof text, "%dx%d", columns, screen.vdisplay);
+    out.name = text;
+    return out;
+}
+
 ModeLine shapedLike(const ModeLine &mode, const ModeLine &screen) {
     const auto drawn = [](const ModeLine &m) {
         return m.clockMHz > 0 && m.hdisplay > 0 && m.hdisplay < m.hsyncStart && m.hsyncStart < m.hsyncEnd

@@ -351,6 +351,8 @@ bool ScriptLauncher::start(const ScriptEntry &entry, QString *errorOut) {
     // mode with what keeps it there, or as a run without one.
     if (m_takeoverRun && entry.mode)
         m_modeSet = m_handoff->setMode(m_handoffOwner, *entry.mode);
+    else if (m_takeoverRun && entry.modeColumns > 0)
+        m_modeSet = m_handoff->setColumns(m_handoffOwner, entry.modeColumns);
 
     delete m_process;
     m_process = new QProcess(this);

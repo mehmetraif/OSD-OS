@@ -220,14 +220,22 @@ public:
     // it. The log says which, in one line either way. The hand-back puts the
     // app's own mode back, as it does everything else acquire() saved.
     bool setMode(const QString &owner, const modetest::ModeLine &mode, QString *why = nullptr);
+    // As setMode(), the mode the screen is on with that many pixels across
+    // instead (modetest::withColumns()): its lines, its refresh rate and
+    // its sync the ones the monitor holds already.
+    bool setColumns(const QString &owner, int columns, QString *why = nullptr);
     // A mode set with setMode() is the hand-off's, until the screen is back.
     bool modeSet() const { return m_modeSet; }
     // In place of the screen, for tests, which have none: what setMode()
     // asks instead of the kernel, once it has found the owner holding a
     // hand-off. With one set, a hand-off touches no console and no DRM
     // device, on a Linux console too: it is the logical one a desktop has.
+    // `screen` is the mode its screen is on, for setColumns().
     using ModeSetter = std::function<bool(const modetest::ModeLine &mode, QString *why)>;
-    void setModeSetter(ModeSetter setter) { m_modeSetter = std::move(setter); }
+    void setModeSetter(ModeSetter setter, const modetest::ModeLine &screen = {}) {
+        m_modeSetter = std::move(setter);
+        m_standInScreen = screen;
+    }
 
     // Paints the app's frame as it is now into a cover of width x height
     // (32-bit XRGB pixels, pitch bytes a line), for a hand-off on headless
@@ -325,7 +333,12 @@ private:
     DrawingSwitch m_drawingSwitch;
     bool    m_drawingStopped = false;
     std::atomic<quint64> m_frames { 0 };
+    // setMode() and setColumns(): the mode `modeOn` makes for the one the
+    // screen is on, `asked` for the log.
+    bool changeMode(const QString &owner, const QByteArray &asked,
+                    const std::function<modetest::ModeLine(const modetest::ModeLine &screen)> &modeOn, QString *why);
     ModeSetter m_modeSetter;
+    modetest::ModeLine m_standInScreen;
     bool    m_modeSet = false;          // setMode()'s is on the screen
     QTimer *m_modeTimer = nullptr;
 #ifdef Q_OS_LINUX

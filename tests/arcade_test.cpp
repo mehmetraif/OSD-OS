@@ -1453,6 +1453,7 @@ private slots:
             { "JAMMA 576i", { 720, 576 }, true, fourThree },
             { "JAMMA 25 kHz", { 496, 384 }, true, fourThree },
             { "JAMMA 31 kHz", { 640, 480 }, true, fourThree },
+            { "JAMMA 288p on square columns", { mame::squareColumns(288, fourThree), 288 }, true, fourThree },
             { "Own mode 224", { mame::kOwnModeWidth, 224 }, true, fourThree },
             { "Own mode 240", { mame::kOwnModeWidth, 240 }, true, fourThree },
         };
