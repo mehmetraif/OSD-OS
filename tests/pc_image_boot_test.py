@@ -553,12 +553,17 @@ def approve_nvidia(check, args, out, stick):
         pc.power_button(check)
 
 
+def disk_in_pc(disk, device="nvme"):
+    """The PC's own disk, as QEMU has it: an NVMe one unless said otherwise."""
+    return ["-drive", f"if=none,id=disk,format=raw,file={disk}", "-device", f"{device},drive=disk,serial=OSDOSTEST"]
+
+
 def empty_disk(out):
     """The PC's own disk, with nothing on it: its file, and it in the PC."""
     disk = os.path.join(out, "disk.img")
     with open(disk, "wb") as f:
         os.truncate(f.fileno(), DISK_GIB * 1024 ** 3)
-    return disk, ["-drive", f"if=none,id=disk,format=raw,file={disk}", "-device", "nvme,drive=disk,serial=OSDOSTEST"]
+    return disk, disk_in_pc(disk)
 
 
 def install(check, args, pc):
@@ -589,7 +594,12 @@ def install_to_disk(check, args, out, stick, stick_ids):
                        "screen-installed.png")
         pc.power_button(check)
     if args.bios:
-        with Pc(args.arch, out, "bios", "serial-disk-bios.log", nvme) as pc:
+        # On SATA, as in the PCs that have BIOS alone. QEMU's BIOS doesn't see an
+        # NVMe disk in a PC with memory above 4 GiB whose processor says how
+        # wide its addresses are, as KVM's does: it puts the disk's registers
+        # up there, where it can't reach them itself.
+        sata = disk_in_pc(disk, "ide-hd,bus=ide.0")
+        with Pc(args.arch, out, "bios", "serial-disk-bios.log", sata) as pc:
             pc.first_frame(check, "the app's first frame from the disk, by BIOS", args.timeout, args.settle,
                            "screen-installed-bios.png")
             pc.power_button(check)
