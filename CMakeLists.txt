@@ -131,6 +131,7 @@ add_executable(osdos
     src/modules/highscores/HighScoresBackend.cpp
     src/modules/highscores/ScoreTable.cpp
     src/modules/web_player/WebPlayerBackend.cpp
+    src/modules/web_player/CageKeys.cpp
     src/modules/web_player/WidevineCdm.cpp
     src/modules/web_player/TmdbCatalog.cpp
     src/player/MpvController.cpp
@@ -473,12 +474,13 @@ if(APPLE)
         "${CMAKE_SOURCE_DIR}/assets"
         DESTINATION "osdos.app/Contents/Resources"
         COMPONENT Runtime)
-    # Of scripts/, what the app runs: mpv's Lua scripts and the web player's
-    # browser launcher; not the build and release tooling beside them.
+    # Of scripts/, what the app runs: mpv's Lua scripts, and the web player's
+    # browser launcher and on-screen keyboard; not the build and release
+    # tooling beside them.
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/scripts"
         DESTINATION "osdos.app/Contents/Resources"
         COMPONENT Runtime
-        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh")
+        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js")
 
     # Icon lives under packaging/macos (not assets/) so it ships alongside the
     # other macOS packaging inputs; installed at the same relative path so it
@@ -541,12 +543,13 @@ else()
         DESTINATION "${OSDOS_INSTALL_DATADIR}"
         COMPONENT Runtime)
     # Of scripts/, what the app runs: mpv's Lua scripts, the web player's
-    # browser launcher and, on the OSD/OS image, the logs' copy to the card
-    # (Quit → Save Logs); not the build and release tooling beside them.
+    # browser launcher and on-screen keyboard and, on the OSD/OS image, the
+    # logs' copy to the card (Quit → Save Logs); not the build and release
+    # tooling beside them.
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/scripts"
         DESTINATION "${OSDOS_INSTALL_DATADIR}"
         COMPONENT Runtime
-        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "save-logs.sh")
+        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js" PATTERN "save-logs.sh")
     # The OSD/OS image's network settings for games and streams and its
     # inbound filter, which scripts/install.sh takes from this tarball
     # (checked against GitHub's digest) to set up Raspberry Pi OS as the

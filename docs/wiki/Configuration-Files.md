@@ -65,6 +65,7 @@ Each is also read under its 240-MP name, `MP240_<NAME>`, when the `OSDOS_` one i
 | `OSDOS_UPDATE_FEED_URL` | Nothing | The release feed Update asks, in place of `https://api.github.com/repos/mehmetraif/OSD-OS/releases/latest` and, when that doesn't answer, `https://osdos.tv/release.json` |
 | `OSDOS_NFC_DEBUG` | Nothing | Set to anything: the NFC Reader logs how it looks for readers |
 | `OSDOS_NFC_SERIAL_DEVICE` | Nothing | A serial device to use as the PN532 reader (`/dev/ttyUSB0`), instead of looking for one |
+| `OSDOS_KEYBOARD_COLORS` | The app, for `scripts/web-player.sh` | The browser's on-screen keyboard's two colors, the letters' and the ground's (`#ffffff #0000aa`) |
 | `OSDOS_WEB_PLAYER_UA` | Nothing | Read by `scripts/web-player.sh`: the user agent the Netflix and Prime Video browser sends |
 
 Stand-ins, for tests:

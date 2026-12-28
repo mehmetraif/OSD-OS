@@ -2274,6 +2274,155 @@ private slots:
         QTRY_VERIFY(entry(im, "Remote Consumer Control").value("present").toBool() == false);
     }
 
+    // A web player's browser has the screen, and the item with the focus says
+    // so (browserKeys): what the browser can't read itself is said as its
+    // action, pressed and let go, for it to be typed there. A pad's buttons,
+    // a remote's OK that has no key, a key bound in Settings → Controls,
+    // where it types nothing; not the keys the browser reads (the arrows, a
+    // remote's own Back), nor a mouse's click, nor a letter bound to an
+    // action, which is typed. A remote's Home goes to the view as the key it
+    // is.
+    void whatABrowserCantRead() {
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        VirtualPad pad;
+        QVERIFY(pad.attach("OSD/OS Test Pad"));
+        QTRY_VERIFY(entry(im, "OSD/OS Test Pad").value("present").toBool());
+        QQuickWindow window;
+        window.resize(64, 48);
+        window.show();
+        window.requestActivate();
+        QTRY_VERIFY(window.isActive());
+        im.setTargetWindow(&window);
+        qApp->installEventFilter(&im);
+        QSignalSpy said(&im, &InputManager::browserAction);
+        const auto actions = [&said] {
+            QStringList all;
+            while (!said.isEmpty()) {
+                const QVariantList one = said.takeFirst();
+                all << (one.at(1).toBool() ? QStringLiteral("+") : QStringLiteral("-")) + one.at(0).toString();
+            }
+            return all.join(QLatin1Char(' '));
+        };
+        struct KeyLog : QObject {
+            QList<int> pressed;
+            bool eventFilter(QObject *, QEvent *event) override {
+                if (event->type() == QEvent::KeyPress)
+                    pressed << static_cast<QKeyEvent *>(event)->key();
+                return false;
+            }
+        } log;
+        // The keys so far, those still posted too: a key comes after what is
+        // said of it, and would be counted with the next one's.
+        const auto forget = [&log] {
+            QCoreApplication::sendPostedEvents();
+            log.pressed.clear();
+        };
+
+        // The view: a hidden text field with the focus, as in
+        // WebPlayerLaunch.qml.
+        struct TextField : QQuickItem {
+            using QQuickItem::QQuickItem;
+            QVariant inputMethodQuery(Qt::InputMethodQuery query) const override {
+                return query == Qt::ImEnabled ? QVariant(true) : QQuickItem::inputMethodQuery(query);
+            }
+        };
+        QQuickItem view(window.contentItem());
+        view.setProperty("browserKeys", false);
+        TextField field;
+        field.setParentItem(&view);
+        field.setFlag(QQuickItem::ItemAcceptsInputMethod);
+        field.forceActiveFocus();
+        QTRY_COMPARE(window.activeFocusItem(), &field);
+        field.installEventFilter(&log);
+
+        // No browser: nothing said.
+        hold(pad, SDL_CONTROLLER_BUTTON_A);
+        release(pad, SDL_CONTROLLER_BUTTON_A);
+        QTRY_VERIFY(!log.pressed.isEmpty());
+        QCOMPARE(actions(), QString());
+
+        view.setProperty("browserKeys", true);
+        forget();
+        hold(pad, SDL_CONTROLLER_BUTTON_A);
+        release(pad, SDL_CONTROLLER_BUTTON_A);
+        hold(pad, SDL_CONTROLLER_BUTTON_B);
+        release(pad, SDL_CONTROLLER_BUTTON_B);
+        QTRY_COMPARE(log.pressed, (QList<int>{ Qt::Key_Return, Qt::Key_Escape }));
+        QCOMPARE(actions(), QStringLiteral("+select -select +back -back"));
+        // A direction held repeats.
+        hold(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+        QTRY_VERIFY_WITH_TIMEOUT(said.size() >= 3, 3000);
+        release(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+        const QString held = actions();
+        QVERIFY2(held.startsWith(QLatin1String("+down +down")) && held.endsWith(QLatin1String("+down -down")),
+                 qPrintable(held));
+
+        int fds[2];
+        QVERIFY(::pipe2(fds, O_NONBLOCK | O_CLOEXEC) == 0);
+        im.adoptNodeForTest(fds[0], "Remote Consumer Control");
+        const auto button = [&fds](int code) {
+            for (const int value : { 1, 0 }) {
+                struct input_event ev = {};
+                ev.type = EV_KEY;
+                ev.code = code;
+                ev.value = value;
+                if (::write(fds[1], &ev, sizeof(ev)) != ssize_t(sizeof(ev)))
+                    return false;
+            }
+            return true;
+        };
+        const auto key = [&window](int qtKey, int code, const QString &text = QString()) {
+            for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+                QKeyEvent event(type, qtKey, Qt::NoModifier, quint32(code + 8), 0, 0, text);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+        };
+
+        // A remote's OK, which has no key a page knows.
+        QVERIFY(button(KEY_OK));
+        QTRY_COMPARE(said.size(), 2);
+        QCOMPARE(actions(), QStringLiteral("+select -select"));
+        // Its Home, no action's: the key.
+        forget();
+        QVERIFY(button(KEY_HOMEPAGE));
+        QTRY_COMPARE(log.pressed, QList<int>{ Qt::Key_HomePage });
+        QCOMPARE(actions(), QString());
+        // Bound to Back: it is Back, and closes the browser as it is held.
+        core.save_setting(QString(), "remote_keymap.back", 0x02000000 + KEY_HOMEPAGE);
+        forget();
+        QVERIFY(button(KEY_HOMEPAGE));
+        QTRY_COMPARE(log.pressed, QList<int>{ Qt::Key_Escape });
+        QCOMPARE(actions(), QStringLiteral("+back -back"));
+
+        // Qt's keys: one bound that types nothing, then one that types. The
+        // arrows, and the browser's own Back, are the browser's already.
+        core.save_setting(QString(), "remote_keymap.back", int(Qt::Key_F7));
+        forget();
+        key(Qt::Key_F7, KEY_F7);
+        QTRY_COMPARE(log.pressed, QList<int>{ Qt::Key_Escape });
+        QCOMPARE(actions(), QStringLiteral("+back -back"));
+        core.save_setting(QString(), "remote_keymap.back", int(Qt::Key_Q));
+        forget();
+        key(Qt::Key_Q, KEY_Q, QStringLiteral("q"));
+        key(Qt::Key_Down, KEY_DOWN);
+        key(Qt::Key_Back, KEY_BACK);
+        QCOMPARE(log.pressed, (QList<int>{ Qt::Key_Q, Qt::Key_Down, Qt::Key_Back }));
+        QCOMPARE(actions(), QString());
+
+        // A left click is the browser's own; a right one is Back.
+        for (const Qt::MouseButton clicked : { Qt::LeftButton, Qt::RightButton }) {
+            QMouseEvent press(QEvent::MouseButtonPress, QPointF(1, 1), QPointF(1, 1), clicked, clicked, Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &press);
+            QMouseEvent up(QEvent::MouseButtonRelease, QPointF(1, 1), QPointF(1, 1), clicked, Qt::NoButton,
+                           Qt::NoModifier);
+            QCoreApplication::sendEvent(&window, &up);
+        }
+        QCOMPARE(actions(), QStringLiteral("+back -back"));
+        qApp->removeEventFilter(&im);
+        ::close(fds[1]);
+    }
+
     // An air mouse's OK and Back are a mouse's left and right buttons. While
     // a video's own process has the screen the window is hidden and Qt gives
     // it no click, so the buttons are acted on from the mouse's node: Back

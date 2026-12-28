@@ -2823,13 +2823,14 @@ void InputManager::readNode(Node *node) {
         m_consumerTaken.pressed(node->key, ev.code, m_clock.elapsed());
         m_heldInputs.insert(button, a);
         m_lastActionBy.insert(int(a), extendedId);
-        pressFrom(QStringLiteral("keyboard"), a);
+        pressFrom(QStringLiteral("keyboard"), a, browserReads(a, ev.code));
     }
 }
 
 // The key a button is to the views, where they act on it and nothing in
 // Settings → Controls takes it: a TV remote's channel keys and page keys,
-// which step through a folder's films during a video. For a Consumer
+// which step through a folder's films during a video, and its Home, which
+// closes a web player's browser. For a Consumer
 // Control node's button (readNode()), and for a key of a keyboard node that
 // Qt has no symbol for (eventFilter(): libinput's keymap has none for the
 // channel keys).
@@ -3139,9 +3140,9 @@ void InputManager::pressAction(Action a) {
 // A press from a device, which the footer's labels then follow: a remote's
 // click or Consumer Control button is a keyboard's kind, not the pad's that
 // was in use before it.
-void InputManager::pressFrom(const QString &device, Action a) {
+void InputManager::pressFrom(const QString &device, Action a, bool browserReads) {
     setLastInputDevice(device);
-    beginPress(a);
+    beginPress(a, browserReads);
 }
 
 // Deliver a press and arm the held-direction auto-repeat. Shared by gamepad
@@ -3149,7 +3150,7 @@ void InputManager::pressFrom(const QString &device, Action a) {
 // filters out autorepeat (and many remotes never send it), so a held direction
 // button repeats through the same timers a held d-pad does. Remapped keyboard
 // keys don't come through here: the OS supplies their repeat.
-void InputManager::beginPress(Action a) {
+void InputManager::beginPress(Action a, bool browserReads) {
     // Drop a press for an action already held. The Steam Deck reports one
     // physical press from two SDL devices (built-in + Steam Input virtual pad),
     // which would otherwise double every navigation. Genuine repeat still comes
@@ -3158,6 +3159,10 @@ void InputManager::beginPress(Action a) {
     if (m_heldActions.contains(a))
         return;
     m_heldActions.insert(a);
+    if (browserReads)
+        m_browserReads.insert(a);
+    else
+        tellBrowser(a, true);
 
     deliverPress(a, false);
 
@@ -3176,6 +3181,8 @@ void InputManager::releaseAction(Action a) {
     // duplicate release, or a stray release with no matching press.
     if (!m_heldActions.remove(a))
         return;
+    if (!m_browserReads.remove(a))
+        tellBrowser(a, false);
     if (m_heldDirection == a) {
         m_heldDirection = Action::None;
         m_repeatDelayTimer.stop();
@@ -3319,7 +3326,50 @@ void InputManager::onRepeatDelayElapsed() {
 void InputManager::onRepeatTick() {
     if (m_heldDirection == Action::None)
         return;
+    if (!m_browserReads.contains(m_heldDirection))
+        tellBrowser(m_heldDirection, true);
     deliverPress(m_heldDirection, true);
+}
+
+void InputManager::tellBrowser(Action a, bool pressed) {
+    if (browserActions())
+        emit browserAction(controllers::actionName(a), pressed);
+}
+
+bool InputManager::browserReads(Action a, int linuxCode) {
+#ifdef Q_OS_LINUX
+    switch (linuxCode) {
+    case KEY_UP:      return a == Action::Up;
+    case KEY_DOWN:    return a == Action::Down;
+    case KEY_LEFT:    return a == Action::Left;
+    case KEY_RIGHT:   return a == Action::Right;
+    case KEY_ENTER:
+    case KEY_KPENTER: return a == Action::Select;
+    case KEY_ESC:
+    case KEY_BACK:    return a == Action::Back;
+    case KEY_SPACE:   return a == Action::PlayPause;
+    default:          return false;
+    }
+#else
+    Q_UNUSED(a)
+    Q_UNUSED(linuxCode)
+    return false;
+#endif
+}
+
+bool InputManager::typesNothing(const QKeyEvent *ke) {
+    switch (ke->key()) {
+    case Qt::Key_Shift:
+    case Qt::Key_Control:
+    case Qt::Key_Alt:
+    case Qt::Key_AltGr:
+    case Qt::Key_Meta:
+    case Qt::Key_CapsLock:
+    case Qt::Key_NumLock:
+        return false;
+    default:
+        return ke->text().isEmpty();
+    }
 }
 
 bool InputManager::windowActive() const {
@@ -3486,7 +3536,8 @@ bool InputManager::clickActs(Qt::MouseButton pressed, bool isPress) {
         if (isPress) {
             m_heldInputs.insert(button, does);
             m_lastActionBy.insert(int(does), extendedId);
-            pressFrom(QStringLiteral("keyboard"), does);
+            // The browser has a click itself, the left button's.
+            pressFrom(QStringLiteral("keyboard"), does, pressed == Qt::LeftButton);
         }
         return true;
     }
@@ -3716,6 +3767,10 @@ std::optional<bool> InputManager::keyForWait(const KeyIn &key) {
 // Controls) come first, then the ones every keyboard shares. A remote's
 // OK that the views don't take for Return (isRemoteOk()) is Select the
 // same way.
+// While a browser has the screen (browserActions()), whose fields are typed
+// in with this keyboard, a key that types nothing keeps its extra action,
+// unless the browser does the same with it: a remote's Back given a key of
+// its own still holds to close it.
 std::optional<bool> InputManager::extraKey(const KeyIn &key) {
     if (key.synthetic)
         return std::nullopt;
@@ -3730,7 +3785,10 @@ std::optional<bool> InputManager::extraKey(const KeyIn &key) {
         remapped = m_keyRemap.value(key.id, Action::None);
     if (remapped == Action::None && isRemoteOk(key.id))
         remapped = Action::Select;
-    if (remapped == Action::None || textInputHasFocus())
+    if (remapped == Action::None)
+        return std::nullopt;
+    const bool toBrowser = browserActions();
+    if (toBrowser ? !typesNothing(ke) || browserReads(remapped, int(ke->nativeScanCode()) - 8) : textInputHasFocus())
         return std::nullopt;
     // Once per press, as the keys that stand for these by default
     // (isOneShotKey): a held key, or a remote's release that comes
@@ -3740,6 +3798,8 @@ std::optional<bool> InputManager::extraKey(const KeyIn &key) {
         return true;
     if (key.type == QEvent::KeyPress && !ke->isAutoRepeat())
         m_lastActionBy.insert(int(remapped), key.id);
+    if (toBrowser && (key.type == QEvent::KeyPress || !ke->isAutoRepeat()))
+        tellBrowser(remapped, key.type == QEvent::KeyPress);
     if (key.type == QEvent::KeyPress)
         deliverPress(remapped, ke->isAutoRepeat());
     else

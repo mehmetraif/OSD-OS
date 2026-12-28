@@ -16,6 +16,9 @@
 # - on a Mac, Google Chrome's app, else Chromium's, run as the run itself, its
 #   pid kept for --close, which asks that browser alone to quit; Safari through
 #   open(1) where there is neither.
+# - the extension made for each run: the on-screen keyboard
+#   (web-keyboard.js) in the colours given, where they are colours, and
+#   Scaling's stylesheet.
 # Audio Output's device apart (AUDIODEV) as Chromium's ALSA output device.
 #
 #   web_player_test.sh <path to web-player.sh>
@@ -111,14 +114,15 @@ export FAKE_MACHINE=x86_64
 play
 check "a PC: not asked" 4 "$(asked)"
 check "a PC: no user agent" "" "$(grep '^--user-agent=' "$work/started" || true)"
-check "a PC: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+# What the browser opens first (the extension's page, below) goes on to it.
+check "a PC: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started" | cut -d'#' -f2-)"
 check "Linux: --close without cage's socket fails, for the app to stop the run" 1 \
     "$(sh "$script" --close netflix >/dev/null 2>&1; echo $?)"
 
 # A PATH with no browser on it: the tools the script uses, and nothing else.
 tools="$work/tools"
 mkdir -p "$tools"
-for tool in mkdir rm cat readlink stat grep head mv ps sleep; do
+for tool in mkdir rm cat readlink stat grep head mv ps sed sleep; do
     ln -s "$(command -v "$tool")" "$tools/$tool"
 done
 ln -s "$work/bin/uname" "$tools/uname"
@@ -176,7 +180,7 @@ check "Flathub's Chromium: run through flatpak, which gives the sandbox the serv
 org.chromium.Chromium
 --kiosk
 --user-data-dir=$work/data/netflix/browser" "$(head -n 5 "$work/started")"
-check "Flathub's Chromium: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+check "Flathub's Chromium: the page opened" https://www.netflix.com/ "$(tail -n 1 "$work/started" | cut -d'#' -f2-)"
 check "its cache kept to 128 MB, and an older one's of video and sound to 64" \
     "--disk-cache-size=134217728 --media-cache-size=67108864" "$(grep -e '-cache-size=' "$work/started" | paste -sd' ' -)"
 check "Flathub's Chromium: on a PC, not asked its version" 0 \
@@ -187,6 +191,8 @@ launcher "$work/fp-system" com.google.Chrome
 flat || true
 check "Google Chrome, which has Widevine, before Chromium, the user's though it is" \
     com.google.Chrome "$(sed -n 3p "$work/started")"
+check "Google Chrome, which takes no extension: the page straight away" https://www.netflix.com/ \
+    "$(tail -n 1 "$work/started")"
 launcher "$work/fp-user" com.google.Chrome
 FAKE_MACHINE=aarch64 flat || true
 check "Arm: the launcher asked its version, the user's installation's" \
@@ -230,9 +236,9 @@ check "OpenBSD: the profile made" yes "$([ -d "$work/home/.config/chromium/osdos
 check "OpenBSD: the service's folder made, for cage's socket, with no profile in it" "yes no" \
     "$([ -d "$work/data/youtube" ] && echo yes || echo no) $([ -e "$work/data/youtube/browser" ] && echo yes || echo no)"
 check "OpenBSD: the Scaling extension beside it" \
-    "--load-extension=$work/home/.config/chromium/osdos-youtube-scaling" "$(grep '^--load-extension=' "$work/started")"
+    "--load-extension=$work/home/.config/chromium/osdos-youtube-extension" "$(grep '^--load-extension=' "$work/started")"
 check "OpenBSD: the extension's stylesheet" 'video { transform: scale(1.333333) !important; }' \
-    "$(cat "$work/home/.config/chromium/osdos-youtube-scaling/scaling.css")"
+    "$(cat "$work/home/.config/chromium/osdos-youtube-extension/scaling.css")"
 
 # A Mac: Safari through open(1) where there is neither Chrome nor Chromium.
 mkdir -p "$work/mac"
@@ -306,6 +312,62 @@ check "no AUDIODEV: no ALSA device" "" "$(grep '^--alsa-output-device=' "$work/s
 AUDIODEV=hdmi:CARD=PCH,DEV=0 play
 check "AUDIODEV: Chromium's ALSA device" "--alsa-output-device=hdmi:CARD=PCH,DEV=0" \
     "$(grep '^--alsa-output-device=' "$work/started")"
+
+# The extension: the keyboard in every page and frame, Scaling with it, and
+# nothing left of an older run's or of the name it had.
+extension="$work/data/netflix/extension"
+scripts() {
+    python3 -I - "$extension" << 'EOF'
+import json, os, sys
+folder = sys.argv[1]
+manifest = json.load(open(os.path.join(folder, "manifest.json")))
+assert manifest["key"] and manifest["permissions"] == ["privacy"], manifest
+parts = manifest["web_accessible_resources"][0]["resources"][:1]
+for one in manifest["content_scripts"]:
+    assert one["matches"] == ["<all_urls>"] and one["all_frames"], one
+    parts += one.get("js", []) + one.get("css", [])
+missing = [part for part in parts if not os.path.isfile(os.path.join(folder, part))]
+print(" ".join(parts), *("missing: " + part for part in missing))
+EOF
+}
+mkdir -p "$work/data/netflix/scaling"
+play
+check "the extension loaded" "--load-extension=$extension" "$(grep '^--load-extension=' "$work/started")"
+check "the keyboard in it" "start.html settings.js keyboard.js" "$(scripts)"
+check "the keyboard's script" "" "$(cmp "$(dirname "$script")/web-keyboard.js" "$extension/keyboard.js" 2>&1 || true)"
+check "the menus' font with it" "" \
+    "$(cmp "$(dirname "$script")/../assets/fonts/VCR_OSD_MONO_1.001.ttf" "$extension/font.ttf" 2>&1 || true)"
+check "no colours given, on a desktop" 'globalThis.osdosKeyboard = { ink: "", paper: "", console: false }' \
+    "$(cat "$extension/settings.js")"
+check "an older run's Scaling extension gone" no "$([ -e "$work/data/netflix/scaling" ] && echo yes || echo no)"
+sh "$script" netflix https://www.netflix.com/ panscan
+check "Scaling beside the keyboard" "start.html settings.js keyboard.js scaling.css" "$(scripts)"
+OSDOS_KEYBOARD_COLORS="#FFcc00 #101820" play
+check "the menus' colours" 'globalThis.osdosKeyboard = { ink: "#FFcc00", paper: "#101820", console: false }' \
+    "$(cat "$extension/settings.js")"
+for colors in '#ffffff' '#ffffff blue' '#ffffff #0000aa"+x' '" }; x = { "'; do
+    OSDOS_KEYBOARD_COLORS=$colors play
+    check "not two colours ($colors): the keyboard's own" \
+        'globalThis.osdosKeyboard = { ink: "", paper: "", console: false }' "$(cat "$extension/settings.js")"
+done
+# Without the keyboard's script, Scaling alone, or no extension at all.
+mkdir -p "$work/alone"
+cp "$script" "$work/alone/web-player.sh"
+sh "$work/alone/web-player.sh" netflix https://www.netflix.com/ 14:9
+check "no keyboard's script: Scaling alone" "start.html scaling.css" "$(scripts)"
+sh "$work/alone/web-player.sh" netflix https://www.netflix.com/
+check "neither: no extension" "" "$(grep '^--load-extension=' "$work/started" || true)"
+check "neither: the service's page straight away" https://www.netflix.com/ "$(tail -n 1 "$work/started")"
+# The extension's start page, which goes on to the service, found by the name
+# its key gives it; a folder whose name an address can't hold as it is.
+play
+check "the start page first" "file://$extension/start.html#https://www.netflix.com/" "$(tail -n 1 "$work/started")"
+check "the name the start page knows the extension by" "$(
+    grep -o '"key": "[^"]*"' "$extension/manifest.json" | cut -d'"' -f4 | base64 -d | sha256sum | cut -c1-32 \
+        | tr '0-9a-f' 'a-p')" "$(grep -o 'chrome-extension://[a-p]*' "$extension/start.js" | cut -d/ -f3)"
+DATA_ROOT="$work/50% #1?" play
+check "the start page's address" "file://$work/50%25 %231%3F/netflix/extension/start.html#https://www.netflix.com/" \
+    "$(tail -n 1 "$work/started")"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures failed"

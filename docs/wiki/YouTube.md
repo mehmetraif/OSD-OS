@@ -273,9 +273,9 @@ Signed in, YouTube asks for fewer bot checks and age-restricted videos play.
 > YouTube can block an account used through yt-dlp, as [yt-dlp's wiki](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#youtube) warns. Sign in with a spare account.
 
 1. Settings → TV / Movie → YouTube → **Sign in**.
-2. Have a keyboard ready, and press select. Google's sign-in page opens full screen in Chromium.
-3. Sign in with the keyboard.
-4. Come back by holding back (Esc, or B on a gamepad) for two seconds, or with `Ctrl+W`.
+2. Read how to come back, and press select. Google's sign-in page opens full screen in Chromium.
+3. Sign in, on the [browser's on-screen keyboard](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#in-the-browser) or a real one.
+4. Come back by holding back (Esc, or B on a gamepad) for two seconds, with a remote's Home, or with `Ctrl+W`.
 
 - The sign-in lives in a browser profile, `youtube/browser` in the data folder. **Sign Out** deletes it.
 - Without `wtype`, close the browser with `Ctrl+W`, or wait half a minute after signing in before holding back. Otherwise the sign-in may not be saved.

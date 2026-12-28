@@ -13,7 +13,9 @@ import QtQuick
 // page Wikidata knows for it on the service or at the service's search for its
 // name; without one, the service's home page. With navParams.signIn (SIGN IN in
 // the module's settings), the service's sign-in page, once the user says so:
-// signing in takes a keyboard, which they may have to fetch first.
+// the screen is the browser's from then on, and this says how to come back. A
+// text field opens the browser's own on-screen keyboard
+// (scripts/web-keyboard.js).
 //
 // A module's Launch.qml is just this, with its backend and name:
 //     WebPlayerLaunch { backend: netflixBackend; serviceName: "Netflix" }
@@ -51,6 +53,10 @@ FocusScope {
     property bool downloadFailed: false
     property string output: ""
     readonly property bool running: backend ? backend.running : false
+    // The browser reads the keyboards and remotes itself: InputManager says
+    // what a pad's buttons do, and a key's given in Settings → Controls, for it
+    // to be passed on (onBrowserAction() below).
+    readonly property bool browserKeys: running
 
     // While the browser is open, Backspace is for its text fields: holding it
     // to clear one mustn't close the browser.
@@ -63,7 +69,8 @@ FocusScope {
             launchRoot.phase = "preparing"
             return
         }
-        if (launchRoot.backend.launch(launchRoot.url)) {
+        // The browser's on-screen keyboard is in the menus' colours.
+        if (launchRoot.backend.launch(launchRoot.url, root.primaryColor + " " + root.surfaceColor)) {
             launchRoot.phase = "running"
         } else {
             launchRoot.phase = "error"
@@ -106,7 +113,28 @@ FocusScope {
     Timer {
         id: holdTimer
         interval: 2000
-        onTriggered: launchRoot.backend.close()
+        onTriggered: {
+            launchRoot.backTapped = false
+            launchRoot.backend.close()
+        }
+    }
+
+    // What the browser doesn't read itself, a pad's buttons first of all, as
+    // the keys they are in a page. Back only once it is let go, since held it
+    // closes the browser: a page back, or the on-screen keyboard closed.
+    property bool backTapped: false
+    Connections {
+        target: inputManager
+        function onBrowserAction(action, pressed) {
+            if (action !== "back") {
+                if (pressed) launchRoot.backend.typeAction(action)
+            } else if (pressed) {
+                launchRoot.backTapped = true
+            } else if (launchRoot.backTapped) {
+                launchRoot.backTapped = false
+                launchRoot.backend.typeAction(action)
+            }
+        }
     }
 
     // While the browser is open its keys are for typing, and the app reads the
@@ -296,7 +324,7 @@ FocusScope {
                 width: parent.width - 2 * x
                 spacing: root.sh * 0.0125 //6
                 Repeater {
-                    model: (launchRoot.signIn ? ["Sign in with a keyboard, then"] : []).concat([
+                    model: (launchRoot.signIn ? ["Sign in on the screen, then"] : []).concat([
                         "Hold " + root.hints.back + " for 2 seconds",
                         "to come back to OSD/OS",
                         "or close " + launchRoot.serviceName + " with Ctrl+W"

@@ -1155,8 +1155,19 @@ StandInRoot {
                 signal prepared(string why)
                 function prepare() { return ready }
                 property int launches: 0
+                property bool starts: false
+                property string colors: ""
+                property var typed: []
+                property int closes: 0
                 function cancelPrepare() { canceled++ }
-                function launch(url) { launches++; return false }
+                function launch(url, keyboardColors) {
+                    launches++
+                    colors = keyboardColors
+                    running = starts
+                    return starts
+                }
+                function typeAction(action) { typed = typed.concat([action]) }
+                function close() { closes++ }
                 function lastError() { return "<b>/opt/osdos/web-player.sh</b> could not be started" }
             }
             WebPlayerLaunch {
@@ -1294,6 +1305,67 @@ StandInRoot {
             compare(held.backs, 1)
             held.browser.prepared("")
             compare(held.page.message, "")
+        }
+    }
+
+    // What a pad does in the browser (InputManager's browserAction()).
+    QtObject {
+        id: inputManager
+        signal browserAction(string action, bool pressed)
+    }
+    // While the browser is open: a pad's buttons are typed into it as they
+    // are pressed, back once it is let go; held for two seconds back closes
+    // the browser instead, and a remote's Home closes it at once.
+    TestCase {
+        name: "WebPlayerRunning"
+        when: windowShown
+
+        function opened() {
+            var held = createTemporaryObject(launchPage, root)
+            verify(held !== null)
+            held.browser.starts = true
+            held.page.forceActiveFocus()
+            tryCompare(held.page, "phase", "running", 2000)
+            verify(held.page.browserKeys)
+            return held
+        }
+        function test_keyboardColors() {
+            compare(opened().browser.colors, root.primaryColor + " " + root.surfaceColor)
+        }
+        function test_padTyped() {
+            var held = opened()
+            inputManager.browserAction("down", true)
+            inputManager.browserAction("down", true)
+            inputManager.browserAction("down", false)
+            inputManager.browserAction("select", true)
+            inputManager.browserAction("select", false)
+            compare(held.browser.typed, ["down", "down", "select"])
+            inputManager.browserAction("back", true)
+            compare(held.browser.typed.length, 3)
+            inputManager.browserAction("back", false)
+            compare(held.browser.typed, ["down", "down", "select", "back"])
+            compare(held.browser.closes, 0)
+        }
+        function test_backHeld() {
+            var held = opened()
+            inputManager.browserAction("back", true)
+            keyPress(Qt.Key_Escape)
+            tryCompare(held.browser, "closes", 1, 3000)
+            inputManager.browserAction("back", false)
+            compare(held.browser.typed, [])
+            held.browser.running = false
+            held.browser.finished(0, "ok")
+            compare(held.backs, 0)
+            keyRelease(Qt.Key_Escape)
+            compare(held.backs, 1)
+        }
+        function test_home() {
+            var held = opened()
+            keyClick(Qt.Key_HomePage)
+            compare(held.browser.closes, 1)
+            held.browser.running = false
+            held.browser.finished(0, "ok")
+            compare(held.backs, 1)
         }
     }
 
