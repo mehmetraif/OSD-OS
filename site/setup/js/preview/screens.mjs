@@ -42,6 +42,22 @@ function frameRect(ctx, x, y, w, h, color, width) {
     fillRect(ctx, x, y + width, width, h - 2 * width, color);
     fillRect(ctx, x + w - width, y + width, width, h - 2 * width, color);
 }
+// How far in from the side a corner `r` round is, in its row `i` from the
+// top or the foot, at the middle of the row.
+function cornerCut(r, i) {
+    const up = r - i - 0.5;
+    return Math.round(r - Math.sqrt(r * r - up * up));
+}
+// What fillRound() leaves of its rectangle's four corners.
+function fillCorners(ctx, x, y, w, h, r, color) {
+    const x0 = snap(x), y0 = snap(y), x1 = snap(x + w), y1 = snap(y + h);
+    ctx.fillStyle = color;
+    for (let i = 0; i < Math.round(r); ++i) {
+        const cut = cornerCut(Math.round(r), i);
+        for (const [left, top] of [[x0, y0 + i], [x1 - cut, y0 + i], [x0, y1 - 1 - i], [x1 - cut, y1 - 1 - i]])
+            ctx.fillRect(left, top, cut, 1);
+    }
+}
 // A Rectangle with a radius: its corners in whole pixels, a row at a time.
 function fillRound(ctx, x, y, w, h, radius, color) {
     const x0 = snap(x), y0 = snap(y), x1 = snap(x + w), y1 = snap(y + h);
@@ -50,9 +66,7 @@ function fillRound(ctx, x, y, w, h, radius, color) {
     const r = Math.max(0, Math.min(Math.round(radius), Math.floor((x1 - x0) / 2), Math.floor((y1 - y0) / 2)));
     ctx.fillStyle = color;
     for (let i = 0; i < r; ++i) {
-        // How far in from the side the arc is at the middle of this row.
-        const up = r - i - 0.5;
-        const cut = Math.round(r - Math.sqrt(r * r - up * up));
+        const cut = cornerCut(r, i);
         ctx.fillRect(x0 + cut, y0 + i, x1 - x0 - 2 * cut, 1);
         ctx.fillRect(x0 + cut, y1 - 1 - i, x1 - x0 - 2 * cut, 1);
     }
@@ -502,17 +516,16 @@ function studioWindow(look) {
 }
 
 // Where the background effect plays on a monitor layout's ground
-// (MonitorChrome's fxArea()): Broadcast's and Flat Panel's whole screen,
-// Studio Monitor's inside but for its top and its foot, a corner deep, so
-// that the frame's blue shows in its round corners. null in the other
-// layouts.
+// (MonitorChrome's frameFx): Broadcast's and Flat Panel's whole screen,
+// Studio Monitor's inside, whose round corners drawMonitorMenu() lays over it
+// again. null in the other layouts.
 export function monitorFxArea(look) {
     if (!MENU_PALETTES[look.menuLayout])
         return null;
     if (look.menuLayout !== "Studio Monitor")
         return { x: 0, y: 0, w: SW, h: SH };
     const w = studioWindow(look);
-    return { x: w.insideX, y: w.insideY + w.insideCorner, w: w.insideW, h: w.insideH - 2 * w.insideCorner };
+    return { x: w.insideX, y: w.insideY, w: w.insideW, h: w.insideH };
 }
 
 // Standard's and Broadcast's rows: the modules, then Settings' after a gap,
@@ -560,6 +573,7 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
         const tabW = Math.round((measure(ctx, tabSize, title.toUpperCase()) + SW * 0.040625) / PX) * PX;
         fillRound(frameCtx, frameX, tabY, tabW, frameY - tabY + 2 * corner, corner, pal.accent);
         fillRound(frameCtx, insideX, insideY, insideW, insideH, insideCorner, pal.ground);
+        fillCorners(ctx, insideX, insideY, insideW, insideH, insideCorner, pal.accent);
         drawText(ctx, title.toUpperCase(), frameX + SW * 0.0203125,
                  tabY + Math.round((winY - tabY - lineHeight(tabSize)) / 2) + PX, tabSize, pal.soft);
         // The groups' icons in the middle of the frame's side, the one shown

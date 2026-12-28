@@ -578,8 +578,8 @@ StandInRoot {
 
         // The theme's effects in the frame as in every layout: the
         // background effect on the layout's ground, in its colours (all of
-        // the screen, or Studio Monitor's inside clear of its round
-        // corners), and under a question asked in the frame; the selector
+        // the screen, or all of Studio Monitor's inside, its round corners
+        // laid over it), and under a question asked in the frame; the selector
         // effect round the selected line, the tree's cursor and a
         // question's answer.
         function test_effectsInTheFrame_data() { return layouts() }
@@ -592,9 +592,14 @@ StandInRoot {
             verify(Qt.colorEqual(fx.paper, root.menuPalette.ground))
             if (data.layout === "Studio Monitor") {
                 var inside = find(chrome, function(item) { return item.objectName === "frameInside" })
-                compare(fx.area, Qt.rect(chrome.cover.x, chrome.cover.y + chrome.coverCorner,
-                                         chrome.cover.width, chrome.cover.height - 2 * chrome.coverCorner))
-                verify(chrome.coverCorner > 0)
+                compare(fx.area, chrome.cover)
+                var corners = find(chrome, function(item) { return item.objectName === "frameCorners" })
+                compare(Qt.rect(corners.x, corners.y, corners.width, corners.height), chrome.cover)
+                compare(corners.corner, inside.radius)
+                verify(corners.corner > 0)
+                verify(Qt.colorEqual(corners.color, root.menuPalette.accent))
+                verify(indexIn(chrome, corners) > indexIn(chrome, fx))
+                verify(!corners.visible, "with no effect the inside's own corners show")
                 // Over the black inside, drawn after it.
                 verify(indexIn(chrome, fx) > indexIn(chrome, inside))
             } else {
@@ -628,7 +633,7 @@ StandInRoot {
             verify(ground !== null && ground.paned)
             var asked = find(ground, function(item) { return item.area !== undefined && item.paned !== undefined })
             verify(asked !== null)
-            compare(asked.area, chrome.fxArea(chrome.cover))
+            compare(asked.area, chrome.cover)
             verify(Qt.colorEqual(asked.ink, root.menuPalette.ink))
             verify(Qt.colorEqual(asked.paper, root.menuPalette.ground))
             verify(root.selector !== null)

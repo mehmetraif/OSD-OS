@@ -59,8 +59,9 @@ Item {
         property point origin: Qt.point(Math.floor(column / cell), Math.floor(row / cell))
         x: (origin.x * cell - column) * root.px
         y: (origin.y * cell - row) * root.px
-        readonly property int columns: Math.ceil((column + fx.width / root.px) / cell) - origin.x
-        readonly property int rows: Math.ceil((row + fx.height / root.px) / cell) - origin.y
+        // (A hair off: a size worked out in fractions drew a line too many.)
+        readonly property int columns: Math.ceil((column + fx.width / root.px) / cell - 0.01) - origin.x
+        readonly property int rows: Math.ceil((row + fx.height / root.px) / cell - 0.01) - origin.y
         width: columns
         height: rows
         scale: root.px * cell

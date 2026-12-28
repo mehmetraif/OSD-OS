@@ -246,12 +246,14 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
         drawMainMenu(ownCtx, look, { logo: () => null, skin: () => null }, { index: 0, top: 0, since: 0 }, 0, frameCtx);
         assert.ok(frameFills.has(MENU_PALETTES[layout].ground), `${layout}: the frame's ground apart`);
         assert.ok(!ownFills.has(MENU_PALETTES[layout].ground), `${layout}: no ground over the effect`);
-        // The effect's area: the whole screen, or Studio Monitor's inside
-        // clear of its round corners.
+        // The effect's area: the whole screen, or all of Studio Monitor's
+        // inside, whose round corners are drawn over it.
         const area = monitorFxArea(look);
         if (layout === "Studio Monitor") {
             assert.ok(area.x > 0 && area.y > SH * 0.1625 && area.y + area.h < SH * 0.8958333, `${layout}: ${JSON.stringify(area)}`);
             assert.ok(box.x >= area.x && box.x + box.w <= area.x + area.w, layout);
+            assert.ok(Math.abs(area.y - SH * 0.175) < 0.01, `${layout}: from the inside's top, ${area.y}`);
+            assert.ok(ownFills.has(MENU_PALETTES[layout].accent), `${layout}: the corners over the effect`);
         } else {
             assert.deepEqual(area, { x: 0, y: 0, w: SW, h: SH });
         }
