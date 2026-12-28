@@ -103,8 +103,21 @@ if ! resize2fs "${ROOT_DEV}"; then
 	echo "The system's filesystem couldn't grow into its partition" >&2
 fi
 
-MEDIA=$(lsblk -lnpo NAME,PARTLABEL "${DISK}" | awk '$2 == "OSD-OS" { print $1; exit }')
-if [ -n "${MEDIA}" ]; then
+# The film partition by its name in the partition table itself. lsblk has it from
+# udev, which on a slow PC hasn't come to the new partition yet as settle gives
+# up: it would be left without a file system.
+MEDIA=
+for number in "/sys/block/${DISK_NAME}/${DISK_NAME}"*/partition; do
+	[ -r "${number}" ] || continue
+	if [ "$(sfdisk --part-label "${DISK}" "$(cat "${number}")" 2> /dev/null)" = OSD-OS ]; then
+		name=${number%/partition}
+		MEDIA="/dev/${name##*/}"
+		break
+	fi
+done
+if [ -z "${MEDIA}" ] && [ "${FILMS}" = 1 ]; then
+	echo "The film partition isn't on ${DISK}" >&2
+elif [ -n "${MEDIA}" ]; then
 	# The film partition's mount (05-media's fstab line) was tried before it
 	# was there; it is tried again once this is done, before the app starts.
 	if mkfs.exfat -L OSD-OS "${MEDIA}"; then
