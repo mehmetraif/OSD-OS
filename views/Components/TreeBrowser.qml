@@ -239,7 +239,9 @@ FocusScope {
     // made): the columns and the strip are placed for it again.
     onLeftEdgeChanged: if (ready) Qt.callLater(relayout)
     onRightEdgeChanged: if (ready) Qt.callLater(relayout)
-    readonly property real treeTop: root.sh * 0.2083333 //100
+    // From under the title bar, or without it (Settings' Title Bar) from the
+    // content box's top or, in a monitor layout's frame, its pane's.
+    readonly property real treeTop: root.titleBar ? root.sh * 0.2083333 : root.paneTop //100
     readonly property real treeBottom: root.sh * 0.8333333 //400
     // Where the area ends: over the hint bar, or with Settings' Hint Bar off,
     // at the content box's foot, more rows showing under the spine; in a

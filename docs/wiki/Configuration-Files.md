@@ -297,7 +297,7 @@ Every key Settings writes, with its row. The values and defaults are on [Setting
 | `video_scaling` | Scaling | string: `"Letterbox"`, `"14:9"`, `"Pan & Scan"`, `"Anamorphic"` |
 | `transparent_background` | Transparent Background | number, 0 to 100, or the string `"Off"`. `"On"` and `"Dim"` read as 0 and 60 |
 | `video_output_levels` | Video Levels | string: `"Auto"`, `"Limited"`, `"Full"` |
-| `loading_effect`, `hint_bar`, `help_line`, `status_icons`, `menu_settings` | Loading Effect, Hint Bar, Help Line, Status Icons, Settings in Menu | string: `"On"` or `"Off"` |
+| `loading_effect`, `title_bar`, `hint_bar`, `help_line`, `status_icons`, `menu_settings` | Loading Effect, Title Bar, Hint Bar, Help Line, Status Icons, Settings in Menu | string: `"On"` or `"Off"` |
 | `loading_colors`, `boot_colors` | Loading Colors, Boot Colors | string: `"Theme"` (when unset), shown Menu, or `"Default"`, shown Blue |
 | `video_logo` | Channel Logo | string: `"off"`, `"tl"`, `"tr"`, `"bl"`, `"br"`, `"all"` |
 | `video_logo_image` | Logo Image | string: a full path, `""` for OSD/OS's logo |
@@ -354,7 +354,7 @@ When each part is read:
 
 | What | When it is read |
 |---|---|
-| The look, Hint Bar, Help Line, Mouse Pointer, Window Mode, Screen Saver, Audio Output, Controls, Cabinet Lock, the modules' folders | At start, then at each change made in Settings |
+| The look, Title Bar, Hint Bar, Help Line, Mouse Pointer, Window Mode, Screen Saver, Audio Output, Controls, Cabinet Lock, the modules' folders | At start, then at each change made in Settings |
 | `display_index`, Start On, Play at Startup, Play From | At start |
 | Scaling, Video Levels, Channel Logo, Logo Image, Screen Saver's script, 1080p Playback, `mpv_video_args`, Transparent Background on or off | As each video starts; Scaling and Video Levels also at once on a video playing behind the menus |
 | A module's other settings | When the module needs them: most as a video starts or a list opens |

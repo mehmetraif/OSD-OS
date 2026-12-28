@@ -116,6 +116,7 @@ export function lookOf(looks, settings) {
         selector: nameOf(app.selector_effect, themeEffects.selector, looks.selector),
         transition: nameOf(cubeOf(app.transition), cubeOf(themeEffects.transition), looks.transition),
         osdBackground, osdFrame,
+        titleBar: app.title_bar !== "Off",
         hintBar: on(app.hint_bar),
         helpLine: on(app.help_line),
         statusIcons,

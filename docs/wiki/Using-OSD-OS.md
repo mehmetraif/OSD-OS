@@ -333,15 +333,17 @@ With Settings → TV / Movie → **Transparent Background**, back from a video r
 |---|---|---|---|
 | Screen Saver | Off, 1 min, 2 min, 5 min, 10 min | 5 min | `app.screensaver_timeout`: seconds, or `OFF` |
 
-## The hint bar and the help line
+## The title bar, the hint bar and the help line
 
 <img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/settings.png" width="100%" alt="Settings: TV / MOVIE selected, then ARCADE, LOOK, SCREEN, SOUND, CONTROLS, NETWORK and STARTUP, a ▼ for the rows below, a help line scrolling its text, and the hint bar [ESC]:BACK [▲▼]:NAVIGATE [ENTER]:OPEN" />
 
+- **The title bar** at the top says where you are, and has the status icons at its right end.
 - **The hint bar** at the foot of every screen says which keys do what there. It shows the keyboard's keys (`[ESC]`, `[ENTER]`, `[SPACE]`) until you press a gamepad button, then that gamepad's (`[B]`, `[A]`, `[START]`) ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-hints-at-the-foot-of-the-screen)).
 - **The help line** is the box under a menu with a line about the selected row. A line too long for the box scrolls through it.
 
 | Setting (Settings → Look) | Values | Default | What it does | Config key |
 |---|---|---|---|---|
+| Title Bar | On, Off | On | **Off**: no bar over the menus and lists, and two rows more in its place. The status icons move to the hint bar | `app.title_bar` |
 | Hint Bar | On, Off | On | **Off**: no key hints; the menus take the bar's room | `app.hint_bar` |
 | Help Line | On, Off | On | **Off**: no box, and a row more in the menu. About keeps its own | `app.help_line` |
 

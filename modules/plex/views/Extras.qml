@@ -4,6 +4,9 @@ import "PlexPlay.js" as PlexPlay
 
 FocusScope {
     id: extrasRoot
+    // A list, though in no layout's frame: it goes without its title bar
+    // with Settings' Title Bar off (Main.qml's titleBar).
+    readonly property bool titleless: true
 
     property var navParams: ({})
 
@@ -129,7 +132,8 @@ FocusScope {
         anchors.topMargin: root.listY
         anchors.leftMargin: root.paneX
         width: root.paneWidth
-        height: root.sh * 0.525 + (root.hintBar ? 0 : root.sh * 0.075) // a row more with the hint bar off
+        // A row more for each bar that is off.
+        height: root.sh * 0.525 + (root.titleBar ? 0 : root.sh * 0.075) + (root.hintBar ? 0 : root.sh * 0.075)
         clip: true
         focus: true
 

@@ -175,6 +175,19 @@ StandInRoot {
             verify(!router().inFrame)
         }
 
+        // The view's titleless, handed on: a list no layout frames goes
+        // without its title bar with Settings' Title Bar off all the same,
+        // but for a layer over it.
+        function test_titleless() {
+            verify(!router().titleless)
+            view().navigateTo("Page.qml", { name: "list", titleless: true }, {})
+            verify(!router().inFrame)
+            verify(router().titleless)
+            router().viewCovered = true
+            verify(!router().titleless)
+            router().viewCovered = false
+        }
+
         // CLOSE VIDEO leaves the module at once, whatever is on the stack.
         function test_leaveModule() {
             view().navigateTo("Page.qml", { name: "second" }, {})

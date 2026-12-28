@@ -71,6 +71,7 @@ StandInRoot {
             root.navigations = []
             root.menuLayout = "Standard"
             root.settingsInMenu = true
+            root.titleBar = true
             root.setFrame([], 0, false)
             root.width = 640
             appCore.firstName = "Local Files"
@@ -132,6 +133,21 @@ StandInRoot {
             compare(root.navigations[2].path, "views/Settings.qml")
             keyClick(Qt.Key_Down)
             compare(cursor(menu), "Local Files")
+        }
+
+        // Settings → Look → Title Bar off: two rows more, from the bar's
+        // place down, in Camcorder its icons with them.
+        function test_titleBarOff_data() {
+            return [{ tag: "Standard", layout: "Standard" }, { tag: "Camcorder", layout: "Camcorder" }]
+        }
+        function test_titleBarOff(data) {
+            root.menuLayout = data.layout
+            var list = listOf(open())
+            var y = list.y, height = list.height, column = root.frameColumn.y
+            root.titleBar = false
+            fuzzyCompare(list.y, y - 2 * root.menuRowHeight, 0.01)
+            fuzzyCompare(list.height, height + 2 * root.menuRowHeight, 0.01)
+            fuzzyCompare(root.frameColumn.y, column - 2 * root.menuRowHeight, 0.01)
         }
 
         // Settings → Look → Settings in Menu off: no gap and no Settings row

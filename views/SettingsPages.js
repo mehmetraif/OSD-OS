@@ -190,6 +190,18 @@ function lookRows(items) {
     // LOADING COLORS and BOOT COLORS.
     loadingRows(items)
 
+    // TITLE BAR — the bar at the top of the menus and lists
+    // (Components/AppBar). Read in Main.qml.
+    items.push({
+        type: "list_single",
+        key: "title_bar",
+        label: "Title Bar",
+        options: ["On", "Off"],
+        value: appSettings["title_bar"] === "Off" ? "Off" : "On",
+        description: "The bar at the top of the menus and lists, with where you are\n[OFF] No bar, and more rows in its place",
+        moduleId: ""
+    })
+
     // HINT BAR — the key hints on the bar at the foot of every screen
     // (Components/HintBar). Read in Main.qml.
     items.push({

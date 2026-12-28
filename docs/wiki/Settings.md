@@ -87,9 +87,10 @@ Under **MODULES** is a row for each module of the TV / Movie group (`"settings_g
 | Loading Effect | On, Off | On | A tape's noise and tracking bands on the loading screen | `app.loading_effect` |
 | Loading Colors | Menu, Blue | Menu | The loading screen in the menus' colors, a theme's or the color scheme's, or white on blue | `app.loading_colors`: `Theme` (Menu) or `Default` (Blue) |
 | Boot Colors | Menu, Blue | Menu | The OSD/OS image's boot screen in the menus' colors, a theme's or the color scheme's, or white on blue. Dimmed elsewhere: only the image has a boot screen | `app.boot_colors`: `Theme` (Menu) or `Default` (Blue) |
+| Title Bar | On, Off | On | The bar at the top of the menus and lists: the main menu, Settings, Local Files, YouTube, Playlists and the others. Off gives its place to the rows, two more of them (one in Studio Monitor, Broadcast and Flat Panel). A film's or a game's page and the Arcade screen keep theirs | `app.title_bar` |
 | Hint Bar | On, Off | On | The key hints at the foot of every screen. Off gives every menu a row more; the keys work as before | `app.hint_bar` |
 | Help Line | On, Off | On | The line about the selected row under a menu. Off hides it everywhere but About | `app.help_line` |
-| Status Icons | On, Off | On | What is on, at the right end of every title bar ([below](#status-icons)) | `app.status_icons` |
+| Status Icons | On, Off | On | What is on, at the right end of every title bar, or of the hint bar with Title Bar off ([below](#status-icons)) | `app.status_icons` |
 | Settings in Menu | On, Off | On | Settings' row at the end of the main menu, or its icon in Camcorder and Studio Monitor. Off leaves it out; back on the main menu still opens Settings. Not in Flat Panel, whose menu has no such row | `app.menu_settings` |
 
 ### Effects
@@ -182,7 +183,7 @@ With **Status Icons** on, the right end of every title bar shows what is on:
 | Bluetooth's rune | Bluetooth is on; with a dot either side while a device is connected |
 | Wi-Fi's bars | Wi-Fi is on: the signal of the network joined, or the bars' feet alone while none is |
 
-The Arcade screen shows them at its bottom right. A module turned off takes its icons with it.
+With Title Bar off they are at the right end of the hint bar, while its line leaves them the room. The Arcade screen shows them at its bottom right. A module turned off takes its icons with it.
 
 ## Screen
 

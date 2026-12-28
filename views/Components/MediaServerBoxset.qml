@@ -9,6 +9,10 @@ import QtQuick
 FocusScope {
     id: boxsetRoot
 
+    // A list, though in no layout's frame: it goes without its title bar
+    // with Settings' Title Bar off (Main.qml's titleBar).
+    readonly property bool titleless: true
+
     property var navParams: ({})
     property var navListState: navParams.navListState || ({})
 

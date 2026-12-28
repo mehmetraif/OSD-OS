@@ -318,6 +318,8 @@ export function drawAppBar(ctx, look, assets, x, y, title, subtitle = "", icon =
 
 // The hint bar (Components/HintBar), from its bottom margin, at its own size
 // or as much smaller as the line needs: where it is, and its letters' size.
+// The status icons are at its right end while the title bar, whose they are,
+// is off, where the line leaves them the room.
 function hintBar(ctx, text, { x = SW * 0.125, bottom = SH * 0.1041667, width = SW * 0.75, rightPadding = SW * 0.0125 } = {}) {
     const largest = SH * 0.0375, smallest = SH * 0.0291667;
     const leftPadding = SW * 0.0125;
@@ -327,11 +329,18 @@ function hintBar(ctx, text, { x = SW * 0.125, bottom = SH * 0.1041667, width = S
     const height = lineHeight(size) + 2 * PX;
     return { x, y: SH - bottom - height, w: width, h: height, size, leftPadding, rightPadding };
 }
-export function drawHintBar(ctx, look, assets, text, bar = hintBar(ctx, text)) {
+export function drawHintBar(ctx, look, assets, text, bar = null) {
+    let icons = !bar && !look.titleBar ? look.statusIcons : [];
+    const iconsW = icons.length ? statusWidth(icons) + SW * 0.0125 : 0;
+    if (iconsW && measure(ctx, SH * 0.0291667, text) + iconsW > SW * 0.725)
+        icons = [];
+    bar = bar || hintBar(ctx, text, icons.length ? { rightPadding: SW * 0.0125 + iconsW } : {});
     if (!drawSkin(ctx, look, assets, look.skin.hintBar, bar.x, bar.y, bar.w, bar.h))
         fillRect(ctx, bar.x, bar.y, bar.w, bar.h, look.primary);
     drawText(ctx, elided(ctx, bar.size, text, bar.w - bar.leftPadding - bar.rightPadding), bar.x + bar.leftPadding,
              bar.y + PX, bar.size, look.surface);
+    if (icons.length)
+        drawStatus(ctx, icons, bar.x + bar.w - iconsW, bar.y + (bar.h - 7 * PX) / 2, look.surface);
     return bar;
 }
 
@@ -403,6 +412,13 @@ export function camcorderGroups(rows, settingsInMenu = true) {
     return groups;
 }
 
+// The main menu's rows, from where and how far down (Main.qml's listY and
+// tallListHeight): two more with the Title Bar off, one with the Hint Bar off.
+function menuRoom(look) {
+    const rowH = SH * 0.0583333, titleRoom = look.titleBar ? 0 : 2 * rowH;
+    return { rowH, listY: SH * 0.25 - titleRoom, listH: SH * 0.525 + titleRoom + (look.hintBar ? 0 : rowH) };
+}
+
 // --- The main menu (views/ModuleList.qml): the title bar, the modules on, the
 // hint bar. ui: { index, top } (the cursor's row, the first row shown). In
 // Camcorder, the groups' icons at the left (Components/IconColumn), the rows
@@ -417,10 +433,8 @@ export function drawMainMenu(ctx, look, assets, ui, now, frameCtx = ctx) {
         return drawMonitorMenu(ctx, look, ui, frameCtx);
     const camcorder = look.menuLayout === "Camcorder";
     let rows = look.menu;
-    const listY = SH * 0.25;
+    const { listY, rowH, listH } = menuRoom(look);
     const listX = camcorder ? SW * 0.209375 : SW * 0.115625, listW = camcorder ? SW * 0.675 : SW * 0.76875;
-    const rowH = SH * 0.0583333;
-    const listH = SH * 0.525 + (look.hintBar ? 0 : rowH);
     if (camcorder) {
         const groups = camcorderGroups(rows, look.settingsInMenu);
         const at = Math.max(0, groups.findIndex(group => group.rows.includes(rows[ui.index])));
@@ -435,12 +449,14 @@ export function drawMainMenu(ctx, look, assets, ui, now, frameCtx = ctx) {
                      cy + Math.round((rowH - iconHeight(group.icon)) / 2 / PX) * PX, look.primary);
         });
         fillRect(ctx, colX + iconsW + PX, listY, PX, listH, look.primary);
-        drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "OSD/OS", groups[at].label);
+        if (look.titleBar)
+            drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "OSD/OS", groups[at].label);
         const index = Math.max(0, groups[at].rows.indexOf(rows[ui.index]));
         rows = groups[at].rows;
         ui = { index, top: Math.max(0, (index + 1) * rowH - listH), since: ui.since };
     } else {
-        drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "OSD/OS");
+        if (look.titleBar)
+            drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "OSD/OS");
         rows = withSettings(look);
     }
     let box = null;
@@ -504,7 +520,7 @@ export const MENU_PALETTES = {
 // corners `corner` round, the inside's `insideCorner`.
 function studioWindow(look) {
     const inset = 3 * PX, edge = 4 * PX, corner = 5 * PX, insideCorner = 4 * PX;
-    const winX = SW * 0.103125, winY = SH * 0.1625, winW = SW * 0.79375;
+    const winX = SW * 0.103125, winY = look.titleBar ? SH * 0.1625 : SH * 0.1083333, winW = SW * 0.79375;
     const winBottom = look.hintBar ? SH * 0.8291667 : SH * 0.8958333;
     const stripW = SW * 0.0625;
     const frameX = winX + inset - edge, frameY = winY + inset - edge, frameW = winW - 2 * (inset - edge);
@@ -547,7 +563,8 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
     const rowH = SH * 0.0583333;
     const { inset, winX, winY, winW, winBottom, stripW } = studioWindow(look);
     const listX = studio ? winX + inset + stripW + SW * 0.009375 : broadcast ? SW * 0.125 : SW * 0.11875;
-    const listY = studio ? winY + SH * 0.025 : broadcast ? SH * 0.1916667 : SH * 0.2;
+    const listY = studio ? winY + SH * 0.025 : broadcast ? (look.titleBar ? SH * 0.1916667 : SH * 0.1416667)
+                : (look.titleBar ? SH * 0.2 : SH * 0.1666667);
     const listW = studio ? winX + winW - SW * 0.028125 - listX : broadcast ? SW * 0.75 : SW * 0.7625;
     const listBottom = studio ? winBottom - inset - PX
                      : broadcast ? (look.hintBar ? SH * 0.7541667 : SH * 0.8958333)
@@ -570,12 +587,15 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
             = studioWindow(look);
         fillRound(frameCtx, frameX, frameY, frameW, frameBottom - frameY, corner, pal.accent);
         const tabSize = SH * 0.0375, tabY = SH * 0.1041667;
-        const tabW = Math.round((measure(ctx, tabSize, title.toUpperCase()) + SW * 0.040625) / PX) * PX;
-        fillRound(frameCtx, frameX, tabY, tabW, frameY - tabY + 2 * corner, corner, pal.accent);
+        if (look.titleBar) {
+            const tabW = Math.round((measure(ctx, tabSize, title.toUpperCase()) + SW * 0.040625) / PX) * PX;
+            fillRound(frameCtx, frameX, tabY, tabW, frameY - tabY + 2 * corner, corner, pal.accent);
+        }
         fillRound(frameCtx, insideX, insideY, insideW, insideH, insideCorner, pal.ground);
         fillCorners(ctx, insideX, insideY, insideW, insideH, insideCorner, pal.accent);
-        drawText(ctx, title.toUpperCase(), frameX + SW * 0.0203125,
-                 tabY + Math.round((winY - tabY - lineHeight(tabSize)) / 2) + PX, tabSize, pal.soft);
+        if (look.titleBar)
+            drawText(ctx, title.toUpperCase(), frameX + SW * 0.0203125,
+                     tabY + Math.round((winY - tabY - lineHeight(tabSize)) / 2) + PX, tabSize, pal.soft);
         // The groups' icons in the middle of the frame's side, the one shown
         // framed.
         const stripX = frameX + edge / 2, stripY = insideY, stripH = insideH;
@@ -587,20 +607,25 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
             drawIcon(ctx, group.icon, stripX + Math.round((stripW - iconWidth(group.icon)) / 2 / PX) * PX,
                      cy + Math.round((cell - iconHeight(group.icon)) / 2 / PX) * PX, pal.soft);
         });
-        if (status.length)
+        if (status.length && look.titleBar)
             drawStatus(ctx, status, frameX + frameW - statusWidth(status), SH * 0.1166667, pal.soft);
         if (look.hintBar) {
-            // The key guide, on the frame's foot.
+            // The key guide, on the frame's foot, and with no tab the status
+            // icons at its right end.
             const gy = insideY + insideH, gh = frameBottom - gy, size = SH * 0.0291667;
             drawText(ctx, "[▲▼]:MENU/ITEM  [◄]:GROUPS  [ESC]:SETTINGS", frameX + SW * 0.01875,
                      gy + (gh - lineHeight(size)) / 2, size, pal.soft);
+            if (status.length && !look.titleBar)
+                drawStatus(ctx, status, frameX + frameW - SW * 0.01875 - statusWidth(status), gy + (gh - 7 * PX) / 2, pal.soft);
         }
     } else if (broadcast) {
         rows = withSettings(look);
         const size = SH * 0.05;
-        drawText(ctx, title, (SW - measure(ctx, size, title)) / 2, SH * 0.1, size, pal.ink);
-        if (status.length)
-            drawStatus(ctx, status, SW * 0.884375 - statusWidth(status), SH * 0.1166667, pal.ink);
+        if (look.titleBar)
+            drawText(ctx, title, (SW - measure(ctx, size, title)) / 2, SH * 0.1, size, pal.ink);
+        if (status.length && (look.titleBar || look.hintBar))
+            drawStatus(ctx, status, (look.titleBar ? SW * 0.884375 : listX + listW) - statusWidth(status),
+                       look.titleBar ? SH * 0.1166667 : SH * 0.8604167, pal.ink);
         if (look.hintBar) {
             const lines = ["TO SELECT  :[▲▼]", "TO ENTER   :[ENTER]", "TO SETTINGS:[ESC]"];
             const gs = SH * 0.0333333, gl = SH * 0.0416667;
@@ -608,7 +633,8 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
                                                 SH * 0.7708333 + i * gl + (gl - lineHeight(gs)) / 2, gs, pal.ink));
         }
     } else {
-        drawText(ctx, title, SW * 0.125, SH * 0.1083333, SH * 0.0416667, pal.ink);
+        if (look.titleBar)
+            drawText(ctx, title, SW * 0.125, SH * 0.1083333, SH * 0.0416667, pal.ink);
         if (look.hintBar) {
             fillRect(ctx, listX, SH * 0.8416667, listW, PX, pal.accent);
             drawText(ctx, "[▲▼] Select   [ENTER] Open   [ESC] Settings", listX + SW * 0.025, SH * 0.8541667,
@@ -634,8 +660,10 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
         } else {
             right = SW * 0.884375;
         }
-        if (status.length)
+        if (status.length && look.titleBar)
             drawStatus(ctx, status, right - statusWidth(status), SH * 0.1166667, pal.ink);
+        else if (status.length && look.hintBar)
+            drawStatus(ctx, status, listX + listW - statusWidth(status), SH * 0.8541667 + (lineHeight(SH * 0.0291667) - 7 * PX) / 2, pal.ink);
     }
     const flat = layout === "Flat Panel";
     const size = flat ? SH * 0.0458333 : SH * 0.05, gutter = flat ? SW * 0.025 : SW * 0.03125;
@@ -673,8 +701,7 @@ function drawMonitorMenu(ctx, look, ui, frameCtx) {
 // The main menu's rows shown with the cursor on `index`, from `top` as it was
 // (ListView.positionViewAtIndex's Contain).
 export function mainMenuTop(look, index, top) {
-    const rowH = SH * 0.0583333;
-    const listH = SH * 0.525 + (look.hintBar ? 0 : rowH);
+    const { rowH, listH } = menuRoom(look);
     if (index * rowH < top)
         return index * rowH;
     if ((index + 1) * rowH > top + listH)

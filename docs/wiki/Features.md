@@ -42,7 +42,7 @@ OSD/OS has two sides, TV / Movie and Arcade, with the same controls, look and sy
 - **Menu music** under the menus: the theme's, or your own recording, MIDI file or tracker module ([Menu music](https://github.com/mehmetraif/OSD-OS/wiki/Menu-Music)).
 - **Skins** in Settings: the window's shapes and icons. Cockpit, Comic, DOS and Rounded come with it; a new one is a folder of pictures ([Skins](https://github.com/mehmetraif/OSD-OS/wiki/Skins)).
 - **Menu Layout** in Settings → Look: Standard, Camcorder, Studio Monitor, Broadcast or Flat Panel, each kept on the pages and modules opened from the menus ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#menu-layout)).
-- **Hint Bar** and **Help Line** in Settings: the key hints and the line about the selected row, each on or off ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings)).
+- **Title Bar**, **Hint Bar** and **Help Line** in Settings: the bar over the menus and lists, the key hints and the line about the selected row, each on or off, its room the rows' while it is ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings)).
 
 ## The system
 

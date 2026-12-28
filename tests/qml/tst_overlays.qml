@@ -229,6 +229,29 @@ StandInRoot {
             }
             return ""
         }
+        // Everything under the title bar covered; with Settings' Title Bar
+        // off, everything: the line and the keys where they were.
+        function test_groundUnderTheTitleBar() {
+            var keyboard = keyboardWith({ title: "Search" })
+            var ground = null, line = null
+            keyboard.open("")
+            var layer = keyboard.keyItem(0, 0)
+            while (layer.parent.parent !== null && layer.parent.height !== keyboard.height)
+                layer = layer.parent
+            layer = layer.parent
+            for (var i = 0; i < layer.children.length; i++) {
+                if (layer.children[i].inLayout !== undefined)
+                    ground = layer.children[i]
+            }
+            verify(ground !== null)
+            var key = keyboard.keyItem(0, 0).mapToItem(root, 0, 0).y
+            fuzzyCompare(ground.y, root.sh * 0.1916667, 0.01)
+            root.titleBar = false
+            compare(ground.y, 0)
+            compare(ground.height, keyboard.height)
+            compare(keyboard.keyItem(0, 0).mapToItem(root, 0, 0).y, key)
+            root.titleBar = true
+        }
         function test_hint_data() {
             return [{ tag: "keyboard", hints: root.keyboardHints },
                     { tag: "pad", hints: Object.assign({}, root.keyboardHints, { back: "[B]", select: "[A]" }) }]

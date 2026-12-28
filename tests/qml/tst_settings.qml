@@ -484,7 +484,7 @@ StandInRoot {
             return [
                 { tag: "look", lines: ["Theme", "Color Scheme", "Skin", "Effects", "Menu Layout",
                                        "OSD Background", "OSD Frame", "Loading Effect", "Loading Colors", "Boot Colors",
-                                       "Hint Bar", "Help Line",
+                                       "Title Bar", "Hint Bar", "Help Line",
                                        "Status Icons", "Settings in Menu"] },
                 { tag: "effects", lines: ["Text Effect", "Background Effect", "Selector Effect", "Screen Effect",
                                           "Transition", "Orb Fog"] },
@@ -502,7 +502,7 @@ StandInRoot {
             var page = open({ group: data.tag })
             compare(lines(page), data.lines)
             // A screenful, but Look's, whose loading rows are together.
-            verify(page.settingsItems.length <= (data.tag === "look" ? 14 : 12), "a screenful")
+            verify(page.settingsItems.length <= (data.tag === "look" ? 15 : 12), "a screenful")
         }
 
         // A row that goes with another's value is dimmed rather than hidden:

@@ -30,7 +30,8 @@ FocusScope {
     Item {
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.2604167 //125
+        // In the middle of what the title bar leaves, or of its room too.
+        anchors.topMargin: root.sh * 0.2604167 - root.titleRoom / 2 //125
         // The pane's, in a layout's frame (Main.qml's): down to its foot in
         // a monitor layout's.
         anchors.leftMargin: root.paneX //74

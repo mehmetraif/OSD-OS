@@ -62,6 +62,10 @@ FocusScope {
     readonly property bool inFrame: viewCovered ? coverInFrame
                                                 : !!internalLoader.item && internalLoader.item.inFrame === true
 
+    // Without its title bar while Settings' Title Bar is off, though in no
+    // frame (Main.qml's titleBar): a list no layout frames.
+    readonly property bool titleless: !viewCovered && !!internalLoader.item && internalLoader.item.titleless === true
+
     // The view shown, for the Root to give the keys back to.
     readonly property Item currentView: internalLoader.item
 

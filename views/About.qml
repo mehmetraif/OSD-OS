@@ -306,7 +306,7 @@ FocusScope {
     // In a monitor layout's frame (Main.qml's) the wordmark starts where
     // the frame has its rows, and the lines end at its help line.
     readonly property bool monitor: root.monitorFramed === true
-    readonly property real markTop: monitor ? root.listY : root.sh * 0.2083333 //100
+    readonly property real markTop: monitor ? root.listY : root.bodyTop //100
     readonly property real linesTop: markTop + root.sh * 0.1666667 //180
     Item {
         id: mark
@@ -362,12 +362,13 @@ FocusScope {
         focus: !licensePage.visible
         // Under the wordmark: six lines, the rest on ▼, and room above them
         // for the ▲ clear of the tagline; a seventh with the hint bar off (its
-        // help line stays, Help Line or not: these lines are the page).
+        // help line stays, Help Line or not: these lines are the page), and
+        // one with the title bar off.
         anchors.topMargin: aboutRoot.linesTop //180
         height: aboutRoot.monitor
                 ? Math.max(1, Math.floor((root.listY + root.helpedListHeight - aboutRoot.linesTop)
                                          / root.menuRowHeight + 0.001)) * root.menuRowHeight
-                : root.sh * 0.35 + root.hintRoom //168
+                : root.sh * 0.35 + root.titleRoom / 2 + root.hintRoom //168
 
         delegate: MenuRow {
             width: list.width
@@ -459,7 +460,7 @@ FocusScope {
         // Everything under the title bar, on the ground every view has; in
         // a monitor layout's frame, its pane, the frame left round it.
         OsdGround {
-            y: root.sh * 0.1916667 //92
+            y: root.barFoot //92
             width: parent.width
             height: parent.height - y
             inLayout: true
@@ -476,7 +477,7 @@ FocusScope {
             // box's foot. In the frame, down to its pane's foot, the ▼'s
             // room left.
             height: aboutRoot.monitor ? root.paneBottom - root.listY - root.sh * 0.0291667
-                                      : root.sh * 0.575 + (root.hintBar ? 0 : root.sh * 0.0416667) //276, 296
+                                      : root.sh * 0.575 + root.titleRoom + (root.hintBar ? 0 : root.sh * 0.0416667) //276, 296
             color: "transparent"
             border.width: root.px
             border.color: root.primaryColor

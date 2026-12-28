@@ -54,6 +54,7 @@ StandInRoot {
                 "/empty": []
             }
             root.hintBar = true
+            root.titleBar = true
             browser.listings = ({})
             browser.remembered = ({})
             browser.expandedFolderPreviews = true
@@ -276,6 +277,17 @@ StandInRoot {
             compare(browser.spine, spine)
             compare(browser.bandBottom, bottom + root.contentBox.y + root.contentBox.height - browser.treeBottom)
             verify(browser.visibleRows(block("/projects")).rows.length > shown)
+        }
+        function test_titleBarRoom() {
+            // With the title bar off, the area starts at the content box's
+            // top, its foot where it was, and the cursor's line halfway down
+            // it: more rows over the line.
+            laidOut()
+            var foot = browser.treeTop + browser.spine + browser.bandBottom
+            root.titleBar = false
+            compare(browser.treeTop, root.contentBox.y)
+            compare(browser.spine, Math.round((browser.treeBottom - root.contentBox.y) / 2))
+            fuzzyCompare(browser.treeTop + browser.spine + browser.bandBottom, foot, 0.01)
         }
         function test_compactModePreserved() {
             browser.expandedFolderPreviews = false

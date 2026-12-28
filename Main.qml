@@ -350,8 +350,10 @@ Window {
         viewLoading++
         loader.setSource(source, properties)
         viewLoading--
-        if (viewLoading === 0)
+        if (viewLoading === 0) {
             viewInFrame = liveInFrame
+            viewTitleless = liveTitleless
+        }
     }
     readonly property bool effectsRest: videoActive || screenHandedOff || restLayers.length > 0
                                         || playbackLoaders.length > 0
@@ -763,6 +765,13 @@ Window {
     property bool viewInFrame: false
     property int viewLoading: 0
     onLiveInFrameChanged: if (viewLoading === 0) viewInFrame = liveInFrame
+    // Whether the view shown goes without its title bar while Settings' Title
+    // Bar is off (titleBar): one in the frame does, and one that says so (its
+    // `titleless`: a list no layout frames, the Arcade's tree). Held with
+    // viewInFrame while a view is being made.
+    readonly property bool liveTitleless: !!moduleLoader.item && moduleLoader.item.titleless === true
+    property bool viewTitleless: false
+    onLiveTitlelessChanged: if (viewLoading === 0) viewTitleless = liveTitleless
     readonly property bool framed: camcorderLayout && shownFrameIcons.length > 0 && viewInFrame
     // A monitor layout's frame is up: its chrome drawn, the view's rows in
     // its pane.
@@ -794,7 +803,7 @@ Window {
     // draws it: the shell, under the views, and a question window, which
     // draws it again over its own ground (PromptScreen), so that a question
     // is asked in the layout, its answers in the pane.
-    readonly property rect frameColumn: Qt.rect(sw * 0.115625, sh * 0.25, sw * 0.084375, //74, 120, 54
+    readonly property rect frameColumn: Qt.rect(sw * 0.115625, sh * 0.25 - titleRoom, sw * 0.084375, //74, 120, 54
         frameTall || moduleFrame ? tallListHeight : listHeight)
     // The pane: where a view's rows go, beside the frame's column, where a
     // monitor layout's frame has its rows or, with no frame, where every
@@ -805,27 +814,36 @@ Window {
     // paneBottom.
     readonly property real paneX: monitorFramed ? frameChrome.listX : framed ? sw * 0.209375 : sw * 0.115625 //134 : 74
     readonly property real paneWidth: monitorFramed ? frameChrome.listWidth : framed ? sw * 0.675 : sw * 0.76875 //432 : 492
-    readonly property real listY: monitorFramed ? frameChrome.listY : sh * 0.25 //120
+    readonly property real listY: monitorFramed ? frameChrome.listY : sh * 0.25 - titleRoom //120
     readonly property real listHeight: monitorFramed ? frameChrome.listHeight
-                                                     : sh * 0.4666667 + helpRoom + hintRoom //224
-    readonly property real tallListHeight: monitorFramed ? frameChrome.tallHeight : sh * 0.525 + hintRoom //252
+                                                     : sh * 0.4666667 + titleRoom + helpRoom + hintRoom //224
+    readonly property real tallListHeight: monitorFramed ? frameChrome.tallHeight
+                                                         : sh * 0.525 + titleRoom + hintRoom //252
     // A menu's rows over a help line that shows whatever Settings' Help
     // Line is (About's, System Information's): its room is never the rows'.
     readonly property real helpedListHeight: monitorFramed ? frameChrome.helpedHeight
-                                                           : sh * 0.4666667 + hintRoom //224
-    readonly property real paneTop: monitorFramed ? frameChrome.listY : sh * 0.2083333 //100
+                                                           : sh * 0.4666667 + titleRoom + hintRoom //224
+    readonly property real paneTop: monitorFramed ? frameChrome.listY : bodyTop //100
     readonly property real paneBottom: monitorFramed ? frameChrome.tallBottom
                                      : hintBar ? sh * 0.8333333 : contentBox.y + contentBox.height //400, 430
-    // The room Settings' Hint Bar and Help Line leave when they are off, which
-    // the content takes; the window stays as it is. A menu's list grows a row
-    // (menuRowHeight) for the hint bar (hintRoom) and, over a help line, a row
-    // for it (helpRoom): ten rows at most, its ▼ inside the content box. A help
+    // The room Settings' Title Bar, Hint Bar and Help Line leave when they are
+    // off, which the content takes; the window stays as it is. A menu's list
+    // grows two rows (menuRowHeight) up into the title bar's place (titleRoom),
+    // a row for the hint bar (hintRoom) and, over a help line, a row for it
+    // (helpRoom): twelve rows at most, its ▼ inside the content box. A help
     // line moves down into the hint bar's place (helpLineMargin), a tree
-    // reaches the content box's foot (TreeBrowser's areaBottom), a dialog
-    // centres in the taller space (PromptScreen).
+    // reaches the content box's top and foot (TreeBrowser's treeTop and
+    // areaBottom), a dialog centres in the taller space (PromptScreen).
     readonly property real menuRowHeight: sh * 0.0583333 //28
+    readonly property real titleRoom: titleBar ? 0 : 2 * menuRowHeight
     readonly property real hintRoom: hintBar ? 0 : menuRowHeight
     readonly property real helpRoom: helpLine ? 0 : menuRowHeight
+    // Under the title bar, or without it at the content box's top: where what
+    // is no list starts (a tree, a layer over the view), and where a layer
+    // that hides the view under the bar has its ground from (barFoot), all of
+    // the screen's without it.
+    readonly property real bodyTop: titleBar ? sh * 0.2083333 : contentBox.y //100, 57
+    readonly property real barFoot: titleBar ? sh * 0.1916667 : 0 //92
     readonly property real helpLineMargin: hintBar ? sh * 0.1583333 : sh * 0.1041667 //76, or the hint bar's 50
 
     // A time as the players show it: h:mm:ss, or m:ss under an hour.
@@ -879,6 +897,7 @@ Window {
         case "orb_fog":                orbFogLive = value === "Live"; break
         case "boot_colors":            bootThemed = value !== "Default"; break
         case "loading_colors":         loadingThemed = value !== "Default"; break
+        case "title_bar":              titleBarSetting = value !== "Off"; break
         case "hint_bar":               hintBarSetting = value !== "Off"; break
         case "help_line":              helpLineSetting = value !== "Off"; break
         case "status_icons":           statusIconsSetting = value !== "Off"; break
@@ -923,7 +942,8 @@ Window {
                                         "selector_effect", "screen_effect", "transition", "menu_music",
                                         "menu_music_file", "menu_music_volume",
                                         "osd_frame", "transparent_background", "mouse_pointer", "loading_effect",
-                                        "orb_fog", "cabinet_lock", "boot_colors", "loading_colors", "hint_bar",
+                                        "orb_fog", "cabinet_lock", "boot_colors", "loading_colors",
+                                        "title_bar", "hint_bar",
                                         "help_line", "status_icons", "osd_background", "monitor", "window_mode",
                                         "screensaver_timeout"]
 
@@ -1291,6 +1311,15 @@ Window {
     // "Picture" (the default, when unset), a picture drifting, or "Live",
     // worked out as it drifts.
     property bool orbFogLive: false
+    // "title_bar": the bar at the top of the menus and lists, with where one
+    // is (AppBar), "On" (the default, when unset) or "Off".
+    property bool titleBarSetting: true
+    // Whether the view shown has one. Off, the menus, lists and trees go
+    // without, their rows in its room (titleRoom), and a question asked over
+    // one says what it asks in its window (PromptScreen); a page about one
+    // thing (a film, a game, a room), a player and the Arcade screen keep
+    // theirs, which names it.
+    readonly property bool titleBar: titleBarSetting || !(viewInFrame || viewTitleless)
     // "hint_bar": the key hints on the bar at the foot of every screen
     // (HintBar), "On" (the default, when unset) or "Off".
     property bool hintBarSetting: true

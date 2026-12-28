@@ -32,6 +32,9 @@ import "Rooms.js" as Rooms
 // Favorites.
 FocusScope {
     id: gamesRoot
+    // The tree goes without its title bar with Settings' Title Bar off
+    // (Main.qml's titleBar), though in no layout's frame.
+    readonly property bool titleless: true
 
     property var navParams: ({})
 
