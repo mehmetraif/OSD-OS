@@ -181,13 +181,14 @@ Item {
     // screen's foot up through the window. In a monitor layout's frame, the
     // frame's over what is covered, in the layout's colours.
     BackgroundFx {
+        id: groundFx
         readonly property bool paned: ground.paned && root.menuPalette !== null
         ink: paned ? root.menuPalette.ink : ground.ink
         paper: paned ? root.menuPalette.ground : ground.paper
         readonly property rect win: ground.windowed ? root.osdWindow : ground.wholeArea
         readonly property var border: ground.windowed && ground.framed
                                       ? (skinnedFrame.shown ? root.skin.window.border : [1, 1, 1, 1]) : [0, 0, 0, 0]
-        area: paned ? root.chrome.fxArea(root.chrome.cover)
+        area: paned ? root.chrome.cover
               : root.backgroundEffect.area === "foot"
               ? Qt.rect(win.x, win.y, win.width, ground.wholeArea.y + ground.wholeArea.height - win.y)
               : Qt.rect(win.x + border[0] * root.px, win.y + border[1] * root.px,
@@ -197,5 +198,13 @@ Item {
         y: area.y + ground.bandY - ground.y
         width: area.width
         height: area.height
+    }
+    // The frame's colour over it again in the corners of what is covered.
+    FrameCorners {
+        objectName: "groundCorners"
+        anchors.fill: pane
+        visible: groundFx.paned && groundFx.visible && pane.radius > 0
+        corner: pane.radius
+        color: groundFx.paned ? root.menuPalette.accent : "transparent"
     }
 }

@@ -5,6 +5,7 @@
 #include "TmdbCatalog.h"
 
 class AppCore;
+class CageKeys;
 class DisplayHandoff;
 class WidevineCdm;
 class QTimer;
@@ -97,8 +98,14 @@ public:
     // Opens the service at url, or at its home page. Returns false, with
     // lastError() saying why, when nothing was started: no browser, or no
     // kiosk compositor on a headless Pi. Those are checked before the screen is
-    // handed over, so a missing package never blanks the screen.
-    Q_INVOKABLE bool launch(const QString &url = QString());
+    // handed over, so a missing package never blanks the screen. keyboardColors
+    // are the browser's on-screen keyboard's (scripts/web-keyboard.js), the
+    // letters' and the ground's: "#ffffff #0000aa".
+    Q_INVOKABLE bool launch(const QString &url = QString(), const QString &keyboardColors = QString());
+    // A press of what an action (controllers::actionName()) is in a page, for
+    // the browser: a pad's button, which it doesn't read itself, or a key bound
+    // in Settings → Controls. Without a desktop only (CageKeys.h).
+    Q_INVOKABLE void typeAction(const QString &action);
     Q_INVOKABLE QString lastError() const { return m_lastError; }
 
     // The last lines the launcher printed: the only diagnostic a user gets
@@ -174,6 +181,9 @@ private:
     QString         m_lastError;
     ScriptLauncher *m_launcher = nullptr;
     bool            m_opened   = false;
+    CageKeys       *m_keys = nullptr;
+    // Running until the run's cage is there to type into.
+    QTimer         *m_attachTimer = nullptr;
     // Running from close() until the run ends: the browser's time to close.
     QTimer         *m_closeTimer = nullptr;
 };

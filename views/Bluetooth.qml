@@ -329,12 +329,12 @@ FocusScope {
             id: detailsText
             anchors.top: parent.top
             anchors.left: parent.left
-            anchors.topMargin: parent.monitor ? root.listY : root.sh * 0.2166667 //104
+            anchors.topMargin: parent.monitor ? root.listY : root.bodyTop + root.sh * 0.0083333 //104
             anchors.leftMargin: parent.monitor ? root.paneX + root.sw * 0.009375 : root.sw * 0.125 //80
             width: parent.monitor ? root.paneWidth - root.sw * 0.01875 : root.sw * 0.75 //480
             // In the frame, down to its pane's foot, the ▼'s room left.
             height: parent.monitor ? root.paneBottom - root.listY - root.sh * 0.0291667
-                                   : root.sh * 0.5 + root.hintRoom //240
+                                   : root.sh * 0.7083333 - root.bodyTop + root.hintRoom //240
             clip: true
             contentHeight: body.implicitHeight
             boundsBehavior: Flickable.StopAtBounds

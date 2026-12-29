@@ -32,9 +32,10 @@ import QtQuick
 // A view lays its rows where the frame says (listX, listY, listWidth,
 // listHeight, or tallHeight with no help line under them; Main.qml hands
 // them on as the pane) and draws them with MonitorRow, as MenuRow does by
-// itself. The status icons stay at the top right. A hidden Help Line's or
-// Hint Bar's room goes to the rows, whole rows of it. Flat Panel's rows go a
-// page at a time (pageTo()).
+// itself. The status icons stay at the top right, or with the Title Bar off
+// at the key guide's right end. A hidden Title Bar's, Help Line's or Hint
+// Bar's room goes to the rows, whole rows of it. Flat Panel's rows go a page
+// at a time (pageTo()).
 Item {
     id: chrome
 
@@ -140,6 +141,9 @@ Item {
     // menu), else Studio Monitor's tab names the page, Broadcast writes the
     // way under the top level and Flat Panel the whole path.
     readonly property string title: {
+        // None with the title bar off; the icons and Flat Panel's page stay.
+        if (!root.titleBar)
+            return ""
         var bar = titlePart
         if (bar && bar.frameTitle)
             return bar.frameTitle
@@ -237,9 +241,10 @@ Item {
 
     // Studio Monitor's window: its black inside and the icons before it,
     // `inset` in, down to the guide's foot or, without it, to where the hint
-    // bar would end.
+    // bar would end; from under the tab, or without one from the top of the
+    // tab's room, one more row's.
     readonly property real winX: root.sw * 0.103125 //66
-    readonly property real winY: root.sh * 0.1625 //78
+    readonly property real winY: root.titleBar ? root.sh * 0.1625 : root.sh * 0.1083333 //78, 52
     readonly property real winW: root.sw * 0.79375 //508
     readonly property real winBottom: root.hintBar ? root.sh * 0.8291667 : root.sh * 0.8958333 //398 : 430
     readonly property real stripW: root.sw * 0.0625 //40
@@ -264,7 +269,8 @@ Item {
     readonly property real listX: studio ? winX + inset + stripW + root.sw * 0.009375 //112
                                 : flat ? root.sw * 0.11875 : root.sw * 0.125 //76 : 80
     readonly property real listY: studio ? winY + root.sh * 0.025 //90
-                                : broadcast ? root.sh * 0.1916667 : root.sh * 0.2 //92 : 96
+                                : broadcast ? (root.titleBar ? root.sh * 0.1916667 : root.sh * 0.1416667) //92, 68
+                                : (root.titleBar ? root.sh * 0.2 : root.sh * 0.1666667) //96, 80
     readonly property real listWidth: studio ? winX + winW - root.sw * 0.028125 - listX //444
                                     : flat ? root.sw * 0.7625 : root.sw * 0.75 //488 : 480
     // Down to the help line, or with none (tall: the main menu's, a
@@ -286,20 +292,11 @@ Item {
     // the title and the guide.
     readonly property rect cover: studio
         ? Qt.rect(winX + inset + stripW, winY + inset, winW - 2 * inset - stripW, winBottom - winY - 2 * inset)
-        : Qt.rect(screen.x, root.sh * 0.1666667, screen.width, //80
+        : Qt.rect(screen.x, coverTop, screen.width,
                   (root.hintBar ? (broadcast ? root.sh * 0.7625 : root.sh * 0.8395833) : screen.y + screen.height)
-                  - root.sh * 0.1666667) //366 : 403
-
-    // Where the background effect plays in the frame (Settings → Look →
-    // Effects → Background Effect, BackgroundFx), of `rect`: all of it, or in
-    // Studio Monitor's round-cornered inside all but its top and its foot, a
-    // corner deep, so that the frame's blue shows in the corners. The
-    // frame's (all the ground the layout has) and a question's laid over the
-    // view in it (OsdGround's pane, `cover`).
-    function fxArea(rect) {
-        return coverCorner > 0 ? Qt.rect(rect.x, rect.y + coverCorner, rect.width, rect.height - 2 * coverCorner)
-                               : rect
-    }
+                  - coverTop) //366 : 403
+    // From over the rows' ▲ (ScrollMarks: four pixels, three off the rows).
+    readonly property real coverTop: listY - 8 * root.px //76 : 80
 
     // Flat Panel: the page the list's cursor is on, scrolled to its top.
     // A list's rows are each as high as the next (rowHeight in the monitor
@@ -396,16 +393,28 @@ Item {
     }
     // The background effect on the layout's ground, in its two colours, as
     // on the scheme's in the other layouts: Broadcast's and Flat Panel's
-    // whole screen, Studio Monitor's inside.
+    // whole screen, Studio Monitor's inside, whose round corners are laid
+    // over it again.
     BackgroundFx {
+        id: frameFx
         objectName: "frameFx"
-        area: chrome.fxArea(chrome.studio ? chrome.cover : chrome.screen)
+        area: chrome.studio ? chrome.cover : chrome.screen
         x: area.x
         y: area.y
         width: area.width
         height: area.height
         ink: chrome.pal.ink
         paper: chrome.pal.ground
+    }
+    FrameCorners {
+        objectName: "frameCorners"
+        visible: chrome.studio && frameFx.visible
+        x: chrome.cover.x
+        y: chrome.cover.y
+        width: chrome.cover.width
+        height: chrome.cover.height
+        corner: chrome.coverCorner
+        color: chrome.pal.accent
     }
     // The icons, each a cell, in the middle of the frame's side; as many as
     // there are fit it.
@@ -455,6 +464,7 @@ Item {
     }
     // The key guide, on the frame's foot.
     Text {
+        id: footGuide
         objectName: "frameGuide"
         visible: chrome.studio && root.hintBar
         x: chrome.frameX
@@ -576,6 +586,7 @@ Item {
         width: chrome.listWidth - root.sw * 0.025
         elide: Text.ElideRight
         textFormat: Text.PlainText
+        id: lineGuide
         text: chrome.guide.join("   ")
         color: chrome.pal.soft
         font.family: root.globalFont
@@ -584,14 +595,27 @@ Item {
 
     // --- EVERY LAYOUT ---
     // What is on, at the top right: on the tab's row, beside the title or
-    // left of the page.
+    // left of the page. With the title bar off, at the right end of the
+    // guide (Broadcast's last line's), where it leaves them the room, as the
+    // hint bar has them (HintBar).
     StatusIcons {
         id: status
+        objectName: "frameStatus"
+        readonly property bool footed: !root.titleBar
+        // Where the guide's line ends, and down which its middle is.
+        readonly property real guideEnd: chrome.studio ? footGuide.x + footGuide.implicitWidth - footGuide.rightPadding
+                                         : chrome.broadcast ? guideLines.x + guideLines.width
+                                         : lineGuide.x + lineGuide.implicitWidth
+        readonly property real guideMiddle: chrome.studio ? footGuide.y + footGuide.height / 2
+                                            : chrome.broadcast ? guideLines.y + root.sh * 0.1041667 //+50
+                                            : lineGuide.y + lineGuide.height / 2
+        opacity: !footed || (root.hintBar && guideEnd + root.sw * 0.0125 <= x) ? 1 : 0
         color: chrome.studio ? chrome.pal.soft : chrome.pal.ink
-        x: (chrome.studio ? chrome.frameX + chrome.frameW
+        x: (chrome.studio ? chrome.frameX + chrome.frameW - (footed ? root.sw * 0.01875 : 0)
+            : footed ? chrome.listX + chrome.listWidth
             : chrome.flat && pageMark.visible ? pageMark.x - root.sw * 0.0125
             : root.sw * 0.884375) - width //576 : … : 566
-        y: root.sh * 0.1166667 //56
+        y: footed ? Math.round((guideMiddle - height / 2) / root.px) * root.px : root.sh * 0.1166667 //56
     }
     HelpLine {
         ofFrame: true

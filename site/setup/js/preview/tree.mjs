@@ -16,8 +16,7 @@ const FONT_SIZE = SH * 0.0375;
 export const ROW = SH * 0.05;
 const LINE = Math.max(2, Math.round(SH * 0.0041667));
 const GAP = SW * 0.046875, PAD = SW * 0.009375, MAX_COLUMN = SW * 0.34375;
-export const TREE_TOP = SH * 0.2083333, TREE_BOTTOM = SH * 0.8333333;
-export const SPINE = Math.round((TREE_BOTTOM - TREE_TOP) / 2);
+const TREE_BOTTOM = SH * 0.8333333;
 const BRANCH_GAP = SW * 0.0625, LANE_STEP = 2 * LINE, MIN_BRANCH = SW * 0.1, BLOCK_GAP = Math.round(ROW / 2);
 const ANCHOR_ROWS = 5, BRANCH_ROWS = 3;
 const FAINT = 0.45;
@@ -104,9 +103,9 @@ export class Tree {
     }
 
     get active() { return this.trail.length - 1; }
-    get bandTop() { return -SPINE; }
-    get height() { return this.pane.bottom - TREE_TOP - this.pane.reserved; }
-    get bandBottom() { return this.height - SPINE; }
+    get bandTop() { return -this.pane.spine; }
+    get height() { return this.pane.bottom - this.pane.top - this.pane.reserved; }
+    get bandBottom() { return this.height - this.pane.spine; }
     get folderName() { return this.active > 0 ? this.trail[this.active].name : ""; }
     get current() { return this.items()[this.trail[this.active].sel] || null; }
     items() { return this.listing(this.trail[this.active].path).items; }
@@ -252,7 +251,7 @@ export class Tree {
         const { path, sel } = this.trail[this.active];
         const items = this.listing(path).items;
         const colX = this.xs[this.active], colW = this.ws[this.active];
-        const reach = Math.ceil(SPINE / ROW) + 1;
+        const reach = Math.ceil(this.pane.spine / ROW) + 1;
         let parents = [];
         for (let i = Math.max(0, sel - reach); i < Math.min(items.length, sel + reach + 1); ++i) {
             if (items[i].isFolder)
@@ -345,12 +344,12 @@ export class Tree {
             this.grownAt = -Infinity;
         const slide = this.slide ? this.slide.from * (1 - outCubic((now - this.slide.since) / SLIDE)) : 0;
         const grown = this.branched ? Math.min(1, (now - this.grownAt) / FADE) : 0;
-        const reach = Math.ceil(SPINE / ROW) + 1;
+        const reach = Math.ceil(this.pane.spine / ROW) + 1;
         const columns = this.trail.map((at, i) => {
             const items = this.listing(at.path).items, active = i === this.active, collapsed = i < this.firstShown;
             const rows = [];
             for (let r = -reach; r <= reach && !collapsed; ++r) {
-                const rest = SPINE - ROW / 2 + r * ROW;
+                const rest = this.pane.spine - ROW / 2 + r * ROW;
                 if (items[at.sel + r] && rest >= 0 && rest + ROW <= this.height)
                     rows.push({ label: items[at.sel + r].name, y: rest + (active ? slide * ROW : 0), cursor: active && r === 0 });
             }
@@ -368,8 +367,8 @@ export class Tree {
 
 // The branches' dotted lines, on a checkerboard of the line's width: `dot` is
 // called with each dot's place, its middle row the spine's.
-export function eachDot(wires, height, dot) {
-    const c = LINE, oy = SPINE - c / 2;
+export function eachDot(wires, spine, height, dot) {
+    const c = LINE, oy = spine - c / 2;
     const dots = (gx0, gx1, gy0, gy1, every) => {
         for (let gx = Math.min(gx0, gx1); gx <= Math.max(gx0, gx1); ++gx)
             for (let gy = Math.max(Math.min(gy0, gy1), Math.floor(-oy / c));
@@ -396,12 +395,15 @@ export function eachDot(wires, height, dot) {
 }
 
 // The tree's place in the view: between the title bar and the hint bar, or
-// with the Hint Bar off down to where that would end, short of the help line
-// while it shows.
+// with the Title Bar off from the content box's top and with the Hint Bar off
+// down to its foot, short of the help line while it shows; and its spine, the
+// line through its middle with both bars at the foot, from its top.
 const helpY = look => SH - SH * 0.0583333 - (look.hintBar ? SH * 0.1583333 : SH * 0.1041667);
 export function treePane(look) {
     const bottom = look.hintBar ? TREE_BOTTOM : SH * 0.8958333;
-    return { left: SW * 0.115625 + PAD, right: SW * 0.884375 - PAD, bottom, reserved: look.helpLine ? bottom - helpY(look) : 0 };
+    const top = look.titleBar ? SH * 0.2083333 : SH * 0.11875;
+    return { left: SW * 0.115625 + PAD, right: SW * 0.884375 - PAD, top, bottom, spine: Math.round((TREE_BOTTOM - top) / 2),
+             reserved: look.helpLine ? bottom - helpY(look) : 0 };
 }
 export const rowWidth = ctx => text => measure(ctx, FONT_SIZE, text);
 
@@ -410,16 +412,18 @@ export const rowWidth = ctx => text => measure(ctx, FONT_SIZE, text);
 // tree is on its way somewhere, and the selected row's box.
 export function drawTree(ctx, look, assets, tree, now, held) {
     screenMoving(false);
-    drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "Arcade", tree.folderName, "img/arcade.svg");
+    if (look.titleBar)
+        drawAppBar(ctx, look, assets, SW * 0.125, SH * 0.125, "Arcade", tree.folderName, "img/arcade.svg");
+    const { top, spine } = tree.pane;
     const view = tree.at(now, held);
     const elapsed = now - tree.since;
     const letters = (text, x, y, color) => drawText(ctx, text, x, y + (ROW - lineHeight(FONT_SIZE)) / 2, FONT_SIZE, color);
     let box = null;
-    clipped(ctx, 0, TREE_TOP, SW, tree.height, () => {
+    clipped(ctx, 0, top, SW, tree.height, () => {
         for (const column of view.columns) {
             const x = view.x + column.x;
             for (const row of column.rows) {
-                const y = TREE_TOP + row.y, label = row.label.toUpperCase(), full = tree.width(row.label);
+                const y = top + row.y, label = row.label.toUpperCase(), full = tree.width(row.label);
                 if (!row.cursor) {
                     letters(elided(ctx, FONT_SIZE, label, column.width, true), x, y, look.primary);
                     continue;
@@ -432,22 +436,22 @@ export function drawTree(ctx, look, assets, tree, now, held) {
                 clipped(ctx, x, y, column.width, ROW, () => letters(label, x + (over < 0 ? scrolled(elapsed, over) : 0), y, look.surface));
             }
             if (column.empty)
-                letters("(EMPTY)", x, TREE_TOP + SPINE - ROW / 2, look.primary);
+                letters("(EMPTY)", x, top + spine - ROW / 2, look.primary);
             if (column.line) {
                 const { x: start, to, joins } = column.line;
-                fillRect(ctx, x + start, TREE_TOP + SPINE - LINE / 2, Math.max(0, to - (joins ? 0 : PAD) - start), LINE, look.primary);
+                fillRect(ctx, x + start, top + spine - LINE / 2, Math.max(0, to - (joins ? 0 : PAD) - start), LINE, look.primary);
             }
         }
         // The branches, as far as they have come in.
         ctx.globalAlpha = view.grown;
         ctx.fillStyle = look.primary;
-        eachDot(view.wires, tree.height, (x, y, size) => ctx.fillRect(Math.round(view.x + x), TREE_TOP + y, size, size));
+        eachDot(view.wires, spine, tree.height, (x, y, size) => ctx.fillRect(Math.round(view.x + x), top + y, size, size));
         for (const block of view.blocks) {
             ctx.globalAlpha = view.grown * (block.faint ? FAINT : 1);
             block.rows.forEach((row, i) => {
-                const y = SPINE + block.top + i * ROW;
+                const y = spine + block.top + i * ROW;
                 if (y >= 0 && y + ROW <= tree.height)
-                    letters(elided(ctx, FONT_SIZE, row.label.toUpperCase(), block.width), view.x + block.x, TREE_TOP + y, look.primary);
+                    letters(elided(ctx, FONT_SIZE, row.label.toUpperCase(), block.width), view.x + block.x, top + y, look.primary);
             });
         }
         ctx.globalAlpha = 1;

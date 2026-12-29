@@ -185,6 +185,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(osdos_test_youtube STATIC
         ../src/modules/youtube/YouTubeBackend.cpp
         ../src/modules/web_player/WebPlayerBackend.cpp
+        ../src/modules/web_player/CageKeys.cpp
         ../src/modules/web_player/WidevineCdm.cpp
         ../src/modules/web_player/TmdbCatalog.cpp
         ../src/util/SevenZip.cpp
@@ -421,6 +422,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Widevine downloaded for Netflix and Prime Video on a PC (WidevineCdm),
     # from a stand-in for Google's server.
     osdos_cpp_test(widevine LIBRARIES osdos_test_youtube Qt6::Network Qt6::Qml)
+
+    # A pad's buttons typed into the browser under cage, against a stand-in
+    # for cage that speaks what of Wayland's protocol it takes. Linux only,
+    # as cage is.
+    osdos_cpp_test(cage_keys SOURCES ../src/modules/web_player/CageKeys.cpp LIBRARIES Qt6::Network)
 
     # A Raspberry Pi to JAMMA board's pins as gamepad events (osdos-jamma).
     # Linux only, as uinput's codes are.

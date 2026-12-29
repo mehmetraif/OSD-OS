@@ -32,6 +32,9 @@ import "Rooms.js" as Rooms
 // Favorites.
 FocusScope {
     id: gamesRoot
+    // The tree goes without its title bar with Settings' Title Bar off
+    // (Main.qml's titleBar), though in no layout's frame.
+    readonly property bool titleless: true
 
     property var navParams: ({})
 
@@ -167,6 +170,14 @@ FocusScope {
                 gamesRoot.navigateTo("RecompRoom.qml", { room: item.room, lan: !!item.lan }, {})
         }
         onLeaveRequested: gamesRoot.goBack()
+    }
+    // A folder named after an engine plays its games in it. Kept as the tree
+    // goes for a game's own screen, which is of that folder.
+    Binding {
+        target: arcadeBackend
+        property: "openList"
+        value: tree.openPath
+        restoreMode: Binding.RestoreNone
     }
 
     // Whether the rooms are worth asking for again: the list is on the

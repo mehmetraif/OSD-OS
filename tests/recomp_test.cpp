@@ -3355,10 +3355,11 @@ private slots:
         });
         DisplayHandoff handoff;
         QStringList asked;
-        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *) {
+        const auto kernel = [&asked](const modetest::ModeLine &m, QString *) {
             asked << QString::fromStdString(modetest::describe(m));
             return true;
-        });
+        };
+        handoff.setModeSetter(kernel);
         AppCore core(setup.data.path(), setup.data.path());
         ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
         connect(&core, &AppCore::moduleSettingChanged, &arcade, &ArcadeBackend::onSettingChanged);
@@ -3506,10 +3507,15 @@ private slots:
         QCOMPARE(asked.size(), 2);
         arcade.setBoard(board::Family::Pi5);
 
-        // On Auto, only where the menu or the picture would be squeezed:
-        // JAMMA's 1920x288, where neither is told of the arcade monitor;
-        // on 1920x240 the vertical game's alone; on 640x480 neither's.
-        // Off: never, and the vertical game is MAME's again.
+        // On Auto, only where the menu or the picture would be squeezed,
+        // and never another signal than the menus': the screen's own mode
+        // on other columns, its lines and refresh rate as they are, which a
+        // monitor that holds the menus holds too. JAMMA's 1920x288 at 50 Hz
+        // on 384, square ones, neither told of the arcade monitor; on
+        // 1920x240 the vertical game's alone, on 320; 720x240 on 1920 for
+        // SF3comp's, told of it, and on 320 for the vertical one; on
+        // 640x480 neither's. Off: never, and the vertical game is MAME's
+        // again.
         const auto ownMode = [&](const char *value) {
             arcade.onSettingChanged(QStringLiteral("com.osdos.arcade"), QStringLiteral("own_video_mode"), QLatin1String(value));
         };
@@ -3519,15 +3525,44 @@ private slots:
             return asked.join(QLatin1Char('|'));
         };
         ownMode("Auto");
-        arcade.setScreen(true, QSize(1920, 288), 50);
+        const auto onScreen = [&](const char *line) {
+            modetest::ModeLine screen;
+            std::string why;
+            QVERIFY2(modetest::parseModeLine(line, &screen, &why), why.c_str());
+            handoff.setModeSetter(kernel, screen);
+            arcade.setScreen(true, QSize(screen.hdisplay, screen.vdisplay), screen.refreshHz());
+        };
+        onScreen("1920x288 39.0 1920 1992 2176 2496 288 291 294 312 -hsync -vsync");
         QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
-        QVERIFY(modesOf(QStringLiteral("tstreet3")).startsWith(QStringLiteral("1920x224 ")));
-        QVERIFY(linesOf(log).value(0).contains(QStringLiteral("crt_output=2")));
-        QVERIFY(modesOf(QStringLiteral("tshoot")).startsWith(QStringLiteral("320x240 ")));
-        arcade.setScreen(true, QSize(1920, 240), 59.94);
+        const QString square = QStringLiteral("384x288  15.625 kHz  50.08 Hz  7.797 MHz");
+        QTest::ignoreMessage(QtInfoMsg, "[Arcade] tstreet3 in SF3comp: the screen's own mode asked for with 384 pixels "
+                                        "across, not 1920");
+        QCOMPARE(modesOf(QStringLiteral("tstreet3")), square);
+        QCOMPARE(linesOf(log).value(0),
+                 QStringLiteral("args --rom %1/tstreet3.zip --eeprom %2/saves/eeprom.bin --settings %2/settings.ini "
+                                "--fullscreen")
+                     .arg(setup.games, streetData));
+        QCOMPARE(modesOf(QStringLiteral("tshoot")), square);
+        QVERIFY(linesOf(log).value(0).endsWith(QStringLiteral(" --fullscreen --features scaling=1")));
+        // A PC's graphics card makes no picture so few across.
+        arcade.setBoard(board::Family::Other);
+        QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
+        QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), QStringLiteral("mame"));
+        arcade.setBoard(board::Family::Pi5);
+        onScreen("1920x240 39.0 1920 1992 2176 2496 240 243 246 262 -hsync -vsync");
         QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
         QVERIFY(linesOf(log).value(0).contains(QStringLiteral("crt_output=2")));
-        QVERIFY(modesOf(QStringLiteral("tshoot")).startsWith(QStringLiteral("320x240 ")));
+        QCOMPARE(modesOf(QStringLiteral("tshoot")), QStringLiteral("320x240  15.625 kHz  59.64 Hz  6.500 MHz"));
+        QVERIFY(!linesOf(log).value(0).contains(QStringLiteral("crt_output")));
+        onScreen("720x240 13.5 720 739 801 858 240 243 246 262 -hsync -vsync");
+        QCOMPARE(modesOf(QStringLiteral("tstreet3")), QStringLiteral("1920x240  15.734 kHz  60.05 Hz  36.000 MHz"));
+        QVERIFY(linesOf(log).value(0).contains(QStringLiteral("crt_output=2")));
+        QVERIFY(modesOf(QStringLiteral("tshoot")).startsWith(QStringLiteral("320x240  15.73")));
+        // (on a PC too: as many columns as it is given for On)
+        arcade.setBoard(board::Family::Other);
+        QVERIFY(modesOf(QStringLiteral("tstreet3")).startsWith(QStringLiteral("1920x240 ")));
+        QCOMPARE(modesOf(QStringLiteral("tshoot")), QString());
+        arcade.setBoard(board::Family::Pi5);
         arcade.setScreen(true, QSize(640, 480), 59.94);
         QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
         QCOMPARE(modesOf(QStringLiteral("tshoot")), QString());
@@ -3580,8 +3615,34 @@ private slots:
         QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), cave);
         QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
         QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
-        QCOMPARE(arcade.engineChoices(QStringLiteral("tstreet3")).at(0).toMap().value(QStringLiteral("label")).toString(),
-                 QStringLiteral("Auto (MAME)"));
+        const auto autoLabel = [&](const QString &set) {
+            return arcade.engineChoices(set).at(0).toMap().value(QStringLiteral("label")).toString();
+        };
+        QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (MAME)"));
+        // In an engine's own list Auto is that engine for the games it
+        // plays, whatever Auto is elsewhere, and a choice made for a game
+        // still goes before it; any other list, and another engine's games,
+        // as ever.
+        {
+            QSignalSpy opened(&arcade, &ArcadeBackend::openListChanged);
+            arcade.setOpenList(sf3);
+            QCOMPARE(arcade.openList(), sf3);
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+            QCOMPARE(arcade.gameDetails(QStringLiteral("tstreet3")).value(QStringLiteral("engineName")).toString(),
+                     QStringLiteral("SF3comp"));
+            QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (SF3comp)"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+            arcade.setEngine(QStringLiteral("tstreet3"), QStringLiteral("mame"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+            QCOMPARE(autoLabel(QStringLiteral("tstreet3")), QStringLiteral("Auto (SF3comp)"));
+            arcade.setEngine(QStringLiteral("tstreet3"), QStringLiteral("auto"));
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
+            arcade.setOpenList(QStringLiteral("all"));
+            QCOMPARE(arcade.openList(), QString());
+            QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), QStringLiteral("mame"));
+            arcade.setOpenList(QStringLiteral("players"));
+            QCOMPARE(opened.count(), 2);
+        }
         arcade.setEngine(QStringLiteral("tstreet3"), sf3);
         QCOMPARE(arcade.engineOf(QStringLiteral("tstreet3")), sf3);
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral(
@@ -3736,6 +3797,13 @@ private slots:
         QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("mame"));
         arcade.setEngine(QStringLiteral("bloodbro"), QStringLiteral("auto"));
         QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        // Each in its own list.
+        arcade.setOpenList(QStringLiteral("tadrecomp"));
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), QStringLiteral("tadrecomp"));
+        arcade.setOpenList(tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro")), tad);
+        QCOMPARE(arcade.engineOf(QStringLiteral("bloodbro-hack")), QStringLiteral("tadrecomp"));
+        arcade.setOpenList(QString());
 
         // Played in its program, its settings and saves in the game's folder.
         QSignalSpy finished(&arcade, &ArcadeBackend::finished);

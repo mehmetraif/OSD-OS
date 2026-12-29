@@ -279,7 +279,11 @@ ModuleRouter {
     // their effects rest, as for a game's own screen (Play.qml).
     property var playing: null
     onPlayingChanged: root.restFor(moduleRoot, playing !== null)
-    Component.onDestruction: root.restFor(moduleRoot, false)
+    Component.onDestruction: {
+        root.restFor(moduleRoot, false)
+        if (arcadeBackend)
+            arcadeBackend.openList = ""
+    }
     // A game chosen and not yet back on the list, whichever way it went:
     // started from the list (playing), or Play.qml over it, how to come back,
     // the game's own loading screen, or why it didn't play. Its end, by

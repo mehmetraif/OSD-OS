@@ -98,6 +98,13 @@ class ArcadeBackend : public QObject, private ArcadePictures::Catalog {
     // The folder is being read (refresh()): what is in it is known once it
     // is false again, which a startup favourite waits for.
     Q_PROPERTY(bool reading READ reading NOTIFY readingChanged)
+    // The list the games are shown from: the Arcade screen's filter or the
+    // tree's open folder, as the views say it. In a list named after an
+    // engine (engineLists(): TAD reComp's, each recomp engine's) Auto is
+    // that engine for every game it plays, whatever Auto is elsewhere
+    // (engineOf()): its details, its options, hosting and play go by it.
+    // "" for any other list.
+    Q_PROPERTY(QString openList READ openList WRITE setOpenList NOTIFY openListChanged)
     // What stands in the way of the list, for a help line: a folder that
     // can't be read, no MAME. "" when nothing does.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
@@ -367,7 +374,10 @@ public:
     // or by itself (Auto) while Online High Scores, Online Play or LAN Play
     // is on, which only it has, or with no MAME, and always for one MAME
     // doesn't know (fbneoOnly()); else "mame".
+    // In an engine's own list (openList), that engine on Auto.
     QString engineOf(const QString &set) const;
+    QString openList() const { return m_openList; }
+    void setOpenList(const QString &list);
     // A game's choices of engine, for its options: [{ id ("auto", "mame",
     // "fbneo", a recomp project's id), label, current }], Auto naming the one
     // it picks. Only Auto and MAME for a set FinalBurn Neo hasn't, or without
@@ -986,6 +996,7 @@ signals:
     void lookedAtNames();
     void scanningChanged();
     void readingChanged();
+    void openListChanged();
     void problemChanged();
     void playedChanged();
     void achievementsChanged();
@@ -1675,6 +1686,12 @@ private:
     // choice of engine ("" for Auto).
     QString engineFor(const QString &set, bool fbneoUsable, bool haveMame,
                       const std::optional<QString> &choice = std::nullopt) const;
+    // openList's engine, where it plays the set and the game has no choice of
+    // its own that still plays it; "" otherwise. With `choice`, as
+    // engineFor()'s.
+    QString listEngine(const QString &set, const std::optional<QString> &choice = std::nullopt) const;
+    // TAD reComp's core plays the set here.
+    bool tadHere(const QString &set) const;
     // MAME or FinalBurn Neo, whichever plays the game where no recomp
     // engine does (engineFor()'s rest, `chosen` its choice in the game's
     // options).
@@ -1698,13 +1715,24 @@ private:
     // The figures and columns its own mode is made of (ownModeFor()): a
     // vertical game's stood up on pixels that are square on the glass.
     static std::pair<mame::Machine, int> recompOwnFigures(const RecompPicture &picture, double glass);
-    // Its row's "crt" on the display output's mode (recomp::crtArguments()),
-    // on the console, for a game whose lines lie along the screen's.
-    QStringList recompCrt(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
-    // The game is to have a video mode of its own (Game's Own Mode): with the
-    // setting On; on Auto where the display output's mode would show its
-    // programs' menu or picture far too narrow, and its own wouldn't.
-    bool recompWantsOwnMode(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture) const;
+    // Its row's "crt" on a mode of that size at the display output's refresh
+    // rate (recomp::crtArguments()), on the console, for a game whose lines
+    // lie along the screen's.
+    QStringList recompCrt(const recomp::Project &project, const recomp::Game &game, const RecompPicture &picture,
+                          const QSize &mode) const;
+    // Game's Own Mode on Auto, where the display output's mode would show its
+    // programs' menu or picture far too narrow: the output's mode with that
+    // many pixels across instead, everything else of it as it is
+    // (DisplayHandoff::setColumns()), so that a monitor that holds the menus
+    // holds the game. 1920 where its programs then take the mode for an
+    // arcade monitor's, with crt their arguments for one; else as many as
+    // make its pixels square. 0 for none.
+    struct ScreenColumns {
+        int across = 0;
+        QStringList crt;
+    };
+    ScreenColumns recompColumns(const recomp::Project &project, const recomp::Game &game,
+                                const RecompPicture &picture) const;
     // A recomp engine's programs can show the game upright on its monitor
     // (recompTurn()) and near its shape on the screen's mode: not where they
     // would draw it far too narrow (recomp::squeezed()).
@@ -1840,10 +1868,10 @@ private:
     libretro::Stats m_stats = libretro::Stats::Off;   // Show Stats
     QString m_mameVsync;
     // Emulator Video → Game's Own Mode: for every game, for none, or (Auto,
-    // unless it is set) for a recomp engine's that the display output's mode
-    // would show squeezed (recompWantsOwnMode()); the monitor's ranges it
-    // makes each mode within (setMonitor()), and a test's osdos_keepmode.so
-    // (setKeepModeLibrary()).
+    // unless it is set) no other mode than the display output's, but on
+    // other columns for a recomp engine's game that it would show squeezed
+    // (recompColumns()); the monitor's ranges it makes each mode within
+    // (setMonitor()), and a test's osdos_keepmode.so (setKeepModeLibrary()).
     enum class OwnModes { Auto, On, Off };
     OwnModes m_ownMode = OwnModes::Auto;
     QString m_monitor;
@@ -1938,6 +1966,7 @@ private:
     QString m_recompArch;
     // The engine of that id; nullptr for none.
     RecompEngine *recompOf(const QString &engine) const;
+    QString m_openList;     // openList(), an engine's id or ""
     // Coin and Start held during a recomp game (PadHold), and the game
     // asked to end for it: its end is the player's, not a stop.
     PadHold *m_padHold = nullptr;

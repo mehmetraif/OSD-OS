@@ -4,7 +4,7 @@ import QtQuick
 // PLAY box, its name, a line of facts and the story, then its details as
 // menu lines (GENRE······DRAMA). It is the tree's last layer: a host opens it
 // from a film (show(item)) and fills details as they come in. It covers its
-// parent below the title bar.
+// parent below the title bar, all of it where that is hidden.
 //
 // Select plays the film, up/down close it and move on through the list (the
 // host moves its tree), and left or back close it. Right asks for the film's
@@ -85,7 +85,7 @@ FocusScope {
     // Everything under the title bar, on the ground every view has (OSD
     // BACKGROUND): a window goes on under it as it was.
     OsdGround {
-        y: root.sh * 0.1916667 //92
+        y: root.barFoot //92
         width: parent.width
         height: parent.height - y
     }
@@ -93,7 +93,7 @@ FocusScope {
     Row {
         id: top
         x: root.sw * 0.125 //80
-        y: root.sh * 0.2083333 //100
+        y: root.bodyTop //100
         spacing: root.sw * 0.0375 //24
 
         // PLAY, the way the deck's button reads when it is the one selected.
@@ -143,7 +143,8 @@ FocusScope {
             ScrolledLines {
                 id: summaryBox
                 width: parent.width
-                height: root.sh * 0.1916667 //92
+                // Longer by the title bar's room without it.
+                height: root.sh * 0.4 - root.bodyTop //92
                 text: info.summary
                 color: root.primaryColor
                 font.pixelSize: root.smallText //14

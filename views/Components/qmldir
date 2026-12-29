@@ -44,6 +44,7 @@ IconColumn IconColumn.qml
 IconCell IconCell.qml
 MonitorChrome MonitorChrome.qml
 MonitorRow MonitorRow.qml
+FrameCorners FrameCorners.qml
 PressPrompt PressPrompt.qml
 ButtonGrid ButtonGrid.qml
 WindowChange WindowChange.qml

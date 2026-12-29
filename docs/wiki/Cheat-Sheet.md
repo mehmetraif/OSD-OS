@@ -78,7 +78,9 @@ In the original screen's tree, ► on a game opens its options.
 | The deck's menu: audio, subtitles, crop, stop | ▲ or ▼ | ▲ or ▼ | ▲ or ▼ |
 | The next, previous film of a folder or playlist | In the deck's menu, > and < | Channel + / − | **Page Up**, **Page Down** |
 | Leave, or the video's own menu | B | Back | **Esc** |
-| Close Netflix's, Prime Video's or YouTube's sign-in browser | Hold B, 2 seconds | Hold Back, 2 seconds | Hold **Esc**, or **Ctrl+W** |
+| Close Netflix's, Prime Video's or YouTube's sign-in browser | Hold B, 2 seconds | Hold Back, 2 seconds, or Home | Hold **Esc**, or **Ctrl+W** |
+| A page back in that browser | B | Back | **Alt+◄** |
+| Type in that browser | Select on the field opens the on-screen keyboard | The same | Type |
 
 ## See also
 

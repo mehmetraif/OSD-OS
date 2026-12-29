@@ -10,6 +10,11 @@ import QtQuick
 // In a monitor layout's frame (Settings → Look → Menu Layout, Main.qml's
 // root.chrome) the frame writes the title in its own place, the layout's
 // way: the bar tells it what it holds and draws nothing, keeping its room.
+//
+// Settings' TITLE BAR (Main.qml's root.titleBar) hides those of the menus and
+// lists: by its opacity, as the hint bar is hidden, so a view's own visible
+// binding holds. Their rows take its room (root.titleRoom), and its status
+// icons go to the hint bar's right end (HintBar).
 Item {
     id: appBar
 
@@ -39,7 +44,8 @@ Item {
     onVisibleChanged: tellFrame()
     Component.onCompleted: tellFrame()
     Component.onDestruction: if (root.chrome) root.chrome.shown(appBar, false)
-    opacity: handed ? 0 : 1
+    readonly property bool shown: root.titleBar && !handed
+    opacity: shown ? 1 : 0
 
     readonly property bool hasLogo: iconSource.toString() !== "" && logo.status === Image.Ready
     // No room for the subtitle beside a title that fills the bar.
@@ -135,7 +141,7 @@ Item {
             anchors.rightMargin: statusRow.visible ? content.spacing : bar.endMargin
             anchors.verticalCenter: parent.verticalCenter
             on: true
-            resting: appBar.handed || root.screenSaverActive === true
+            resting: !appBar.shown || root.screenSaverActive === true
             text: appBar.note
             color: root.surfaceColor
             font.pixelSize: root.smallText //14
@@ -169,9 +175,10 @@ Item {
                 width: Math.min(implicitWidth, Math.floor(content.width / cell) * cell)
                 anchors.verticalCenter: parent.verticalCenter
                 clip: implicitWidth > width
-                // Whole, and still while the monitor layout's frame writes it.
+                // Whole, and still while it is hidden or the monitor
+                // layout's frame writes it.
                 on: true
-                resting: appBar.handed
+                resting: !appBar.shown
                 text: appBar.title
                 color: root.surfaceColor
                 font.pixelSize: root.sh * 0.05 //24

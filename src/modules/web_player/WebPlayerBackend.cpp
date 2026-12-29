@@ -1,4 +1,5 @@
 #include "WebPlayerBackend.h"
+#include "CageKeys.h"
 #include "WidevineCdm.h"
 #include "../scripts/ScriptLauncher.h"
 #include "../../AppCore.h"
@@ -120,6 +121,17 @@ WebPlayerBackend::WebPlayerBackend(const Service &service,
     connect(m_launcher, &ScriptLauncher::finished,
             this, &WebPlayerBackend::authStateChanged);
 
+    // Where web-player.sh writes cage's socket, as its --close reads it.
+    m_keys = new CageKeys(m_dataRoot + QLatin1Char('/') + m_service + QStringLiteral("/wayland"), this);
+    connect(m_launcher, &ScriptLauncher::finished, m_keys, &CageKeys::close);
+    m_attachTimer = new QTimer(this);
+    m_attachTimer->setInterval(500);
+    connect(m_attachTimer, &QTimer::timeout, this, [this] {
+        if (m_keys->attach())
+            m_attachTimer->stop();
+    });
+    connect(m_launcher, &ScriptLauncher::finished, m_attachTimer, &QTimer::stop);
+
     m_closeTimer = new QTimer(this);
     m_closeTimer->setSingleShot(true);
     m_closeTimer->setInterval(kCloseGraceMs);
@@ -217,13 +229,14 @@ void WebPlayerBackend::cancelPrepare() {
         m_widevine->cancel();
 }
 
-bool WebPlayerBackend::launch(const QString &url) {
+bool WebPlayerBackend::launch(const QString &url, const QString &keyboardColors) {
     m_lastError.clear();
 #ifdef Q_OS_WIN
     // web-player.sh is a shell script, and Windows has no shell to run it
     // (ScriptLauncher's /bin/sh): said so, rather than a browser that seems
     // to be missing.
     Q_UNUSED(url)
+    Q_UNUSED(keyboardColors)
     m_lastError = QStringLiteral("The web player does not run on Windows");
     return false;
 #endif
@@ -263,17 +276,26 @@ bool WebPlayerBackend::launch(const QString &url) {
     // As a list, not a line of quoted words split again: a quote in an
     // address would end its word, and what followed would be words of its own.
     entry.argv        = { m_service, url.isEmpty() ? m_url : url, scaling() };
+    if (!keyboardColors.isEmpty())
+        entry.environment = { { QStringLiteral("OSDOS_KEYBOARD_COLORS"), keyboardColors } };
 
     QString error;
     if (!m_launcher->start(entry, &error)) {
         m_lastError = error;
         return false;
     }
+    if (DisplayHandoff::isHeadless())
+        m_attachTimer->start();
     if (!m_opened) {
         m_opened = true;
         emit openedChanged();
     }
     return true;
+}
+
+void WebPlayerBackend::typeAction(const QString &action) {
+    if (m_launcher->isBusy() && DisplayHandoff::isHeadless())
+        m_keys->type(action);
 }
 
 QString WebPlayerBackend::scaling() const {

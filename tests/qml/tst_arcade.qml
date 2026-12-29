@@ -120,6 +120,8 @@ StandInRoot {
         property var awaited: []
         function recompAwaited(set) { return awaited.indexOf(set) >= 0 }
         property string problem: ""
+        // The list shown, as the views say it.
+        property string openList: ""
         property bool folderReadable: true
         property bool playResult: true
         property string error: ""
@@ -1933,8 +1935,11 @@ StandInRoot {
             compare(names.slice(-3), ["CPS-2 Recomp 1", "SF3comp 1", "Spelunkomp 1"])
             var screen = openScreen()
             compare(screen.filterId, "all")
+            compare(arcadeBackend.openList, "all")
             keyClick(Qt.Key_Left)
             compare(screen.filterId, "spelunkomp")
+            // The backend hears which list it is: Auto is its engine there.
+            compare(arcadeBackend.openList, "spelunkomp")
             compare(screen.currentSet, "ddonpach")
             verify(findText(screen, "Spelunkomp") !== null)
             verify(findText(screen, "DoDonPachi") !== null)
@@ -1949,6 +1954,7 @@ StandInRoot {
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Right)
             compare(screen.filterId, "spelunkomp")
+            compare(arcadeBackend.openList, "spelunkomp")
             compare(arcadeBackend.gameDetails("ddonpach").engineName, "Spelunkomp")
             verify(arcadeBackend.gameDetails("sfiii3nr1").recompEngine)
         }
@@ -3530,8 +3536,12 @@ StandInRoot {
                              engine: "cps2recomp", watch: true }]
             })
             var games = open("Games.qml")
+            compare(arcadeBackend.openList, "top")
             keyClick(Qt.Key_Right)
             tryVerify(function() { return findText(games, "Hosted by ann in ES") !== null }, 1000)
+            // The open folder, as the backend hears it: an engine's own has
+            // Auto be that engine.
+            compare(arcadeBackend.openList, "online")
             verify(findText(games, ":JOIN") !== null)
             keyClick(Qt.Key_Down)
             tryVerify(function() { return findText(games, "Under way, hosted by Bo in CPS-2 Recomp's lobby") !== null }, 1000)

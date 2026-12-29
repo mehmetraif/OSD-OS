@@ -292,11 +292,12 @@ FocusScope {
                 return line ? line.keyAt(c) : null
             }
 
-            // Everything under the title bar, on the ground every view has (OSD
-            // BACKGROUND): a window goes on under it as it was.
+            // Everything under the title bar (or with none, the whole
+            // screen), on the ground every view has (OSD BACKGROUND): a
+            // window goes on under it as it was.
             OsdGround {
                 visible: !osk.inline
-                y: root.sh * 0.1916667 //92
+                y: root.barFoot //92
                 width: parent.width
                 height: parent.height - y
             }

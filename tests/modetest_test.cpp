@@ -454,6 +454,45 @@ private slots:
         QCOMPARE(out.clockMHz, neoGeo.clockMHz);
     }
 
+    // The screen's own mode on other columns: the same signal to the monitor
+    // (its line rate, its refresh rate, the sync and the picture as long and
+    // at the same place in the line, the frame's lines untouched), whatever
+    // the columns: JAMMA's 1920x288 at 50 Hz and 720x240 at 60 on the few a
+    // recomp engine's programs draw square, and on 1920.
+    void theScreensOwnModeOnOtherColumns() {
+        std::string why;
+        ModeLine tall, plain;
+        QVERIFY2(parseModeLine("1920x288 39.0 1920 1992 2176 2496 288 291 294 312 -hsync -vsync", &tall, &why), why.c_str());
+        QVERIFY2(parseModeLine("720x240 13.5 720 739 801 858 240 243 246 262 -hsync -vsync", &plain, &why), why.c_str());
+        for (const ModeLine &screen : { tall, plain }) {
+            for (const int columns : { 384, 320, 512, 720, 1920 }) {
+                const ModeLine out = withColumns(screen, columns);
+                QCOMPARE(out.hdisplay, columns);
+                QCOMPARE(out.vdisplay, screen.vdisplay);
+                QCOMPARE(out.vsyncStart, screen.vsyncStart);
+                QCOMPARE(out.vsyncEnd, screen.vsyncEnd);
+                QCOMPARE(out.vtotal, screen.vtotal);
+                QCOMPARE(out.hsyncPositive, screen.hsyncPositive);
+                QVERIFY(std::abs(out.lineRateHz() - screen.lineRateHz()) < 0.01);
+                QVERIFY(std::abs(out.refreshHz() - screen.refreshHz()) < 0.001);
+                // Each place in the line within a pixel of the screen's.
+                const auto at = [](const ModeLine &m, int pixels) { return pixels / m.clockMHz; };
+                const double room = 1 / out.clockMHz;
+                QVERIFY(std::abs(at(out, out.hdisplay) - at(screen, screen.hdisplay)) < room);
+                QVERIFY(std::abs(at(out, out.hsyncStart) - at(screen, screen.hsyncStart)) < room);
+                QVERIFY(std::abs(at(out, out.hsyncEnd) - at(screen, screen.hsyncEnd)) < room);
+                QVERIFY2(safeFor(out, screen.lineRateHz(), &why), why.c_str());
+            }
+        }
+        const ModeLine out = withColumns(tall, 384);
+        QCOMPARE(QString::fromStdString(describe(out)), QStringLiteral("384x288  15.625 kHz  50.08 Hz  7.797 MHz"));
+        // Its own columns: itself. None, or no mode: as it was.
+        QCOMPARE(withColumns(tall, 1920).htotal, tall.htotal);
+        QCOMPARE(withColumns(tall, 1920).clockMHz, tall.clockMHz);
+        QCOMPARE(withColumns(tall, 0).hdisplay, 1920);
+        QCOMPARE(withColumns(ModeLine(), 384).hdisplay, 0);
+    }
+
     // The picture: inside its buffer whatever the stride, the edge white on
     // all four sides, as many squares as the mode's number, and the same
     // picture at 320 and at 1920 across.

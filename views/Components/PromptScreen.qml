@@ -4,7 +4,9 @@ import QtQuick
 // question in the title bar behind a ? (a notice, an error say, behind a !),
 // the hint line at the foot, where every view keeps it, and between them, in
 // the middle of the space they leave both ways, what it is about and the
-// answers. However few lines it has, the bars stay where they are.
+// answers. However few lines it has, the bars stay where they are. Over a
+// menu or list without its title bar (Settings → Look → Title Bar) the
+// question is the first of what is in the middle.
 //
 // In a layout's frame (Main.qml's, Settings → Look → Menu Layout) it is
 // asked in the layout. In Camcorder's the frame's column stays beside it,
@@ -132,7 +134,8 @@ Item {
     // In a monitor layout's frame, the pane from its rows' top to its foot.
     Item {
         id: middle
-        readonly property real startY: prompt.monitor ? root.listY : titleBar.y + titleBar.height
+        readonly property real startY: prompt.monitor ? root.listY
+                                       : root.titleBar ? titleBar.y + titleBar.height : root.contentBox.y
         readonly property real endY: prompt.monitor ? root.paneBottom
                                      : root.hintBar ? hintBar.y : hintBar.y + hintBar.height
         y: startY
@@ -163,6 +166,21 @@ Item {
                 }
             }
             return shown > 1 ? Math.max(root.px, Math.min(full, (middle.height - parts) / (shown - 1))) : full
+        }
+
+        // The question, with no title bar for it.
+        Text {
+            objectName: "promptTitle"
+            visible: !root.titleBar && prompt.title !== ""
+            width: parent.width
+            textFormat: Text.PlainText
+            text: prompt.title
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: prompt.mixedCase ? Font.MixedCase : Font.AllUppercase
+            font.pixelSize: root.sh * 0.05 //24
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
         }
 
         Text {

@@ -31,7 +31,7 @@ A button that sends none of these keys can be given an action in [Settings → C
 | Right Shift | Back. While a text field or the on-screen keyboard has the focus it is Shift again |
 | Letters, digits, punctuation | Type straight into the on-screen keyboard; Enter then finishes. Delete deletes the last letter there |
 | Ctrl+Q (⌘Q on a Mac) | Quits OSD/OS at once, without asking. Started with the system, that powers the Pi off. Not while [Cabinet Lock](https://github.com/mehmetraif/OSD-OS/wiki/Settings#cabinet-lock) holds the cabinet, nor while a script, a game or a browser has a Pi's whole screen: it is that program's key then |
-| Ctrl+W | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
+| Ctrl+W, a remote's Home | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
 | Media keys | Go to mpv: [During playback](https://github.com/mehmetraif/OSD-OS/wiki/Controls#during-playback) |
 
 On a desktop without [Transparent Background](https://github.com/mehmetraif/OSD-OS/wiki/Using-OSD-OS#transparent-background), a video's own mpv window has the keyboard: OSD/OS's keys and mpv's own work there, but not Right Shift.
@@ -425,7 +425,7 @@ Select on an action offers **Add another key**, and once it has an extra key **R
 - **One key, one action**: a key given to an action is taken off any other. **Replace** puts the new key in before the old ones go.
 - **The key the menus are worked with stays.** An extra key for Select / OK, Back, Up or Down can't be removed or moved while it is the one that last did that action (`F5 is the Up in use: it stays`): do the action once with another key, or a gamepad, first. A keyboard's own page never refuses, as a keyboard has the arrows, Enter and Esc beside it.
 - **What can be an extra key**: any keyboard key, a remote's Consumer Control buttons (Linux), and under All Keyboards & Remotes a mouse's buttons. A gamepad's buttons are set on the pad's page.
-- An extra key doesn't act while a text field has the focus, nor in Netflix's, Prime Video's or YouTube's sign-in.
+- An extra key doesn't act while a text field has the focus. In Netflix's, Prime Video's or YouTube's sign-in browser it acts unless it types a character.
 
 **How every keyboard's extra keys are saved.** In `config.json`, under `app.remote_keymap`, by action: a number for one key, a list of numbers for several, `0` (or nothing) for none.
 

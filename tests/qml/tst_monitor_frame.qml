@@ -252,8 +252,10 @@ StandInRoot {
             root.menuLayout = "Standard"
             root.framed = false
             root.viewInFrame = true
+            root.titleBar = true
             root.hintBar = true
             root.helpLine = true
+            root.statusIcons = []
             root.hints = root.keyboardHints
             root.chrome.basePath = []
             root.chrome.pageTo(null)
@@ -344,6 +346,87 @@ StandInRoot {
             // Anchored elsewhere, where the anchors put it.
             compare(page.moved.x, page.width - page.moved.width - 5)
             compare(page.moved.y, 10)
+        }
+
+        // Settings' Title Bar off: the bar isn't drawn, the rows start two
+        // higher, the last where it was, and the status icons are at the
+        // hint bar's right end, unless its line leaves them no room.
+        function test_titleBarOff() {
+            root.statusIcons = ["globe", "signal4"]
+            var page = open(menuPage, "Standard")
+            compare(page.bar.opacity, 1)
+            var y = page.list.y, height = page.list.height, padding = page.hint.rightPadding
+            root.titleBar = false
+            compare(page.bar.opacity, 0)
+            fuzzyCompare(page.list.y, y - 2 * root.menuRowHeight, 0.01)
+            fuzzyCompare(page.list.height, height + 2 * root.menuRowHeight, 0.01)
+            verify(page.list.y >= root.contentBox.y)
+            var icons = find(page.hint, function(item) { return item.color !== undefined && item.width > 20 && item.width < 100 })
+            verify(icons !== null)
+            compare(page.hint.rightPadding, padding + icons.width + root.sw * 0.0125)
+            var at = icons.mapToItem(page.hint, icons.width, 0).x
+            fuzzyCompare(at, page.hint.width - root.sw * 0.0125, 0.01)
+            verify(page.hint.leftPadding + page.hint.contentWidth <= at - icons.width, "clear of the line")
+            compare(icons.parent.opacity, 1)
+            page.hint.text = "[ESC]:BACK [▲▼]:NAVIGATE [►]:OPTIONS [ENTER]:SOMETHING LONG"
+            compare(page.hint.rightPadding, padding)
+            compare(icons.parent.opacity, 0)
+            // A question has what it asks in its window then.
+            var title = find(page.question, function(item) { return item.objectName === "promptTitle" })
+            page.question.visible = true
+            title = title || find(page.question, function(item) { return item.objectName === "promptTitle" })
+            verify(title !== null && title.visible)
+            compare(title.text, page.question.promptText)
+            root.titleBar = true
+            verify(!title.visible)
+            compare(page.bar.opacity, 1)
+            compare(page.list.y, y)
+        }
+
+        // In a monitor layout: no title, a row more, whole ones, with their
+        // ▼ clear of what is under them, and the status icons at the key
+        // guide's right end, unless it leaves them no room or isn't there.
+        function test_titleBarOffInTheFrame_data() { return layouts() }
+        function test_titleBarOffInTheFrame(data) {
+            root.statusIcons = ["globe", "signal4"]
+            root.chrome.basePath = ["Settings", "Network"]
+            var page = open(menuPage, data.layout)
+            var part = function(name) {
+                return find(root.chrome, function(item) { return item.objectName === name })
+            }
+            var status = part("frameStatus"), guide = part("frameGuide"), tab = part("frameTab")
+            var rows = Math.round(page.list.height / root.chrome.rowHeight)
+            var tall = Math.round(root.chrome.tallHeight / root.chrome.rowHeight)
+            compare(status.y, root.sh * 0.1166667)
+            root.titleBar = false
+            compare(root.chrome.title, "")
+            compare(Math.round(page.list.height / root.chrome.rowHeight), rows + 1)
+            compare(Math.round(root.chrome.tallHeight / root.chrome.rowHeight), tall + 1)
+            compare(page.list.y, root.chrome.listY)
+            // Flat Panel's rows have pages, and no ▼.
+            if (data.layout !== "Flat Panel")
+                verify(root.chrome.listY + root.chrome.listHeight + 7 * root.px <= root.chrome.helpY + 0.01)
+            verify(!tab.visible)
+            if (data.layout === "Studio Monitor") {
+                verify(status.y >= guide.y && status.y + status.height <= guide.y + guide.height)
+                verify(guide.x + guide.implicitWidth <= status.x)
+            } else {
+                // A question over the rows covers their ▲ with them.
+                verify(root.chrome.cover.y + 7 * root.px <= root.chrome.listY)
+            }
+            verify(status.y > root.chrome.tallBottom)
+            verify(status.y + status.height <= root.sh * 0.8958333)
+            compare(status.opacity, 1)
+            verify(status.guideEnd < status.x)
+            page.hint.text = root.hintLine(["back:BACK", "navigate:NAVIGATE", "browse:SOMETHING ELSE", "change:ANOTHER", "select:SELECT",
+                                            "play_pause:PLAY OR PAUSE"])
+            tryCompare(status, "opacity", 0)
+            page.hint.text = "[ESC]:BACK"
+            tryCompare(status, "opacity", 1)
+            root.hintBar = false
+            compare(status.opacity, 0)
+            // The way to a page opened from it goes on.
+            compare(root.chrome.viewPath, ["Settings", "Network", "Wi-Fi"])
         }
 
         // A page's bars hand what they hold to the frame and draw nothing;
@@ -578,8 +661,8 @@ StandInRoot {
 
         // The theme's effects in the frame as in every layout: the
         // background effect on the layout's ground, in its colours (all of
-        // the screen, or Studio Monitor's inside clear of its round
-        // corners), and under a question asked in the frame; the selector
+        // the screen, or all of Studio Monitor's inside, its round corners
+        // laid over it), and under a question asked in the frame; the selector
         // effect round the selected line, the tree's cursor and a
         // question's answer.
         function test_effectsInTheFrame_data() { return layouts() }
@@ -592,9 +675,14 @@ StandInRoot {
             verify(Qt.colorEqual(fx.paper, root.menuPalette.ground))
             if (data.layout === "Studio Monitor") {
                 var inside = find(chrome, function(item) { return item.objectName === "frameInside" })
-                compare(fx.area, Qt.rect(chrome.cover.x, chrome.cover.y + chrome.coverCorner,
-                                         chrome.cover.width, chrome.cover.height - 2 * chrome.coverCorner))
-                verify(chrome.coverCorner > 0)
+                compare(fx.area, chrome.cover)
+                var corners = find(chrome, function(item) { return item.objectName === "frameCorners" })
+                compare(Qt.rect(corners.x, corners.y, corners.width, corners.height), chrome.cover)
+                compare(corners.corner, inside.radius)
+                verify(corners.corner > 0)
+                verify(Qt.colorEqual(corners.color, root.menuPalette.accent))
+                verify(indexIn(chrome, corners) > indexIn(chrome, fx))
+                verify(!corners.visible, "with no effect the inside's own corners show")
                 // Over the black inside, drawn after it.
                 verify(indexIn(chrome, fx) > indexIn(chrome, inside))
             } else {
@@ -628,7 +716,7 @@ StandInRoot {
             verify(ground !== null && ground.paned)
             var asked = find(ground, function(item) { return item.area !== undefined && item.paned !== undefined })
             verify(asked !== null)
-            compare(asked.area, chrome.fxArea(chrome.cover))
+            compare(asked.area, chrome.cover)
             verify(Qt.colorEqual(asked.ink, root.menuPalette.ink))
             verify(Qt.colorEqual(asked.paper, root.menuPalette.ground))
             verify(root.selector !== null)

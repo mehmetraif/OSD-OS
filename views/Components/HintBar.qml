@@ -47,9 +47,25 @@ Text {
         Math.floor(largest * (width - leftPadding - rightPadding) / Math.max(1, probe.advanceWidth))))
     elide: Text.ElideRight
     leftPadding: root.sw * 0.0125 //8
-    rightPadding: root.sw * 0.0125 //8
+    rightPadding: root.sw * 0.0125 + statusRoom //8
     topPadding: root.px
     bottomPadding: root.px
+
+    // The status icons, at the bar's right end while the title bar, whose they
+    // are, is hidden (Settings' TITLE BAR): where the hint line leaves them
+    // the room at its smallest size.
+    readonly property real iconsWidth: statusLoader.item ? statusLoader.item.width + root.sw * 0.0125 : 0
+    readonly property real statusRoom: iconsWidth > 0 && probe.advanceWidth * smallest / largest + iconsWidth
+                                                         <= width - 2 * root.sw * 0.0125 ? iconsWidth : 0
+    Loader {
+        id: statusLoader
+        active: !root.titleBar && root.statusIcons.length > 0
+        opacity: hint.statusRoom > 0 ? 1 : 0
+        anchors.right: parent.right
+        anchors.rightMargin: root.sw * 0.0125 //8
+        anchors.verticalCenter: parent.verticalCenter
+        sourceComponent: StatusIcons { color: root.surfaceColor }
+    }
 
     // The hint line's width at the largest size. TextMetrics rather than
     // FontMetrics.advanceWidth(), so the size follows the font once it is set.

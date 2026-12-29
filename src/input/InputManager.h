@@ -314,6 +314,12 @@ signals:
     // was let go, to MpvController::releaseKeys.
     void mpvKeyRequested(const QString &key, bool autoRepeat);
     void mpvKeysReleased();
+    // While the item with the focus says a browser has the screen (its
+    // browserKeys property): a press the browser can't read itself, by its
+    // action's name (controllers::actionName()), a held direction's repeats
+    // too, and its release. The key its action is comes to the views as
+    // always.
+    void browserAction(const QString &action, bool pressed);
     void controllersChanged();
     void activeControllerChanged();
     void playersChanged();
@@ -474,8 +480,10 @@ private:
     void handleButton(SDL_JoystickID which, Uint8 button, bool pressed);
     void handleAxis(SDL_JoystickID which, Uint8 axis, Sint16 value);
     void pressAction(Action a);
-    void pressFrom(const QString &device, Action a);
-    void beginPress(Action a);
+    // browserReads: a browser with the screen acts on the input as well, by
+    // itself (see browserActions()).
+    void pressFrom(const QString &device, Action a, bool browserReads = false);
+    void beginPress(Action a, bool browserReads);
     void releaseAction(Action a);
     // An input that can be held down: its controller (a pad's instance,
     // padSource(); a node's path; "mouse") and which input (a button, a pad's
@@ -577,6 +585,18 @@ private:
     // A property of the item with the focus, or of the nearest item round
     // it that has one: false where none has.
     bool focusSays(const char *property) const;
+    // While a web player's browser has the screen (WebPlayerLaunch.qml, which
+    // says so with a browserKeys property): it reads the keyboards and the
+    // remotes itself, but not the pads, nor what Settings → Controls has bound
+    // to a key. browserActions() is whether to say what such a press does
+    // (browserAction()); browserReads(), whether the browser does it already,
+    // reading the key of that Linux code itself.
+    bool browserActions() const { return focusSays("browserKeys"); }
+    static bool browserReads(Action a, int linuxCode);
+    void tellBrowser(Action a, bool pressed);
+    // A key that stands for nothing else in a page, whatever has the focus
+    // there: one that types nothing and is no modifier.
+    static bool typesNothing(const QKeyEvent *ke);
     // The item with the focus takes a coin (see the class's comment).
     bool takesCoin() const;
     void setLastInputDevice(const QString &device);
@@ -693,6 +713,8 @@ private:
     // Actions currently held down — idempotent press/release hygiene (a device
     // can't re-fire a press it's already holding).
     QSet<Action> m_heldActions;
+    // Those of them a browser with the screen does itself (pressFrom()).
+    QSet<Action> m_browserReads;
     // What each input held down began. Letting go ends that, whatever the
     // input does by then (a page has bound it anew, or waits for a press of
     // its controller's), and a controller that goes lets go of what it held.

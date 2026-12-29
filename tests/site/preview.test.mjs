@@ -17,8 +17,8 @@ import { fromQt, fromQt3D, uniformsOf } from "../../site/setup/js/preview/glsl.m
 import { lookOf, partAt, ARCADE } from "../../site/setup/js/preview/look.mjs";
 import { SelectorFx } from "../../site/setup/js/preview/selector.mjs";
 import { arcadeLayout, arcadeHintPairs, ARCADE_FILTERS, ORB_ROWS, camcorderGroups, MENU_PALETTES, drawMainMenu,
-         monitorFxArea, GAMES, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
-import { Tree, gamesTree, treePane, rowWidth, drawTree, eachDot, ROW, SPINE } from "../../site/setup/js/preview/tree.mjs";
+         mainMenuTop, monitorFxArea, GAMES, SW, SH, PX } from "../../site/setup/js/preview/screens.mjs";
+import { Tree, gamesTree, treePane, rowWidth, drawTree, eachDot, ROW } from "../../site/setup/js/preview/tree.mjs";
 import { Saver, LOGO, LOGO_HEIGHT } from "../../site/setup/js/preview/saver.mjs";
 import { MATERIALS, SHADER_FILES, tube, slab, chamfered, bar, node, point, IDENTITY, linear }
     from "../../site/setup/js/preview/orb.mjs";
@@ -246,12 +246,14 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
         drawMainMenu(ownCtx, look, { logo: () => null, skin: () => null }, { index: 0, top: 0, since: 0 }, 0, frameCtx);
         assert.ok(frameFills.has(MENU_PALETTES[layout].ground), `${layout}: the frame's ground apart`);
         assert.ok(!ownFills.has(MENU_PALETTES[layout].ground), `${layout}: no ground over the effect`);
-        // The effect's area: the whole screen, or Studio Monitor's inside
-        // clear of its round corners.
+        // The effect's area: the whole screen, or all of Studio Monitor's
+        // inside, whose round corners are drawn over it.
         const area = monitorFxArea(look);
         if (layout === "Studio Monitor") {
             assert.ok(area.x > 0 && area.y > SH * 0.1625 && area.y + area.h < SH * 0.8958333, `${layout}: ${JSON.stringify(area)}`);
             assert.ok(box.x >= area.x && box.x + box.w <= area.x + area.w, layout);
+            assert.ok(Math.abs(area.y - SH * 0.175) < 0.01, `${layout}: from the inside's top, ${area.y}`);
+            assert.ok(ownFills.has(MENU_PALETTES[layout].accent), `${layout}: the corners over the effect`);
         } else {
             assert.deepEqual(area, { x: 0, y: 0, w: SW, h: SH });
         }
@@ -264,6 +266,29 @@ test("the main menu in Menu Layout's monitor layouts: Main.qml's colours, the ro
     // No frame, and no area of its own, in the two-colour layouts.
     for (const layout of ["Standard", "Camcorder"])
         assert.equal(monitorFxArea(lookOf(looks, settings({ menu_layout: layout }, modules))), null);
+});
+
+test("the main menu with the Title Bar off: no title, its rows from higher up", () => {
+    const modules = Array.from({ length: 14 }, (_, i) => ({ id: `com.example.m${i}`, name: `Module ${i}`, folder: `m${i}`,
+                                                            group: "TV / Movie", enabled: true, values: {} }));
+    modules.push({ id: ARCADE, name: "Arcade", folder: "arcade", group: "Arcade", enabled: true, values: { online_play: "On" } });
+    const drawn = (layout, title) => {
+        const { ctx, texts } = paper();
+        const look = lookOf(looks, settings({ menu_layout: layout, title_bar: title, status_icons: "On" }, modules));
+        assert.equal(look.titleBar, title !== "Off");
+        drawMainMenu(ctx, look, noAssets, { index: 0, top: 0, since: 0 }, 0);
+        const rows = texts.filter(({ s }) => /^module \d+/i.test(s));
+        return { first: rows[0].y, last: rows.at(-1).y, count: rows.length, title: texts.some(({ s, y }) => y < rows[0].y && /osd|movie/i.test(s)) };
+    };
+    const rowH = SH * 0.0583333;
+    for (const [layout, up] of [["Standard", 2 * rowH], ["Camcorder", 2 * rowH], ["Studio Monitor", 26], ["Broadcast", 24], ["Flat Panel", 16]]) {
+        const on = drawn(layout, "On"), off = drawn(layout, "Off");
+        assert.ok(on.title && !off.title, layout);
+        assert.ok(Math.abs(on.first - off.first - up) < 0.01, `${layout}: ${on.first - off.first}`);
+    }
+    // The rows shown, as the cursor goes down them.
+    const at = title => mainMenuTop(lookOf(looks, settings({ title_bar: title }, modules)), 11, 0);
+    assert.ok(Math.abs(at("On") - at("Off") - 2 * rowH) < 0.01);
 });
 
 test("Settings in the main menu, or left out of it", () => {
@@ -358,7 +383,7 @@ test("the tree's rows round its line, its branches and its keys, as TreeBrowser 
     // no row cut by the help line.
     draw(0);
     const first = draw(200);
-    assert.deepEqual([first.box.x, Math.round(first.box.y), first.box.h], [SW * 0.115625, Math.round(SH * 0.2083333 + SPINE - ROW / 2), ROW]);
+    assert.deepEqual([first.box.x, Math.round(first.box.y), first.box.h], [SW * 0.115625, Math.round(SH * 0.2083333 + treePane(look).spine - ROW / 2), ROW]);
     for (const s of ["ARCADE", "RECENTLY PLAYED", "FAVORITES", "PAC-MAN (MIDWAY)", "Games folder: /media/OSD-OS/Games/Arcade",
                      "[ESC]:BACK [▲▼◄►]:NAVIGATE [ENTER]:OPEN"])
         assert.ok(written().includes(s), `${s} in ${written()}`);
@@ -409,6 +434,16 @@ test("the tree's rows round its line, its branches and its keys, as TreeBrowser 
     // With neither bar, down to the content box's foot.
     assert.deepEqual(treePane(online).reserved, 0);
     assert.ok(treePane(online).bottom > treePane(look).bottom);
+    // With no title bar, from its top, the folder's name nowhere, and the
+    // row under the cursor in the middle all the same.
+    const bare = lookOf(looks, settings({ title_bar: "Off", hint_bar: "On", help_line: "On" }, arcadeWith({ screen: "Original" })));
+    assert.equal(treePane(bare).top, SH * 0.11875);
+    assert.equal(treePane(bare).bottom, treePane(look).bottom);
+    tree.fit(gamesTree(GAMES, bare.arcade), rowWidth(ctx), treePane(bare), 9000);
+    texts.length = 0;
+    const held = drawTree(ctx, bare, noAssets, tree, 9000, true);
+    assert.ok(!written().includes("ARCADE"));
+    assert.ok(Math.abs(held.box.y - (treePane(bare).top + treePane(bare).spine - ROW / 2)) < 0.01);
 });
 
 test("the tree's branches keep within its area and out of each other's way", () => {
@@ -420,7 +455,7 @@ test("the tree's branches keep within its area and out of each other's way", () 
         tree.key("ArrowDown", row * 1000);
         const view = tree.at(row * 1000 + 900, true);
         for (const block of view.blocks) {
-            assert.ok(SPINE + block.top >= 0 && SPINE + block.top + block.rows.length * ROW <= tree.height + 1e-6 || !block.faint,
+            assert.ok(pane.spine + block.top >= 0 && pane.spine + block.top + block.rows.length * ROW <= tree.height + 1e-6 || !block.faint,
                       `${tree.current.name}: ${block.rows[0].label}`);
             assert.ok(view.x + block.x + block.width <= pane.right + 1e-6, `${tree.current.name}: ${block.rows[0].label} on the screen`);
             for (const other of view.blocks)
@@ -431,7 +466,7 @@ test("the tree's branches keep within its area and out of each other's way", () 
         // as dense.
         assert.ok(view.wires.filter(wire => !wire.faint).length <= 1);
         let dots = 0;
-        eachDot(view.wires, tree.height, (x, y, size) => {
+        eachDot(view.wires, pane.spine, tree.height, (x, y, size) => {
             ++dots;
             assert.ok(y > -size && y <= tree.height, `a dot at ${y}`);
         });

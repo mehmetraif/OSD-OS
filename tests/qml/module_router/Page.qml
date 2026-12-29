@@ -7,6 +7,7 @@ FocusScope {
     property var navParams: ({})
     readonly property string name: navParams.name || ""
     readonly property bool inFrame: navParams.inFrame === true
+    readonly property bool titleless: navParams.titleless === true
 
     readonly property string seenModuleId: moduleRoot.moduleId
     readonly property string seenModuleName: moduleRoot.moduleName

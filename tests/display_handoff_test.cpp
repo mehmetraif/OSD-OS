@@ -259,6 +259,54 @@ private slots:
         QCOMPARE(said(launcher, "preload"), QStringLiteral("libm.so.6:libdl.so.2"));
     }
 
+    // A run on the screen's own mode with other columns: the mode the screen
+    // is on in everything else, and the run as on any mode of its own.
+    void aRunOnOtherColumns() {
+        modetest::ModeLine screen;
+        std::string why;
+        QVERIFY2(modetest::parseModeLine("1920x288 39.0 1920 1992 2176 2496 288 291 294 312 -hsync -vsync", &screen, &why),
+                 why.c_str());
+        qunsetenv("DISPLAY");
+        const auto desktop = qScopeGuard([] { qputenv("DISPLAY", ":99"); });
+        DisplayHandoff handoff;
+        QStringList asked;
+        bool take = true;
+        handoff.setModeSetter([&](const modetest::ModeLine &m, QString *reason) {
+            asked << QString::fromStdString(modetest::describe(m));
+            if (!take)
+                *reason = QStringLiteral("the kernel refused it: Invalid argument");
+            return take;
+        }, screen);
+        ScriptLauncher launcher(m_dir.path(), m_dir.path(), &handoff);
+        launcher.setHandoffOwner(QStringLiteral("arcade"));
+        ScriptEntry e = entry();
+        e.modeColumns = 384;
+        QSignalSpy finished(&launcher, &ScriptLauncher::finished);
+        QString error;
+        QTest::ignoreMessage(QtInfoMsg,
+                             "[DisplayHandoff] arcade's mode set: 384x288  15.625 kHz  50.08 Hz  7.797 MHz");
+        QVERIFY2(launcher.start(e, &error), qPrintable(error));
+        QVERIFY(handoff.modeSet());
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(asked, QStringList({ QStringLiteral("384x288  15.625 kHz  50.08 Hz  7.797 MHz") }));
+        QVERIFY(launcher.modeSet());
+        QCOMPARE(said(launcher, "args"), QStringLiteral("on its mode"));
+        QCOMPARE(said(launcher, "keep"), QStringLiteral("yes"));
+        QTRY_VERIFY(!handoff.held());
+
+        // Refused: as one without.
+        take = false;
+        finished.clear();
+        QTest::ignoreMessage(QtWarningMsg,
+                             "[DisplayHandoff] arcade's mode 384 pixels across not set (the kernel refused it: "
+                             "Invalid argument): it plays on the mode the screen is on");
+        QVERIFY2(launcher.start(e, &error), qPrintable(error));
+        QVERIFY(finished.wait(10000));
+        QVERIFY(!launcher.modeSet());
+        QCOMPARE(said(launcher, "args"), QStringLiteral("as ever"));
+        QTRY_VERIFY(!handoff.held());
+    }
+
     // A console's keys reach the app as well as the program that has the
     // screen: Ctrl+Q is a script's or a game's own there, and still the
     // app's over a video's mpv, on a desktop, and once the screen is back.

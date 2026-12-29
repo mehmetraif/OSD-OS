@@ -56,6 +56,9 @@ struct ScriptEntry {
     // wasn't (no console handed over, a mode the kernel refused), with argv
     // and environment, exactly as a run without one.
     std::optional<modetest::ModeLine> mode;
+    // In its place, the mode the screen is on with that many pixels across
+    // (DisplayHandoff::setColumns()); 0 for none.
+    int         modeColumns = 0;
     QStringList modeArgv;
     QList<QPair<QString, QString>> modeEnvironment;
 };

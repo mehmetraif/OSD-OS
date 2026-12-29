@@ -32,9 +32,17 @@
 # a 4:3 screen (letterbox by default). Chromium only; Safari and Google Chrome
 # on a Mac keep the player's own letterbox.
 #
+# In Chromium the page's text fields open an on-screen keyboard, for a remote
+# or a pad (web-keyboard.js, beside this script), put in through a small
+# extension made for each run. Google Chrome takes no such extension, nor does a
+# Mac's browser get one: they are typed in with a real keyboard.
+#
 # Environment (optional):
 #   OSDOS_WEB_PLAYER_UA  the browser's user agent (default: see below; its
 #                        240-MP name, MP240_WEB_PLAYER_UA, still works)
+#   OSDOS_KEYBOARD_COLORS
+#                        the on-screen keyboard's two colours, the letters'
+#                        and the ground's (#rrggbb #rrggbb): the menus'
 #   AUDIODEV             the ALSA device Chromium plays through where it plays
 #                        through ALSA (no sound server): Settings → Sound →
 #                        Audio Output sets it for a device ALSA's default on
@@ -59,13 +67,15 @@ if [ "${1:-}" = "--close" ] && [ $# -eq 2 ]; then
         esac
         exit 1
     fi
-    # Where the run's cage is (see the end), and wtype to type into it. A
-    # moment first, for the browser to take the new keyboard's keymap: keys
-    # typed straight away are sometimes lost.
+    # Where the run's cage is (see the end), and wtype to type into it:
+    # Ctrl+Shift+W, which closes the window with every tab a page has opened
+    # in it. A moment first, for the browser to take the new keyboard's
+    # keymap: keys typed straight away are sometimes lost.
     WAYLAND_FILE=$DATA/$2/wayland
     { [ -r "$WAYLAND_FILE" ] && command -v wtype >/dev/null 2>&1; } || exit 1
     { read -r RUNTIME_DIR && read -r SOCKET; } < "$WAYLAND_FILE" || exit 1
-    XDG_RUNTIME_DIR=$RUNTIME_DIR WAYLAND_DISPLAY=$SOCKET exec wtype -s 300 -M ctrl -k w -m ctrl
+    XDG_RUNTIME_DIR=$RUNTIME_DIR WAYLAND_DISPLAY=$SOCKET \
+        exec wtype -s 300 -M ctrl -M shift -k w -m shift -m ctrl
 fi
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
@@ -78,17 +88,21 @@ URL=$2
 SCALING=${3:-letterbox}
 SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
-# runs, and the Scaling extension made for each run (below).
+# runs, and the extension made for each run, the on-screen keyboard and Scaling
+# (below).
 # WebPlayerBackend::browserProfile() says where the profile is, and signOut()
 # deletes it.
 PROFILE=$DATA/$SERVICE/browser
-SCALER=$DATA/$SERVICE/scaling
+EXTENSION=$DATA/$SERVICE/extension
+# What it was called while Scaling was all it did.
+OLD_EXTENSION=$DATA/$SERVICE/scaling
 if [ "$SYSTEM" = OpenBSD ]; then
     # OpenBSD's Chromium opens only what its unveil(2) list names
     # (/etc/chromium/unveil.main): of the home folder, its own folders and
     # Downloads.
     PROFILE=$HOME/.config/chromium/osdos-$SERVICE
-    SCALER=$HOME/.config/chromium/osdos-$SERVICE-scaling
+    EXTENSION=$HOME/.config/chromium/osdos-$SERVICE-extension
+    OLD_EXTENSION=$HOME/.config/chromium/osdos-$SERVICE-scaling
 fi
 # The service's folder too, which is the profile's elsewhere: cage's socket
 # is noted there (below).
@@ -178,8 +192,8 @@ if [ -n "${AUDIODEV:-}" ]; then
     set -- "$@" --alsa-output-device="$AUDIODEV"
 fi
 
-# Scaling: a stylesheet on the player's picture, through a small extension made
-# for this run. Transforms rather than object-fit, so it works whether a player
+# Scaling: a stylesheet on the player's picture, through the extension made for
+# this run. Transforms rather than object-fit, so it works whether a player
 # sizes its video element to the window or to the picture: for a 16:9 picture,
 # 14:9 is 8/7 larger (thinner bars, a little of the sides cut), pan & scan 4/3
 # (the sides cut), and anamorphic 4/3 taller only (squeezed to fill, for a TV
@@ -190,21 +204,101 @@ case "$SCALING" in
     panscan)    CSS='video { transform: scale(1.333333) !important; }' ;;
     anamorphic) CSS='video { transform: scaleY(1.333333) !important; }' ;;
 esac
-rm -rf "$SCALER"
+
+# Whether the browser has the screen to itself (cage, below).
+CONSOLE=true
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+    CONSOLE=false
+fi
+
+# The page the browser opens first.
+FIRST=$URL
+rm -rf "$EXTENSION" "$OLD_EXTENSION"
+mkdir -p "$EXTENSION"
+SCRIPTS=
+case "$0" in
+    */*) HERE=${0%/*} ;;
+    *)   HERE=. ;;
+esac
+if [ -r "$HERE/web-keyboard.js" ]; then
+    # The colours as given only where they are colours: they go into a script.
+    INK=${OSDOS_KEYBOARD_COLORS:-}
+    PAPER=${INK#* }
+    # One word alone would be both.
+    [ "$PAPER" = "$INK" ] && PAPER=
+    INK=${INK%% *}
+    for COLOR in "$INK" "$PAPER"; do
+        case "$COLOR" in
+            '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+            *) INK=''; PAPER='' ;;
+        esac
+    done
+    printf 'globalThis.osdosKeyboard = { ink: "%s", paper: "%s", console: %s }\n' \
+        "$INK" "$PAPER" "$CONSOLE" > "$EXTENSION/settings.js"
+    cat "$HERE/web-keyboard.js" > "$EXTENSION/keyboard.js"
+    # The menus' font, which the keyboard does without where there is none.
+    cat "$HERE/../assets/fonts/VCR_OSD_MONO_1.001.ttf" > "$EXTENSION/font.ttf" 2>/dev/null \
+        || rm -f "$EXTENSION/font.ttf"
+    SCRIPTS='{ "matches": ["<all_urls>"], "js": ["settings.js", "keyboard.js"], "run_at": "document_start",
+      "all_frames": true, "match_about_blank": true }'
+fi
 if [ -n "$CSS" ]; then
-    mkdir -p "$SCALER"
-    cat > "$SCALER/manifest.json" <<'MANIFEST'
+    printf '%s\n' "$CSS" > "$EXTENSION/scaling.css"
+    SCRIPTS="${SCRIPTS:+$SCRIPTS,
+    }"'{ "matches": ["<all_urls>"], "css": ["scaling.css"], "all_frames": true }'
+fi
+if [ -n "$SCRIPTS" ]; then
+    # Chromium opens the first page before it has the extension, whose scripts
+    # that page would go without. So it opens this one, which waits for the
+    # extension and goes on through it: as the extension's own page it turns
+    # off the windows Chromium opens of its own accord over a field, with what
+    # was typed in it before or an offer to keep a password, which take the
+    # arrows from the on-screen keyboard. The service's page is what follows
+    # the #. (Not a service worker's work: Chromium keeps one in the profile,
+    # and may not start it again.)
+    printf '%s\n' '<!doctype html><meta charset="utf-8"><title>OSD/OS</title>' \
+        '<style>html { background: #000 }</style><script src="start.js"></script>' > "$EXTENSION/start.html"
+    cat > "$EXTENSION/start.js" <<'START'
+const page = location.hash.slice(1)
+const open = () => { if (/^https?:/.test(page)) location.replace(page) }
+if (location.protocol === "chrome-extension:") {
+    const offers = ["autofillAddressEnabled", "autofillCreditCardEnabled", "passwordSavingEnabled",
+                    "translationServiceEnabled"]
+    Promise.all(offers.map(offer => new Promise(done => {
+        const setting = chrome.privacy.services[offer]
+        if (!setting)
+            return done()
+        setting.set({ value: false }, () => { void chrome.runtime.lastError; done() })
+    }))).then(open, open)
+} else {
+    const there = "chrome-extension://gpflcadlghjllmghdkhpfkohlclocfen/start.html"
+    const until = Date.now() + 5000
+    const look = () => fetch(there, { mode: "no-cors" }).then(
+        () => location.replace(there + "#" + page),
+        () => { if (Date.now() < until) setTimeout(look, 50); else open() })
+    look()
+}
+START
+    # The key gives the extension the name start.js knows it by.
+    cat > "$EXTENSION/manifest.json" <<MANIFEST
 {
   "manifest_version": 3,
-  "name": "OSD/OS scaling",
+  "name": "OSD/OS",
   "version": "1",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnFtz5Gs1b++Kbso3pnP4L9mUeh3xJLTTXjOYvwGxSiV+8dvX9+IOp9BgACWi8pQ+cY0csXhSa23kVRiYS0QgEMOCMi2wfT0ZZeZZ8kUzdKQaZa1EXfm8KMdtmrp4QkqDJ9hBcatArNL5ffAWa33NiWQxY9uoxYRFr2UzgmJADWwe76jjwc/9B6B4Cw+ob8BxGekvMyA4Yucy9A4llOXLeRfDBmuPunreWbnS2TiTw5aw/1XjoWHu3VyQQi8+cz3lSiO7TrVf4DrF3mNFpiuNaVfOE3HsSscjIanIZj1wfuQM0qkLs904up5btn+4z+kEVSm3bsGH6q39W+/wr9Nu4QIDAQAB",
+  "permissions": ["privacy"],
+  "web_accessible_resources": [{ "resources": ["start.html", "font.ttf"], "matches": ["<all_urls>"] }],
   "content_scripts": [
-    { "matches": ["<all_urls>"], "css": ["scaling.css"], "all_frames": true }
+    $SCRIPTS
   ]
 }
 MANIFEST
-    printf '%s\n' "$CSS" > "$SCALER/scaling.css"
-    set -- "$@" --load-extension="$SCALER"
+    set -- "$@" --load-extension="$EXTENSION"
+    # Google Chrome takes no extension this way: straight to the service.
+    case "$BROWSER$FLATPAK_APP" in
+        *google-chrome*|*com.google.Chrome*) ;;
+        *) FIRST="file://$(printf '%s' "$EXTENSION" | sed 's/%/%25/g; s/#/%23/g; s/?/%3F/g')/start.html#$URL" ;;
+    esac
 fi
 
 # These players play on an Arm Linux browser only when it says it is ChromeOS,
@@ -253,7 +347,7 @@ fi
 
 # A Flathub browser runs in its sandbox, which sees only what its app is given:
 # Google Chrome's and Chromium's get Downloads, not the home folder. So this
-# run gives it the service's folder (the profile and the Scaling extension) at
+# run gives it the service's folder (the profile and the extension) at
 # the same path, where yt-dlp reads YouTube's sign-in too, through
 # `flatpak run`, which looks for the app as its launcher does, the user's
 # installation first. flatpak execs bubblewrap without a session of its own,
@@ -264,8 +358,8 @@ if [ -n "$FLATPAK_APP" ]; then
 fi
 
 # With a desktop, the browser's window simply covers OSD/OS's.
-if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
-    exec "$BROWSER" "$@" "$URL"
+if [ "$CONSOLE" = false ]; then
+    exec "$BROWSER" "$@" "$FIRST"
 fi
 
 # Without one, cage gives the browser the screen OSD/OS just handed over. The
@@ -290,4 +384,4 @@ WAYLAND_FILE=$DATA/$SERVICE/wayland
 trap '[ -n "$RUNTIME" ] && rm -rf "$RUNTIME"; rm -f "$WAYLAND_FILE"' EXIT
 trap 'exit 143' TERM INT HUP
 cage -- sh -c 'printf "%s\n%s\n" "$XDG_RUNTIME_DIR" "$WAYLAND_DISPLAY" > "$1"; shift; exec "$@"' \
-    web-player "$WAYLAND_FILE" "$BROWSER" "$@" --ozone-platform=wayland "$URL"
+    web-player "$WAYLAND_FILE" "$BROWSER" "$@" --ozone-platform=wayland "$FIRST"

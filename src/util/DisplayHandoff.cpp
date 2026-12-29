@@ -1,4 +1,5 @@
 #include "DisplayHandoff.h"
+#include "../modetest/GameMode.h"
 #include <QDir>
 #include <QFile>
 #include <QStringList>
@@ -8,7 +9,6 @@
 
 #ifdef Q_OS_LINUX
 #include "../modetest/DrmMode.h"
-#include "../modetest/GameMode.h"
 #include <QElapsedTimer>
 #include <fcntl.h>
 #include <unistd.h>
@@ -291,9 +291,22 @@ void DisplayHandoff::releaseNow(const QString &owner) {
     doRestore();
 }
 
-bool DisplayHandoff::setMode(const QString &owner, const modetest::ModeLine &askedFor, QString *why) {
-    modetest::ModeLine mode = askedFor;
-    const QByteArray asked = QByteArray::fromStdString(modetest::describe(mode));
+bool DisplayHandoff::setMode(const QString &owner, const modetest::ModeLine &mode, QString *why) {
+    // Its picture the shape on the glass of the picture the monitor is set
+    // up for: the mode the screen is on's (as it is in a test, whose
+    // stand-in has none).
+    return changeMode(owner, QByteArray::fromStdString(modetest::describe(mode)),
+                      [&mode](const modetest::ModeLine &screen) { return modetest::shapedLike(mode, screen); }, why);
+}
+
+bool DisplayHandoff::setColumns(const QString &owner, int columns, QString *why) {
+    return changeMode(owner, QByteArray::number(columns) + " pixels across",
+                      [columns](const modetest::ModeLine &screen) { return modetest::withColumns(screen, columns); }, why);
+}
+
+bool DisplayHandoff::changeMode(const QString &owner, const QByteArray &asked,
+                                const std::function<modetest::ModeLine(const modetest::ModeLine &screen)> &modeOn,
+                                QString *why) {
     const auto refuse = [&](const QString &reason) {
         qWarning("[DisplayHandoff] %s's mode %s not set (%s): it plays on the mode the screen is on",
                  qPrintable(owner), asked.constData(), qPrintable(reason));
@@ -308,10 +321,11 @@ bool DisplayHandoff::setMode(const QString &owner, const modetest::ModeLine &ask
     // No screen in a test: its stand-in answers for the kernel.
     if (m_modeSetter) {
         QString reason;
+        const modetest::ModeLine mode = modeOn(m_standInScreen);
         if (!m_modeSetter(mode, &reason))
             return refuse(reason);
         m_modeSet = true;
-        qInfo("[DisplayHandoff] %s's mode set: %s", qPrintable(owner), asked.constData());
+        qInfo("[DisplayHandoff] %s's mode set: %s", qPrintable(owner), modetest::describe(mode).c_str());
         return true;
     }
 #ifdef Q_OS_LINUX
@@ -321,11 +335,7 @@ bool DisplayHandoff::setMode(const QString &owner, const modetest::ModeLine &ask
     // Never a line rate the screen isn't on already, whatever was asked:
     // the tool's rule, and the last word on it.
     const modetest::ModeLine screen = modetest::fromDrm(m_savedDrm.mode);
-    // Its picture the shape on the glass of the picture the monitor is set
-    // up for: the mode the screen is on's.
-    mode = modetest::shapedLike(askedFor, screen);
-    const bool shaped = mode.htotal != askedFor.htotal || mode.hsyncStart != askedFor.hsyncStart
-                        || mode.hsyncEnd != askedFor.hsyncEnd;
+    const modetest::ModeLine mode = modeOn(screen);
     std::string unsafe;
     if (!modetest::safeFor(mode, screen.lineRateHz(), &unsafe))
         return refuse(QString::fromStdString(unsafe));
@@ -354,11 +364,9 @@ bool DisplayHandoff::setMode(const QString &owner, const modetest::ModeLine &ask
     m_modeFrame.shown = true;
     m_modeSet = true;
     m_modeTimer->start();
-    qInfo("[DisplayHandoff] %s's mode set: %s (the screen was on %s)%s", qPrintable(owner),
-          modetest::describe(mode).c_str(), modetest::describe(screen).c_str(),
-          shaped ? qPrintable(QStringLiteral(", its picture shaped like the screen's: %1 %2 %3 %4 across")
-                                  .arg(mode.hdisplay).arg(mode.hsyncStart).arg(mode.hsyncEnd).arg(mode.htotal))
-                 : "");
+    qInfo("[DisplayHandoff] %s's mode set: %s (the screen was on %s), its picture shaped like the "
+          "screen's: %d %d %d %d across", qPrintable(owner), modetest::describe(mode).c_str(), modetest::describe(screen).c_str(),
+          mode.hdisplay, mode.hsyncStart, mode.hsyncEnd, mode.htotal);
     return true;
 #else
     return refuse(QStringLiteral("no console's screen was handed over"));

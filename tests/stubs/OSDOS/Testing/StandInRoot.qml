@@ -72,7 +72,8 @@ Rectangle {
     }
 
     // --- THE BARS AND THE OSD BACKGROUND ---
-    // Settings' Hint Bar, Help Line and status icons (none on).
+    // Settings' Title Bar, Hint Bar, Help Line and status icons (none on).
+    property bool titleBar: true
     property bool hintBar: true
     property bool helpLine: true
     property var statusIcons: []
@@ -231,7 +232,7 @@ Rectangle {
     }
     readonly property alias chrome: frameChrome
     // Where Camcorder's column stands, for a question to draw it again.
-    readonly property rect frameColumn: Qt.rect(sw * 0.115625, sh * 0.25, sw * 0.084375,
+    readonly property rect frameColumn: Qt.rect(sw * 0.115625, sh * 0.25 - titleRoom, sw * 0.084375,
         frameTall ? tallListHeight : listHeight)
 
     // --- THE PANE ---
@@ -242,16 +243,23 @@ Rectangle {
     // from paneTop to paneBottom.
     readonly property real paneX: monitorFramed ? frameChrome.listX : framed ? sw * 0.209375 : sw * 0.115625
     readonly property real paneWidth: monitorFramed ? frameChrome.listWidth : framed ? sw * 0.675 : sw * 0.76875
-    readonly property real listY: monitorFramed ? frameChrome.listY : sh * 0.25
-    readonly property real listHeight: monitorFramed ? frameChrome.listHeight : sh * 0.4666667 + helpRoom + hintRoom
-    readonly property real tallListHeight: monitorFramed ? frameChrome.tallHeight : sh * 0.525 + hintRoom
-    readonly property real helpedListHeight: monitorFramed ? frameChrome.helpedHeight : sh * 0.4666667 + hintRoom
-    readonly property real paneTop: monitorFramed ? frameChrome.listY : sh * 0.2083333
+    readonly property real listY: monitorFramed ? frameChrome.listY : sh * 0.25 - titleRoom
+    readonly property real listHeight: monitorFramed ? frameChrome.listHeight
+                                                     : sh * 0.4666667 + titleRoom + helpRoom + hintRoom
+    readonly property real tallListHeight: monitorFramed ? frameChrome.tallHeight : sh * 0.525 + titleRoom + hintRoom
+    readonly property real helpedListHeight: monitorFramed ? frameChrome.helpedHeight
+                                                           : sh * 0.4666667 + titleRoom + hintRoom
+    readonly property real paneTop: monitorFramed ? frameChrome.listY : bodyTop
     readonly property real paneBottom: monitorFramed ? frameChrome.tallBottom
                                      : hintBar ? sh * 0.8333333 : contentBox.y + contentBox.height
-    // The room the Hint Bar and the Help Line leave when they are off, a
-    // menu's row each, and where a help line goes.
+    // The room the bars leave when they are off, two of a menu's rows the
+    // Title Bar's and one the Hint Bar's and the Help Line's each; where what
+    // is no list starts, and a layer's ground under the title bar; and where
+    // a help line goes.
     readonly property real menuRowHeight: sh * 0.0583333
+    readonly property real titleRoom: titleBar ? 0 : 2 * menuRowHeight
+    readonly property real bodyTop: titleBar ? sh * 0.2083333 : contentBox.y
+    readonly property real barFoot: titleBar ? sh * 0.1916667 : 0
     property real hintRoom: hintBar ? 0 : menuRowHeight
     property real helpRoom: helpLine ? 0 : menuRowHeight
     property real helpLineMargin: hintBar ? sh * 0.1583333 : sh * 0.1041667
