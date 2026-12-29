@@ -1,4 +1,5 @@
 import QtQuick
+import "Rows.js" as Rows
 
 // Series landing — show context + season list. Mirrors the Plex ItemShow flow:
 // ItemShow → ItemSeason → Item. Jellyfin's and Emby's: a module's ItemShow.qml
@@ -37,7 +38,7 @@ FocusScope {
             // Its own, after an error that was another request's.
             if (loadFailed.visible) loadFailed.close()
             showRoot.isLoading = false
-            showRoot.seasons = loadedItems
+            showRoot.seasons = Rows.all(loadedItems)
             if (loadedItems.length > 0) {
                 var restore = (navListState.currentIndex !== undefined) ? navListState.currentIndex : 0
                 seasonList.currentIndex = Math.min(restore, loadedItems.length - 1)
@@ -70,7 +71,7 @@ FocusScope {
             showRoot.fallbackPlay = false
             showRoot.playPending = false
             if (eps.length > 0)
-                showRoot.navigateTo("Item.qml", { item: eps[0], libraryName: showRoot.libraryName }, {})
+                showRoot.navigateTo("Item.qml", { item: Rows.at(eps, 0), libraryName: showRoot.libraryName }, {})
             else
                 playFailed.show("This show has no episodes", "", false)
         }

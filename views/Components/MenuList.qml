@@ -22,7 +22,9 @@ import "Hover.js" as Hover
 Item {
     id: menu
 
-    property alias model: view.model
+    // Kept as given, not read back from the ListView, which would make a new
+    // array of every row, each with all it holds, each time it is asked.
+    property var model: []
     property alias delegate: view.delegate
     property alias currentIndex: view.currentIndex
     property alias contentY: view.contentY
@@ -81,7 +83,7 @@ Item {
     function stopsAt(i) {
         if (i < 0 || i >= count)
             return false
-        var rows = view.model
+        var rows = menu.model
         return !rows || rows.length === undefined || selectable(rows[i])
     }
     // The first row the cursor stops on from index on, going by delta (1
@@ -118,7 +120,7 @@ Item {
     // help where it is; otherwise the cursor goes back to its line, else to
     // the row now in its place that it stops on.
     function take(rows, idOf) {
-        var shown = view.model && view.model.length !== undefined ? view.model : []
+        var shown = menu.model && menu.model.length !== undefined ? menu.model : []
         var same = rows.length === shown.length
         for (var i = 0; i < rows.length && same; i++)
             same = idOf(rows[i]) === idOf(shown[i])
@@ -127,7 +129,7 @@ Item {
         var at = currentIndex
         var current = shown[at]
         var id = current && selectable(current) ? idOf(current) : undefined
-        view.model = rows
+        menu.model = rows
         if (rows.length === 0)
             return
         var index = -1
@@ -215,6 +217,7 @@ Item {
 
         ListView {
             id: view
+            model: menu.model
             y: -wholeRows.y
             width: menu.width
             height: menu.height
@@ -222,6 +225,9 @@ Item {
             // The mouse stops on the rows the cursor does (Hover.js).
             function selectable(row) {
                 return menu.selectable(row)
+            }
+            function rowAt(index) {
+                return menu.model && menu.model.length !== undefined ? menu.model[index] : null
             }
         }
     }

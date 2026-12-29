@@ -45,7 +45,7 @@ FocusScope {
                 showRoot.playBestEpisodeFromList(loadedItems)
             } else {
                 showRoot.isLoading = false
-                showRoot.seasons = loadedItems
+                showRoot.seasons = Rows.all(loadedItems)
                 if (loadedItems.length > 0) {
                     var restore = (navListState.currentIndex !== undefined) ? navListState.currentIndex : 0
                     seasonList.currentIndex = Math.min(restore, loadedItems.length - 1)
@@ -110,7 +110,7 @@ FocusScope {
     }
 
     function playBestEpisodeFromList(epList) {
-        var target = Episodes.best(epList, function(ep) { return ep.viewCount > 0 })
+        var target = Episodes.best(epList, "viewCount")
         if (!target) {
             playFailed.tell("Can't play", "This season has no episodes")
             return

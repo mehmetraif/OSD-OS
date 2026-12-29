@@ -1,4 +1,5 @@
 import QtQuick
+import "Rows.js" as Rows
 
 // Box-set detail: lists one row per content type the box set holds
 // (MOVIES / SERIES / EPISODES / COLLECTIONS). Selecting a row opens that type's
@@ -70,8 +71,9 @@ FocusScope {
             // Bucket children by content type. Each bucket is re-sorted by
             // release date (oldest first) via sortCollectionItems before handoff.
             var buckets = {}
-            for (var i = 0; i < children.length; i++) {
-                var c = children[i]
+            var members = Rows.all(children)
+            for (var i = 0; i < members.length; i++) {
+                var c = members[i]
                 var meta = boxsetRoot.categoryFor(c.type)
                 if (!meta) continue
                 if (!buckets[meta.label])
