@@ -9,11 +9,36 @@
 # one someone cancelled. So is one of a commit that is no longer its branch's
 # newest, whose jobs would push the newer run's aside.
 #
+# With --branch it does so for every red run of the branch's newest commit
+# among those of the workflows named, side by side.
+#
 #   GITHUB_REPOSITORY=<owner>/<repo> scripts/rerun-without-machine.sh <run id>
+#   GITHUB_REPOSITORY=<owner>/<repo> scripts/rerun-without-machine.sh --branch <branch> <workflow file>...
 set -euo pipefail
 
-run=${1:?the id of a workflow run}
 repo=${GITHUB_REPOSITORY:?}
+
+if [ "${1:-}" = --branch ]; then
+    branch=${2:?the name of a branch}
+    shift 2
+    ref=$(jq -rn --arg ref "$branch" '$ref | @uri')
+    if ! newest=$(gh api "repos/$repo/commits/$ref" --jq .sha); then
+        echo "There is no branch $branch."
+        exit 0
+    fi
+    runs=$(for workflow in "$@"; do
+        gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$newest&status=completed&per_page=100" \
+            --jq '.workflow_runs[] | select(.conclusion | IN("cancelled", "failure")) | .id'
+    done)
+    [ -n "$runs" ] || echo "No run of $branch's newest commit is red."
+    for run in $runs; do
+        bash "$0" "$run" &
+    done
+    wait
+    exit 0
+fi
+
+run=${1:?the id of a workflow run}
 tries=${TRIES:-6}
 pause=${PAUSE:-60}
 
