@@ -2321,6 +2321,256 @@ private slots:
         }
     }
 
+    // An engine turned on and off, as its row and its page in Settings →
+    // Arcade do ("recomp_on.<its id>"): on, it is downloaded and in use once
+    // it is there; off, nothing of it is offered while its programs stay,
+    // and on again it needs no download; off while it downloads, that stops
+    // and nothing of it is left; off while it waits for another's, it waits
+    // no more; removed, it is off, and isn't downloaded again by itself. Its
+    // row says each of them, what is asked before a download first.
+    void turnedOnAndOff() {
+        Setup setup(false);
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        writeFile(setup.data.path() + QStringLiteral("/modules/arcade/manifest.json"),
+                  R"({"id": "com.osdos.arcade", "name": "Arcade", "entry_point_qml": "views/Root.qml",
+                      "settings": [{"key": "enabled", "type": "toggle", "default": "ON"}]})");
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString key = QStringLiteral("recomp_on.") + kCps2;
+        const QByteArray path = "/release/" + recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")).toLatin1();
+        QList<Item> items = release(QStringLiteral("CPS2Recomp"), QString(), cps2().version.toLatin1());
+        items << Item{ QStringLiteral("CPS2Recomp/fighter"), "a stand-in game\n", 0755 };
+        m_served.insert(path, gzip(tar(items)));
+        const QUrl url(base() + QString::fromLatin1(path));
+        const QString hash = sha256(m_served.value(path));
+
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, nullptr);
+        core.registerModule(module, QStringLiteral("arcadeBackend"), &arcade, nullptr);
+        arcade.setRecompArchive(kCps2, url, hash);
+        readAll(arcade);
+        QHash<QString, QVariantMap> rows;
+        connect(&arcade, &ArcadeBackend::dynamicOptionsReady, this, [&rows](const QString &of, const QVariant &choices) {
+            rows.insert(of, choices.toList().value(0).toMap());
+        });
+        const auto label = [&] { return rows.value(key).value(QStringLiteral("label")).toString(); };
+        const auto listed = [&] { return ids(arcade.filters()).contains(kCps2); };
+        const auto asked = [&] {
+            return std::count_if(m_requests.cbegin(), m_requests.cend(),
+                                 [&path](const QByteArray &request) { return request.startsWith("GET " + path); });
+        };
+
+        // Not here: off, and asked first, by its size.
+        QVERIFY(!arcade.recompWanted(kCps2));
+        arcade.recompRows();
+        QCOMPARE(rows.size(), arcade.recompProjects().size());
+        QCOMPARE(label(), QStringLiteral("Off"));
+        QCOMPARE(rows.value(key).value(QStringLiteral("on")).toBool(), false);
+        const QVariantMap ask = rows.value(key).value(QStringLiteral("ask")).toMap();
+        QCOMPARE(ask.value(QStringLiteral("question")).toString(), QStringLiteral("Download CPS-2 Recomp?"));
+        QCOMPARE(ask.value(QStringLiteral("about")).toString(),
+                 QStringLiteral("S%1 to download, and up to three times that on the disk").arg(cps2().size.mid(1)));
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("ask")).toMap(), ask);
+
+        // Turned on by its row: downloaded, then in use.
+        const auto before = asked();
+        QVERIFY(core.save_setting(module, key, true));
+        QVERIFY(downloading(arcade));
+        QVERIFY(label().endsWith(QLatin1Char('%')));
+        QCOMPARE(rows.value(key).value(QStringLiteral("id")).toString(), QStringLiteral("on"));
+        QTRY_COMPARE_WITH_TIMEOUT(label(), QStringLiteral("On"), 10000);
+        QVERIFY(!rows.value(key).contains(QStringLiteral("ask")));
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompPlays(kCps2, QStringLiteral("tfightu")), 10000);
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), kCps2);
+        QVERIFY(listed());
+        QCOMPARE(asked(), before + 1);
+
+        // Off: its programs stay, and nothing of it is offered; and on
+        // again, all of it at once, with no download.
+        QVERIFY(core.save_setting(module, key, false));
+        QCOMPARE(label(), QStringLiteral("Off"));
+        QVERIFY(!rows.value(key).contains(QStringLiteral("ask")));
+        QVERIFY(arcade.recompInstalled(kCps2) && !arcade.recompOn(kCps2));
+        QVERIFY(QFileInfo::exists(setup.folder + QStringLiteral("/cps2recomp-launcher")));
+        QVERIFY(!arcade.recompPlays(kCps2, QStringLiteral("tfightu")));
+        QCOMPARE(arcade.engineOf(QStringLiteral("tfightu")), QStringLiteral("mame"));
+        QCOMPARE(ids(arcade.engineChoices(QStringLiteral("tfightu"))), QStringList({ "auto", "mame" }));
+        QVERIFY(!listed());
+        QVERIFY(!ids(arcade.requestEntries(QStringLiteral("top")).toList(), "path").contains(kCps2));
+        arcade.setRecompOn(kCps2, true);
+        QCOMPARE(core.get_setting(module, key).toBool(), true);
+        QCOMPARE(label(), QStringLiteral("On"));
+        QVERIFY(arcade.filterPending(kCps2));
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompPlays(kCps2, QStringLiteral("tfightu")), 10000);
+        QVERIFY(listed() && !arcade.filterPending(kCps2));
+        QCOMPARE(asked(), before + 1);
+
+        // Its list's row on the main menu: off until it is turned on, there
+        // while the engine is on, its list shown for it whatever Menu
+        // Filters says.
+        QCOMPARE(arcade.get_menu_entries(), QVariantList());
+        arcade.setRecompOnMenu(kCps2, true);
+        QCOMPARE(core.get_setting(module, QStringLiteral("recomp_menu.") + kCps2).toBool(), true);
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("onMenu")).toBool(), true);
+        const QVariantList menu = arcade.get_menu_entries();
+        QCOMPARE(menu.size(), 1);
+        QCOMPARE(menu.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("CPS-2 Recomp"));
+        QCOMPARE(menu.first().toMap().value(QStringLiteral("params")).toMap(),
+                 QVariantMap({ { QStringLiteral("engineList"), kCps2 } }));
+        const auto onMainMenu = [&core] {
+            QSignalSpy loaded(&core, &AppCore::modulesLoaded);
+            core.scan_for_modules();
+            const QVariantList modules = loaded.value(0).value(0).toList();
+            return ids(modules, "name").contains(QStringLiteral("CPS-2 Recomp"));
+        };
+        QVERIFY(onMainMenu());
+        QVERIFY(core.save_setting(module, QStringLiteral("menu_filters"), QVariantMap{ { kCps2, false } }));
+        QVERIFY(!listed());
+        arcade.setMenuList(kCps2);
+        QVERIFY(listed());
+        arcade.setMenuList(QString());
+        QVERIFY(!listed());
+        QVERIFY(core.save_setting(module, QStringLiteral("menu_filters"), QVariantMap{ { kCps2, true } }));
+        arcade.setRecompOn(kCps2, false);
+        QCOMPARE(arcade.get_menu_entries(), QVariantList());
+        QVERIFY(!onMainMenu());
+        arcade.setRecompOn(kCps2, true);
+        QVERIFY(onMainMenu());
+
+        // Removed: off, whose setting stays, and not downloaded again as the
+        // Arcade is opened.
+        arcade.removeRecomp(kCps2);
+        QTRY_VERIFY_WITH_TIMEOUT(!removing(arcade), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(label(), QStringLiteral("Off"), 10000);
+        QCOMPARE(core.get_setting(module, key).toBool(), false);
+        arcade.refresh();
+        QTest::qWait(200);
+        QVERIFY(!downloading(arcade) && !arcade.recompInstalled(kCps2));
+
+        // Off while it downloads (a server that keeps it waiting): stopped,
+        // with nothing said of it, nothing left, and off.
+        QTcpServer slow;
+        QVERIFY(slow.listen(QHostAddress::LocalHost));
+        connect(&slow, &QTcpServer::newConnection, &slow, [&slow] {
+            QTcpSocket *socket = slow.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                if (!socket->readAll().startsWith("GET"))
+                    return;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n" + QByteArray(100, 'x'));
+                // (in two, as progress is said no oftener than that)
+                QTimer::singleShot(300, socket, [socket] { socket->write(QByteArray(400, 'x')); });
+            });
+        });
+        arcade.setRecompArchive(kCps2, QUrl(QStringLiteral("http://127.0.0.1:%1/a.tar.gz").arg(slow.serverPort())), hash);
+        arcade.setRecompOn(kCps2, true);
+        QTRY_COMPARE_WITH_TIMEOUT(label(), QStringLiteral("45%"), 10000);
+        arcade.setRecompOn(kCps2, false);
+        QVERIFY(!downloading(arcade));
+        QCOMPARE(label(), QStringLiteral("Off"));
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(leftovers(setup.data.path()), QStringList());
+        // On, off and on again at once: it goes on, from its start.
+        arcade.setRecompOn(kCps2, true);
+        arcade.setRecompOn(kCps2, false);
+        arcade.setRecompArchive(kCps2, url, hash);
+        arcade.setRecompOn(kCps2, true);
+        QTRY_COMPARE_WITH_TIMEOUT(label(), QStringLiteral("On"), 10000);
+        QCOMPARE(leftovers(setup.data.path()), QStringList());
+
+        // One waiting for another's download to end, turned off meanwhile.
+        const QString cave = QStringLiteral("spelunkomp");
+        writeSiblingCatalogs(setup.data.path());
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        arcade.setRecompArchive(cave, QUrl(base() + QStringLiteral("/release/not-there.tar.gz")), hash);
+        arcade.downloadRecomp(kCps2);
+        QVERIFY(downloading(arcade));
+        arcade.setRecompOn(cave, true);
+        const QString caveKey = QStringLiteral("recomp_on.") + cave;
+        QCOMPARE(rows.value(caveKey).value(QStringLiteral("label")).toString(), QStringLiteral("Waiting"));
+        QCOMPARE(rows.value(caveKey).value(QStringLiteral("note")).toString(),
+                 QStringLiteral("Its download starts once CPS-2 Recomp's has ended"));
+        arcade.setRecompOn(cave, false);
+        QCOMPARE(rows.value(caveKey).value(QStringLiteral("label")).toString(), QStringLiteral("Off"));
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QTest::qWait(100);
+        QVERIFY(!downloading(arcade, cave) && !arcade.recompInfo(cave).value(QStringLiteral("waiting")).toBool());
+        // Asked for, and its download failing: on, and why on its row.
+        arcade.setRecompOn(cave, true);
+        QTRY_COMPARE_WITH_TIMEOUT(rows.value(caveKey).value(QStringLiteral("label")).toString(), QStringLiteral("Failed"), 10000);
+        QCOMPARE(rows.value(caveKey).value(QStringLiteral("note")).toString(),
+                 QStringLiteral("Not downloaded: ") + message(arcade, cave));
+        QVERIFY(rows.value(caveKey).value(QStringLiteral("on")).toBool());
+    }
+
+    // An OSD/OS update that brings an engine: turned on, and so downloaded,
+    // where the user plays in one downloaded before; not where none is here
+    // or every one is off, nor one turned off itself, nor the first time all
+    // are known. And one that is on and isn't here (OSD/OS Setup's choice, a
+    // download that failed) downloaded as the app starts.
+    void newInUpdate() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeSiblingCatalogs(data.path());
+        writeFile(data.path() + QStringLiteral("/modules/arcade/manifest.json"),
+                  R"({"id": "com.osdos.arcade", "name": "Arcade", "entry_point_qml": "views/Root.qml",
+                      "settings": [{"key": "enabled", "type": "toggle", "default": "ON"}]})");
+        const QString module = QStringLiteral("com.osdos.arcade");
+        const QString cave = QStringLiteral("spelunkomp");
+        const recomp::Project spelunkomp = projectOf(cave);
+        const QByteArray path = "/release/" + recomp::archiveName(spelunkomp, QStringLiteral("linux-x86_64")).toLatin1();
+        m_served.insert(path, gzip(tar({ { QStringLiteral("Spelunkomp/"), {}, 0755, '5' },
+                                         { QStringLiteral("Spelunkomp/spelunkomp-launcher"), "a stand-in launcher\n", 0755 },
+                                         { QStringLiteral("Spelunkomp/SOURCE.txt"),
+                                           "Source: https://example.invalid/spelunkomp/tree/" + spelunkomp.version.toLatin1()
+                                               + "\n" } })));
+        const QString caveFolder = recomp::installFolder(spelunkomp, data.path());
+        // A start of the app after an update, with the engines known before
+        // it and what is on; whether Spelunkomp is here after it, and was
+        // turned on.
+        const auto started = [&](const QVariant &known, const QVariantMap &on) {
+            QDir(caveFolder).removeRecursively();
+            QFile::remove(data.path() + QStringLiteral("/config.json"));
+            AppCore core(data.path(), data.path());
+            core.save_setting(module, QStringLiteral("enabled"), true);
+            if (known.isValid())
+                core.save_setting(module, QStringLiteral("recomp_known"), known);
+            core.save_setting(module, QStringLiteral("recomp_on"), on);
+            ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+            core.registerModule(module, QStringLiteral("arcadeBackend"), &arcade, nullptr);
+            arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+            for (const recomp::Project &project : arcade.recompProjects())
+                arcade.setRecompArchive(project.id, QUrl(base() + QStringLiteral("/release/not-there")), QString(64, QLatin1Char('0')));
+            arcade.setRecompArchive(cave, QUrl(base() + QString::fromLatin1(path)), sha256(m_served.value(path)));
+            QTest::qWait(300);
+            [&] {
+                QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade, cave) && !downloading(arcade), 10000);
+                // Known now, whatever came of them.
+                QVERIFY(core.get_setting(module, QStringLiteral("recomp_known")).toStringList().contains(cave));
+            }();
+            return QString(arcade.recompInstalled(cave) ? QStringLiteral("here") : QStringLiteral("not here"))
+                   + (core.get_setting(module, QStringLiteral("recomp_on.") + cave).toBool() ? QStringLiteral(", on") : QString());
+        };
+        const QStringList others{ kCps2, QStringLiteral("sf3comp"), QStringLiteral("neogecomp"), QStringLiteral("tadprograms") };
+
+        // None here: nothing.
+        QCOMPARE(started(others, {}), QStringLiteral("not here"));
+        // CPS-2 Recomp here, on as one never turned is: the new one too.
+        for (const Item &item : release(QStringLiteral("CPS2Recomp"), QString(), cps2().version.toLatin1())) {
+            if (!item.path.endsWith(QLatin1Char('/')))
+                writeFile(recomp::installFolder(cps2(), data.path()) + item.path.mid(QStringLiteral("CPS2Recomp").size()), item.data);
+        }
+        QCOMPARE(started(others, {}), QStringLiteral("here, on"));
+        // The engines known for the first time, and one known before: none
+        // is new.
+        QCOMPARE(started(QVariant(), {}), QStringLiteral("not here"));
+        QCOMPARE(started(QStringList(others) << cave, {}), QStringLiteral("not here"));
+        // The one here off; the new one turned off itself.
+        QCOMPARE(started(others, { { kCps2, false } }), QStringLiteral("not here"));
+        QCOMPARE(started(others, { { cave, false } }), QStringLiteral("not here"));
+        // On and not here, new or not.
+        QCOMPARE(started(QStringList(others) << cave, { { cave, true } }), QStringLiteral("here, on"));
+    }
+
     // One engine's download at a time: another asked for meanwhile waits,
     // says for which, can't be asked for again nor removed, and starts as
     // the first ends, whether that one passed or failed.
@@ -5023,7 +5273,7 @@ private slots:
         const QVariantMap none = arcade.lookUpCode(QStringLiteral("K7QM2X"));
         QCOMPARE(none.value(QStringLiteral("title")).toString(), QStringLiteral("No Engine Joins by Code"));
         QCOMPARE(none.value(QStringLiteral("message")).toString(),
-                 QStringLiteral("Install CPS-2 Recomp, SF3comp, Spelunkomp or Neogecomp in Settings → Arcade to join a "
+                 QStringLiteral("Turn on CPS-2 Recomp, SF3comp, Spelunkomp or Neogecomp in Settings → Arcade to join a "
                                 "match by its code"));
         QTest::qWait(200);
         QCOMPARE(codeRequests().size(), 0);
@@ -5512,6 +5762,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!guestEnded.isEmpty(), 10000);
         QCOMPARE(guestEnded.first().at(1).toString(), QStringLiteral("ok"));
 
+        // The engine here and off: turned on for the game, with nothing to
+        // download, and the game is ready.
+        joining.setRecompOn(kCps2, false);
+        row = joining.lanRooms().first().toMap();
+        QVERIFY(row.value(QStringLiteral("get")).toBool());
+        QVERIFY2(row.value(QStringLiteral("detail")).toString().endsWith(
+                     QStringLiteral(" • CPS-2 Recomp is off here: it is turned on too")),
+                 qPrintable(row.value(QStringLiteral("detail")).toString()));
+        QVERIFY(!joining.joinLanRoom(id));
+        QCOMPARE(joining.lanGame(id).value(QStringLiteral("needsSize")).toString(), QString());
+        QVERIFY(joining.getLanGame(id));
+        QVERIFY(joining.recompOn(kCps2) && !downloading(joining));
+        QTRY_COMPARE_WITH_TIMEOUT(joining.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("ready"), 15000);
+        QVERIFY(!joining.lanRooms().first().toMap().contains(QStringLiteral("get")));
+
         // The host's game over: nothing of it is sent any more.
         QVERIFY(endHosted());
         QCOMPARE(hosting.lanFilesPort(), quint16(0));
@@ -5779,8 +6044,8 @@ private slots:
             QVERIFY(without.recompInfo(kCps2).value(QStringLiteral("why")).toString().contains(QStringLiteral("no list")));
         }
 
-        // Its row in Settings → Arcade, beside MAME's and FinalBurn Neo's,
-        // waiting on the capability.
+        // Its row in Settings → Arcade, the first of Modules, on or off and
+        // its page, waiting on the capability.
         QFile manifest(QStringLiteral(TESTS_DIR "/../modules/arcade/manifest.json"));
         QVERIFY(manifest.open(QIODevice::ReadOnly));
         const QJsonArray rows = QJsonDocument::fromJson(manifest.readAll()).object().value(QLatin1String("settings")).toArray();
@@ -5788,10 +6053,13 @@ private slots:
         QJsonObject row;
         for (const QJsonValue &v : rows) {
             keys << v.toObject().value(QLatin1String("key")).toString();
-            if (keys.last() == QLatin1String("recomp_cps2recomp"))
+            if (keys.last() == QLatin1String("recomp_on.cps2recomp"))
                 row = v.toObject();
         }
-        QCOMPARE(keys.indexOf(QStringLiteral("recomp_cps2recomp")), keys.indexOf(QStringLiteral("fbneo")) + 1);
+        const qsizetype first = keys.indexOf(QStringLiteral("recomp_on.cps2recomp"));
+        QCOMPARE(first, keys.indexOf(QStringLiteral("enabled")) + 2);
+        QCOMPARE(rows.at(first - 1).toObject().value(QLatin1String("type")).toString(), QStringLiteral("section"));
+        QCOMPARE(rows.at(first - 1).toObject().value(QLatin1String("label")).toString(), QStringLiteral("Modules"));
         QCOMPARE(row.value(QLatin1String("label")).toString(), QStringLiteral("CPS-2 Recomp"));
         QCOMPARE(row.value(QLatin1String("type")).toString(), QStringLiteral("module_view"));
         QCOMPARE(row.value(QLatin1String("params")).toObject().value(QLatin1String("recomp")).toString(), kCps2);
@@ -5799,16 +6067,20 @@ private slots:
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("recomp_cps2recomp"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QVERIFY(!need.value(QLatin1String("reason")).toString().isEmpty());
-        // SF3comp's and Spelunkomp's after it, each on its own capability.
-        QCOMPARE(keys.indexOf(QStringLiteral("recomp_sf3comp")), keys.indexOf(QStringLiteral("recomp_cps2recomp")) + 1);
-        QCOMPARE(keys.indexOf(QStringLiteral("recomp_spelunkomp")), keys.indexOf(QStringLiteral("recomp_sf3comp")) + 1);
-        for (const QJsonValue &v : rows) {
-            const QJsonObject o = v.toObject();
-            const QString key = o.value(QLatin1String("key")).toString();
-            if (key != QLatin1String("recomp_sf3comp") && key != QLatin1String("recomp_spelunkomp"))
-                continue;
-            const QString id = key.mid(7);
-            QCOMPARE(o.value(QLatin1String("label")).toString(), projectOf(id).name);
+        // Every project's in turn, in the projects' order, each on its own
+        // capability, its state sent by the one slot (recompRows()).
+        const QList<recomp::Project> projects = recomp::readProjects(
+            QStringLiteral(TESTS_DIR "/../modules/arcade/recomp-projects.json"));
+        QVERIFY(projects.size() >= 5);
+        for (qsizetype i = 0; i < projects.size(); ++i) {
+            const QJsonObject o = rows.at(first + i).toObject();
+            const QString id = projects.at(i).id;
+            const QString key = QStringLiteral("recomp_") + id;
+            QCOMPARE(o.value(QLatin1String("key")).toString(), QStringLiteral("recomp_on.") + id);
+            QCOMPARE(o.value(QLatin1String("label")).toString(), projects.at(i).name);
+            QCOMPARE(o.value(QLatin1String("on_off")).toBool(), true);
+            QCOMPARE(o.value(QLatin1String("options_source")).toString(), QStringLiteral("dynamic"));
+            QCOMPARE(o.value(QLatin1String("options_slot")).toString(), QStringLiteral("recompRows"));
             QCOMPARE(o.value(QLatin1String("type")).toString(), QStringLiteral("module_view"));
             QCOMPARE(o.value(QLatin1String("params")).toObject().value(QLatin1String("recomp")).toString(), id);
             QCOMPARE(o.value(QLatin1String("requires_capability")).toObject().value(QLatin1String("name")).toString(), key);

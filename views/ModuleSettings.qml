@@ -488,6 +488,7 @@ FocusScope {
     // waits on whose backend reports them when asked (capabilityOf()'s slot).
     property var askedOptions: ({})
     function requestOptions(again) {
+        var called = {}   // (a slot that sends several rows' choices, once)
         for (var i = 0; i < schemaItems.length; i++) {
             var item = schemaItems[i]
             var id = rowId(item)
@@ -501,7 +502,10 @@ FocusScope {
                 && item._offBy !== "auth" && item._offBy !== "capability"
                 && (again || (dynamicOptions[id] === undefined && !askedOptions[id]))) {
                 askedOptions[id] = true
-                appCore.invoke_module_action(moduleOf(item), item.options_slot)
+                var slot = optionKey(item._module || "", item.options_slot)
+                if (!called[slot])
+                    appCore.invoke_module_action(moduleOf(item), item.options_slot)
+                called[slot] = true
             }
         }
     }
@@ -542,9 +546,44 @@ FocusScope {
     function sendsValue(item) {
         return item.type === "module_view" && item.options_source === "dynamic" && !!item.options_slot
     }
+    function sentChoice(item) {
+        return (dynamicOptions[rowId(item)] || [])[0] || {}
+    }
     function sentValue(item) {
-        var opts = dynamicOptions[rowId(item)] || []
-        return opts.length > 0 && opts[0].label ? String(opts[0].label) : ""
+        var sent = sentChoice(item)
+        return sent.label ? String(sent.label) : ""
+    }
+
+    // A module_view row that is on or off too ("on_off": true: Arcade's
+    // engines), as a module's own row on Settings' pages: ◄ ► turn it, its
+    // key saved true or false, and select opens its page (in the two-step
+    // layouts ► too, and its page turns it). Its one choice sent says how it
+    // stands: label, its value ("On", "45%"); on; note, what more there is to
+    // say of it, first on the help line; and ask, where turning it on does
+    // something worth a question first (a download): { question, about,
+    // verb }.
+    function switches(item) {
+        return !!item && !item._off && item.type === "module_view" && item.on_off === true
+    }
+    function switchedOn(item) {
+        var sent = sentChoice(item)
+        return sent.on !== undefined ? sent.on === true : savedOf(item) === true
+    }
+    function turnSwitch(item) {
+        var on = switchedOn(item)
+        var ask = on ? null : sentChoice(item).ask
+        if (!ask) {
+            store(item, !on)
+            return
+        }
+        asking = { confirm: ask.question, description: ask.about, verb: ask.verb, _turnsOn: item }
+        confirmPrompt.open()
+    }
+    // What is said of a row before its description: why it can't be used
+    // now, or a switch's note.
+    function firstWords(item) {
+        var said = !item ? "" : item._off || (item.on_off === true ? sentChoice(item).note : "") || ""
+        return said !== "" ? said + "\n" : ""
     }
 
     // SIGN IN's value ("account": true, a module_view row): who is signed
@@ -701,7 +740,11 @@ FocusScope {
         var item = schemaItems[index]
         if (!item || item._off) return
 
-        if (item.type === "toggle") {
+        if (switches(item)) {
+            if (direction % 2 !== 0)
+                turnSwitch(item)
+            settingsList.forceLayout()
+        } else if (item.type === "toggle") {
             if (direction % 2 !== 0)
                 store(item, currentDisplayValue(item) !== "ON")
             settingsList.forceLayout()
@@ -743,7 +786,8 @@ FocusScope {
 
     // A line select leads on from, to a page of its own: a submenu's rows, a
     // multi-select's choices, the module's own view, the folder picker. ►
-    // opens it too, and its line ends in a ►.
+    // opens it too (but one ► turns on: switches()), and its line ends in a
+    // ►.
     // A dimmed line (_off) neither opens nor changes.
     function opens(item) {
         return !!item && !item._off && (item.type === "submenu" || item.type === "multiselect_submenu"
@@ -781,6 +825,11 @@ FocusScope {
         return item ? String(item.verb || item.label || "OK") : ""
     }
     function runAction(item) {
+        // A row turned on (turnSwitch()): its value says the rest.
+        if (item._turnsOn) {
+            store(item._turnsOn, true)
+            return
+        }
         var called = appCore.invoke_module_action(moduleOf(item), item.action_slot)
         notice = called === false ? "Not done: " + (item.label || item.action_slot) + " isn't offered by the module now"
                                   : item.done ? String(item.done) : (item.label || "") + ": done"
@@ -803,6 +852,9 @@ FocusScope {
                 followRows()
             else
                 settingsList.forceLayout()
+            // The choices of the rows the capabilities no longer keep back.
+            if (key === "_capabilities")
+                requestOptions(false)
         }
         function onModuleAuthStateChanged(mid) {
             if (mid !== moduleSettingsRoot.moduleId && moduleSettingsRoot.alsoModules.indexOf(mid) < 0) return
@@ -935,7 +987,7 @@ FocusScope {
             var item = schemaItems[currentIndex]
             if (moduleSettingsRoot.editIndex >= 0)
                 return
-            if (moduleSettingsRoot.opens(item))
+            if (moduleSettingsRoot.opens(item) && (root.twoStep || !moduleSettingsRoot.switches(item)))
                 openRow(item)
             else if (!root.twoStep)
                 moduleSettingsRoot.cycleValue(currentIndex, 1, true)
@@ -1025,11 +1077,12 @@ FocusScope {
         visible: moduleSettingsRoot.notice !== "" || !!(currentRow && (currentRow.description || currentRow._off))
         always: moduleSettingsRoot.notice !== ""
         text: moduleSettingsRoot.notice !== "" ? moduleSettingsRoot.notice
-              : (currentRow && currentRow._off ? currentRow._off + "\n" : "") + ((currentRow && currentRow.description) || "")
+              : moduleSettingsRoot.firstWords(currentRow) + ((currentRow && currentRow.description) || "")
         // The value on the row, or the one being chosen in the two-step
         // layouts: the line shows the row's first sentence and that value's
         // [ ] alone, as Settings' does.
         value: moduleSettingsRoot.notice !== "" || !currentRow || !moduleSettingsRoot.hasValue(currentRow) ? ""
+               : moduleSettingsRoot.switches(currentRow) ? (moduleSettingsRoot.switchedOn(currentRow) ? "On" : "Off")
                : moduleSettingsRoot.editIndex === settingsList.currentIndex
                  ? moduleSettingsRoot.steppedValue(currentRow, moduleSettingsRoot.editSteps)
                  : moduleSettingsRoot.currentDisplayValue(currentRow)
@@ -1038,8 +1091,10 @@ FocusScope {
     // The keys that do something on the row under the cursor, and what:
     // ◄ ► change a toggle's, a list's or a slider's value (select, in the
     // two-step layouts, starts that); select or ► opens a line that leads
-    // to a page; select on an action does it, in its own verb. A dimmed
-    // row offers nothing but the way on and the way back.
+    // to a page; ◄ ► turn one that is on or off too, as a module's row on
+    // Settings' pages, and its hints are that row's; select on an action does
+    // it, in its own verb. A dimmed row offers nothing but the way on and the
+    // way back.
     function hintParts(item, editing, twoStep) {
         if (editing)
             return ["back:CANCEL", "navigate:CHANGE", "select:CONFIRM"]
@@ -1048,6 +1103,9 @@ FocusScope {
             return parts
         if (stepped(item))
             return parts.concat([twoStep ? "select:CHANGE" : "change:CHANGE"])
+        // (NAVIGATE left out, for the room of two.)
+        if (switches(item))
+            return ["back:BACK", ""].concat(twoStep ? ["select:SETTINGS"] : ["change:ON/OFF", "select:SETTINGS"])
         if (opens(item))
             return parts.concat(["select:OPEN"])
         if (item.type === "action")

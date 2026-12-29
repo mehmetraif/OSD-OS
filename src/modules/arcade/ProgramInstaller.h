@@ -38,6 +38,8 @@ protected:
     void begin();
     void setProgress(int progress);
     void fail(const QString &message);
+    // No longer under way, with nothing said of it (cancel()).
+    void stopped();
 
     QNetworkAccessManager *const m_nam;
     QFutureWatcher<QString> *const m_watcher;
@@ -149,6 +151,10 @@ public:
     // was cut short of; finished() follows. One cut short leaves the version
     // that was there.
     void start(const Source &source);
+    // Stops a download nobody wants any more: what came of its archive goes,
+    // and finished(false, "") follows at once. False for none under way, or
+    // one whose archive is all there: it is unpacked to its end.
+    bool cancel();
     // The version in place stays while one of its games plays: a download
     // comes in and unpacks beside it all the same, and goes into place once
     // release() is called. False where it is going into place at this very

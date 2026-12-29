@@ -260,6 +260,29 @@ StandInRoot {
         property bool recompRemoving: false
         property int recompDownloads: 0
         property int recompRemovals: 0
+        // Turned on or off, and on the main menu, by its page, as the
+        // backend has them: on where it is installed until it is turned.
+        property var recompTurned: ({})
+        property var recompMenu: ({})
+        property string menuList: ""
+        function recompAsk(info) {
+            return info.installed ? ({}) : { ask: { question: "Download " + info.name + "?",
+                                                    about: info.size + " to download", verb: "Download" } }
+        }
+        function setRecompOn(project, on) {
+            var turned = Object.assign({}, recompTurned)
+            turned[project] = on
+            recompTurned = turned
+            if (on && !recompInfo(project).installed)
+                downloadRecomp(project)
+            recompChanged()
+        }
+        function setRecompOnMenu(project, shown) {
+            var menu = Object.assign({}, recompMenu)
+            menu[project] = shown
+            recompMenu = menu
+            recompChanged()
+        }
         // SF3comp's and Spelunkomp's pages beside it, as the app's projects
         // have them, neither installed: SF3comp not offered on the Pi
         // (recompSiblings' sf3comp changed by a test), the downloads asked
@@ -278,11 +301,13 @@ StandInRoot {
         })
         property var recompAsked: []
         function recompInfo(project) {
-            if (recompSiblings[project])
-                return Object.assign({}, recompSiblings[project])
-            return project !== "cps2recomp" ? ({})
-                 : Object.assign({}, recompProject, recomp, { downloading: recompDownloading, progress: recompProgress,
-                                                              message: recompMessage, removing: recompRemoving })
+            var info = recompSiblings[project] ? Object.assign({}, recompSiblings[project])
+                     : project !== "cps2recomp" ? null
+                     : Object.assign({}, recompProject, recomp, { downloading: recompDownloading, progress: recompProgress,
+                                                                  message: recompMessage, removing: recompRemoving })
+            return !info ? ({}) : Object.assign(info, recompAsk(info), {
+                on: recompTurned[project] !== undefined ? recompTurned[project] : !!info.installed,
+                onMenu: recompMenu[project] === true })
         }
         function downloadRecomp(project) {
             recompAsked = recompAsked.concat([project])
@@ -1006,6 +1031,69 @@ StandInRoot {
             var trail = tree.trailState()
             compare(trail[0].sel, 3)
             compare(trail[1].path, "favorites")
+        }
+
+        // A recomp engine's row on the main menu (Show on Main Menu): the
+        // Arcade opened on its list, whatever Start Filter says, and the
+        // backend told whose it is until the module is left; the original
+        // screen opened in its folder, with back leading to the first one,
+        // once its games are in, and left alone where a key was quicker.
+        function test_menuList() {
+            appCore.settings = { screen: "Arcade", start_filter: "favorites" }
+            arcadeBackend.filterList = arcadeBackend.filterList.concat([{ id: "cps2recomp", name: "CPS-2 Recomp", sets: ["sf2"] }])
+            var router = open("Root.qml", { engineList: "cps2recomp" })
+            compare(router.startFilter, "cps2recomp")
+            compare(arcadeBackend.menuList, "cps2recomp")
+            compare(shown(router).filterId, "cps2recomp")
+            loader.source = ""
+            compare(arcadeBackend.menuList, "")
+            router = open("Root.qml")
+            compare(router.startFilter, "favorites")
+            compare(arcadeBackend.menuList, "")
+            loader.source = ""
+
+            var treeOf = function(games) {
+                for (var i = 0; i < games.children.length; ++i) {
+                    if (games.children[i].trailState !== undefined)
+                        return games.children[i]
+                }
+                return null
+            }
+            var paths = function(games) { return treeOf(games).trailState().map(function(level) { return level.path }) }
+            appCore.settings = { screen: "Original" }
+            var before = arcadeBackend.entries["top"]
+            var engine = { name: "CPS-2 Recomp", path: "cps2recomp", isFolder: true }
+            arcadeBackend.entries["cps2recomp"] = [{ name: "Street Fighter II", path: "game:sf2", isFolder: false, game: "sf2" }]
+            arcadeBackend.entries["top"] = before.concat([engine])
+            var games = shown(open("Root.qml", { engineList: "cps2recomp" }))
+            tryVerify(function() { return paths(games).join() === "top,cps2recomp" }, 1000)
+            verify(findText(games, "Street Fighter II", true) !== null)
+            compare(treeOf(games).trailState()[0].sel, before.length)
+            keyClick(Qt.Key_Escape)
+            compare(paths(games), ["top"])
+            compare(root.backs, 0)
+            arcadeBackend.entriesReady("top")
+            compare(paths(games), ["top"])
+            loader.source = ""
+
+            // Its sets still being checked: once they are in.
+            arcadeBackend.entries["top"] = before
+            games = shown(open("Root.qml", { engineList: "cps2recomp" }))
+            wait(50)
+            compare(paths(games), ["top"])
+            arcadeBackend.entries["top"] = before.concat([engine])
+            arcadeBackend.entriesReady("top")
+            compare(paths(games), ["top", "cps2recomp"])
+            loader.source = ""
+            arcadeBackend.entries["top"] = before
+            games = shown(open("Root.qml", { engineList: "cps2recomp" }))
+            keyClick(Qt.Key_Down)
+            arcadeBackend.entries["top"] = before.concat([engine])
+            arcadeBackend.entriesReady("top")
+            compare(paths(games), ["top"])
+            loader.source = ""
+            arcadeBackend.entries["top"] = before
+            delete arcadeBackend.entries["cps2recomp"]
         }
 
         // While the folder is read, the startup favourite waits for it, on
@@ -1754,6 +1842,67 @@ StandInRoot {
         // starting it and the line saying how far it is, or why it failed;
         // once it is in, Downloaded and Download MAME Again; one installed
         // elsewhere, no such line.
+        // A recomp engine turned on and off on its page, whose first line it
+        // is: not here, its download asked for first, back or Cancel leaving
+        // it off; once it is there, its row on the main menu, off until it
+        // is turned on; off, that dimmed and the games it plays gone, its
+        // version and its removal there still.
+        function test_recompOnAndOff() {
+            arcadeBackend.recompTurned = ({})
+            arcadeBackend.recompMenu = ({})
+            var page = open("Recomp.qml", { project: "spelunkomp" })
+            compare(page.currentKey, "on")
+            compare(page.labelOf("on"), "Enabled")
+            compare(page.shownValue("on", 0), "Off")
+            verify(findText(page, "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others."
+                                  + " Turning it on downloads its programs, some 340 MB") !== null)
+            var asked = arcadeBackend.recompAsked.length
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(page, "Download Spelunkomp?") !== null }, 1000)
+            verify(findText(page, "some 340 MB to download") !== null)
+            keyClick(Qt.Key_Escape)
+            tryVerify(function() { return findText(page, "Download Spelunkomp?") === null }, 1000)
+            compare(arcadeBackend.recompAsked.length, asked)
+            compare(page.shownValue("on", 0), "Off")
+            keyClick(Qt.Key_Right)
+            tryVerify(function() { return findText(page, "Download Spelunkomp?") !== null }, 1000)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(function() { return arcadeBackend.recompAsked.length === asked + 1 }, 1000)
+            compare(arcadeBackend.recompTurned.spelunkomp, true)
+            tryVerify(function() { return page.shownValue("on", 0) === "On" }, 1000)
+
+            arcadeBackend.recompSiblings = Object.assign({}, arcadeBackend.recompSiblings, {
+                spelunkomp: Object.assign({}, arcadeBackend.recompSiblings.spelunkomp,
+                                          { installed: true, version: "0.7.0-beta.1", games: 0 }) })
+            arcadeBackend.recompChanged()
+            tryCompare(page, "keys", ["on", "menu", "recomp", "download", "games", "remove"])
+            compare(page.currentKey, "on")
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "menu")
+            compare(page.labelOf("menu"), "Show on Main Menu")
+            compare(page.shownValue("menu", 1), "Off")
+            verify(findText(page, "A row of its own on the main menu, which opens the Arcade on Spelunkomp's list:"
+                                  + " none of the games folder's sets are on it yet") !== null)
+            keyClick(Qt.Key_Right)
+            compare(arcadeBackend.recompMenu.spelunkomp, true)
+            tryVerify(function() { return page.shownValue("menu", 1) === "On" }, 1000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Left)
+            compare(arcadeBackend.recompTurned.spelunkomp, false)
+            tryCompare(page, "keys", ["on", "menu", "recomp", "download", "remove"])
+            compare(page.offOf("menu"), "Only while it is on")
+            verify(page.descriptionOf("on").indexOf("turning it on again needs no download") > 0)
+            // Installed: on again with nothing asked.
+            keyClick(Qt.Key_Right)
+            compare(arcadeBackend.recompTurned.spelunkomp, true)
+            compare(arcadeBackend.recompAsked.length, asked + 1)
+            loader.source = ""
+            arcadeBackend.recompSiblings = Object.assign({}, arcadeBackend.recompSiblingsAtFirst)
+            arcadeBackend.recompTurned = ({})
+            arcadeBackend.recompMenu = ({})
+        }
+
         // CPS-2 Recomp's page: not installed, its download under its line,
         // its one line saying whose programs it fetches and what they hold,
         // select starting it and the line saying how far it is, or why it
@@ -1761,9 +1910,11 @@ StandInRoot {
         // version pinned, and Remove, asked first.
         function test_recompPage() {
             var page = open("Recomp.qml", { project: "cps2recomp" })
-            compare(page.keys, ["recomp", "download"])
+            compare(page.keys, ["on", "recomp", "download"])
             compare(page.subtitle, "CPS-2 Recomp")
             verify(findText(page, "Not Installed") !== null)
+            keyClick(Qt.Key_Down)
+            compare(page.currentKey, "recomp")
             verify(findText(page, "Native ports of Capcom's CPS-2 and CPS-1 games • Free software under GPL-3.0:"
                                   + " github.com/tmcleroy/cps2recomp") !== null)
             keyClick(Qt.Key_Down)
@@ -1782,9 +1933,9 @@ StandInRoot {
             arcadeBackend.recompMessage = ""
             arcadeBackend.recomp = { offered: true, installed: true, canDownload: true, pinned: "2.1.0", version: "2.1.0",
                                      archive: "CPS2Recomp-linux-arm64.tar.gz", folder: "/data/arcade/cps2recomp" }
-            tryVerify(function() { return JSON.stringify(page.keys) === JSON.stringify(["recomp", "download", "games", "remove"]) }, 1000)
+            tryCompare(page, "keys", ["on", "menu", "recomp", "download", "games", "remove"])
             verify(findText(page, "2.1.0", true) !== null)
-            page.currentIndex = 0
+            page.currentIndex = page.keys.indexOf("recomp")
             verify(findText(page, "Version 2.1.0, in /data/arcade/cps2recomp") !== null)
             verify(findText(page, "Download Again") !== null)
             // In place, but what of the user's the folder before held not
@@ -1806,12 +1957,14 @@ StandInRoot {
             arcadeBackend.recompChanged()
             tryVerify(function() { return page.valueOf("download") === "Failed" }, 1000)
             compare(page.descriptionOf("recomp"), "Not updated: " + arcadeBackend.recompMessage)
+            compare(page.descriptionOf("on"), "Not updated: " + arcadeBackend.recompMessage
+                                              + "\nIts games play in it, and its list is in the Arcade")
             compare(page.descriptionOf("download"), arcadeBackend.recompMessage)
             arcadeBackend.recompMessage = ""
             arcadeBackend.recompChanged()
             // Each line's label and value short enough for Camcorder.
             for (var i = 0; i < page.keys.length; ++i)
-                verify(page.labelOf(page.keys[i]).length + page.valueOf(page.keys[i]).length <= 26, page.keys[i])
+                verify(page.labelOf(page.keys[i]).length + page.shownValue(page.keys[i], i).length <= 26, page.keys[i])
             page.currentIndex = page.keys.indexOf("remove")
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.recompRemovals, 0)
@@ -1844,8 +1997,9 @@ StandInRoot {
             arcadeBackend.recomp = { offered: true, installed: true, packaged: true, canDownload: false, pinned: "2.1.0",
                                      version: "2.1.0", folder: "/usr/local/lib/osdos/cps2recomp" }
             var page = open("Recomp.qml", { project: "cps2recomp" })
-            compare(page.keys, ["recomp", "games"])
+            compare(page.keys, ["on", "menu", "recomp", "games"])
             verify(findText(page, "2.1.0", true) !== null)
+            page.currentIndex = page.keys.indexOf("recomp")
             verify(findText(page, "Version 2.1.0, part of OSD/OS's package, in /usr/local/lib/osdos/cps2recomp: built"
                                   + " by OSD/OS from its source with none of a game's code") !== null)
             page.currentIndex = page.keys.indexOf("games")
@@ -1870,9 +2024,10 @@ StandInRoot {
         }
         function test_recompSiblingPage(data) {
             var page = open("Recomp.qml", { project: data.tag })
-            compare(page.keys, ["recomp", "download"])
+            compare(page.keys, ["on", "recomp", "download"])
             compare(page.subtitle, data.name)
             verify(findText(page, "Not Installed") !== null)
+            keyClick(Qt.Key_Down)
             verify(findText(page, data.about + " • Free software under GPL-3.0: github.com/tmcleroy/" + data.tag) !== null)
             keyClick(Qt.Key_Down)
             compare(page.currentKey, "download")
@@ -1881,7 +2036,9 @@ StandInRoot {
             var cps2 = arcadeBackend.recompDownloads
             keyClick(Qt.Key_Return)
             compare(arcadeBackend.recompAsked, [data.tag])
+            compare(arcadeBackend.recompTurned[data.tag], true)
             compare(arcadeBackend.recompDownloads, cps2)
+            arcadeBackend.recompTurned = ({})
             loader.source = ""
             if (data.tag !== "sf3comp")
                 return
@@ -1890,7 +2047,8 @@ StandInRoot {
                                        { offered: false, canDownload: false, archive: "",
                                          why: "SF3comp 0.2.0-beta.2 has no release for this system" }) })
             page = open("Recomp.qml", { project: "sf3comp" })
-            compare(page.keys, ["recomp"])
+            compare(page.keys, ["on", "recomp"])
+            compare(page.offOf("on"), "No download of it for this system")
             compare(findText(page, "'s programs, from its project's releases"), null)
         }
 
@@ -1902,6 +2060,7 @@ StandInRoot {
                 spelunkomp: Object.assign({}, arcadeBackend.recompSiblings.spelunkomp,
                                           { waiting: true, waitingFor: "CPS-2 Recomp" }) })
             var page = open("Recomp.qml", { project: "spelunkomp" })
+            keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Down)
             compare(page.currentKey, "download")
             verify(findText(page, "Waiting", true) !== null)

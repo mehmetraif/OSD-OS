@@ -92,6 +92,31 @@ FocusScope {
     Component.onCompleted: {
         if (navParams.startupPlay)
             Qt.callLater(playAtStartup, navParams.startupPlay)
+        else
+            Qt.callLater(openOnList)
+    }
+
+    // The tree opened on an engine's folder, as its row on the main menu
+    // opens it (navParams.openList, its id): once its games are in, which
+    // wait for the folder to be read and its sets to be checked, and unless
+    // a key has moved the cursor by then.
+    property string awaitedList: navParams.openList || ""
+    function openOnList() {
+        if (awaitedList === "")
+            return
+        if (tree.trailState().length > 1 || tree.trailState().some(function(level) { return level.sel > 0 })) {
+            awaitedList = ""
+            return
+        }
+        var top = arcadeBackend.requestEntries("top") || []
+        for (var row = 0; row < top.length; ++row) {
+            if (top[row].path !== awaitedList)
+                continue
+            awaitedList = ""
+            tree.reopen([{ path: "top", sel: row, name: "", pushed: false },
+                         { path: top[row].path, sel: 0, name: top[row].name, pushed: false }])
+            return
+        }
     }
     function playAtStartup(entry, late) {
         var awaited = !late && arcadeBackend.recompAwaited(String(entry.path || "").replace("game:", ""))
@@ -212,11 +237,18 @@ FocusScope {
     Connections {
         target: arcadeBackend
         ignoreUnknownSignals: true
-        function onEntriesReady(path) { tree.refresh(path, true) }
+        function onEntriesReady(path) {
+            tree.refresh(path, true)
+            if (path === "top")
+                gamesRoot.openOnList()
+        }
         // A game played from the tree, now on Recently Played.
         function onFinished() { tree.refresh("recent", true) }
         function onReadingChanged() { gamesRoot.playWaiting(false) }
-        function onRecompChanged() { gamesRoot.playWaiting(false) }
+        function onRecompChanged() {
+            gamesRoot.playWaiting(false)
+            gamesRoot.openOnList()
+        }
     }
 
     // What the entry under the cursor is: a game's year, maker, players and

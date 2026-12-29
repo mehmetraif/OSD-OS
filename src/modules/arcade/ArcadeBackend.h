@@ -105,6 +105,10 @@ class ArcadeBackend : public QObject, private ArcadePictures::Catalog {
     // (engineOf()): its details, its options, hosting and play go by it.
     // "" for any other list.
     Q_PROPERTY(QString openList READ openList WRITE setOpenList NOTIFY openListChanged)
+    // The engine whose list the main menu opened (its row's: get_menu_entries()),
+    // "" for none: listed while the module is open, whatever Menu Filters
+    // says of it. Set as the module opens, before its screen lists anything.
+    Q_PROPERTY(QString menuList READ menuList WRITE setMenuList NOTIFY menuListChanged)
     // What stands in the way of the list, for a help line: a folder that
     // can't be read, no MAME. "" when nothing does.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
@@ -267,7 +271,8 @@ public:
     Q_INVOKABLE int setSearch(const QString &words);
     Q_INVOKABLE QString search() const { return m_search; }
     // A filter not in filters() that may be in a moment: RetroAchievements
-    // while its list of games is still to be read (gamesChanged() follows).
+    // while its list of games is still to be read, a recomp engine's while
+    // its sets are checked (gamesChanged() follows).
     Q_INVOKABLE bool filterPending(const QString &filter) const;
     // What the screen says of a set: { set, name (its description, MAME's or
     // FinalBurn Neo's), system, maker, year, players, playTime (seconds
@@ -377,6 +382,8 @@ public:
     // In an engine's own list (openList), that engine on Auto.
     QString engineOf(const QString &set) const;
     QString openList() const { return m_openList; }
+    QString menuList() const { return m_menuList; }
+    void setMenuList(const QString &engine);
     void setOpenList(const QString &list);
     // A game's choices of engine, for its options: [{ id ("auto", "mame",
     // "fbneo", a recomp project's id), label, current }], Auto naming the one
@@ -831,7 +838,10 @@ public:
     // processor, a release without this system's archive), packaged (its
     // programs are the package's own build, recomp::packagedFolder():
     // nothing to download or remove), installed (its programs are in
-    // <data>/arcade/<its id>, or the package's), folder, version (the one
+    // <data>/arcade/<its id>, or the package's), on (recompWanted()), onMenu
+    // (its row on the main menu: get_menu_entries()), ask (what is asked
+    // before it is turned on where that downloads it: { question, about,
+    // verb }, none where it is installed), folder, version (the one
     // installed, as its SOURCE.txt says; "" where it doesn't), pinned (the
     // one downloadRecomp() fetches, engines.env's), canDownload (offered,
     // not the package's, and this build unpacks its archive: minizip and
@@ -842,11 +852,30 @@ public:
     // none for an id no project has. recompChanged() and
     // recompProgressChanged() say it has changed.
     Q_INVOKABLE QVariantMap recompInfo(const QString &engine) const;
+    // Turns a recomp engine on or off ("recomp_on.<its id>"), as its row
+    // and its page in Settings → Arcade do: on, it is downloaded where it
+    // isn't here (downloadRecomp()), and in use once it is; off, nothing of
+    // it is offered (no list, no game of Auto's, no rooms) while its programs
+    // stay, and one still downloading is stopped.
+    Q_INVOKABLE void setRecompOn(const QString &engine, bool on);
+    // Its list's row on the main menu ("recomp_menu.<its id>", off until it
+    // is turned on), there while the engine is on and installed.
+    Q_INVOKABLE void setRecompOnMenu(const QString &engine, bool shown);
+    // AppCore's main menu rows: those engines' lists, { name, params: {
+    // engineList: <its id> } }, which Root.qml opens the games on.
+    Q_INVOKABLE QVariantList get_menu_entries();
+    // manifest: the recomp engines' rows (dynamicOptionsReady, each under
+    // its key, "recomp_on.<its id>", as one choice): { id ("on", "off"), on,
+    // label (On, Off, Waiting, a download's "45%", Failed, Removing), note
+    // (why, for the help line), ask (recompInfo()'s) }. Sent again as they
+    // change, once a page has asked.
+    Q_INVOKABLE void recompRows();
     // Downloads a recomp engine's release for this system, the version
     // engines.env pins, checked against its SHA-256, into <data>/arcade/
     // <its id> (ProgramInstaller::recomp()), over one downloaded before,
-    // whose user folder and portable.txt stay; only when the user asks,
-    // never by itself. recompProgressChanged() as it goes, recompChanged()
+    // whose user folder and portable.txt stay: as its page asks, as it is
+    // turned on (setRecompOn()), and by itself after an update
+    // (raiseRecomps()). recompProgressChanged() as it goes, recompChanged()
     // as it starts and ends, and the games read again once it is in: the
     // engine is in use at once. Not beside a game of its own, nor where the
     // package brings its programs.
@@ -854,13 +883,19 @@ public:
     // Its folder taken away whole, its programs, settings and saves (off
     // the app's thread, recompChanged() as it starts and ends), and the
     // games read again: nothing of the engine is offered after, the other
-    // engines' as they were. Not beside a game of its own, nor its download,
+    // engines' as they were, and it is off. Not beside a game of its own, nor its download,
     // nor the package's programs.
     Q_INVOKABLE void removeRecomp(const QString &engine);
     // Its programs are there: the package's own (recomp::packagedFolder(),
     // a program there for a game of its list), else a download's
     // (recomp::launcherPath()), looked for with the others: programs().
     bool recompInstalled(const QString &engine) const;
+    // Turned on in Settings → Arcade, whether it is here yet or not: as
+    // saved ("recomp_on.<its id>"), else where it is installed.
+    bool recompWanted(const QString &engine) const;
+    // In use: installed, and on. What offers its games, its list and its
+    // rooms goes by this.
+    bool recompOn(const QString &engine) const;
     // The system the recomp engines' releases are chosen for: this
     // machine's, or a test's (recomp::systemOf()'s os and arch).
     void setRecompSystem(const QString &os, const QString &arch);
@@ -997,6 +1032,7 @@ signals:
     void scanningChanged();
     void readingChanged();
     void openListChanged();
+    void menuListChanged();
     void problemChanged();
     void playedChanged();
     void achievementsChanged();
@@ -1634,9 +1670,21 @@ private:
     // Arcade screen opened (refresh()) among them, and after a while
     // (m_raiseRetry), a few times a run where the server answered, and said
     // in the log only, nobody having asked for it, till it is given up on:
-    // the engine's page then says why. Never one not installed,
-    // nor the programs a package brings, which rise with the package.
+    // the engine's page then says why. An engine that is on and isn't here
+    // (OSD/OS Setup's, a download that failed) is downloaded likewise; one
+    // that is off and here rises too, so that it is ready to be turned on.
+    // Never the programs a package brings, which rise with the package.
     void raiseRecomps();
+    // The engines this version of OSD/OS offers here that the one before
+    // didn't ("recomp_known" has theirs) turned on, and so downloaded, where
+    // the user plays in one downloaded before; once a run. Nothing the first
+    // time, when all are new.
+    void takeNewRecomps();
+    bool m_recompsTaken = false;
+    // Which engines are on was changed: before, m_recompOn until then. Those
+    // on and not here downloaded, a download of one off stopped, the lists
+    // and the checks as they are now.
+    void turnRecomps(const QVariantMap &before);
     // Where the disk is short (ProgramInstaller::kRoomyBytes), the engines'
     // programs that are there whole are packed (recomp::packProgram()), a
     // third of their size, off the app's thread and stopped by a game: true
@@ -1855,6 +1903,9 @@ private:
     bool    m_achievements = false;   // Online High Scores: RetroAchievements
     bool    m_onlinePlay = false;
     QVariantMap m_engines;        // set → "mame" or "fbneo", as its options chose
+    QVariantMap m_recompOn;       // recomp engine's id → on or off, as turned
+    QVariantMap m_recompMenu;     // recomp engine's id → its list on the main menu
+    bool m_recompRowsAsked = false;   // recompRows(): a page shows them
     QVariantMap m_difficulties;   // set → its difficulty's setting, as its options chose
     QVariantMap m_monitors;       // set → "Turned Right" or "Turned Left", as its options chose
     QString m_onlineName;         // the name the others see ("" for nickname()'s own)
@@ -1967,6 +2018,7 @@ private:
     // The engine of that id; nullptr for none.
     RecompEngine *recompOf(const QString &engine) const;
     QString m_openList;     // openList(), an engine's id or ""
+    QString m_menuList;     // menuList(), likewise
     // Coin and Start held during a recomp game (PadHold), and the game
     // asked to end for it: its end is the player's, not a stop.
     PadHold *m_padHold = nullptr;
@@ -2009,6 +2061,11 @@ private:
     // engines.env's SHA-256 for its archive, and the list of its sets with
     // the app (an app without it, as a test's, has none of it).
     bool recompDownloadable(const RecompEngine &engine) const;
+    // What its row says of it (recompRows()), what is asked before it is
+    // downloaded (recompInfo()'s ask), and the rows sent again.
+    QVariantMap recompRow(const RecompEngine &engine) const;
+    static QVariantMap recompQuestion(const RecompEngine &engine);
+    void showRecompRows();
     // Whether it is offered here: downloadable, or its programs the
     // package's (with the list of its sets).
     bool recompOffered(const RecompEngine &engine) const;
@@ -2091,14 +2148,16 @@ private:
     // The engine a room's game needs that isn't here, where it can be
     // installed from here (downloadRecomp(), downloadRetroArch(),
     // downloadFbneo()) and is then one that plays with its host's: a recomp
-    // engine in its host's version, missing or older here; RetroArch
-    // ("retroarch"), or FinalBurn Neo's core ("fbneo"). None where it is
+    // engine in its host's version, missing or older here, or here and off
+    // (setRecompOn()); RetroArch ("retroarch"), or FinalBurn Neo's core
+    // ("fbneo"). None where it is
     // here, or can't be had: its room then says why.
     struct LanEngine {
         QString id;
         QString name;
-        QString size;    // about: "some 700 MB"
+        QString size;    // about: "some 700 MB"; "" for one that is off
         QString here;    // the version here, "" for none
+        bool off = false;   // here as it is needed, and off: turned on
     };
     std::optional<LanEngine> lanEngineFor(const libretro::Room &room) const;
     // Whether any engine that plays on the local network could be.
@@ -2121,7 +2180,8 @@ private:
     // The game downloaded, or downloaded last: its room, how it stands
     // ("engine", "getting", "reading" or "failed"), and what lanGame() says
     // of it; the engine installed for it, or last tried (installing: asked
-    // for here, not under way before), and whether its files have been had.
+    // for here, not under way before; turnedOn: off until then), and whether
+    // its files have been had.
     struct LanGet {
         libretro::Room room;
         QString state;
@@ -2132,6 +2192,7 @@ private:
         std::optional<LanEngine> engine;
         bool installing = false;
         bool fetched = false;
+        bool turnedOn = false;
     };
     std::optional<LanGet> m_lanGet;
     LanFetch *m_lanFetch = nullptr;

@@ -15,6 +15,65 @@
     },
     {
       "type": "section",
+      "label": "Modules"
+    },
+    {
+      "key": "recomp_on.cps2recomp",
+      "label": "CPS-2 Recomp",
+      "type": "module_view",
+      "on_off": true,
+      "options_source": "dynamic",
+      "options_slot": "recompRows",
+      "params": { "recomp": "cps2recomp" },
+      "requires_capability": { "name": "recomp_cps2recomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which CPS-2 Recomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
+      "description": "Native ports of Capcom's CPS-2 and CPS-1 games with training mode, which play the sets they know in place of MAME and FinalBurn Neo. Select opens its page: Show on Main Menu, its version, its games and its removal\n[ON] Downloaded from its project's releases the first time, and kept at this OSD/OS's version by its updates (part of OSD/OS's FreeBSD and OpenBSD packages, and on from the start there)  [OFF] Its games play in the other engines and its list is gone; its programs and saves stay"
+    },
+    {
+      "key": "recomp_on.sf3comp",
+      "label": "SF3comp",
+      "type": "module_view",
+      "on_off": true,
+      "options_source": "dynamic",
+      "options_slot": "recompRows",
+      "params": { "recomp": "sf3comp" },
+      "requires_capability": { "name": "recomp_sf3comp", "slot": "machineCapabilities", "reason": "Only on Linux on a PC (x86_64), Windows and macOS, which SF3comp has releases for, and in OSD/OS's Raspberry Pi (Linux arm64), FreeBSD and OpenBSD packages, which bring it" },
+      "description": "Native ports of Capcom's CPS-3 games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth) with training mode, which play the sets they know in place of MAME and FinalBurn Neo. Select opens its page: Show on Main Menu, its version, its games and its removal\n[ON] Downloaded from its project's releases the first time, and kept at this OSD/OS's version by its updates (part of OSD/OS's Raspberry Pi, FreeBSD and OpenBSD packages, and on from the start there)  [OFF] Its games play in the other engines and its list is gone; its programs and saves stay"
+    },
+    {
+      "key": "recomp_on.spelunkomp",
+      "label": "Spelunkomp",
+      "type": "module_view",
+      "on_off": true,
+      "options_source": "dynamic",
+      "options_slot": "recompRows",
+      "params": { "recomp": "spelunkomp" },
+      "requires_capability": { "name": "recomp_spelunkomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Spelunkomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
+      "description": "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others with training tools, which play the sets they know in place of MAME and FinalBurn Neo. Select opens its page: Show on Main Menu, its version, its games and its removal\n[ON] Downloaded from its project's releases the first time, and kept at this OSD/OS's version by its updates (part of OSD/OS's FreeBSD and OpenBSD packages, and on from the start there)  [OFF] Its games play in the other engines and its list is gone; its programs and saves stay"
+    },
+    {
+      "key": "recomp_on.neogecomp",
+      "label": "Neogecomp",
+      "type": "module_view",
+      "on_off": true,
+      "options_source": "dynamic",
+      "options_slot": "recompRows",
+      "params": { "recomp": "neogecomp" },
+      "requires_capability": { "name": "recomp_neogecomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Neogecomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
+      "description": "Native ports of SNK's Neo Geo MVS games with training mode and match replays, which play the sets they know, with MAME's neogeo BIOS set beside them, in place of MAME and FinalBurn Neo. Select opens its page: Show on Main Menu, its version, its games and its removal\n[ON] Downloaded from its project's releases the first time, and kept at this OSD/OS's version by its updates (part of OSD/OS's FreeBSD and OpenBSD packages, and on from the start there)  [OFF] Its games play in the other engines and its list is gone; its programs and saves stay"
+    },
+    {
+      "key": "recomp_on.tadprograms",
+      "label": "TAD reComp Programs",
+      "type": "module_view",
+      "on_off": true,
+      "options_source": "dynamic",
+      "options_slot": "recompRows",
+      "params": { "recomp": "tadprograms" },
+      "requires_capability": { "name": "recomp_tadprograms", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, and FreeBSD and OpenBSD on x86-64, which TAD reComp has releases for" },
+      "description": "TAD reComp's native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, which play the sets they know in place of TAD reComp's core in RetroArch; games over the network still play in the core. Select opens its page: Show on Main Menu, its version, its games and its removal\n[ON] Downloaded from its project's releases the first time, and kept at this OSD/OS's version by its updates  [OFF] Its games play in the core and the other engines and its list is gone; its programs and saves stay"
+    },
+    {
+      "type": "section",
       "label": "Games"
     },
     {
@@ -359,46 +418,6 @@
       "type": "module_view",
       "params": { "fbneo": true },
       "description": "The second engine, RetroArch with the FinalBurn Neo core, for online high scores and play: what is installed, and the core's download"
-    },
-    {
-      "key": "recomp_cps2recomp",
-      "label": "CPS-2 Recomp",
-      "type": "module_view",
-      "params": { "recomp": "cps2recomp" },
-      "requires_capability": { "name": "recomp_cps2recomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which CPS-2 Recomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
-      "description": "The third engine, native ports of Capcom's CPS-2 and CPS-1 games with training mode, which plays the sets it knows once it is downloaded, or as part of OSD/OS's FreeBSD and OpenBSD packages: whether it is installed, its download from its project's releases, and its removal"
-    },
-    {
-      "key": "recomp_sf3comp",
-      "label": "SF3comp",
-      "type": "module_view",
-      "params": { "recomp": "sf3comp" },
-      "requires_capability": { "name": "recomp_sf3comp", "slot": "machineCapabilities", "reason": "Only on Linux on a PC (x86_64), Windows and macOS, which SF3comp has releases for, and in OSD/OS's Raspberry Pi (Linux arm64), FreeBSD and OpenBSD packages, which bring it" },
-      "description": "A recomp engine as CPS-2 Recomp is, native ports of Capcom's CPS-3 games (Street Fighter III, JoJo's Bizarre Adventure and Red Earth) with training mode, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
-    },
-    {
-      "key": "recomp_spelunkomp",
-      "label": "Spelunkomp",
-      "type": "module_view",
-      "params": { "recomp": "spelunkomp" },
-      "requires_capability": { "name": "recomp_spelunkomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Spelunkomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
-      "description": "A recomp engine as CPS-2 Recomp is, native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others with training tools, which plays the sets it knows once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
-    },
-    {
-      "key": "recomp_neogecomp",
-      "label": "Neogecomp",
-      "type": "module_view",
-      "params": { "recomp": "neogecomp" },
-      "requires_capability": { "name": "recomp_neogecomp", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, which Neogecomp has releases for, and in OSD/OS's FreeBSD and OpenBSD packages, which bring it" },
-      "description": "A recomp engine as CPS-2 Recomp is, native ports of SNK's Neo Geo MVS games with training mode and match replays, which plays the sets it knows, with MAME's neogeo BIOS set beside them, once it is downloaded: whether it is installed, its download from its project's releases, and its removal"
-    },
-    {
-      "key": "recomp_tadprograms",
-      "label": "TAD reComp Programs",
-      "type": "module_view",
-      "params": { "recomp": "tadprograms" },
-      "requires_capability": { "name": "recomp_tadprograms", "slot": "machineCapabilities", "reason": "Only on Linux, Windows and macOS, and FreeBSD and OpenBSD on x86-64, which TAD reComp has releases for" },
-      "description": "A recomp engine as CPS-2 Recomp is, TAD reComp's native programs for TAD Corporation's Blood Bros., Cabal, Toki and Exzisus, a program per game, which play the sets they know once they are downloaded, in place of TAD reComp's core in RetroArch: whether they are installed, their download from the project's releases, and their removal. Games over the network still play in the core"
     },
     {
       "key": "emulator_video",

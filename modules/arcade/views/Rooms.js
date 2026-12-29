@@ -127,17 +127,19 @@ function untagged(name) { return String(name || "").replace(/^\[[A-Z0-9]+\] /, "
 // --- A game of the local network's that isn't in the games folder, whose
 // host sends its files, or whose engine isn't here (an info's get: files,
 // their names, and size, in bytes; engine, its name, and engineSize, about
-// how large it is, where that is to download too) ---
+// how large it is, where that is to download too, "" for one that is here and
+// turned on for it) ---
 
 // "96 MB", "0.4 MB" for one under a megabyte.
 function megabytes(bytes) {
     var mb = (bytes || 0) / 1000000
     return (mb > 0 && mb < 1 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb)) + " MB"
 }
-// "mslug.zip and neogeo.zip, 12 MB", "CPS-2 Recomp (some 700 MB)", or both.
+// "mslug.zip and neogeo.zip, 12 MB", "CPS-2 Recomp (some 700 MB)", "CPS-2
+// Recomp turned on", or an engine and files.
 function getSays(get) {
     var names = (get && get.files) || []
-    var engine = get && get.engine ? get.engine + " (" + get.engineSize + ")" : ""
+    var engine = get && get.engine ? get.engine + (get.engineSize ? " (" + get.engineSize + ")" : " turned on") : ""
     if (names.length === 0)
         return engine
     return (engine !== "" ? engine + ", then " : "")

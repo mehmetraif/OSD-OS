@@ -56,6 +56,10 @@ void walkRows(const QJsonArray &rows, const QJsonObject &extra, QHash<QString, Q
         // Game Pictures, its Source), flat under the module.
         if (type == QLatin1String("submenu") || type == QLatin1String("module_view")) {
             walkRows(row.value(QLatin1String("settings")).toArray(), extra, out);
+            // One that is on or off too (Arcade's recomp engines), off
+            // unless it is set.
+            if (row.value(QLatin1String("on_off")).toBool())
+                out.insert(key, false);
             continue;
         }
         if (key.isEmpty())
@@ -261,8 +265,22 @@ QJsonObject build(const QJsonObject &config, const Form &form, const QJsonObject
         const QJsonObject saved = m.value().toObject();
         for (auto it = saved.constBegin(); it != saved.constEnd(); ++it) {
             const auto row = rows->constFind(it.key());
-            if (row != rows->constEnd() && !sameValue(it.value(), row.value()))
-                settings.insert(it.key(), it.value());
+            if (row != rows->constEnd()) {
+                if (!sameValue(it.value(), row.value()))
+                    settings.insert(it.key(), it.value());
+                continue;
+            }
+            // Rows of keys in dot-notation ("recomp_on.cps2recomp"), saved
+            // as the parts of an object, as AppCore keeps them.
+            QJsonObject parts;
+            const QJsonObject savedParts = it.value().toObject();
+            for (auto part = savedParts.constBegin(); part != savedParts.constEnd(); ++part) {
+                const auto partRow = rows->constFind(it.key() + QLatin1Char('.') + part.key());
+                if (partRow != rows->constEnd() && !sameValue(part.value(), partRow.value()))
+                    parts.insert(part.key(), part.value());
+            }
+            if (!parts.isEmpty())
+                settings.insert(it.key(), parts);
         }
         if (!settings.isEmpty())
             modules.insert(m.key(), settings);
