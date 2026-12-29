@@ -202,7 +202,7 @@ public:
     // preloaded with so that it keeps it: beside the app; a test's.
     void setKeepModeLibrary(const QString &path) { m_keepModeLibrary = path; }
     // Why Game's Own Mode can do nothing on this machine, "" where it can:
-    // a Raspberry Pi 5 or a PC drawing on the console, on a display output
+    // a Raspberry Pi or a PC drawing on the console, on a display output
     // that names its monitor's ranges, with osdos_keepmode.so there.
     QString ownModeUnavailable() const;
 
@@ -1882,6 +1882,9 @@ private:
     mutable QHash<QString, std::pair<QString, bool>> m_tadNative;
     AppCore *m_appCore = nullptr;
     ScriptLauncher *m_launcher = nullptr;
+    DisplayHandoff *m_handoff = nullptr;
+    // The player told that this screen takes no mode of a game's own.
+    bool m_modesIgnoredTold = false;
     // The system around a game: its CPU governor (GameSystem.h).
     GameSystem *m_gameSystem = nullptr;
 

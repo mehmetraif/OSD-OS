@@ -318,6 +318,9 @@ bool DisplayHandoff::changeMode(const QString &owner, const QByteArray &asked,
         return refuse(QStringLiteral("the screen isn't handed over to it"));
     if (m_modeSet)
         return refuse(QStringLiteral("a mode is set for this hand-off already"));
+    const QString ignored = QStringLiteral("this Raspberry Pi's firmware keeps the display output's own");
+    if (modesIgnored())
+        return refuse(ignored);
     // No screen in a test: its stand-in answers for the kernel.
     if (m_modeSetter) {
         QString reason;
@@ -352,12 +355,15 @@ bool DisplayHandoff::changeMode(const QString &owner, const QByteArray &asked,
     // the child isn't started yet.
     if (::ioctl(fd, DRM_IOCTL_SET_MASTER, 0) < 0)
         return refuse(QStringLiteral("drmSetMaster failed: %1").arg(QString::fromLocal8Bit(strerror(errno))));
-    const bool set = drmModeSetCrtc(fd, m_savedDrm.crtcId, m_modeFrame.fbId, 0, 0,
-                                    &m_savedDrm.connectorId, 1, &wanted) == 0;
+    const bool taken = m_savedDrm.connectorType != DRM_MODE_CONNECTOR_DSI || firmwareTakesModes(fd);
+    const bool set = taken && drmModeSetCrtc(fd, m_savedDrm.crtcId, m_modeFrame.fbId, 0, 0,
+                                             &m_savedDrm.connectorId, 1, &wanted) == 0;
     const int setError = errno;
     if (::ioctl(fd, DRM_IOCTL_DROP_MASTER, 0) < 0)
         qWarning("[DisplayHandoff] DRM master could not be dropped again after the mode: %s", strerror(errno));
     // Refused, the CRTC is as it was: the app's frame in the app's mode.
+    if (!taken)
+        return refuse(ignored);
     if (!set)
         return refuse(QStringLiteral("the kernel refused it: %1").arg(QString::fromLocal8Bit(strerror(setError))));
     m_childMode = wanted;
@@ -372,6 +378,38 @@ bool DisplayHandoff::changeMode(const QString &owner, const QByteArray &asked,
     return refuse(QStringLiteral("no console's screen was handed over"));
 #endif
 }
+
+#ifdef Q_OS_LINUX
+bool DisplayHandoff::firmwareTakesModes(int fd) {
+    if (m_modesTaken)
+        return *m_modesTaken;
+    // On the frame the screen shows already, whose size stays the mode's:
+    // the picture moves a little for the moment it takes, and no more.
+    const bool cover = m_cover.shown && m_cover.fd == fd;
+    const uint32_t frame = cover ? m_cover.fbId : m_savedDrm.fbId;
+    const auto set = [&](drmModeModeInfo mode) {
+        return drmModeSetCrtc(fd, m_savedDrm.crtcId, frame, cover ? 0 : m_savedDrm.x, cover ? 0 : m_savedDrm.y,
+                              &m_savedDrm.connectorId, 1, &mode) == 0;
+    };
+    drmModeModeInfo longer = m_savedDrm.mode;
+    longer.vtotal = uint16_t(longer.vtotal + modetest::kProofLines);
+    longer.vrefresh = uint32_t(modetest::fromDrm(longer).refreshHz() + 0.5);
+    const double before = modetest::measuredRefreshHz(fd, m_savedDrm.crtcId);
+    double after = 0;
+    if (before > 0 && set(longer)) {
+        after = modetest::measuredRefreshHz(fd, m_savedDrm.crtcId);
+        if (!set(m_savedDrm.mode))
+            qWarning("[DisplayHandoff] The screen's own mode could not be put back after the trial: %s",
+                     strerror(errno));
+    }
+    const bool taken = modetest::followed(before, after, m_savedDrm.mode.vtotal, longer.vtotal);
+    qInfo("[DisplayHandoff] The display output is the Raspberry Pi's firmware's: it %s (%.2f Hz measured, "
+          "%.2f Hz with %d lines more to a frame)", taken ? "takes the mode it is given" : "keeps its own mode",
+          before, after, modetest::kProofLines);
+    m_modesTaken = taken;
+    return taken;
+}
+#endif
 
 void DisplayHandoff::doRestore(bool useCover) {
     m_coverTimer->stop();
@@ -611,6 +649,7 @@ void DisplayHandoff::saveDrmCrtcState(int fd) {
                     if (enc) {
                         if (enc->crtc_id == m_savedDrm.crtcId) {
                             m_savedDrm.connectorId = conn->connector_id;
+                            m_savedDrm.connectorType = conn->connector_type;
                             m_savedDrm.valid = true;
                         }
                         drmModeFreeEncoder(enc);

@@ -34,7 +34,7 @@ A resolution is exactly 4:3 when its width is 4/3 of its height: its pixels are 
 
 The goal: a game played on its own lines and refresh rate, so that a 224-line game at 59.18 Hz no longer runs on a fixed 240-line 60 Hz picture, out of step or at the wrong speed. On a Pi 5 first, then on a Pi 4 (section 4).
 
-It is built, behind **Settings → Arcade → Emulator Video → Game's Own Mode**: On for every game, Auto (the default) for none: a recomp engine's game whose menu or picture the display output's mode would squeeze gets that same mode on other columns, its lines and refresh rate as they are, as not every monitor set up at 50 Hz holds 60. It is offered only on a Pi 5 with a 15 kHz JAMMA display output, or on the image for PCs with a 15 kHz output of the PC's. A game has yet to be played on it on the device: what to try there is the last step below.
+It is built, behind **Settings → Arcade → Emulator Video → Game's Own Mode**: On for every game, Auto (the default) for none: a recomp engine's game whose menu or picture the display output's mode would squeeze gets that same mode on other columns, its lines and refresh rate as they are, as not every monitor set up at 50 Hz holds 60. It is offered on a Raspberry Pi with a 15 kHz JAMMA display output (on a Pi 4 and a Pi 3 its first game finds whether the firmware takes a mode: section 4), and on the image for PCs with a 15 kHz output of the PC's. A game has yet to be played on it on the device: what to try there is the last step below.
 
 **How it is done.** OSD/OS sets the game's mode itself, once Qt has let go of the screen and before the emulator starts, and puts its own back as it takes the screen back (`DisplayHandoff::setMode()`; the hand-back restores what was saved before the mode was set, so the menus' mode comes back the way everything else does). Both emulators are then made to keep the mode they find.
 
@@ -74,14 +74,15 @@ The steps:
 
 ## 4. The same on a Pi 4
 
-A Pi 4, and a Pi 3, runs its DPI from the firmware (`dpi_timings` in `config.txt`, under fake KMS, `vc4-fkms-v3d`): there a mode changes only with a reboot. After the Pi 5:
+A Pi 4, and a Pi 3, runs its DPI from the firmware (`dpi_timings` in `config.txt`, under fake KMS, `vc4-fkms-v3d`): what a preset sets changes only with a reboot, and whether the firmware changes the mode while the Pi runs isn't written down anywhere.
 
-- [ ] **What fake KMS says, first**: `osdos-modetest --list`, then `osdos-modetest`, on a Pi 4 as it is. Under fake KMS the kernel knows the firmware's DPI as its main LCD, a DSI connector, which the tool takes where there is no DPI one, and hands every mode it is given to the firmware, the LCD's too (`RPI_FIRMWARE_SET_TIMING`, `vc4_crtc_mode_set_nofb()` in `vc4_firmware_kms.c`). Whether the firmware changes the DPI's timing on it is what the run says; if it does, the rest of this section isn't needed.
+- [x] **Asked on the device, by the app itself.** Under fake KMS the kernel knows the firmware's DPI as its main LCD, a DSI connector, and hands every mode it is given to the firmware, the LCD's too (`RPI_FIRMWARE_SET_TIMING`, `vc4_crtc_mode_set_nofb()` in `vc4_firmware_kms.c`), whatever the firmware then does. Game's Own Mode on **On** is offered on a Pi 4 and a Pi 3 as on a Pi 5: the first mode asked for comes after a trial of the screen's own mode 6 lines longer, its refresh rate measured before and after (`DisplayHandoff::firmwareTakesModes()`). Where it follows, games play on their modes; where it doesn't, none is set and the app says so once.
+- [ ] **The answer, on a Pi 4 and on a Pi 3**: a game played with Game's Own Mode on **On**, then the log's `The display output is the Raspberry Pi's firmware's: it …` line, or `osdos-modetest`, which now says the refresh rate it measured on each mode. If modes are taken, the rest of this section isn't needed, and Auto can do on them what it does on a Pi 5 (`ArcadeBackend::recompColumns()`).
 - [ ] **The DPI under full KMS** (`vc4-kms-v3d` with `vc4-kms-dpi-generic`, as the Pi 5's presets have it), where the kernel's own DPI driver sets the mode: a preset of it for the JAMMA and SCART RGB boards on a Pi 4, tried with `osdos-modetest`.
 - [ ] **What full KMS changes on a Pi 4**, each tried on the device: video playback (mpv's flags there are the Pi 5's kind, not fake KMS's: [ARCHITECTURE.md → Per-device video decode profiles](../ARCHITECTURE.md#per-device-video-decode-profiles)), the screen's hand-off to mpv, MAME and RetroArch (DisplayHandoff), the boards' sound on GPIO 18 and 19 (`audremap`), and the sync a SCART RGB board needs.
 - [ ] **Interlaced presets**: the kernel's own DPI driver refuses interlaced modes (`vc4_dpi_encoder_mode_valid()` in `vc4_dpi.c`), which the firmware's shows (JAMMA 480i and 576i are a Pi 4's and a Pi 3's today). Under full KMS those presets would stay the firmware's, on their one mode, and only the progressive ones move.
 - [ ] **A Pi 3**: the same firmware DPI, so the same steps after the Pi 4.
-- [ ] **Then section 3's on it**: Game's Own Mode is offered on a Pi 5 alone (`ArcadeBackend::ownModeUnavailable()`); once a Pi 4's DPI takes a mode at run time, it is offered there by the same means, with the same safety.
+- [ ] **Then section 3's on it**: under full KMS the output is a DPI connector as on a Pi 5, so Game's Own Mode sets its modes without the trial, with the same safety.
 
 ## 5. What MAME's games ask for
 

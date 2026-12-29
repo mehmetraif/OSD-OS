@@ -5,6 +5,7 @@
 #include <QString>
 #include <atomic>
 #include <functional>
+#include <optional>
 
 class QTimer;
 
@@ -26,6 +27,7 @@ struct DrmPropValue {
 struct DrmSavedState {
     uint32_t crtcId      = 0;
     uint32_t connectorId = 0;
+    uint32_t connectorType = 0; // DRM_MODE_CONNECTOR_*
     uint32_t fbId        = 0;
     int      x           = 0;
     int      y           = 0;
@@ -136,6 +138,13 @@ struct DrmCover {
 //     shutdown alike. Nothing of it is written anywhere: should the app
 //     itself die in mid-game, the next start sets the display output's own
 //     mode as every start does.
+//     A Raspberry Pi 3's and 4's DPI output is their firmware's (fake KMS,
+//     its connector a DSI one): the kernel hands it every mode and says
+//     every one was set, whatever the firmware did with it. So the first
+//     mode asked for there is preceded by a trial, once (firmwareTakesModes()):
+//     the screen's own mode a few lines longer, on the frame it shows
+//     already, its refresh rate measured before and after. Where the rate
+//     didn't follow, no mode is set, then or later (modesIgnored()).
 //
 // On macOS and on desktop Linux (X11/Wayland present) there is no DRM/VT work
 // — the child just opens a window over ours — so acquire() still returns 0,
@@ -226,6 +235,13 @@ public:
     bool setColumns(const QString &owner, int columns, QString *why = nullptr);
     // A mode set with setMode() is the hand-off's, until the screen is back.
     bool modeSet() const { return m_modeSet; }
+    // Whether this screen was found to stay on its own mode whatever mode it
+    // is given: none is set on it from then on. Found at the first one asked
+    // for, on a Raspberry Pi whose DPI output is its firmware's (a Pi 3 and a
+    // Pi 4, firmwareTakesModes()), and never anywhere else.
+    bool modesIgnored() const { return m_modesTaken && !*m_modesTaken; }
+    // That, as found: by firmwareTakesModes(), or by a test's stand-in.
+    void setModesTaken(bool taken) { m_modesTaken = taken; }
     // In place of the screen, for tests, which have none: what setMode()
     // asks instead of the kernel, once it has found the owner holding a
     // hand-off. With one set, a hand-off touches no console and no DRM
@@ -337,6 +353,7 @@ private:
     // screen is on, `asked` for the log.
     bool changeMode(const QString &owner, const QByteArray &asked,
                     const std::function<modetest::ModeLine(const modetest::ModeLine &screen)> &modeOn, QString *why);
+    std::optional<bool> m_modesTaken;   // firmwareTakesModes(), once asked
     ModeSetter m_modeSetter;
     modetest::ModeLine m_standInScreen;
     bool    m_modeSet = false;          // setMode()'s is on the screen
@@ -344,6 +361,9 @@ private:
 #ifdef Q_OS_LINUX
     DrmSavedState m_savedDrm = {};
     DrmCover      m_cover    = {};
+    // Whether the firmware's DPI output takes a mode at all (see the top of
+    // this file), found once. For changeMode(), which holds DRM master.
+    bool firmwareTakesModes(int fd);
     // The frame a child's own mode was set with, of that mode's size, and
     // the mode as the kernel was given it.
     DrmCover        m_modeFrame = {};

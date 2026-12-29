@@ -8,6 +8,7 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
+#include "../../util/DisplayHandoff.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
 #include "../../util/LegacyNames.h"
@@ -399,6 +400,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         if (m_listed && !m_reading)
             tellProblem();
     });
+    m_handoff = handoff;
     m_launcher = new ScriptLauncher(m_appRoot, m_dataRoot, handoff, this);
     m_romCheck = new RomCheck(this);
     connect(m_romCheck, &RomCheck::progressChanged, this, &ArcadeBackend::romCheckChanged);
@@ -482,6 +484,15 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         // What the system did for the game put back, and said should the Pi
         // have run short of power or slowed down meanwhile.
         notice = GameSystem::joined(notice, m_gameSystem->ended());
+        // A mode of the game's own asked for, and the Raspberry Pi's output
+        // found not to take one: said once, after a game with nothing else
+        // to say. Auto's engine for a game may be another now
+        // (recompDraws()).
+        if (!m_modesIgnoredTold && notice.isEmpty() && m_handoff && m_handoff->modesIgnored()) {
+            m_modesIgnoredTold = true;
+            notice = QStringLiteral("This Raspberry Pi keeps its display output's mode: Game's Own Mode does nothing on it");
+            emit gamesChanged();
+        }
         if (!notice.isEmpty())
             qWarning("[Arcade] %s: %s", qPrintable(m_playing), qPrintable(notice));
         if (!refused && !m_playing.isEmpty())
@@ -3481,11 +3492,10 @@ QString ArcadeBackend::keepModeLibrary() const {
 constexpr double kPcLeastClockMHz = 25.0;
 
 QString ArcadeBackend::ownModeUnavailable() const {
-    // Where the output's driver takes any timing at run time: a Pi 5's DPI
-    // output, and a PC's graphics card. A Pi 4's DPI is its firmware's, set
-    // once as it starts.
-    if (m_board != board::Family::Pi5 && m_board != board::Family::Other)
-        return QStringLiteral("not on this Raspberry Pi");
+    // A Pi 5's DPI output and a PC's graphics card take any timing at run
+    // time. A Pi 3's and a Pi 4's DPI is their firmware's: whether it does is
+    // found at the first mode asked for (DisplayHandoff::modesIgnored(),
+    // which ownModeOf() asks).
     if (!onConsole())
         return QStringLiteral("only where OSD/OS draws on the console");
     if (m_monitor.isEmpty())
@@ -3512,7 +3522,9 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
 
 mame::OwnMode ArcadeBackend::ownModeOf(const QString &set, const mame::Machine &figures, int across) const {
     mame::OwnMode own;
-    own.why = ownModeUnavailable();
+    own.why = m_handoff && m_handoff->modesIgnored()
+                  ? QStringLiteral("this Raspberry Pi's firmware keeps the display output's mode")
+                  : ownModeUnavailable();
     if (own.why.isEmpty())
         own = mame::ownModeFor(figures, m_monitor, !monitorFor(set).isEmpty(), across);
     if (own.mode && m_board == board::Family::Other && own.mode->clockMHz < kPcLeastClockMHz) {
@@ -3709,6 +3721,10 @@ QStringList ArcadeBackend::recompCrt(const recomp::Project &project, const recom
 
 ArcadeBackend::ScreenColumns ArcadeBackend::recompColumns(const recomp::Project &project, const recomp::Game &game,
                                                           const RecompPicture &picture) const {
+    // Only where the output is known to take a mode: the menu's list says
+    // what plays in which engine by this, and a Pi 3's or 4's may not.
+    if (m_board == board::Family::Pi3 || m_board == board::Family::Pi4)
+        return {};
     // Its menu squeezed, or its picture, by the screen's own columns, which
     // its programs aren't told are an arcade monitor's.
     const double glass = screenGlass();

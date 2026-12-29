@@ -251,6 +251,14 @@ bool safeFor(const ModeLine &mode, double currentLineRateHz, std::string *why) {
     return true;
 }
 
+bool followed(double beforeHz, double afterHz, int linesBefore, int linesAfter) {
+    if (beforeHz <= 0 || afterHz <= 0 || linesBefore <= 0 || linesAfter <= 0 || linesBefore == linesAfter)
+        return false;
+    const double went = afterHz / beforeHz;
+    const double due = double(linesBefore) / linesAfter;
+    return std::fabs(went - due) < std::fabs(went - 1.0);
+}
+
 void drawPattern(uint32_t *pixels, int stride, int width, int height, int index, const ModeLine &mode) {
     if (!pixels || width <= 0 || height <= 0 || stride < width)
         return;

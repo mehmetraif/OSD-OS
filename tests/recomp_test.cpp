@@ -3973,6 +3973,13 @@ private slots:
         arcade.setBoard(board::Family::Other);
         QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
         QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), QStringLiteral("mame"));
+        // Nor is a Pi 4's or a Pi 3's asked on Auto: whether its firmware
+        // changes the mode isn't known until On has asked it to.
+        for (const board::Family family : { board::Family::Pi4, board::Family::Pi3 }) {
+            arcade.setBoard(family);
+            QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
+            QCOMPARE(arcade.engineOf(QStringLiteral("tshoot")), QStringLiteral("mame"));
+        }
         arcade.setBoard(board::Family::Pi5);
         onScreen("1920x240 39.0 1920 1992 2176 2496 240 243 246 262 -hsync -vsync");
         QCOMPARE(modesOf(QStringLiteral("tstreet3")), QString());
