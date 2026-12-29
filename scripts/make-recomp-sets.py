@@ -68,7 +68,9 @@ game.cfg in their own boards' terms, read here as the same lists:
   cartridges' table), read here from the dat folder beside the games
   folder. Each file goes in a list by its kind: the 68000's program (p, sp,
   ep) and a protection chip's (neo-sma), the sprites and the fix layer's
-  tiles (c, s), the Z80's program (m), the samples (v). The neogeo BIOS
+  tiles (c, s), the Z80's program (m), the samples (v). A game that lays its
+  files out itself (rom_layout: 1.2.0's samsh5pf, svcplus) names each one's
+  kind there, whatever the file is called. The neogeo BIOS
   set, every game's parent, gives the files the programs need of it: the
   MVS BIOS (sp-s2.sp1), the board's fix tiles and sound program
   (sfix.sfix, sm1.sm1) and the sprites' zoom table (000-lo.lo); the home
@@ -155,6 +157,11 @@ NEOGEO_KINDS = ((re.compile(r"(\.(s?p|ep)[0-9]+|-p[0-9]+\.bin|neo-sma)$"), "prog
                 (re.compile(r"(\.[cs][0-9]+|-[cs][0-9]+\.bin)$"), "graphics"),
                 (re.compile(r"(\.m[0-9]+|-m[0-9]+\.bin)$"), "sound_program"),
                 (re.compile(r"(\.v[0-9]+|-v[0-9]+\.bin)$"), "samples"))
+# The kinds of rom_layout's regions, a game's own layout of its files
+# ("p:0:273-p1.bin:e3d18d3a c:0:273-c1d.bin:ec9fda8d", or with ":from:length"
+# for a part of one; runtime/romset.cpp): the 68000's program, the sprites,
+# the YM2610's two kinds of samples.
+NEOGEO_REGIONS = {"p": "program", "c": "graphics", "a": "samples", "b": "samples"}
 # What Neogecomp's programs read of the neogeo BIOS set (runtime/romset.cpp):
 # the MVS BIOS, the board's fix tiles, the sprites' zoom table and the
 # board's sound program. The home console's BIOS (neo-epo.bin, neo-po.bin)
@@ -270,8 +277,18 @@ def neogeo_files(keys, folder, path):
     if main not in dat or parent not in dat:
         raise SystemExit("%s: the DAT has no %s set" % (path, main if main not in dat else parent))
     out = {"program": [], "graphics": [], "sound_program": [], "samples": [], "key": []}
+    # The kinds the game names itself, where it lays its files out.
+    said = {}
+    for word in one(keys, "rom_layout").split():
+        parts = word.split(":")
+        if len(parts) not in (4, 6) or parts[0] not in NEOGEO_REGIONS:
+            raise SystemExit("%s: rom_layout's %r is not 'region:place:file:crc[:from:length]'" % (path, word))
+        said[parts[2]] = NEOGEO_REGIONS[parts[0]]
+    if said:
+        said[one(keys, "fix").partition(":")[0]] = "graphics"
+        said[one(keys, "sound_program").partition(":")[0]] = "sound_program"
     for name, crc in dat[main]:
-        kind = next((k for pattern, k in NEOGEO_KINDS if pattern.search(name)), None)
+        kind = said.get(name) or next((k for pattern, k in NEOGEO_KINDS if pattern.search(name)), None)
         if kind is None:
             raise SystemExit("%s: the %s set's %s is not a kind of file this script knows" % (path, main, name))
         out[kind].append([name, crc])

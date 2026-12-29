@@ -282,6 +282,26 @@ python3 -I "$script" "$work/homebrew/games" 1.0.0 "$work/out.json" > /dev/null
 check "Neogecomp: a homebrew's files, named by a letter and number before .bin" \
       "['tf-p1.bin', '999-p2.sp2', 'tf.neo-sma', 'sp-s2.sp1'] ['tf-c1.bin', '999-c2.c2', 'tf-s1.bin', 'sfix.sfix', '000-lo.lo'] ['tf-m1.bin', 'sm1.sm1'] ['tf-v1.bin']" \
       "$(say "' '.join(str([f[0] for f in $fighter['files'][k]]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+# A game that lays its files out itself (rom_layout, one of them a part of
+# its file): each file's kind from there and from fix and sound_program,
+# whatever its name; a layout of another form refused.
+mkdir -p "$work/layout/games" "$work/layout/dat"
+cp -r "$data/neogeo/games/fighter" "$work/layout/games/"
+sed -e 's/999-p1\.p1/tf-p1sp.bin/; s/999-c1\.c1/tf-c1d.bin/; s/999-s1\.s1/tf-s1p.bin/; s/999-v1\.v1/tf-v1d.bin/' \
+    -e '/tf\.neo-sma/d' "$data/neogeo/dat/test.dat" > "$work/layout/dat/test.dat"
+layout="p:0:tf-p1sp.bin:a2000001 p:100000:999-p2.sp2:a2000002:0:100000 c:0:tf-c1d.bin:a2000004 c:1:999-c2.c2:a2000007 a:0:tf-v1d.bin:a2000003"
+sed -i -e 's/^fix = .*/fix = tf-s1p.bin:a2000005/' -e "/^rom_parent/a rom_layout = $layout" "$work/layout/games/fighter/game.cfg"
+python3 -I "$script" "$work/layout/games" 1.2.0 "$work/out.json" > /dev/null
+check "Neogecomp: a game's own layout says its files' kinds, whatever their names" \
+      "['tf-p1sp.bin', '999-p2.sp2', 'sp-s2.sp1'] ['tf-c1d.bin', '999-c2.c2', 'tf-s1p.bin', 'sfix.sfix', '000-lo.lo'] ['999-m1.m1', 'sm1.sm1'] ['tf-v1d.bin']" \
+      "$(say "' '.join(str([f[0] for f in $fighter['files'][k]]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+sed -i 's/ a:0:tf-v1d/ x:0:tf-v1d/' "$work/layout/games/fighter/game.cfg"
+if out=$(python3 -I "$script" "$work/layout/games" 1.2.0 "$work/layout.json" 2>&1); then
+    check "Neogecomp: a layout with a region it doesn't know" "refused" "made"
+else
+    check "Neogecomp: a layout with a region it doesn't know" \
+          "$work/layout/games/fighter/game.cfg: rom_layout's 'x:0:tf-v1d.bin:a2000003' is not 'region:place:file:crc[:from:length]'" "$out"
+fi
 mkdir -p "$work/nodat/games"
 cp -r "$data/neogeo/games/fighter" "$work/nodat/games/"
 if out=$(python3 -I "$script" "$work/nodat/games" 0.4.0-beta.1 "$work/nodat.json" 2>&1); then
