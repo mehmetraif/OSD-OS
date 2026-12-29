@@ -20,7 +20,7 @@ What Netflix and Prime Video carry in your country, browsed in OSD/OS's own menu
 ## How it works
 
 - **The catalogue** comes from [TMDB](https://www.themoviedb.org) (The Movie Database), which lists per country what each service carries, from [JustWatch](https://www.justwatch.com)'s data.
-- **Playback** is the service's own website, opened full screen in Chromium with Widevine. It opens at the title's own page when [Wikidata](https://www.wikidata.org) knows it, else at the service's search for the title.
+- **Playback** is the service's own website, opened full screen in Chromium with Widevine. It opens at the title's own page when [Wikidata](https://www.wikidata.org) knows it, else at the service's search for the title. Prime Video's search then goes on to the title by itself.
 
 ## What they need
 
@@ -113,10 +113,11 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 ## Opening a title
 
 1. Select on a title. A screen says **Opening** and its name; back cancels.
-2. Chromium opens the title's page full screen, or the service's search for its name when the page isn't known.
-3. The service plays the title in its own player. The arrow keys move between links and titles; a mouse works too.
+2. Chromium opens the title full screen, or the service's search for its name when its page isn't known. Prime Video's search shows for a moment, and the title opens from it.
+3. The service plays the title in its own player, from where you left it; a series goes on with its next episode. The arrow keys move between links and titles; a mouse works too.
 
 - If you aren't signed in, the service asks you to. It is easier to [sign in](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out) first, from Settings.
+- Prime Video's page stays open, with its prices, for a title your account can't play. Its search stays where no result has the title's name, or once you press a key there.
 - A video left playing behind the menus (Transparent Background) ends when the browser opens.
 
 ## In the browser
@@ -136,7 +137,7 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 - Typing on a real keyboard closes it, and it stays away until an arrow is pressed.
 - An [air mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)'s OK types the key in the box after the arrows, wherever its pointer is. Move the pointer over a key, and OK types that one.
 
-The on-screen keyboard is in Chromium, on Linux, FreeBSD and OpenBSD. Google Chrome takes no such addition, so there, and on a Mac, type with a keyboard. A gamepad's buttons reach the browser where there is no desktop, as on the OSD/OS image.
+The on-screen keyboard is in Chromium, on Linux, FreeBSD and OpenBSD. Google Chrome takes no such addition, so there, and on a Mac, type with a keyboard, and choose the title from Prime Video's search yourself. A gamepad's buttons reach the browser where there is no desktop, as on the OSD/OS image.
 
 ## Coming back
 
@@ -174,7 +175,7 @@ web-player.sh --close <service>
 - On a Mac, Chrome's (or Chromium's) own program runs, rather than through `open`, so that holding back can close it: its process id is kept in `<service>/pid`.
 - On an Arm board the browser tells the sites it is ChromeOS, which these players require, with its own version: asked of it once and kept in the data folder's `web-player-browser` until the browser changes. `OSDOS_WEB_PLAYER_UA` sets another user agent.
 - **Scaling** enlarges the player's picture: 8/7 for 14:9, 4/3 for Pan & Scan, 4/3 taller for Anamorphic. Letterbox adds nothing. It doesn't apply on a Mac.
-- The on-screen keyboard ([scripts/web-keyboard.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-keyboard.js)) and Scaling are a small extension the script makes for each run. The browser opens a page of the extension's first, which goes on to the service. It also turns off what Chromium offers over a field (what was typed there before, keeping a password, a translation), as that takes the arrows from the keyboard.
+- The on-screen keyboard ([scripts/web-keyboard.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-keyboard.js)), what opens a title from Prime Video's search ([scripts/web-title.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-title.js)) and Scaling are a small extension the script makes for each run. The browser opens a page of the extension's first, which goes on to the service. It also turns off what Chromium offers over a field (what was typed there before, keeping a password, a translation), as that takes the arrows from the keyboard.
 
 ## Settings
 
@@ -200,7 +201,7 @@ In the data folder:
 | `tmdb_api_key.txt` | The TMDB key, shared by both modules |
 | `lists.json` | Recently Watched (`recent`) and Favorites (`favorites`), under `com.osdos.netflix` and `com.osdos.prime_video` |
 | `netflix/browser/`, `prime_video/browser/` | Each service's Chromium profile, with its sign-in |
-| `netflix/extension/`, `prime_video/extension/` | The on-screen keyboard and Scaling, rewritten for each run |
+| `netflix/extension/`, `prime_video/extension/` | The on-screen keyboard, the title's opening and Scaling, rewritten for each run |
 | `netflix/wayland`, `prime_video/wayland` | Where cage's socket is, while the browser is open |
 | `netflix/pid`, `prime_video/pid` | On a Mac, the browser's process id, for holding back to close it |
 

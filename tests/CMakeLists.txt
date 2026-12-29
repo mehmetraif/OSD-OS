@@ -574,6 +574,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME web_player COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/web_player_test.sh
                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/web-player.sh)
 
+    # The title that its extension opens from Prime Video's search
+    # (scripts/web-title.js), against a stand-in for the results' page. Only
+    # where there is a Node to run it.
+    find_program(NODE_PROGRAM NAMES node nodejs)
+    if(NODE_PROGRAM)
+        add_test(NAME web_title COMMAND ${NODE_PROGRAM} --test ${CMAKE_CURRENT_SOURCE_DIR}/web_title_test.mjs)
+    endif()
+
     # FinalBurn Neo's source unpacked and both cores built in order
     # (scripts/build-fbneo-cores.sh), with stand-ins for curl and the builds;
     # and each system's settings (scripts/fbneo-make.sh), -ffp-contract=off

@@ -35,7 +35,9 @@
 # In Chromium the page's text fields open an on-screen keyboard, for a remote
 # or a pad (web-keyboard.js, beside this script), put in through a small
 # extension made for each run. Google Chrome takes no such extension, nor does a
-# Mac's browser get one: they are typed in with a real keyboard.
+# Mac's browser get one: they are typed in with a real keyboard. The same
+# extension opens Prime Video's titles from its search (web-title.js), which
+# stays at its results without it.
 #
 # Environment (optional):
 #   OSDOS_WEB_PLAYER_UA  the browser's user agent (default: see below; its
@@ -88,8 +90,8 @@ URL=$2
 SCALING=${3:-letterbox}
 SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
-# runs, and the extension made for each run, the on-screen keyboard and Scaling
-# (below).
+# runs, and the extension made for each run, the on-screen keyboard, the title
+# opened from a search and Scaling (below).
 # WebPlayerBackend::browserProfile() says where the profile is, and signOut()
 # deletes it.
 PROFILE=$DATA/$SERVICE/browser
@@ -241,6 +243,11 @@ if [ -r "$HERE/web-keyboard.js" ]; then
         || rm -f "$EXTENSION/font.ttf"
     SCRIPTS='{ "matches": ["<all_urls>"], "js": ["settings.js", "keyboard.js"], "run_at": "document_start",
       "all_frames": true, "match_about_blank": true }'
+fi
+if [ -r "$HERE/web-title.js" ]; then
+    cat "$HERE/web-title.js" > "$EXTENSION/title.js"
+    SCRIPTS="${SCRIPTS:+$SCRIPTS,
+    }"'{ "matches": ["<all_urls>"], "js": ["title.js"], "run_at": "document_start" }'
 fi
 if [ -n "$CSS" ]; then
     printf '%s\n' "$CSS" > "$EXTENSION/scaling.css"

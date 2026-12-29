@@ -480,7 +480,7 @@ if(APPLE)
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/scripts"
         DESTINATION "osdos.app/Contents/Resources"
         COMPONENT Runtime
-        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js")
+        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js" PATTERN "web-title.js")
 
     # Icon lives under packaging/macos (not assets/) so it ships alongside the
     # other macOS packaging inputs; installed at the same relative path so it
@@ -549,7 +549,7 @@ else()
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/scripts"
         DESTINATION "${OSDOS_INSTALL_DATADIR}"
         COMPONENT Runtime
-        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js" PATTERN "save-logs.sh")
+        FILES_MATCHING PATTERN "*.lua" PATTERN "web-player.sh" PATTERN "web-keyboard.js" PATTERN "web-title.js" PATTERN "save-logs.sh")
     # The OSD/OS image's network settings for games and streams and its
     # inbound filter, which scripts/install.sh takes from this tarball
     # (checked against GitHub's digest) to set up Raspberry Pi OS as the

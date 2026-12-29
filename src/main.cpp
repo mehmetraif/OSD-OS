@@ -383,7 +383,10 @@ int main(int argc, char *argv[]) {
     HighScoresBackend   highScoresBackend(appRoot, dataRoot, [&arcadeBackend] { return arcadeBackend.recentSets(); });
     // The streaming services opened as their own web players. TMDB's
     // provider ids are fallbacks for when its name lookup misses; the
-    // Wikidata properties hold each service's id for a title.
+    // Wikidata properties hold each service's id for a title. It knows few
+    // of Prime Video's, so there the search opens the title. Both start
+    // playing on their own: from where it was left, a series its next
+    // episode.
     WebPlayerBackend    netflixBackend({
         QStringLiteral("netflix"), QStringLiteral("https://www.netflix.com/browse"),
         QStringLiteral("https://www.netflix.com/login"),
@@ -396,9 +399,9 @@ int main(int argc, char *argv[]) {
         QStringLiteral("prime_video"), QStringLiteral("https://www.primevideo.com"),
         QStringLiteral("https://www.primevideo.com/auth-redirect?signin=1&returnUrl=%2F"),
         { QStringLiteral("Amazon Prime Video"), 119, QStringLiteral("Prime Video Home"),
-          QStringLiteral("https://www.primevideo.com/detail/%1"),
+          QStringLiteral("https://www.primevideo.com/detail/%1?autoplay=1"),
           QStringLiteral("https://www.primevideo.com/search/ref=atv_nb_sr?phrase=%1"),
-          QStringLiteral("P14440") },
+          QStringLiteral("P14440"), true },
         false, true },
         appRoot, dataRoot, &appCore, &displayHandoff);
     // Lists of videos from the modules above, downloaded through them for

@@ -17,8 +17,8 @@
 #   pid kept for --close, which asks that browser alone to quit; Safari through
 #   open(1) where there is neither.
 # - the extension made for each run: the on-screen keyboard
-#   (web-keyboard.js) in the colours given, where they are colours, and
-#   Scaling's stylesheet.
+#   (web-keyboard.js) in the colours given, where they are colours, the title
+#   opened from a search (web-title.js) and Scaling's stylesheet.
 # Audio Output's device apart (AUDIODEV) as Chromium's ALSA output device.
 #
 #   web_player_test.sh <path to web-player.sh>
@@ -324,7 +324,8 @@ manifest = json.load(open(os.path.join(folder, "manifest.json")))
 assert manifest["key"] and manifest["permissions"] == ["privacy"], manifest
 parts = manifest["web_accessible_resources"][0]["resources"][:1]
 for one in manifest["content_scripts"]:
-    assert one["matches"] == ["<all_urls>"] and one["all_frames"], one
+    # A title is the page's own, whatever frames it has.
+    assert one["matches"] == ["<all_urls>"] and one.get("all_frames", False) == (one.get("js") != ["title.js"]), one
     parts += one.get("js", []) + one.get("css", [])
 missing = [part for part in parts if not os.path.isfile(os.path.join(folder, part))]
 print(" ".join(parts), *("missing: " + part for part in missing))
@@ -333,15 +334,16 @@ EOF
 mkdir -p "$work/data/netflix/scaling"
 play
 check "the extension loaded" "--load-extension=$extension" "$(grep '^--load-extension=' "$work/started")"
-check "the keyboard in it" "start.html settings.js keyboard.js" "$(scripts)"
+check "the keyboard in it" "start.html settings.js keyboard.js title.js" "$(scripts)"
 check "the keyboard's script" "" "$(cmp "$(dirname "$script")/web-keyboard.js" "$extension/keyboard.js" 2>&1 || true)"
+check "a title's script beside it" "" "$(cmp "$(dirname "$script")/web-title.js" "$extension/title.js" 2>&1 || true)"
 check "the menus' font with it" "" \
     "$(cmp "$(dirname "$script")/../assets/fonts/VCR_OSD_MONO_1.001.ttf" "$extension/font.ttf" 2>&1 || true)"
 check "no colours given, on a desktop" 'globalThis.osdosKeyboard = { ink: "", paper: "", console: false }' \
     "$(cat "$extension/settings.js")"
 check "an older run's Scaling extension gone" no "$([ -e "$work/data/netflix/scaling" ] && echo yes || echo no)"
 sh "$script" netflix https://www.netflix.com/ panscan
-check "Scaling beside the keyboard" "start.html settings.js keyboard.js scaling.css" "$(scripts)"
+check "Scaling beside the keyboard" "start.html settings.js keyboard.js title.js scaling.css" "$(scripts)"
 OSDOS_KEYBOARD_COLORS="#FFcc00 #101820" play
 check "the menus' colours" 'globalThis.osdosKeyboard = { ink: "#FFcc00", paper: "#101820", console: false }' \
     "$(cat "$extension/settings.js")"

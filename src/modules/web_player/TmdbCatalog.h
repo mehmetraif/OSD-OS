@@ -28,7 +28,8 @@ class QNetworkReply;
 //   search/<words>      TMDB's matches for the words that the service carries
 // A list of titles holds the pages loaded so far and ends in MORE while there
 // are more. A title opens on the service at the page Wikidata knows for it
-// (resolveTitleUrl), or at the service's own search for its name.
+// (resolveTitleUrl), or at the service's own search for its name, from which
+// the browser goes on to it where the service says so (searchOpensTitle).
 //
 // Needs a TMDB API key, free from themoviedb.org: a v3 key or a v4 read access
 // token: Settings' TMDB Key (modules.<id>.tmdb_api_key, either module's), else
@@ -49,6 +50,9 @@ public:
         QString titleUrl;          // "%1" is the service's id for the title
         QString searchUrl;         // "%1" is the title's name, for when no id is known
         QString wikidataProperty;  // where Wikidata keeps the service's id
+        // The search's address carries the title too, for the browser to open
+        // it from the results (scripts/web-title.js).
+        bool    searchOpensTitle = false;
     };
 
     // Settings' TMDB Key is read through appCore; without one, the file's.

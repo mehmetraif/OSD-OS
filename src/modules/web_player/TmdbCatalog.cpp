@@ -47,6 +47,31 @@ QString encoded(const QList<QPair<QString, QString>> &query) {
     return pairs.join(QLatin1Char('&'));
 }
 
+// The title for scripts/web-title.js, after the address of the service's
+// search: its name as the catalogue has it and in every language TMDB knows
+// one in, since the service's page is in the account's own language.
+QString titleMark(const QVariantMap &title, const QVariantMap &json) {
+    const bool movie = title.value(QStringLiteral("mediaType")).toString() == QLatin1String("movie");
+    const QString nameKey = movie ? QStringLiteral("title") : QStringLiteral("name");
+    QStringList names{ title.value(QStringLiteral("title")).toString(), json.value(nameKey).toString(),
+                       json.value(QStringLiteral("original_") + nameKey).toString() };
+    const QVariantList translations = json.value(QStringLiteral("translations")).toMap()
+                                          .value(QStringLiteral("translations")).toList();
+    for (const QVariant &translation : translations)
+        names << translation.toMap().value(QStringLiteral("data")).toMap().value(nameKey).toString();
+    names.removeAll(QString());
+    names.removeDuplicates();
+    QJsonObject mark{ { QStringLiteral("names"), QJsonArray::fromStringList(names) },
+                      { QStringLiteral("type"), movie ? QStringLiteral("movie") : QStringLiteral("tv") } };
+    const int year = json.value(movie ? QStringLiteral("release_date") : QStringLiteral("first_air_date"))
+                         .toString().left(4).toInt();
+    if (year > 0)
+        mark.insert(QStringLiteral("year"), year);
+    return QStringLiteral("#osdos-title=")
+           + QString::fromLatin1(QUrl::toPercentEncoding(
+                 QString::fromUtf8(QJsonDocument(mark).toJson(QJsonDocument::Compact))));
+}
+
 } // namespace
 
 TmdbCatalog::TmdbCatalog(const QString &dataRoot, AppCore *appCore, const Service &service,
@@ -472,19 +497,28 @@ QVariantMap TmdbCatalog::titleEntry(const QVariantMap &result, const QString &ty
 void TmdbCatalog::resolveTitleUrl(const QVariantMap &title) {
     const QString path = title.value(QStringLiteral("path")).toString();
     const QString name = title.value(QStringLiteral("title")).toString();
-    const QString fallback = m_service.searchUrl.arg(QString::fromLatin1(QUrl::toPercentEncoding(name)));
+    const QString search = m_service.searchUrl.arg(QString::fromLatin1(QUrl::toPercentEncoding(name)));
     const QString type = title.value(QStringLiteral("mediaType")).toString();
     const int id = title.value(QStringLiteral("tmdbId")).toInt();
+    const bool marks = m_service.searchOpensTitle;
     if (id <= 0 || m_service.wikidataProperty.isEmpty()) {
-        emit titleUrlReady(path, fallback);
+        emit titleUrlReady(path, marks ? search + titleMark(title, {}) : search);
         return;
     }
     // Wikidata keeps the service's id for many titles, next to TMDB's id or
-    // IMDb's; more of them have IMDb's, which TMDB gives.
-    get(QStringLiteral("/%1/%2/external_ids").arg(type).arg(id), {},
-        [this, path, fallback, type, id](const QVariantMap &ids) {
-            const QString imdb = ids.value(QStringLiteral("imdb_id")).toString();
-            findOnWikidata(path, fallback, type, id,
+    // IMDb's; more of them have IMDb's, which TMDB gives. The title's names
+    // too, where the search is to open it.
+    QString endpoint = QStringLiteral("/%1/%2").arg(type).arg(id);
+    QList<QPair<QString, QString>> query;
+    if (marks)
+        query.append({ QStringLiteral("append_to_response"), QStringLiteral("external_ids,translations") });
+    else
+        endpoint += QStringLiteral("/external_ids");
+    get(endpoint, query,
+        [this, title, path, search, marks, type, id](const QVariantMap &json) {
+            const QString imdb = (marks ? json.value(QStringLiteral("external_ids")).toMap() : json)
+                                     .value(QStringLiteral("imdb_id")).toString();
+            findOnWikidata(path, marks ? search + titleMark(title, json) : search, type, id,
                            imdb.startsWith(QLatin1String("tt")) ? imdb : QString());
         },
         // Nor does the title wait to open: TMDB's id alone may find it.
