@@ -1219,6 +1219,7 @@ Window {
     Connections {
         target: inputManager
         ignoreUnknownSignals: true
+        function onArrowPressed() { pointer.arrowPressed() }
         function onUnlockRequested() {
             // Not while a game or a video has the screen (an mpv process
             // holding the hand-off, or a video played inside the window and
@@ -1794,8 +1795,10 @@ Window {
     // (app.mouse_pointer: "off", "always" or seconds; 5 when unset). Moving
     // the mouse counts as being there, for the screen saver too. The menus
     // take the mouse as they take the keys: the selection follows the
-    // pointer over a list (followPointer(), Hover.js), and InputManager makes
-    // a left click Select, a right click Back and the wheel ▲ ▼.
+    // pointer over a list (followPointer(), Hover.js), once it is moved on
+    // purpose where an arrow was pressed last (MousePointer's leads), and
+    // InputManager makes a left click Select, a right click Back and the
+    // wheel ▲ ▼.
     property string pointerSetting: "5"
     property bool pointerShown: false
 
@@ -1818,13 +1821,13 @@ Window {
             // On the screen as one sees it: stretched back off a tube's
             // lines, turned back with the monitor.
             var at = screen.mapFromItem(null, mouse.x, mouse.y)
-            pointer.x = at.x
-            pointer.y = at.y
+            pointer.moveTo(at.x, at.y)
             root.pointerShown = true
             pointerTimer.restart()
             idleTracker.resetActivity()
             root.dismissScreenSaver()
-            root.followPointer(mouse.x, mouse.y)
+            if (pointer.leads)
+                root.followPointer(mouse.x, mouse.y)
         }
     }
 

@@ -351,6 +351,7 @@ With Settings → TV / Movie → **Transparent Background**, back from a video r
 
 - A mouse or a touchpad shows OSD/OS's own pointer while it moves.
 - Over a menu the selection follows the pointer. A left click is select, a right click back, the wheel ▲ ▼.
+- After the arrow keys the selection stays theirs until the pointer moves a good way.
 - In a file tree the wheel moves the cursor, and a click opens what it is on.
 - A mouse button bound in Settings → Controls → Keyboards & Remotes → All Keyboards & Remotes does that action instead ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)).
 

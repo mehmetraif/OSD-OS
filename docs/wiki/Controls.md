@@ -232,7 +232,7 @@ It prints each pin as it changes: `P1 0x20 A6 pressed  a`. Another MCP23017 on t
 - **Remotes that type keys.** Most USB and 2.4 GHz remotes are keyboards to OSD/OS. An OK that arrives as keypad Enter, or as a Select or OK key, is Select. Bluetooth remotes are paired in [Settings → Network → Bluetooth](https://github.com/mehmetraif/OSD-OS/wiki/Controls#bluetooth).
 - **Consumer Control buttons** (Linux): a remote's extra buttons (Home, Back, Menu, the coloured buttons, zoom, the media buttons), sent from a second device of that name. Its OK and Select are Select. Its Channel + / − step through a folder or a playlist [during playback](https://github.com/mehmetraif/OSD-OS/wiki/Controls#during-playback).
 - **A button that does nothing** can be given an action in Settings → Controls → [Keyboards & Remotes](https://github.com/mehmetraif/OSD-OS/wiki/Controls#keyboards--remotes), on the remote's own page or under All Keyboards & Remotes.
-- **Air mice** work as [the mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse) does: OK is a left click while the pointer is on.
+- **Air mice** work as [the mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse) does: OK is a left click while the pointer is on. After the arrows it chooses what they reached, wherever the pointer is.
 
 ### HDMI-CEC
 
@@ -600,6 +600,7 @@ A mouse, or a keyboard's touchpad, shows OSD/OS's own pointer while it moves, on
 - Over a menu or the Arcade screen's list, the selection follows the pointer.
 - In a file tree the wheel moves a row a notch, and a click opens what the cursor is on.
 - On the on-screen keyboard a click types the key under the pointer.
+- After the arrow keys the selection stays theirs until the pointer moves a good way (about a seventh of the screen), so an air mouse that shakes in the hand doesn't take it, and its OK chooses what the arrows reached.
 - Moving the mouse wakes the screen saver.
 - With Mouse Pointer Off, the selection stays put and moving doesn't wake the screen saver.
 

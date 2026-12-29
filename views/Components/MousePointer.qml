@@ -3,9 +3,36 @@ import QtQuick
 // The mouse's pointer, drawn the way the OSD draws everything: in the
 // picture's own pixels (root.px each), the theme's two colours, an arrow with
 // its outline. Its top-left pixel is the point it points at, so the host sets
-// x and y to the mouse's position. Main.qml shows and hides it.
+// x and y to the mouse's position (moveTo()). Main.qml shows and hides it.
 Item {
     id: pointer
+
+    // Whether the selection follows it. Not from an arrow pressed until it is
+    // moved on purpose, a good way from where it was then: an air mouse's
+    // pointer moves with the hand that presses the remote's arrows, and took
+    // the selection back, so that OK chose what lay under it.
+    property bool leads: true
+    readonly property real stray: 0.15      // of the screen's width or height
+    property real restX: 0
+    property real restY: 0
+    property bool placed: false             // the mouse has been moved at all
+
+    function arrowPressed() {
+        leads = false
+        restX = x
+        restY = y
+    }
+    function moveTo(toX, toY) {
+        x = toX
+        y = toY
+        if (!placed) {
+            placed = true
+            restX = x
+            restY = y
+        }
+        if (Math.abs(x - restX) > root.sw * stray || Math.abs(y - restY) > root.sh * stray)
+            leads = true
+    }
 
     // X outline, # fill.
     readonly property var art: [

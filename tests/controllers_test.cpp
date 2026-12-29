@@ -2107,11 +2107,13 @@ private slots:
     // right buttons are Select / OK and Back, as an air-mouse remote's OK is a
     // left click while its pointer is on, and its wheel Up and Down a notch at
     // a time; once a click is bound to something else, it does what it is
-    // bound to.
+    // bound to. An arrow is said to be one (arrowPressed(), which the pointer
+    // goes by), a key that stands for one too, and no notch of the wheel.
     void remoteOk() {
         AppCore core(m_app.path(), m_data.path());
         InputManager im(m_data.path(), &core);
         QSignalSpy keys(&im, &InputManager::mpvKeyRequested);
+        QSignalSpy arrows(&im, &InputManager::arrowPressed);
         QWindow window;
         // Pressed, held on as Qt repeats it, and let go.
         const auto key = [&window](int qtKey, quint32 scanCode = 0, bool held = false) {
@@ -2192,11 +2194,17 @@ private slots:
         wheel(120);
         im.captureController(QString());
         QCOMPARE(keysOf(keys), QStringList({ "DOWN", "UP" }));
+        QCOMPARE(arrows.count(), 0);
+        key(Qt::Key_Left);
+        key(Qt::Key_Down, 0, true);
+        key(Qt::Key_Space);
+        QCOMPARE(arrows.count(), 3);
         // Bound to something else, the click does that.
         core.save_setting(QString(), "remote_keymap.down", leftClick);
         keys.clear();
         click(Qt::LeftButton);
         QCOMPARE(keysOf(keys), QStringList({ "DOWN" }));
+        QCOMPARE(arrows.count(), 4);
     }
 
 #ifdef Q_OS_LINUX

@@ -3269,7 +3269,9 @@ void InputManager::releaseHeld(const QString &source) {
 // forwarding does on platforms where the window stays active (RPi/EGLFS).
 // When mpv isn't running either, sendKey is a no-op, so background presses
 // while the user is in another app do nothing — same as keyboard.
-void InputManager::deliverPress(Action a, bool autoRepeat) {
+void InputManager::deliverPress(Action a, bool autoRepeat, bool byWheel) {
+    if (isDirectional(a) && !byWheel)
+        emit arrowPressed();
     // Back while a video has the screen: the player's, whatever the window
     // and its views are doing (setBackTaker()).
     const bool players = a == Action::Back && backIsThePlayers(QStringLiteral("a button"));
@@ -3618,7 +3620,7 @@ bool InputManager::wheelTurned(QObject *obj, const QWheelEvent *event) {
         // (m_heldActions): a notch while a pad's direction was held used
         // to end that hold and swallow the pad's own release.
         setLastInputDevice(QStringLiteral("keyboard"));
-        deliverPress(a, false);
+        deliverPress(a, false, true);
         deliverRelease(a, false);
     }
     return true;
@@ -3886,6 +3888,10 @@ std::optional<bool> InputManager::keyToViews(const KeyIn &key) {
     if (!key.synthetic && key.type == QEvent::KeyPress && !key.ke->isAutoRepeat() && key.atWindow
             && m_playerTakesBack && m_playerTakesBack())
         noteKeyToViews(keyDisplayName(key.id));
+    if (!key.synthetic && key.type == QEvent::KeyPress && key.atWindow
+            && (key.ke->key() == Qt::Key_Up || key.ke->key() == Qt::Key_Down || key.ke->key() == Qt::Key_Left
+                || key.ke->key() == Qt::Key_Right))
+        emit arrowPressed();
     return false;
 }
 

@@ -134,6 +134,7 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 - **OK** goes to the form's next empty field, and from the last one sends the form.
 - Back closes the keyboard and leaves the field as it is.
 - Typing on a real keyboard closes it, and it stays away until an arrow is pressed.
+- An [air mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)'s OK types the key in the box after the arrows, wherever its pointer is. Move the pointer over a key, and OK types that one.
 
 The on-screen keyboard is in Chromium, on Linux, FreeBSD and OpenBSD. Google Chrome takes no such addition, so there, and on a Mac, type with a keyboard. A gamepad's buttons reach the browser where there is no desktop, as on the OSD/OS image.
 

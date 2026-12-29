@@ -672,6 +672,11 @@ StandInRoot {
         }
     }
 
+    Component {
+        id: pointerUnderTest
+        MousePointer { visible: false }
+    }
+
     TestCase {
         name: "MediaPlayers"
         when: windowShown
@@ -3162,6 +3167,47 @@ StandInRoot {
             compare(keyboard.text, "k")
             keyClick(Qt.Key_Delete)
             compare(keyboard.text, "")
+        }
+
+        // An air mouse's pointer shakes with the hand that presses the
+        // remote's arrows: the box stays where they put it, and select types
+        // that key, until the pointer is moved a good way (MousePointer's
+        // leads, as Main.qml goes by it).
+        function test_keyboardBoxStaysAsThePointerShakes() {
+            var auth = open("jellyfin", "Auth.qml", {})
+            keyClick(Qt.Key_Return)
+            var keyboard = keyboardOf(auth)
+            keyboard.open("")
+            var pointer = createTemporaryObject(pointerUnderTest, root)
+            var over = function(r, c, dx, dy) {
+                var key = keyboard.keyItem(r, c)
+                var at = key.mapToItem(root, key.width / 2, key.height / 2)
+                pointer.moveTo(at.x + dx * root.sw, at.y + dy * root.sh)
+                if (pointer.leads)
+                    Hover.follow(root, root.Window.activeFocusItem, pointer.x, pointer.y)
+            }
+            // Leading, before any arrow: the box is under it.
+            over(1, 0, 0, 0)
+            compare([keyboard.row, keyboard.col], [1, 0])
+            // To "l", the pointer still over "k" and shaking.
+            keyClick(Qt.Key_Right)
+            pointer.arrowPressed()
+            over(1, 0, 0.01, -0.01)
+            over(1, 0, -0.02, 0.02)
+            compare([keyboard.row, keyboard.col], [1, 1])
+            keyClick(Qt.Key_Return)
+            compare(keyboard.text, "l")
+            // Moved on purpose, it leads again, near keys too.
+            over(3, 4, 0, 0)
+            compare([keyboard.row, keyboard.col], [3, 4])
+            over(3, 5, 0, 0)
+            compare([keyboard.row, keyboard.col], [3, 5])
+            // The first move of all is where the mouse was, not a move.
+            pointer = createTemporaryObject(pointerUnderTest, root)
+            pointer.arrowPressed()
+            over(0, 0, 0, 0)
+            verify(!pointer.leads)
+            compare([keyboard.row, keyboard.col], [3, 5])
         }
 
         // Local Files with nothing in its media folder says so, and its hint
