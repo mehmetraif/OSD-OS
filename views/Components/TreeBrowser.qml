@@ -4,9 +4,10 @@ import QtQuick
 // Local Files' folders, or a streaming catalogue's categories. The folders on
 // the way to the current one run left to right along a line through the middle
 // of the screen (the spine). Each folder's contents are stacked above and below
-// the item that leads on. Every folder in the current one branches off to the
-// right, on a dotted line to a few of its own entries, and the folder under the
-// cursor branches once more, from each folder in it.
+// the item that leads on. Every folder in the current one that is on the screen
+// branches off to the right, on a dotted line to as many of its own entries as
+// there is room for, and the folder under the cursor branches once more, from
+// each folder in it.
 //
 // Up/down move within the current folder (the mouse's wheel too; the cursor's
 // row stays on the spine, so the pointer over a row doesn't move it, as it
@@ -33,9 +34,6 @@ FocusScope {
     property var labelOf: function(item) { return item.name }
     // A trail saved by trailState(), to reopen on creation.
     property var savedTrail: []
-    // Local browsing can expose complete sibling contents, plus the selected
-    // folder's child folders. Remote catalogues retain their compact previews.
-    property bool expandedFolderPreviews: false
     // How faint the branches off any other folder than the one under the
     // cursor are drawn, their lines with half their dots.
     readonly property real faintOpacity: 0.45
@@ -128,7 +126,7 @@ FocusScope {
         // both for its preview and when it is opened again.
         if (remembered[path] !== undefined) {
             var refreshed = listing(path, true)
-            if (!refreshed.pending)
+            if (!refreshed.pending && !refreshed.previewOnly)
                 remembered[path] = Math.max(0, Math.min(remembered[path], refreshed.items.length - 1))
         }
         // Its branch is laid out again once for every folder that came in in
@@ -224,6 +222,9 @@ FocusScope {
     readonly property real gap: root.sw * 0.046875 //30
     readonly property real pad: root.sw * 0.009375 //6
     readonly property real maxColumnWidth: root.sw * 0.34375 //220
+    // The most of the tree's room a folder's column takes while its branches
+    // need the rest: two levels of them have a good hundred pixels each.
+    readonly property real folderColumn: (rightEdge - leftEdge) * 0.4 //192
     // In a monitor layout's frame (Settings → Look → Menu Layout, Main.qml):
     // the tree as it is, the frame's pane a window onto it, its cursor the
     // layout's (SelectionBox), which in Studio Monitor and Broadcast is a
@@ -269,11 +270,13 @@ FocusScope {
     readonly property real laneStep: 2 * lineWidth
     // Narrower than this, a level of branches isn't worth drawing.
     readonly property real minBranchWidth: root.sw * 0.1 //64
-    readonly property real blockGap: Math.round(rowHeight / 2)
-    // Entries a branch shows: a window around the remembered row for the folder
-    // under the cursor, the first few for the others.
+    // Entries a branch shows where there is room: a window around the
+    // remembered row for the folder under the cursor, the first few for the
+    // others; more of each once all have these (fitLevel()).
     readonly property int anchorRows: 5
     readonly property int branchRows: 3
+    // A branch's rows, closer together where there are many of them.
+    readonly property real tightRow: Math.round(rowHeight * 0.75) //18
 
     // --- Tree state ---
     // The open folders, root first; the last one holds the cursor.
@@ -292,7 +295,7 @@ FocusScope {
     property var columnX: []
     property var columnW: []
     // The branches off the current folder, in strip coordinates with y from the
-    // spine: blocks of entries { x, top, width, rows: [{ label }] }, the dotted
+    // spine: blocks of entries { x, top, pitch, width, rows: [{ label }] }, the dotted
     // lines to them { x0, y0, x1, y1, lane }, and how far right they reach.
     property var blocks: []
     property var wires: []
@@ -331,15 +334,19 @@ FocusScope {
     // { items, width, fullWidth, leaf, pending }: width is the column's as a
     // folder on the way, fullWidth what its longest name needs, and leaf says
     // nothing in it is a folder. A folder only a branch asked for, and that its
-    // source left unfetched, is asked for again once it is opened.
+    // source left unfetched or gave a glance at, is asked for again once it is
+    // opened.
     function listing(path, preview) {
         if (!path) return { items: [], width: 0, fullWidth: 0, leaf: true, pending: false }
         // Bindings can ask before the host has set fetch; nothing is kept then.
         if (!fetch) return { items: [], width: 0, fullWidth: 0, leaf: true, pending: true }
         var l = listings[path]
-        if (l && !(l.pending && l.previewOnly && !preview))
+        if (l && !(l.previewOnly && !preview))
             return l
         var items = fetch(path, !!preview)
+        var glance = !!items && items.glance !== undefined
+        if (glance)
+            items = items.glance
         if (items === null || items === undefined) {
             var lw = textWidth("loading\u2026")
             l = { items: [], width: lw, fullWidth: lw, leaf: true, pending: true, previewOnly: !!preview }
@@ -356,7 +363,8 @@ FocusScope {
                     w = Math.max(w, textWidth(displayName(items[i])))
                 if (items[i].isFolder) leaf = false
             }
-            l = { items: items, width: Math.min(maxColumnWidth, w), fullWidth: w, leaf: leaf, pending: false }
+            l = { items: items, width: Math.min(maxColumnWidth, w), fullWidth: w, leaf: leaf, pending: false,
+                  previewOnly: glance }
         }
         listings[path] = l
         return l
@@ -375,10 +383,10 @@ FocusScope {
 
     // Places the columns side by side. The one with the cursor, when nothing
     // in it branches, takes the room up to the right edge for long names.
-    // With expandedFolderPreviews a folder's column keeps to a third of the
-    // room, for the branches to its right; but the one beside a last column
-    // of files, which draws no branch, has what those files leave it, so a
-    // long name (RECENTLY WATCHED) shows whole where there is room for it.
+    // A folder's column keeps to folderColumn, for the branches to its right;
+    // but the one beside a last column of files, which draws no branch, has
+    // what those files leave it, so a long name shows whole where there is
+    // room for it.
     function placeColumns() {
         var xs = []
         var ws = []
@@ -389,11 +397,9 @@ FocusScope {
         for (var i = 0; i < trail.count; ++i) {
             var l = listing(trail.get(i).path)
             var w = l.width
-            if (expandedFolderPreviews && !l.leaf) {
-                var third = (whole - 2 * branchGap) / 3
+            if (!l.leaf)
                 w = Math.min(w, i === trail.count - 2 && lastNeeds >= 0
-                                ? Math.max(third, whole - pad - gap - lastNeeds) : third)
-            }
+                                ? Math.max(folderColumn, whole - pad - gap - lastNeeds) : folderColumn)
             if (i === trail.count - 1 && l.leaf) {
                 // The cursor's box reaches a pad past the column.
                 var room = rightEdge - leftEdge - pad - (i > 0 ? ws[i - 1] + gap : 0)
@@ -407,161 +413,241 @@ FocusScope {
         columnW = ws
     }
 
-    // Slides the strip so the parent folder starts at the left edge, unless
-    // that would push the branches off the right; then the folder with the
-    // cursor starts there instead, and the spine runs in to it from off to
-    // the left. Nothing named is ever left of the edge: on a CRT that is
-    // where the picture starts to go under the bezel. Only opening and
-    // closing folders move it.
+    // Slides the strip left as far as the branches need to be on the screen,
+    // at the most until the folder with the cursor starts at the left edge;
+    // the spine then runs in to it from off to the left. Nothing named is ever
+    // left of the edge: on a CRT that is where the picture starts to go under
+    // the bezel. Only opening and closing folders move it.
     function placeStrip() {
         var activeLeft = columnX[active]
         var right = Math.max(activeLeft + columnW[active], branchRight)
-        var parentAtEdge = leftEdge - (active > 0 ? columnX[active - 1] : 0)
-        var stripX = right + parentAtEdge <= rightEdge ? parentAtEdge : leftEdge - activeLeft
-        if (expandedFolderPreviews)
-            stripX = Math.min(leftEdge, Math.max(leftEdge - activeLeft, rightEdge - right))
+        var stripX = Math.min(leftEdge, Math.max(leftEdge - activeLeft, rightEdge - right))
         stripTarget = stripX
         strip.x = stripX
-        // Only the parent stays named, and only while it is at the edge.
-        firstShown = Math.max(0, active - 1)
-        if (active > 0 && stripX !== parentAtEdge)
-            firstShown = active
-        if (expandedFolderPreviews) {
-            firstShown = 0
-            while (firstShown < active && columnX[firstShown] + stripX < leftEdge)
-                firstShown++
-        }
+        firstShown = 0
+        while (firstShown < active && columnX[firstShown] + stripX < leftEdge)
+            firstShown++
         folderName = active > 0 ? (trail.get(active).name || baseName(trail.get(active).path)) : ""
         openPath = active >= 0 ? trail.get(active).path : ""
     }
 
-    // A block of a folder's entries for a branch: a window of anchorRows
-    // around entry `around`, or with around < 0 its first few, the last of
-    // them "…" when there are more. null for an empty folder off the spine.
-    // An entry marked branchHidden is left out of a folder's first few (the
-    // file picker's USE THIS FOLDER, in every folder).
-    function blockFor(path, around) {
+    // What a folder's branch can show: its entries but those marked
+    // branchHidden (the file picker's USE THIS FOLDER, in every folder) and a
+    // list's MORE….
+    function branchItems(path) {
         var l = listing(path, true)
-        if (expandedFolderPreviews) {
-            if (!l.expandedBlock) {
-                var expandedRows = []
-                var expandedItems = []
-                var expandedWidth = 0
-                for (var e = 0; e < l.items.length; ++e) {
-                    if (l.items[e].branchHidden) continue
-                    var label = displayName(l.items[e])
-                    expandedRows.push({ label: label, item: l.items[e] })
-                    expandedItems.push(l.items[e])
-                    expandedWidth = Math.max(expandedWidth, textWidth(label))
-                }
-                l.expandedBlock = { rows: expandedRows, items: expandedItems, width: expandedWidth }
-            }
-            var cached = l.expandedBlock
-            if (cached.rows.length > 0) {
-                var selectedIndex = around >= 0 ? cached.items.indexOf(l.items[Math.min(around, l.items.length - 1)]) : 0
-                return { path: path, rows: cached.rows, offset: Math.max(0, selectedIndex),
-                         width: Math.min(maxColumnWidth, cached.width) }
-            }
-        }
-        var items = expandedFolderPreviews || around < 0
-            ? l.items.filter(function(item) { return !item.branchHidden }) : l.items
-        if (expandedFolderPreviews && around >= 0) {
-            var selected = l.items[Math.min(around, l.items.length - 1)]
-            around = Math.max(0, items.indexOf(selected))
-        }
+        if (!l.branchItems)
+            l.branchItems = l.items.filter(shownInBranch)
+        return l.branchItems
+    }
+    function shownInBranch(item) {
+        return !item.branchHidden && item.kind !== "more"
+    }
+
+    // The remembered entry of a folder among those. A glance is of its list's
+    // two ends, no place for one further down.
+    function rememberedRow(path) {
+        var l = listing(path, true)
+        if (l.previewOnly)
+            return 0
+        var before = l.items.slice(0, remembered[path] || 0).filter(shownInBranch).length
+        return Math.max(0, Math.min(before, branchItems(path).length - 1))
+    }
+
+    // The first of the `most` entries shown around entry `at` of `count`.
+    function windowStart(at, count, most) {
+        return Math.max(0, Math.min(at - Math.floor(most / 2), count - most))
+    }
+
+    // A block of a folder's entries for a branch, `most` of them: with `side`
+    // 0, on the spine, a window around its remembered one, which is at
+    // `offset`; above the spine (-1) its last few and below it (1) its first,
+    // so that the ones nearest the spine are the list's own end. Of three or
+    // more there, the one farthest from the spine is "\u2026" where the list
+    // goes on.
+    function blockFor(path, side, most) {
+        var l = listing(path, true)
+        var items = branchItems(path)
         var rows = []
         var offset = 0
         if (items.length === 0) {
-            if (around < 0) return null
             // A branch's glance its source wouldn't fetch: there is more,
             // to be seen once it is opened.
             rows.push({ label: !l.pending ? "(empty)" : l.previewOnly ? "\u2026" : "loading\u2026" })
-        } else if (expandedFolderPreviews) {
-            for (var n = 0; n < items.length; ++n)
-                rows.push({ label: displayName(items[n]), item: items[n] })
-            offset = around >= 0 ? Math.min(around, items.length - 1) : 0
-        } else if (around >= 0) {
-            var r = Math.min(around, items.length - 1)
-            var first = Math.max(0, Math.min(r - Math.floor(anchorRows / 2), items.length - anchorRows))
-            for (var i = first; i < Math.min(items.length, first + anchorRows); ++i)
-                rows.push({ label: displayName(items[i]), item: items[i] })
-            offset = r - first
         } else {
-            var shown = items.length > branchRows ? branchRows - 1 : items.length
-            for (var j = 0; j < shown; ++j)
-                rows.push({ label: displayName(items[j]), item: items[j] })
-            if (items.length > branchRows)
-                rows.push({ label: "\u2026" })
+            var at = side === 0 ? rememberedRow(path) : 0
+            var first = side === 0 ? windowStart(at, items.length, most)
+                      : side < 0 ? Math.max(0, items.length - most) : 0
+            for (var i = first; i < Math.min(items.length, first + most); ++i)
+                rows.push({ label: displayName(items[i]), item: items[i] })
+            if (side !== 0 && most > 2 && items.length > most)
+                rows[side < 0 ? 0 : most - 1] = { label: "\u2026" }
+            offset = at - first
         }
         // A folder still on its way keeps a whole column's room, so the
-        // strip is placed for its entries rather than for "loading…".
+        // strip is placed for its entries rather than for "loading\u2026".
         var w = l.pending ? maxColumnWidth : 0
         for (var k = 0; k < rows.length; ++k)
             w = Math.max(w, textWidth(rows[k].label))
         return { path: path, rows: rows, offset: offset, width: Math.min(maxColumnWidth, w) }
     }
 
+    // Where a side's branches go, for folders on that side of the spine,
+    // nearest first ({ y, shown }: the row, and how many entries), from `edge`
+    // (where the block on the spine ends) out to `band`, the area's. Each
+    // grows away from the spine from its folder's row, or as near to it as
+    // the one before it allows. { from, moved }: the distances from the spine
+    // to where each begins, and how many are off their folder's row; null
+    // where they don't all fit. step: the folders' rows' height.
+    function placeSide(folders, edge, band, pitch, step) {
+        var from = []
+        var moved = 0
+        var limit = edge
+        for (var i = 0; i < folders.length; ++i) {
+            var shown = folders[i].shown
+            var at = Math.abs(folders[i].y) - pitch / 2
+            // Past a branch of several entries, room to tell them apart; a
+            // single one is told by its line.
+            var apart = i > 0 && folders[i - 1].shown > 1 ? pitch / 2 : 0
+            if (at < limit + apart - 0.5) {
+                ++moved
+                at = limit + (i === 0 ? pitch / 2 : apart)
+                // A line ending on another folder's row would read as that
+                // folder's, so such a block moves half a row further out.
+                var phase = (at + pitch / 2) % step
+                if (pitch === step && (phase < 1 || phase > step - 1))
+                    at += step / 2
+            }
+            limit = at + shown * pitch
+            if (limit > band + 0.5)
+                return null
+            from.push(at)
+        }
+        return { from: from, moved: moved }
+    }
+
+    // A side's branches with branchRows entries each where they all fit, else
+    // with one, on its folder's own row but for what the spine's block pushes
+    // out: placeSide()'s, null where not even that fits.
+    function fillSide(folders, edge, band, pitch, step) {
+        var most = [branchRows, 1]
+        for (var i = 0; i < most.length; ++i) {
+            for (var f = 0; f < folders.length; ++f)
+                folders[f].shown = Math.min(folders[f].count, most[i])
+            var placed = placeSide(folders, edge, band, pitch, step)
+            if (placed)
+                return placed
+        }
+        return null
+    }
+
+    // What room is left on a side goes to more entries of its folders, turn by
+    // turn from the nearest, as long as that moves none off its folder's row.
+    function growSide(folders, placed, edge, band, pitch, step) {
+        for (var grew = true; grew;) {
+            grew = false
+            for (var f = 0; f < folders.length; ++f) {
+                if (folders[f].shown >= folders[f].count) continue
+                ++folders[f].shown
+                var next = placeSide(folders, edge, band, pitch, step)
+                if (next && next.moved <= placed.moved) {
+                    placed = next
+                    grew = true
+                } else {
+                    --folders[f].shown
+                }
+            }
+        }
+        return placed
+    }
+
+    // How much each branch of a level shows (`shown` of each folder): every
+    // folder on the screen has one, anchorRows entries of the folder on the
+    // spine and at least one of each other. The rows are as far apart as the
+    // folders' where that fits, else closer together, and then there are fewer
+    // of the spine's too: with one of each, every branch is on its folder's
+    // row, which always fits. What room is left is filled, the spine's folder
+    // first. { pitch, above, below }, the last two placeSide()'s.
+    function fitLevel(spineFolder, above, below, step) {
+        var count = spineFolder ? Math.max(1, branchItems(spineFolder.path).length) : 1
+        var at = spineFolder ? rememberedRow(spineFolder.path) : 0
+        function fitted(most, pitch) {
+            var offset = at - windowStart(at, count, most)
+            var up = (offset + 0.5) * pitch
+            var down = (most - offset - 0.5) * pitch
+            if (up > 0.5 - bandTop || down > bandBottom + 0.5)
+                return null
+            var fit = { most: most, pitch: pitch, up: up, down: down,
+                        above: fillSide(above, up, -bandTop, pitch, step),
+                        below: fillSide(below, down, bandBottom, pitch, step) }
+            return fit.above && fit.below ? fit : null
+        }
+        var most = Math.min(count, anchorRows)
+        var fit = fitted(most, rowHeight)
+        while (!fit && most > 0)
+            fit = fitted(most--, Math.min(tightRow, step))
+        function entries() {
+            return above.concat(below).reduce(function(sum, folder) { return sum + folder.shown }, 0)
+        }
+        for (var kept = entries(); fit.most < count;) {
+            var next = fitted(fit.most + 1, fit.pitch)
+            if (!next || entries() < kept || next.above.moved + next.below.moved > fit.above.moved + fit.below.moved)
+                break
+            fit = next
+        }
+        fit = fitted(fit.most, fit.pitch)
+        fit.above = growSide(above, fit.above, fit.up, -bandTop, fit.pitch, step)
+        fit.below = growSide(below, fit.below, fit.down, bandBottom, fit.pitch, step)
+        return fit
+    }
+
     // One level of branches, its blocks no wider than room. parents: the
     // folders it branches from, top to bottom, { path, y, end } with y the
-    // middle of the folder's row and end where a line can leave it. The one
-    // on the spine keeps its remembered
+    // middle of the folder's row and end where a line can leave it, and step
+    // the height of their rows. The one on the spine keeps its remembered
     // entry on the spine; every other block grows away from the spine from
     // its folder's row, as near to it as the block before it allows. A line
     // that has to turn does it in a lane of its own, the farther from the
     // spine the further left, so no two lines cross.
-    function branchLevel(parents, laneLeft, x, room) {
+    function branchLevel(parents, laneLeft, x, room, step) {
         var level = { blocks: [], wires: [], width: 0, anchor: null, spine: null }
-        var top = -rowHeight / 2
-        var bottom = rowHeight / 2
+        var onSpine = null
         var above = []
         var below = []
         for (var i = 0; i < parents.length; ++i) {
             var p = parents[i]
-            if (Math.abs(p.y) < 1) {
-                var a = blockFor(p.path, remembered[p.path] || 0)
-                a.top = -(a.offset + 0.5) * rowHeight
-                top = a.top
-                bottom = a.top + a.rows.length * rowHeight
-                level.anchor = a
-                level.blocks.push(a)
-                level.spine = { x0: p.end, y0: 0, x1: x - pad, y1: 0, lane: -1 }
-                level.wires.push(level.spine)
-            } else if (p.y < 0) {
-                above.unshift(p)
-            } else {
-                below.push(p)
-            }
+            p.count = branchItems(p.path).length
+            // One still on its way has a row that says so.
+            if (listing(p.path, true).pending)
+                p.count = 1
+            if (Math.abs(p.y) < 1)
+                onSpine = p
+            // Nothing for an empty folder off the spine: "(empty)" there
+            // would read as if the one beside it held nothing.
+            else if (p.count > 0)
+                p.y < 0 ? above.unshift(p) : below.push(p)
         }
-        var sides = [{ list: above, up: true }, { list: below, up: false }]
+        var fit = fitLevel(onSpine, above, below, step)
+        if (onSpine) {
+            var a = blockFor(onSpine.path, 0, fit.most)
+            a.pitch = fit.pitch
+            a.top = -(a.offset + 0.5) * a.pitch
+            level.anchor = a
+            level.blocks.push(a)
+            level.spine = { x0: onSpine.end, y0: 0, x1: x - pad, y1: 0, lane: -1 }
+            level.wires.push(level.spine)
+        }
+        var sides = [{ list: above, from: fit.above.from, up: true }, { list: below, from: fit.below.from, up: false }]
         for (var s = 0; s < sides.length; ++s) {
-            var limit = sides[s].up ? top - blockGap : bottom + blockGap
             var turning = []
             for (var j = 0; j < sides[s].list.length; ++j) {
                 var q = sides[s].list[j]
-                var b = blockFor(q.path, -1)
-                if (!b) continue
-                var h = b.rows.length * rowHeight
-                var target
-                if (sides[s].up) {
-                    b.top = Math.min(q.y + rowHeight / 2, limit) - h
-                    target = b.top + h - rowHeight / 2
-                } else {
-                    b.top = Math.max(q.y - rowHeight / 2, limit)
-                    target = b.top + rowHeight / 2
-                }
-                // A line ending on another entry's row would read as that
-                // entry's, so such a block moves half a row further out.
-                var phase = ((target % rowHeight) + rowHeight) % rowHeight
-                if (Math.abs(target - q.y) >= 1 && (phase < 1 || phase > rowHeight - 1)) {
-                    var shift = sides[s].up ? -rowHeight / 2 : rowHeight / 2
-                    b.top += shift
-                    target += shift
-                }
-                // One that would cross the area's edge is left out with its
-                // line, and so is every one further out.
-                if (!expandedFolderPreviews && (b.top < bandTop || b.top + h > bandBottom))
-                    break
-                limit = sides[s].up ? b.top - blockGap : b.top + h + blockGap
+                var b = blockFor(q.path, sides[s].up ? -1 : 1, q.shown)
+                var from = sides[s].from[j]
+                b.pitch = fit.pitch
+                b.top = sides[s].up ? -from - b.rows.length * b.pitch : from
+                // The line ends at the entry nearest the spine.
+                var target = sides[s].up ? -from - b.pitch / 2 : from + b.pitch / 2
                 level.blocks.push(b)
                 var wire = { x0: q.end, y0: q.y, x1: x - pad, y1: target, lane: -1 }
                 level.wires.push(wire)
@@ -583,10 +669,10 @@ FocusScope {
     }
 
     // Lays out the branches off the folder with the cursor: one level from
-    // every folder in it that is near enough to show, and a second from each
-    // folder in the block under the cursor. stripFixed: the strip stays where
-    // it is (the cursor moved, or a branch's entries came in), rather than
-    // being placed again for these branches.
+    // every folder in it whose row shows, and a second from each folder in the
+    // block under the cursor. stripFixed: the strip stays where it is (the
+    // cursor moved, or a branch's entries came in), rather than being placed
+    // again for these branches.
     function layoutBranches(stripFixed) {
         branchesDue = false
         var col = trail.get(active)
@@ -596,11 +682,12 @@ FocusScope {
         var reach = Math.ceil(spine / rowHeight) + 1
         var parents = []
         for (var i = Math.max(0, col.sel - reach); i < Math.min(items.length, col.sel + reach + 1); ++i) {
-            if (!items[i].isFolder) continue
+            var y = (i - col.sel) * rowHeight
+            if (!items[i].isFolder || y - rowHeight / 2 < bandTop || y + rowHeight / 2 > bandBottom) continue
             var name = Math.min(colW, textWidth(displayName(items[i])))
             parents.push({
                 path: items[i].path,
-                y: (i - col.sel) * rowHeight,
+                y: y,
                 // The cursor's box reaches a pad further than a name does.
                 end: colX + name + (i === col.sel ? 2 : 1) * pad
             })
@@ -613,10 +700,9 @@ FocusScope {
         if (reachRight - x1 < minBranchWidth)
             parents = []
         var selected = items[col.sel]
-        var twoLevels = expandedFolderPreviews && selected && selected.isFolder
-            && !listing(selected.path, true).leaf
+        var twoLevels = selected && selected.isFolder && !listing(selected.path, true).leaf
         var firstRoom = twoLevels ? (reachRight - x1 - branchGap) / 2 : reachRight - x1
-        var first = branchLevel(parents, colX + colW, x1, firstRoom)
+        var first = branchLevel(parents, colX + colW, x1, firstRoom, rowHeight)
         var all = first.blocks.slice()
         var lines = first.wires.slice()
         var right = first.blocks.length > 0 ? x1 + first.width : 0
@@ -627,17 +713,13 @@ FocusScope {
             for (var k = 0; k < a.rows.length; ++k) {
                 var entry = a.rows[k].item
                 if (!entry || !entry.isFolder) continue
-                var parentY = a.top + (k + 0.5) * rowHeight
-                // Full geometry, but only visible parents cause filesystem reads.
-                if (expandedFolderPreviews && (parentY < bandTop - rowHeight || parentY > bandBottom + rowHeight))
-                    continue
                 next.push({
                     path: entry.path,
-                    y: a.top + (k + 0.5) * rowHeight,
+                    y: a.top + (k + 0.5) * a.pitch,
                     end: x1 + Math.min(a.width, textWidth(a.rows[k].label)) + pad
                 })
             }
-            var second = branchLevel(next, x1 + first.width, x2, reachRight - x2)
+            var second = branchLevel(next, x1 + first.width, x2, reachRight - x2, a.pitch)
             all = all.concat(second.blocks)
             lines = lines.concat(second.wires)
             if (second.blocks.length > 0)
@@ -655,13 +737,6 @@ FocusScope {
         blocks = all
         wires = lines
         branched = true
-    }
-
-    // Keep the complete layout, creating text objects only for visible rows.
-    function visibleRows(block) {
-        var first = Math.max(0, Math.ceil((bandTop - block.top) / rowHeight))
-        var last = Math.min(block.rows.length, Math.floor((bandBottom - block.top) / rowHeight))
-        return { first: first, rows: block.rows.slice(first, Math.max(first, last)) }
     }
 
     // The branches hidden at once, and kept as they are until the new ones
@@ -1064,8 +1139,7 @@ FocusScope {
                         id: block
                         required property var modelData
                         x: modelData.x
-                        readonly property var visiblePart: tree.visibleRows(modelData)
-                        y: tree.spine + modelData.top + visiblePart.first * tree.rowHeight
+                        y: tree.spine + modelData.top
                         width: rowsColumn.width
                         height: rowsColumn.height
                         // Another folder's entries than the one under the
@@ -1076,11 +1150,11 @@ FocusScope {
                         Column {
                             id: rowsColumn
                             Repeater {
-                                model: block.visiblePart.rows
+                                model: block.modelData.rows
                                 Text {
                                     required property var modelData
                                     width: Math.min(implicitWidth, block.modelData.width)
-                                    height: tree.rowHeight
+                                    height: block.modelData.pitch
                                     verticalAlignment: Text.AlignVCenter
                                     text: modelData.label
                                     textFormat: Text.PlainText

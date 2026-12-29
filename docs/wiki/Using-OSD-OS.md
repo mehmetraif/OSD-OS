@@ -86,7 +86,8 @@ Local Files, YouTube, Netflix, Prime Video, Arcade and High Scores are browsed a
 <tr><td>The tree opens on what you played last, then Favorites, Search and your folders.</td><td>The open folders run along the line through the middle.</td></tr>
 </table>
 
-- The folders you opened run left to right along a line through the middle of the screen. Each branches to its entries, so two levels show ahead.
+- The folders you opened run left to right along a line through the middle of the screen. Every folder on the screen branches to its entries, the one under the cursor two levels ahead. This is the same in every module.
+- Over the cursor a folder shows the end of its list, and under it the beginning. A `…` at the far side says there are more.
 - The title bar names the folder you are in.
 - A folder still being read shows `loading…`. An empty folder under the cursor shows `(empty)`.
 

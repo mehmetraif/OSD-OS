@@ -24,10 +24,10 @@ A C++ test (`<name>_test.cpp`) is added with `osdos_cpp_test(<name> SOURCES … 
   - With one signed by a root the system doesn't trust, one for another name and one out of date, it asks nothing of the site, so the password stays on the machine, and says the sign-in failed. A RetroArch built with mbedTLS fails these three.
   - Skipped (77) without root, python3, openssl, a C compiler or `unshare`.
 - **tree_browser** (`qml/tst_tree_browser.qml`, run by `tree_browser_test.cpp` on Qt Quick Test, offscreen, with the software renderer): the `TreeBrowser` on its own, over a made-up tree.
-  - With `expandedFolderPreviews`, a folder's branch holds all its entries, and the folders in the one under the cursor branch once more; an empty folder off the spine has no branch.
-  - Only the branch off the folder under the cursor, and its line, are drawn in full; every other is faint, expanded or compact.
-  - No two blocks in a column overlap; of a thousand entries only the rows on the screen are drawn.
-  - A folder opened again comes back with its cursor where it was; the compact branches keep to a few rows.
+  - Every folder whose row is on the screen has a branch, wherever the cursor is: the last entries of one over the cursor, the first of one under it, with a `…` on the side away from the cursor only. The folders in the one under the cursor branch once more; an empty folder off the spine has no branch, and a list's MORE isn't in one.
+  - Only the branch off the folder under the cursor, and its line, are drawn in full; every other is faint.
+  - No two blocks in a column overlap or pass the area; of a thousand entries only those with room are in one.
+  - A folder opened again comes back with its cursor where it was. One whose source gives a branch the two ends of its list (`{ glance }`) is asked for in full once it is opened.
   - With Settings' Hint Bar off, the area reaches the content box's foot and shows more rows, the spine where it was; with its Title Bar off, it starts at the content box's top, the spine halfway down from there.
   - Select on a folder opens it and on a file is `activated`; with nothing under the cursor, in an empty folder or an empty tree, it is left to the host's own keys.
   - A picture of it is saved as `tree-browser-preview.png` in the test build's folder, to look at by hand.

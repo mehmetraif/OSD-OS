@@ -168,11 +168,13 @@ FocusScope {
         fetch: function(path, preview) {
             if (!arcadeBackend)
                 return []
-            // A glance at All Games' branch shows two names and "…": not
-            // worth every game's row made for it (thousands, on the GUI
-            // thread). Opened, it is listed.
-            if (preview && path === "all")
-                return null
+            // A branch shows a few of All Games' names, its first or its last:
+            // not worth every game's row made for it (thousands, on the GUI
+            // thread). Opened, it is listed whole.
+            if (preview && path === "all") {
+                var ends = arcadeBackend.glanceEntries()
+                return ends === undefined ? null : { glance: ends }
+            }
             var entries = arcadeBackend.requestEntries(path)
             return entries === undefined ? null : entries
         }

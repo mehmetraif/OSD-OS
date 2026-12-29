@@ -364,7 +364,6 @@ test("Arcade's Original screen: its folders, as ArcadeBackend lists them", () =>
     const all = names(fetch, "all");
     assert.equal(all.length, GAMES.length);
     assert.ok(all.every((name, i) => !i || all[i - 1].toLowerCase() < name.toLowerCase()));
-    assert.equal(fetch("all", true), null, "not listed for a glance");
     for (const kind of ["players", "years", "makers"])
         assert.deepEqual(fetch(kind).flatMap(folder => names(fetch, folder.path)).sort(), all.slice().sort(), kind);
     for (const list of ["recent", "favorites"])
@@ -455,13 +454,18 @@ test("the tree's branches keep within its area and out of each other's way", () 
         tree.key("ArrowDown", row * 1000);
         const view = tree.at(row * 1000 + 900, true);
         for (const block of view.blocks) {
-            assert.ok(pane.spine + block.top >= 0 && pane.spine + block.top + block.rows.length * ROW <= tree.height + 1e-6 || !block.faint,
+            assert.ok(pane.spine + block.top >= -1e-6 && pane.spine + block.top + block.rows.length * block.pitch <= tree.height + 0.5,
                       `${tree.current.name}: ${block.rows[0].label}`);
             assert.ok(view.x + block.x + block.width <= pane.right + 1e-6, `${tree.current.name}: ${block.rows[0].label} on the screen`);
             for (const other of view.blocks)
-                assert.ok(other === block || other.x !== block.x || other.top + other.rows.length * ROW <= block.top
-                          || block.top + block.rows.length * ROW <= other.top, "no two on one another");
+                assert.ok(other === block || other.x !== block.x || other.top + other.rows.length * other.pitch <= block.top + 1e-6
+                          || block.top + block.rows.length * block.pitch <= other.top + 1e-6, "no two on one another");
         }
+        // One for every folder on the screen with something in it.
+        const shown = view.columns.at(-1).rows.map(r => tree.items().find(item => item.name === r.label))
+            .filter(item => item.isFolder && tree.listing(item.path).items.length);
+        const column = Math.min(...view.blocks.map(block => block.x));
+        assert.equal(view.blocks.filter(block => block.x === column).length, shown.length, tree.current.name);
         // The line to the folder under the cursor's in full, the others' half
         // as dense.
         assert.ok(view.wires.filter(wire => !wire.faint).length <= 1);

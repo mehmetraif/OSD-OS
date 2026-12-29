@@ -2967,6 +2967,18 @@ QVariantList ArcadeBackend::listEntries(const QString &list) const {
     return entries;
 }
 
+QVariant ArcadeBackend::glanceEntries() {
+    // More than the tree has rows for, on any screen.
+    constexpr qsizetype kEnd = 24;
+    m_shown.insert(QStringLiteral("all"));
+    if (listHeld())
+        return QVariant();
+    const QStringList &games = index().games;
+    if (games.size() <= 2 * kEnd)
+        return gameEntries(games);
+    return gameEntries(games.first(kEnd) + games.last(kEnd));
+}
+
 QVariant ArcadeBackend::requestEntries(const QString &path) {
     // To be listed again should what it holds change.
     m_shown.insert(path);

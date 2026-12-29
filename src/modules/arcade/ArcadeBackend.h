@@ -225,6 +225,9 @@ public:
     // entriesReady again once what it holds may have changed: MAME has
     // answered.
     Q_INVOKABLE QVariant requestEntries(const QString &path);
+    // All Games' first entries and its last, a screenful of each, for the
+    // tree's branch off it; undefined as requestEntries("all") is.
+    Q_INVOKABLE QVariant glanceEntries();
 
     // The Arcade screen's filters, in the order ◄ ► goes round them:
     // [{ id, name, count }]. id: "all" (All Games, with a game in the

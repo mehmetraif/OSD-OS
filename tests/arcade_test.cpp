@@ -928,6 +928,7 @@ private slots:
                                QStringLiteral("Metal Slug - Super Vehicle-001"), QStringLiteral("Pac-Man (Midway)"),
                                QStringLiteral("Street Fighter II: The World Warrior"),
                                QStringLiteral("X-Men (6 Players ver EAB)") }));
+        QCOMPARE(arcade.glanceEntries(), arcade.requestEntries(QStringLiteral("all")));
         const QVariantMap ace = arcade.requestEntries(QStringLiteral("all")).toList().first().toMap();
         QCOMPARE(ace.value(QStringLiteral("detail")).toString(),
                  QStringLiteral("1982?\nunknown\n1 player\nNot working in MAME\nacefruit.zip"));
@@ -1091,6 +1092,7 @@ private slots:
             QVERIFY(arcade.reading());
             QVERIFY(arcade.scanning());
             QVERIFY(!arcade.requestEntries(QStringLiteral("all")).isValid());
+            QVERIFY(!arcade.glanceEntries().isValid());
             // The read done but not yet taken, which waits for the event
             // loop: a set put in the folder now is only in a read after it.
             QThreadPool::globalInstance()->waitForDone();
