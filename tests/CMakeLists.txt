@@ -589,6 +589,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME fbneo_cores COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fbneo_cores_test.sh
                                        ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-fbneo-cores.sh)
 
+    # OpenBSD's package (scripts/bsd-package.sh), with stand-ins for its
+    # package tools: the recomp engines' programs in one zstd archive.
+    find_program(ZSTD_PROGRAM zstd)
+    if(ZSTD_PROGRAM)
+        add_test(NAME bsd_package COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bsd_package_test.sh
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/bsd-package.sh)
+    endif()
+
     # TAD reComp's core (scripts/build-tadrecomp.sh), with stand-ins for curl,
     # uname, tar, cmake and strip: the source unpacked, the core alone built
     # with -ffp-contract=off and the commit in its version on each system, a

@@ -291,8 +291,9 @@ jobs:
       # (gamepads), minizip (High Scores' tables, FinalBurn Neo's download),
       # mpv (the package depends on it), GNU make for FinalBurn Neo, SDL 3,
       # Python 3 and ccache for CPS-2 Recomp's programs and curl, which they
-      # ask its online service with (the package depends on both), and what
-      # the tests run with (bash, Lua). The TLS library is the system's
+      # ask its online service with (the package depends on both), zstd, which
+      # packs those programs (and which Qt needs), and what the tests run with
+      # (bash, Lua). The TLS library is the system's
       # LibreSSL; pkg-config is in the base system. Then scripts/bsd-ci.sh,
       # which the FreeBSD build runs too: the build, the tests, the cores,
       # CPS-2 Recomp's programs, the package, and the package installed,
@@ -310,7 +311,7 @@ jobs:
           prepare: |
             for try in 1 2 3; do
               pkg_add -I cmake ninja bash lua%5.4 gmake \
-                qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv sdl3 python%3 ccache curl && break
+                qt6-qtbase qt6-qtdeclarative qt6-qtsvg qt6-qtshadertools sdl2 minizip mpv sdl3 python%3 ccache curl zstd && break
               if [ "$try" = 3 ]; then exit 1; fi
               echo "pkg_add failed (try $try of 3); trying again in a minute"
               sleep 60

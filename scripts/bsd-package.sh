@@ -29,6 +29,13 @@
 # with. RetroArch
 # and MAME stay optional, as on every system: the app says how to install them
 # where they're needed.
+#
+# OpenBSD's packages are packed with gzip, which finds only what repeats
+# within 32 KB, and the recomp engines' programs are hundreds alike of some
+# 6 MB each: FreeBSD's zstd packs them to under a tenth, gzip to two fifths.
+# So OpenBSD's package carries them in one zstd archive, which pkg_add
+# unpacks where they lie as it installs the package (zstd's own package is one
+# Qt needs), and pkg_delete takes away again.
 set -euo pipefail
 
 usage="usage: bsd-package.sh <root> <version> <folder>"
@@ -181,24 +188,43 @@ OpenBSD)
             pkg_info -qE "$library" 2>/dev/null | head -n 1 | sed -e 's/^.*: //' -e 's/ .*//' || true
         done
         pkg_info -q | grep -E '^(mpv|qt6-qtsvg)-[0-9]'
-        if [ ${#recomps[@]} -gt 0 ]; then pkg_info -q | grep -E '^curl-[0-9]'; fi
+        if [ ${#recomps[@]} -gt 0 ]; then pkg_info -q | grep -E '^(curl|zstd)-[0-9]'; fi
     )
     depends=()
     while read -r name; do
         [ -n "$name" ] || continue
         depends+=(-P "$(pkg_info -qP "$name" | tail -n 1):${name%%-[0-9]*}-*:$name")
     done < <(sort -u <<< "$packages")
+    # The recomp engines' programs in one archive, which looks 128 MB back,
+    # twenty programs, and is unpacked with as much memory.
+    engines=()
+    for dir in ${recomps[@]+"${recomps[@]}"}; do engines+=("${dir##*/}"); done
+    archive=lib/osdos/recomp.tar.zst
     work=$(mktemp -d)
-    trap 'rm -rf "$work"' EXIT
+    trap 'rm -rf "$work" "$root$prefix/$archive"' EXIT
+    if [ ${#engines[@]} -gt 0 ]; then
+        tar -C "$root$prefix/lib/osdos" -cf - "${engines[@]}" |
+            zstd -q -f -15 --long=27 -o "$root$prefix/$archive"
+    fi
     # The description in a file: pkg_create takes it from the argument
     # itself (-d -text) only when it is one line.
     printf '%s\n' "$desc" > "$work/desc"
     # The folders that are the package's own, then every file, each folder
-    # before what is in it.
-    (cd "$root$prefix" && {
-        find share/osdos lib/osdos -type d | sed 's|$|/|'
-        find . \( -type f -o -type l \) | sed 's|^\./||'
-    } | LC_ALL=C sort) > "$work/plist"
+    # before what is in it; the recomp engines' folders without the programs,
+    # which the archive brings as the package is installed, root's as the
+    # package's other files are, and which are taken away before the folders.
+    packed=$(IFS='|'; echo "${engines[*]-}")
+    {
+        for id in ${engines[@]+"${engines[@]}"}; do echo "@unexec rm -f %D/lib/osdos/$id/*"; done
+        (cd "$root$prefix" && {
+            find share/osdos lib/osdos -type d | sed 's|$|/|'
+            find . \( -type f -o -type l \) | sed 's|^\./||'
+        } | grep -vE "^lib/osdos/(${packed:-/})/." | LC_ALL=C sort)
+        if [ ${#engines[@]} -gt 0 ]; then
+            echo "@exec zstd -dcq --long=27 %D/$archive | tar -xf - -C %D/lib/osdos"
+            for id in "${engines[@]}"; do echo "@exec chown -R root:bin %D/lib/osdos/$id"; done
+        fi
+    } > "$work/plist"
     # The name: stem OSD-OS, the version, and the system and machine as its
     # flavours, which is the file's name too. pkg_create writes the file its
     # argument names, the package's name that without .tgz.
