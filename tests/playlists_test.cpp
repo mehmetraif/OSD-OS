@@ -4,6 +4,7 @@
 #include "modules/playlists/ServerDownload.h"
 #include "modules/youtube/YouTubeBackend.h"
 #include "util/AtomicFile.h"
+#include "util/RowList.h"
 #include "util/YtDlpError.h"
 
 #include <QDir>
@@ -42,13 +43,11 @@ public:
     QString streamUrl(const QString &) const override { return {}; }
     // Its folders: no answer while down.
     bool down = false;
+    QVariantList items{ QVariantMap{ { "itemId", "7" }, { "title", "Films" }, { "isFolder", true } } };
     int browsed = 0;
     void browse(const QString &, QObject *context, std::function<void(bool, const QVariantList &)> done) override {
         ++browsed;
-        QTimer::singleShot(0, context, [ok = !down, done] {
-            done(ok, ok ? QVariantList{ QVariantMap{ { "itemId", "7" }, { "title", "Films" }, { "isFolder", true } } }
-                        : QVariantList());
-        });
+        QTimer::singleShot(0, context, [ok = !down, items = items, done] { done(ok, ok ? items : QVariantList()); });
     }
 };
 
@@ -198,14 +197,15 @@ private slots:
         QTemporaryDir data;
         QVERIFY(data.isValid());
         const QString jellyfin = QStringLiteral("com.osdos.jellyfin");
+        const QString under = QStringLiteral("jf");
         StandInServer server;
         server.down = true;
         PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, { { jellyfin, &server } });
         QSignalSpy ready(&playlists, &PlaylistsBackend::serverListingReady);
-        QVERIFY(!playlists.serverListing(jellyfin, QString()).isValid());
+        QVERIFY(!playlists.serverListing(jellyfin, QString(), under).isValid());
         QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 5000);
-        QVERIFY(playlists.serverListing(jellyfin, QString()).toList().isEmpty());
+        QVERIFY(playlists.serverListing(jellyfin, QString(), under).toList().isEmpty());
         QVERIFY(playlists.serverListingFailed(jellyfin, QString()));
         QVERIFY(!playlists.serverListingFailed(jellyfin, QStringLiteral("resume")));
         QCOMPARE(server.browsed, 1);
@@ -213,12 +213,45 @@ private slots:
         server.down = false;
         for (qint64 &failed : playlists.m_listingsFailedAt)
             failed -= 60000;
-        QVERIFY(!playlists.serverListing(jellyfin, QString()).isValid());
+        QVERIFY(!playlists.serverListing(jellyfin, QString(), under).isValid());
         QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 2, 5000);
-        QCOMPARE(playlists.serverListing(jellyfin, QString()).toList().size(), 1);
+        QCOMPARE(playlists.serverListing(jellyfin, QString(), under).toList().size(), 1);
         QVERIFY(!playlists.serverListingFailed(jellyfin, QString()));
         QCOMPARE(server.browsed, 2);
+    }
+
+    // A server's folder as the tree has it: each entry's path under the
+    // server's own, a video with its module and the item as the server's
+    // backend gives it, an episode with its number in its season and with its
+    // show out of it.
+    void serverFolderInTheTree() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        const QString jellyfin = QStringLiteral("com.osdos.jellyfin");
+        const QVariantMap episode{ { "itemId", "9" }, { "title", "Pilot" }, { "type", "episode" }, { "index", 1 },
+                                   { "grandparentTitle", "Show" } };
+        StandInServer server;
+        server.items = { QVariantMap{ { "itemId", "7" }, { "title", "Season 2" }, { "isFolder", true } }, episode };
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr, { { jellyfin, &server } });
+        QSignalSpy ready(&playlists, &PlaylistsBackend::serverListingReady);
+        const auto listed = [&](const QString &folder) {
+            playlists.serverListing(jellyfin, folder, QStringLiteral("jf"));
+            const bool came = ready.wait(5000);
+            const RowList rows = playlists.serverListing(jellyfin, folder, QStringLiteral("jf")).value<RowList>();
+            return came ? rows : RowList();
+        };
+        const RowList season = listed(QStringLiteral("5"));
+        QCOMPARE(season.length(), 2);
+        QCOMPARE(season.at(0).toMap(), (QVariantMap{ { "name", "Season 2" }, { "path", "jf:7" }, { "isFolder", true } }));
+        QCOMPARE(season.at(1).toMap(), (QVariantMap{ { "name", "1. Pilot" }, { "path", "jf:item:9" },
+                                                     { "isFolder", false }, { "kind", "video" }, { "module", jellyfin },
+                                                     { "entry", episode } }));
+        QCOMPARE(season.first(QStringLiteral("isFolder")), 0);
+        QCOMPARE(season.indexOf(QStringLiteral("path"), QStringLiteral("jf:item:9")), 1);
+        QCOMPARE(season.longest(QStringLiteral("name"), 5).size(), 2);
+        QCOMPARE(listed(QStringLiteral("nextup")).at(1).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Show - Pilot"));
     }
 
     // An offline list's downloads only while the module is on: off, a video

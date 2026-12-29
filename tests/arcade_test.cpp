@@ -19,6 +19,7 @@
 #include "range_server.h"
 #include "util/DisplayHandoff.h"
 #include "util/Flatpak.h"
+#include "util/RowList.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -587,6 +588,9 @@ private slots:
         QCOMPARE(mame::decadeOf(QStringLiteral("198?")), QStringLiteral("1980s"));
         QCOMPARE(mame::decadeOf(QStringLiteral("1982?")), QStringLiteral("1980s"));
         QCOMPARE(mame::decadeOf(QStringLiteral("19??")), QString());
+        QCOMPARE(mame::decadeOf(QStringLiteral("198??")), QStringLiteral("1980s"));
+        QCOMPARE(mame::decadeOf(QStringLiteral("19811")), QString());
+        QCOMPARE(mame::decadeOf(QStringLiteral("198")), QString());
         QCOMPARE(mame::decadeOf(QString()), QString());
 
         // Each player's controller as MAME's joystick of the same number;
@@ -928,7 +932,15 @@ private slots:
                                QStringLiteral("Metal Slug - Super Vehicle-001"), QStringLiteral("Pac-Man (Midway)"),
                                QStringLiteral("Street Fighter II: The World Warrior"),
                                QStringLiteral("X-Men (6 Players ver EAB)") }));
-        QCOMPARE(arcade.glanceEntries(), arcade.requestEntries(QStringLiteral("all")));
+        // Not made until they are read: the first, one looked for by its set,
+        // and what none of them has.
+        const RowList all = arcade.requestEntries(QStringLiteral("all")).value<RowList>();
+        QCOMPARE(all.length(), 7);
+        QCOMPARE(all.at(0), QVariant(all.all().first()));
+        QCOMPARE(all.indexOf(QStringLiteral("path"), QStringLiteral("game:galaga")), 1);
+        QCOMPARE(all.first(QStringLiteral("isFolder")), -1);
+        QCOMPARE(all.longest(QStringLiteral("name"), 1).first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Street Fighter II: The World Warrior"));
         const QVariantMap ace = arcade.requestEntries(QStringLiteral("all")).toList().first().toMap();
         QCOMPARE(ace.value(QStringLiteral("detail")).toString(),
                  QStringLiteral("1982?\nunknown\n1 player\nNot working in MAME\nacefruit.zip"));
@@ -1092,7 +1104,6 @@ private slots:
             QVERIFY(arcade.reading());
             QVERIFY(arcade.scanning());
             QVERIFY(!arcade.requestEntries(QStringLiteral("all")).isValid());
-            QVERIFY(!arcade.glanceEntries().isValid());
             // The read done but not yet taken, which waits for the event
             // loop: a set put in the folder now is only in a read after it.
             QThreadPool::globalInstance()->waitForDone();
@@ -13109,8 +13120,8 @@ private slots:
         const auto restore = qScopeGuard([this] { QFile::remove(m_games + QStringLiteral("/1944.zip")); });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
         refreshed(arcade);                                  // the first: read
-        const QVariant before = arcade.requestEntries(QStringLiteral("all"));
-        QVERIFY(before.isValid());
+        const QVariantList before = arcade.requestEntries(QStringLiteral("all")).toList();
+        QVERIFY(!before.isEmpty());
         QSignalSpy reading(&arcade, &ArcadeBackend::readingChanged);
         QSignalSpy looked(&arcade, &ArcadeBackend::lookedAtNames);
         arcade.refresh();
@@ -13119,7 +13130,7 @@ private slots:
         QVERIFY(arcade.requestEntries(QStringLiteral("all")).isValid());
         QTRY_COMPARE_WITH_TIMEOUT(looked.size(), 1, 10000);
         QCOMPARE(reading.size(), 0);
-        QCOMPARE(arcade.requestEntries(QStringLiteral("all")), before);
+        QCOMPARE(arcade.requestEntries(QStringLiteral("all")).toList(), before);
 
         writeFile(m_games + QStringLiteral("/1944.zip"));
         arcade.refresh();

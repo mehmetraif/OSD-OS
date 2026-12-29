@@ -602,7 +602,7 @@ StandInRoot {
         // A server's folders (Add Videos), none in by itself.
         property var failedListings: []
         signal serverListingReady(string moduleId, string parentId)
-        function serverListing(moduleId, parentId, preview) {
+        function serverListing(moduleId, parentId, under, preview) {
             return failedListings.indexOf(moduleId + "|" + parentId) >= 0 ? [] : undefined
         }
         function serverListingFailed(moduleId, parentId) {

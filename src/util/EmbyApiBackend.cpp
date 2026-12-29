@@ -208,24 +208,29 @@ void EmbyApiBackend::browse(const QString &parentId, QObject *context,
                             std::function<void(bool, const QVariantList &)> done) {
     auto *reply = serverGet(embyapi::browseUrl(m_serverUrl, m_userId, parentId));
     const bool libraries = parentId.isEmpty();
-    connect(reply, &QNetworkReply::finished, context, [this, reply, libraries, done]() {
+    connect(reply, &QNetworkReply::finished, context, [this, reply, context, libraries, done]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             done(false, {});
             return;
         }
-        QVariantList items;
-        const QJsonArray array = QJsonDocument::fromJson(reply->readAll()).object()["Items"].toArray();
-        for (const QJsonValue &v : array) {
-            const QJsonObject item = v.toObject();
-            // The libraries with videos in them; in one, its folders and videos.
-            const bool wanted = libraries
-                ? kSupportedCollectionTypes.contains(item["CollectionType"].toString())
-                : item["IsFolder"].toBool() || item["MediaType"].toString() == QLatin1String("Video");
-            if (wanted)
-                items.append(formatItem(item));
-        }
-        done(true, items);
+        // Off the screen's thread, as the lists are: a library's thousands.
+        const auto read = [data = reply->readAll(), libraries, serverUrl = m_serverUrl, token = m_accessToken] {
+            QVariantList items;
+            const QJsonArray array = QJsonDocument::fromJson(data).object()["Items"].toArray();
+            for (const QJsonValue &v : array) {
+                const QJsonObject item = v.toObject();
+                // The libraries with videos in them; in one, its folders and
+                // videos.
+                const bool wanted = libraries
+                    ? kSupportedCollectionTypes.contains(item["CollectionType"].toString())
+                    : item["IsFolder"].toBool() || item["MediaType"].toString() == QLatin1String("Video");
+                if (wanted)
+                    items.append(formatItem(item, serverUrl, token));
+            }
+            return items;
+        };
+        offThread(context, read, [done](const QVariantList &items) { done(true, items); });
     });
 }
 

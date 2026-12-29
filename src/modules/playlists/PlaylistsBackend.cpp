@@ -6,6 +6,7 @@
 #include "../../util/ChildEnvironment.h"
 #include "../../util/FileNames.h"
 #include "../../util/FileText.h"
+#include "../../util/RowList.h"
 #include "../../util/DurableFile.h"
 #include "../../util/YtDlpError.h"
 #include "../../util/YtDlpLocator.h"
@@ -782,11 +783,57 @@ void PlaylistsBackend::clearPosition(const QString &playlistId) {
 // The servers' folders
 // ---------------------------------------------------------------------------
 
-QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString &parentId, bool preview) {
+namespace {
+// What the tree calls a server's item. Episodes in a season come with their
+// numbers; what is being watched, and next, with their shows, as the
+// servers' own views have them.
+QString serverItemName(const QVariantMap &item, bool numbered) {
+    const QString title = item.value(QStringLiteral("title")).toString();
+    if (item.value(QStringLiteral("type")).toString() != QLatin1String("episode"))
+        return title;
+    const int index = item.value(QStringLiteral("index")).toInt();
+    if (numbered && index > 0)
+        return QString::number(index) + QStringLiteral(". ") + title;
+    const QString show = item.value(QStringLiteral("grandparentTitle")).toString();
+    return show.isEmpty() ? title : show + QStringLiteral(" - ") + title;
+}
+QString serverItemPath(const QVariantMap &item, const QString &under) {
+    return under + (item.value(QStringLiteral("isFolder")).toBool() ? QStringLiteral(":") : QStringLiteral(":item:"))
+           + item.value(QStringLiteral("itemId")).toString();
+}
+} // namespace
+
+QVariant PlaylistsBackend::serverRows(const QVariantList &items, const QString &moduleId, const QString &parentId,
+                                      const QString &under) {
+    const bool numbered = parentId != QLatin1String("resume") && parentId != QLatin1String("nextup");
+    const auto row = [items, moduleId, under, numbered](int i) {
+        const QVariantMap item = items.at(i).toMap();
+        const bool folder = item.value(QStringLiteral("isFolder")).toBool();
+        QVariantMap row{ { QStringLiteral("name"), serverItemName(item, numbered) },
+                         { QStringLiteral("path"), serverItemPath(item, under) },
+                         { QStringLiteral("isFolder"), folder } };
+        if (!folder) {
+            row.insert(QStringLiteral("kind"), QStringLiteral("video"));
+            row.insert(QStringLiteral("module"), moduleId);
+            row.insert(QStringLiteral("entry"), item);
+        }
+        return row;
+    };
+    const auto value = [items, under, numbered](int i, const QString &key) -> QVariant {
+        const QVariantMap item = items.at(i).toMap();
+        return key == QLatin1String("name") ? serverItemName(item, numbered)
+               : key == QLatin1String("path") ? serverItemPath(item, under) : item.value(key);
+    };
+    return RowList::made(int(items.size()), row,
+                         { QStringLiteral("name"), QStringLiteral("path"), QStringLiteral("isFolder") }, value);
+}
+
+QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString &parentId, const QString &under,
+                                         bool preview) {
     const QString key = moduleId + QLatin1Char('|') + parentId;
     const auto cached = m_listings.constFind(key);
     if (cached != m_listings.constEnd())
-        return *cached;
+        return serverRows(*cached, moduleId, parentId, under);
     MediaServer *server = m_servers.value(moduleId);
     if (!server || !server->signedIn())
         return QVariantList();
@@ -799,10 +846,7 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
     m_listingsPending.insert(key);
     m_listingsFailedAt.remove(key);
     const int epoch = m_listingsEpoch;
-    // Episodes in a season come with their numbers; what is being watched
-    // doesn't, as the servers' own views have them.
-    const bool numbered = parentId != QLatin1String("resume") && parentId != QLatin1String("nextup");
-    server->browse(parentId, this, [this, key, moduleId, parentId, epoch, numbered](bool ok, const QVariantList &items) {
+    server->browse(parentId, this, [this, key, moduleId, parentId, epoch](bool ok, const QVariantList &items) {
         // Asked for again since (forgetListings): this answer is not wanted.
         if (epoch != m_listingsEpoch)
             return;
@@ -813,17 +857,7 @@ QVariant PlaylistsBackend::serverListing(const QString &moduleId, const QString 
             emit serverListingReady(moduleId, parentId);
             return;
         }
-        QVariantList out;
-        for (const QVariant &v : items) {
-            QVariantMap item = v.toMap();
-            QString name = item.value(QStringLiteral("title")).toString();
-            if (numbered && item.value(QStringLiteral("type")).toString() == QLatin1String("episode")
-                && item.value(QStringLiteral("index")).toInt() > 0)
-                name = QString::number(item.value(QStringLiteral("index")).toInt()) + QStringLiteral(". ") + name;
-            item.insert(QStringLiteral("name"), name);
-            out << item;
-        }
-        m_listings.insert(key, out);
+        m_listings.insert(key, items);
         emit serverListingReady(moduleId, parentId);
     });
     return QVariant();

@@ -80,18 +80,6 @@ FocusScope {
             return { name: e.name, path: prefix + e.path, isFolder: false, kind: e.kind, entry: e }
         })
     }
-    function serverEntries(prefix, items) {
-        var moduleId = servers[prefix]
-        return items.map(function(e) {
-            if (e.isFolder)
-                return { name: e.name, path: prefix + ":" + e.itemId, isFolder: true }
-            // An episode out of its season (CONTINUE WATCHING, NEXT UP): with its show.
-            var shown = e.type === "episode" && e.grandparentTitle && e.name === e.title
-                        ? e.grandparentTitle + " - " + e.name : e.name
-            return { name: shown, path: prefix + ":item:" + e.itemId, isFolder: false,
-                     kind: "video", module: moduleId, entry: e }
-        })
-    }
 
     function fetch(path, preview) {
         if (!appCore || !playlistsBackend)
@@ -113,14 +101,12 @@ FocusScope {
         var prefix = path.substring(0, 2)
         if (servers[prefix] !== undefined) {
             var parentId = path.length > 3 ? path.substring(3) : ""
-            var items = playlistsBackend.serverListing(servers[prefix], parentId, preview)
-            if (items === undefined)
+            var entries = playlistsBackend.serverListing(servers[prefix], parentId, prefix, preview)
+            if (entries === undefined)
                 return null
-            var entries = serverEntries(prefix, items)
-            if (parentId === "")
-                entries = [{ name: "Continue Watching", path: prefix + ":resume", isFolder: true },
-                           { name: "Next Up", path: prefix + ":nextup", isFolder: true }].concat(entries)
-            return entries
+            return parentId !== "" ? entries
+                : Rows.after([{ name: "Continue Watching", path: prefix + ":resume", isFolder: true },
+                              { name: "Next Up", path: prefix + ":nextup", isFolder: true }], entries)
         }
         return []
     }

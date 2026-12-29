@@ -148,7 +148,7 @@ FocusScope {
     function restore(state) {
         if (rows.length === 0)
             return
-        var at = state.itemId !== undefined ? Rows.column(rows, "itemId").indexOf(state.itemId) : -1
+        var at = state.itemId !== undefined ? Rows.indexOf(rows, "itemId", state.itemId) : -1
         if (at < 0)
             at = Math.min(state.currentIndex !== undefined ? state.currentIndex : 0, rows.length - 1)
         itemList.currentIndex = at

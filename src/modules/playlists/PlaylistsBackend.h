@@ -98,10 +98,13 @@ public:
     // A server's folders for the module's own tree (ADD VIDEOS), as the
     // server lists them for this user (MediaServer::browse): parentId "" for
     // the libraries, "resume" and "nextup" for what is being watched. The
-    // backend's items with a name for the tree, or undefined while on their
-    // way (when preview, only those already here: no request), then
-    // serverListingReady. forgetListings() has them all asked for again.
-    Q_INVOKABLE QVariant serverListing(const QString &moduleId, const QString &parentId,
+    // tree's entries, { name, path (under, then the item's id), isFolder }
+    // and of a video its module and the backend's item (kind: "video",
+    // module, entry), in a RowList, as a library can hold thousands; or
+    // undefined while they are on their way (when preview, only those already
+    // here: no request), then serverListingReady. forgetListings() has them
+    // all asked for again.
+    Q_INVOKABLE QVariant serverListing(const QString &moduleId, const QString &parentId, const QString &under,
                                        bool preview = false);
     // Whether the server gave no answer to the last request for a folder,
     // which is listed empty until it is asked for again.
@@ -263,8 +266,10 @@ private:
     // Numbers each prepare()'s m3u.
     int m_serial = 0;
 
-    // serverListing()'s, by "<moduleId>|<parentId>", those on their way, and
-    // when those that failed did.
+    // serverListing()'s, by "<moduleId>|<parentId>", as the servers' backends
+    // give them, those on their way, and when those that failed did.
+    static QVariant serverRows(const QVariantList &items, const QString &moduleId, const QString &parentId,
+                               const QString &under);
     QHash<QString, QVariantList> m_listings;
     QSet<QString> m_listingsPending;
     QHash<QString, qint64> m_listingsFailedAt;

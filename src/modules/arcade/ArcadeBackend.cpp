@@ -12,6 +12,7 @@
 #include "../../util/Flatpak.h"
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
+#include "../../util/RowList.h"
 #include "../../util/RecompSdl.h"
 #include "../../util/ZipFiles.h"
 #include "../../wifi/LinkAdvice.h"
@@ -2056,14 +2057,22 @@ const ArcadeBackend::Index &ArcadeBackend::index() const {
     }
     std::sort(byName.begin(), byName.end());
     index.games.reserve(byName.size());
+    QList<const mame::Machine *> machines;
+    machines.reserve(byName.size());
     for (const auto &[name, set] : std::as_const(byName)) {
         index.games << set;
-        const mame::Machine *known = machineOf(set);
-        for (const auto &kind : kKinds) {
-            const QString k = QLatin1String(kind.first);
-            const QString place = placeOf(k, set, known);
+        machines << machineOf(set);
+    }
+    // A kind at a time: with a full set's tens of thousands of games, each
+    // kind's folders looked up again for every one of them took longer than
+    // the rest of this together.
+    for (const auto &kind : kKinds) {
+        const QString k = QLatin1String(kind.first);
+        QMap<QString, QStringList> &places = index.places[k];
+        for (qsizetype i = 0; i < index.games.size(); ++i) {
+            const QString place = placeOf(k, index.games.at(i), machines.at(i));
             if (!place.isEmpty())
-                index.places[k][place] << set;
+                places[place] << index.games.at(i);
         }
     }
     index.unknown.sort();
@@ -2945,12 +2954,15 @@ QVariantMap ArcadeBackend::gameEntry(const QString &set) const {
              { QStringLiteral("detail"), detail.join(QLatin1Char('\n')) } };
 }
 
-QVariantList ArcadeBackend::gameEntries(const QStringList &sets) const {
-    QVariantList entries;
-    entries.reserve(sets.size());
-    for (const QString &set : sets)
-        entries << gameEntry(set);
-    return entries;
+QVariant ArcadeBackend::gameEntries(const QStringList &sets) const {
+    // Made as the tree reads them: a library's thousands of games, all at
+    // once, held the menus up.
+    return RowList::made(int(sets.size()), [this, sets](int i) { return gameEntry(sets.at(i)); },
+                         { QStringLiteral("name"), QStringLiteral("path") },
+                         [this, sets](int i, const QString &key) -> QVariant {
+        const QString &set = sets.at(i);
+        return key == QLatin1String("name") ? descriptionOf(set) : QStringLiteral("game:") + set;
+    });
 }
 
 QVariantMap ArcadeBackend::unknownEntry(const QString &set) const {
@@ -2972,18 +2984,6 @@ QVariantList ArcadeBackend::listEntries(const QString &list) const {
             entries << gameEntry(set);
     }
     return entries;
-}
-
-QVariant ArcadeBackend::glanceEntries() {
-    // More than the tree has rows for, on any screen.
-    constexpr qsizetype kEnd = 24;
-    m_shown.insert(QStringLiteral("all"));
-    if (listHeld())
-        return QVariant();
-    const QStringList &games = index().games;
-    if (games.size() <= 2 * kEnd)
-        return gameEntries(games);
-    return gameEntries(games.first(kEnd) + games.last(kEnd));
 }
 
 QVariant ArcadeBackend::requestEntries(const QString &path) {

@@ -142,7 +142,6 @@ StandInRoot {
         function gamesFolder() { return "/media/OSD-OS/Games/Arcade" }
         function refresh() {}
         function requestEntries(path) { return entries[path] || [] }
-        function glanceEntries() { return entries["all"] || [] }
         function setsOf(id) {
             for (var i = 0; i < filterList.length; ++i) {
                 if (filterList[i].id === id)

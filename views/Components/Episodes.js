@@ -10,22 +10,13 @@
 function best(episodes, seen) {
     if (!episodes || episodes.length === 0)
         return null
-    var at = firstWith(episodes, "viewOffset", function(offset) { return offset > 0 })
+    var at = Rows.first(episodes, "viewOffset")
     if (at < 0)
-        at = firstWith(episodes, seen, function(value) { return !value })
+        at = Rows.column(episodes, seen).findIndex(function(value) { return !value })
     return Rows.at(episodes, Math.max(at, 0))
 }
 
 // Whether any of them is part-watched: PLAY goes on with it (RSUM).
 function anyStarted(episodes) {
-    return firstWith(episodes, "viewOffset", function(offset) { return offset > 0 }) >= 0
-}
-
-// The first whose value of a key passes, or -1.
-function firstWith(episodes, key, passes) {
-    var values = Rows.column(episodes, key)
-    for (var i = 0; i < values.length; i++)
-        if (passes(values[i]))
-            return i
-    return -1
+    return Rows.first(episodes, "viewOffset") >= 0
 }

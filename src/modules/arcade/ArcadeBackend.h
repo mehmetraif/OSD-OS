@@ -221,13 +221,11 @@ public:
     // game (its set), detail (its year, maker, players, how well MAME runs it
     // and its file, a line each) }; a set under Not Recognized is { name (its
     // file's), path ("unknown:" and the set), kind: "unknown", detail (why,
-    // two lines) }. Every folder asked for gets
+    // two lines) }. A folder of games is a RowList, its rows made as they are
+    // read, any other an array. Every folder asked for gets
     // entriesReady again once what it holds may have changed: MAME has
     // answered.
     Q_INVOKABLE QVariant requestEntries(const QString &path);
-    // All Games' first entries and its last, a screenful of each, for the
-    // tree's branch off it; undefined as requestEntries("all") is.
-    Q_INVOKABLE QVariant glanceEntries();
 
     // The Arcade screen's filters, in the order ◄ ► goes round them:
     // [{ id, name, count }]. id: "all" (All Games, with a game in the
@@ -1239,7 +1237,7 @@ private:
     QString placeOf(const QString &kind, const QString &set, const mame::Machine *machine) const;
     // The tree's folders of "players", "years" or "makers".
     QVariantList folders(const QString &kind) const;
-    QVariantList gameEntries(const QStringList &sets) const;
+    QVariant gameEntries(const QStringList &sets) const;
     QVariantMap gameEntry(const QString &set) const;
     QVariantMap unknownEntry(const QString &set) const;
     QVariantList listEntries(const QString &list) const;

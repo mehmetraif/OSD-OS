@@ -13,7 +13,6 @@ StandInRoot {
     // How often each folder was asked for.
     property var asks: ({})
     // What a branch alone is given of a folder.
-    property var glances: ({})
     // A host's own keys, for the select the tree leaves (nothing under the
     // cursor).
     property int selectsLeft: 0
@@ -29,8 +28,6 @@ StandInRoot {
         rootPath: "/"
         fetch: function(path, preview) {
             root.asks[path] = (root.asks[path] || 0) + 1
-            if (preview && root.glances[path] !== undefined)
-                return { glance: root.glances[path] }
             return root.entries[path] === undefined ? [] : root.entries[path]
         }
     }
@@ -56,7 +53,6 @@ StandInRoot {
                 "/projects/docs": [root.file("guide.md", "/projects/docs/guide.md")],
                 "/empty": []
             }
-            root.glances = ({})
             root.hintBar = true
             root.titleBar = true
             browser.listings = ({})
@@ -179,17 +175,19 @@ StandInRoot {
             compare(browser.selectedItem().path, "/projects")
             compare(labels("/films"), ["one", "two", "three", "four"])
         }
-        // A folder whose source gives its branch a glance at its ends: shown
-        // there as it is, and asked for in full once it is opened.
-        function test_glanceAtALongFolder() {
-            var ends = [], all = []
-            for (var i = 0; i < 1000; i++) {
+        // A folder of a thousand, as an array and as a backend's RowList: its
+        // ends in the branch off it, any of it under the cursor once it is
+        // open, and the cursor back on its entry as the folder is listed
+        // again, closed, or open with entries come in above it.
+        function test_aLongFolder_data() {
+            return [{ tag: "array", rows: function(all) { return all } },
+                    { tag: "RowList", rows: function(all) { return rowLists.of(all) } }]
+        }
+        function test_aLongFolder(data) {
+            var all = []
+            for (var i = 0; i < 1000; i++)
                 all.push(root.file("game " + i, "/films/" + i))
-                if (i < 24 || i >= 976)
-                    ends.push(all[i])
-            }
-            root.entries["/films"] = all
-            root.glances = { "/films": ends }
+            root.entries["/films"] = data.rows(all)
             browser.refresh("/films")
             laidOut()
             compare(labels("/films")[0], "game 0")
@@ -204,14 +202,24 @@ StandInRoot {
             browser.move(500)
             compare(browser.selectedItem().path, "/films/500")
             compare(browser.listings["/films"].items.length, 1000)
-            // Listed again while it is closed, a glance alone: the cursor
-            // comes back to where it was.
             verify(browser.closeFolder())
             browser.refresh("/films")
             laidOut()
-            compare(browser.listings["/films"].items.length, 48)
             verify(browser.openFolder())
             compare(browser.selectedItem().path, "/films/500")
+            root.entries["/films"] = data.rows([root.file("new", "/films/new")].concat(all))
+            browser.refresh("/films", true)
+            compare(browser.selectedItem().path, "/films/500")
+            compare(browser.trailState()[1].sel, 501)
+            verify(browser.select("/films", "/films/3"))
+            compare(browser.trailState()[1].sel, 4)
+            verify(!browser.select("/films", "/films/1000"))
+            // As wide as its longest name.
+            all.splice(700, 0, root.file("a game with a name much longer than any", "/films/long"))
+            root.entries["/films"] = data.rows(all)
+            browser.refresh("/films")
+            compare(browser.fullWidthOf(browser.listings["/films"]),
+                    browser.textWidth("a game with a name much longer than any"))
         }
         function test_onlyTheCursorsFolderInFull() {
             // The folder under the cursor (projects) in full, every other

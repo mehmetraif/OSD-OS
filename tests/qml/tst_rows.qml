@@ -3,8 +3,9 @@ import QtTest
 import Components
 
 // The lists the backends hand to their views (src/util/RowList.h), read by
-// views/Components/Rows.js: an array of the same rows reads the same.
-// rowLists.of() is the runner's (tree_browser_test.cpp).
+// views/Components/Rows.js: an array of the same rows reads the same, and a
+// QVariantList from C++ (all() gives one), an array to Qt 6.8 and a sequence
+// of C++'s own to 6.12. rowLists.of() is the runner's (tree_browser_test.cpp).
 TestCase {
     name: "Rows"
 
@@ -33,15 +34,24 @@ TestCase {
               gives: ["PLAY ALL", "ALIEN", "BRAZIL", "CLUE"] },
             { tag: "none ahead", read: function(rows) { return Rows.after([], rows).length },
               gives: 3 },
+            { tag: "the first with a value", read: function(rows) {
+                  return [Rows.first(rows, "viewOffset"), Rows.first(rows, "genres"), Rows.first(rows, "isFolder")] },
+              gives: [1, 1, -1] },
+            { tag: "the first of a value", read: function(rows) {
+                  return [Rows.indexOf(rows, "title", "CLUE"), Rows.indexOf(rows, "year", 1985),
+                          Rows.indexOf(rows, "title", "DUNE")] },
+              gives: [2, 2, -1] },
             { tag: "how many", read: function(rows) { return rows.length },
               gives: 3 }
         ]
     }
     function test_anArrayReadsTheSame(data) {
         var list = rowLists.of(films)
-        verify(!Array.isArray(list))
+        verify(Rows.isRowList(list))
+        verify(!Rows.isRowList(films))
         compare(data.read(films), data.gives)
         compare(data.read(list), data.gives)
+        compare(data.read(list.all()), data.gives)
     }
 
     // No list yet, as a view's before its backend answers.
@@ -50,6 +60,9 @@ TestCase {
         compare(Rows.column(null, "title"), [])
         compare(Rows.all(undefined), [])
         compare(Rows.after([], []), [])
+        compare(Rows.after([], undefined), [])
+        compare(Rows.first(undefined, "title"), -1)
+        compare(Rows.indexOf(null, "title", "ALIEN"), -1)
     }
 
     // The episode a show's or a season's PLAY opens, and whether PLAY goes on

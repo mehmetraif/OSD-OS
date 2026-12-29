@@ -1,4 +1,5 @@
 import QtQuick
+import "Rows.js" as Rows
 
 // A browser laid out as a horizontal tree, for anything shaped like folders:
 // Local Files' folders, or a streaming catalogue's categories. The folders on
@@ -21,9 +22,10 @@ import QtQuick
 // between a view's title bar and its footer.
 //
 // The entries come from fetch(path, preview): [{ name, path, isFolder, ... }],
-// or null while they are still on their way, shown as "loading…" until the
-// host calls refresh(path). preview is true when only a branch wants them, so a
-// slow source can return null then without fetching; the branch shows "…".
+// an array or, for thousands of them, a backend's RowList (Rows.js), or null
+// while they are still on their way, shown as "loading…" until the host calls
+// refresh(path). preview is true when only a branch wants them, so a slow
+// source can return null then without fetching; the branch shows "…".
 // Entries can carry anything else the host needs back in activated(item).
 FocusScope {
     id: tree
@@ -95,7 +97,7 @@ FocusScope {
             if (trail.get(i).path === path) {
                 var fresh = listing(path)
                 var sel = trail.get(i).sel
-                var was = keepEntry && before && !before.pending ? before.items[sel] : null
+                var was = keepEntry && before && !before.pending ? Rows.at(before.items, sel) : null
                 if (was)
                     keptEntries[path] = was.path
                 // Still on its way (a drive's folder read again): the cursor
@@ -106,16 +108,8 @@ FocusScope {
                 }
                 var keep = keptEntries[path]
                 delete keptEntries[path]
-                if (keep !== undefined) {
-                    for (var j = 0; j < fresh.items.length; ++j) {
-                        if (fresh.items[j].path === keep) {
-                            sel = j
-                            break
-                        }
-                    }
-                }
-                var items = fresh.items
-                sel = Math.max(0, Math.min(sel, items.length - 1))
+                var now = keep !== undefined ? Rows.indexOf(fresh.items, "path", keep) : -1
+                sel = Math.max(0, now >= 0 ? now : Math.min(sel, fresh.items.length - 1))
                 trail.setProperty(i, "sel", sel)
                 remembered[path] = sel
                 relayout()
@@ -176,16 +170,14 @@ FocusScope {
             if (trail.get(i).path !== path)
                 continue
             var l = listing(path)
-            for (var j = 0; !l.pending && j < l.items.length; ++j) {
-                if (l.items[j].path === entryPath) {
-                    trail.setProperty(i, "sel", j)
-                    remembered[path] = j
-                    if (ready)
-                        relayout()
-                    return true
-                }
-            }
-            return false
+            var at = l.pending ? -1 : Rows.indexOf(l.items, "path", entryPath)
+            if (at < 0)
+                return false
+            trail.setProperty(i, "sel", at)
+            remembered[path] = at
+            if (ready)
+                relayout()
+            return true
         }
         return false
     }
@@ -331,49 +323,48 @@ FocusScope {
         return Math.ceil(metrics.advanceWidth(text.toUpperCase()))
     }
 
-    // { items, width, fullWidth, leaf, pending }: width is the column's as a
-    // folder on the way, fullWidth what its longest name needs, and leaf says
-    // nothing in it is a folder. A folder only a branch asked for, and that its
-    // source left unfetched or gave a glance at, is asked for again once it is
-    // opened.
+    // { items, leaf, pending }: leaf says nothing in it is a folder. A folder
+    // only a branch asked for, and that its source left unfetched, is asked
+    // for again once it is opened.
     function listing(path, preview) {
-        if (!path) return { items: [], width: 0, fullWidth: 0, leaf: true, pending: false }
+        if (!path) return { items: [], leaf: true, pending: false }
         // Bindings can ask before the host has set fetch; nothing is kept then.
-        if (!fetch) return { items: [], width: 0, fullWidth: 0, leaf: true, pending: true }
+        if (!fetch) return { items: [], leaf: true, pending: true }
         var l = listings[path]
         if (l && !(l.previewOnly && !preview))
             return l
         var items = fetch(path, !!preview)
-        var glance = !!items && items.glance !== undefined
-        if (glance)
-            items = items.glance
-        if (items === null || items === undefined) {
-            var lw = textWidth("loading\u2026")
-            l = { items: [], width: lw, fullWidth: lw, leaf: true, pending: true, previewOnly: !!preview }
-        } else {
-            var w = items.length > 0 ? 0 : textWidth("(empty)")
-            var leaf = true
-            // No wider than the tree's own room is ever asked of it (width
-            // and placeColumns()'s use of fullWidth both stop there), so the
-            // names are measured only until one fills it, not a list of
-            // thousands name by name at every first look.
-            var most = Math.max(maxColumnWidth, rightEdge - leftEdge)
-            for (var i = 0; i < items.length; ++i) {
-                if (w < most)
-                    w = Math.max(w, textWidth(displayName(items[i])))
-                if (items[i].isFolder) leaf = false
-            }
-            l = { items: items, width: Math.min(maxColumnWidth, w), fullWidth: w, leaf: leaf, pending: false,
-                  previewOnly: glance }
-        }
+        if (items === null || items === undefined)
+            l = { items: [], leaf: true, pending: true, previewOnly: !!preview }
+        else
+            l = { items: items, leaf: Rows.first(items, "isFolder") < 0, pending: false }
         listings[path] = l
         return l
+    }
+    // What a listing's longest name needs, measured once a column needs it.
+    // No wider than the tree's own room is ever asked of it (columnWidthOf()
+    // and placeColumns() both stop there), so the names are measured only
+    // until one fills it; of a RowList's thousands, the longest few.
+    function fullWidthOf(l) {
+        if (l.fullWidth === undefined) {
+            var w = 0
+            var most = Math.max(maxColumnWidth, rightEdge - leftEdge)
+            var items = Rows.isRowList(l.items) ? l.items.longest("name", 12) : l.items
+            for (var i = 0; i < items.length && w < most; ++i)
+                w = Math.max(w, textWidth(displayName(items[i])))
+            l.fullWidth = items.length > 0 ? w : textWidth(l.pending ? "loading\u2026" : "(empty)")
+        }
+        return l.fullWidth
+    }
+    // The column's width as a folder on the way.
+    function columnWidthOf(l) {
+        return Math.min(maxColumnWidth, fullWidthOf(l))
     }
 
     function selectedItem() {
         if (active < 0) return null
         var col = trail.get(active)
-        return listing(col.path).items[col.sel] || null
+        return Rows.at(listing(col.path).items, col.sel) || null
     }
 
     function baseName(path) {
@@ -393,17 +384,17 @@ FocusScope {
         var x = 0
         var whole = rightEdge - leftEdge
         var last = trail.count > 0 ? listing(trail.get(trail.count - 1).path) : null
-        var lastNeeds = last && last.leaf ? Math.min(last.fullWidth, whole) : -1
+        var lastNeeds = last && last.leaf ? Math.min(fullWidthOf(last), whole) : -1
         for (var i = 0; i < trail.count; ++i) {
             var l = listing(trail.get(i).path)
-            var w = l.width
+            var w = columnWidthOf(l)
             if (!l.leaf)
                 w = Math.min(w, i === trail.count - 2 && lastNeeds >= 0
                                 ? Math.max(folderColumn, whole - pad - gap - lastNeeds) : folderColumn)
             if (i === trail.count - 1 && l.leaf) {
                 // The cursor's box reaches a pad past the column.
                 var room = rightEdge - leftEdge - pad - (i > 0 ? ws[i - 1] + gap : 0)
-                w = Math.max(w, Math.min(l.fullWidth, room))
+                w = Math.max(w, Math.min(fullWidthOf(l), room))
             }
             xs.push(x)
             ws.push(w)
@@ -437,21 +428,22 @@ FocusScope {
     function branchItems(path) {
         var l = listing(path, true)
         if (!l.branchItems)
-            l.branchItems = l.items.filter(shownInBranch)
+            l.branchItems = Rows.first(l.items, "branchHidden") < 0 && Rows.indexOf(l.items, "kind", "more") < 0
+                            ? l.items : Rows.all(l.items).filter(shownInBranch)
         return l.branchItems
     }
     function shownInBranch(item) {
         return !item.branchHidden && item.kind !== "more"
     }
 
-    // The remembered entry of a folder among those. A glance is of its list's
-    // two ends, no place for one further down.
+    // The remembered entry of a folder among those.
     function rememberedRow(path) {
         var l = listing(path, true)
-        if (l.previewOnly)
-            return 0
-        var before = l.items.slice(0, remembered[path] || 0).filter(shownInBranch).length
-        return Math.max(0, Math.min(before, branchItems(path).length - 1))
+        var shown = branchItems(path)
+        var before = remembered[path] || 0
+        if (shown !== l.items)
+            before = Rows.all(l.items).slice(0, before).filter(shownInBranch).length
+        return Math.max(0, Math.min(before, shown.length - 1))
     }
 
     // The first of the `most` entries shown around entry `at` of `count`.
@@ -471,15 +463,17 @@ FocusScope {
         var rows = []
         var offset = 0
         if (items.length === 0) {
-            // A branch's glance its source wouldn't fetch: there is more,
-            // to be seen once it is opened.
+            // One its source wouldn't fetch for a branch: there is more, to
+            // be seen once it is opened.
             rows.push({ label: !l.pending ? "(empty)" : l.previewOnly ? "\u2026" : "loading\u2026" })
         } else {
             var at = side === 0 ? rememberedRow(path) : 0
             var first = side === 0 ? windowStart(at, items.length, most)
                       : side < 0 ? Math.max(0, items.length - most) : 0
-            for (var i = first; i < Math.min(items.length, first + most); ++i)
-                rows.push({ label: displayName(items[i]), item: items[i] })
+            for (var i = first; i < Math.min(items.length, first + most); ++i) {
+                var item = Rows.at(items, i)
+                rows.push({ label: displayName(item), item: item })
+            }
             if (side !== 0 && most > 2 && items.length > most)
                 rows[side < 0 ? 0 : most - 1] = { label: "\u2026" }
             offset = at - first
@@ -683,10 +677,12 @@ FocusScope {
         var parents = []
         for (var i = Math.max(0, col.sel - reach); i < Math.min(items.length, col.sel + reach + 1); ++i) {
             var y = (i - col.sel) * rowHeight
-            if (!items[i].isFolder || y - rowHeight / 2 < bandTop || y + rowHeight / 2 > bandBottom) continue
-            var name = Math.min(colW, textWidth(displayName(items[i])))
+            if (y - rowHeight / 2 < bandTop || y + rowHeight / 2 > bandBottom) continue
+            var row = Rows.at(items, i)
+            if (!row.isFolder) continue
+            var name = Math.min(colW, textWidth(displayName(row)))
             parents.push({
-                path: items[i].path,
+                path: row.path,
                 y: y,
                 // The cursor's box reaches a pad further than a name does.
                 end: colX + name + (i === col.sel ? 2 : 1) * pad
@@ -699,7 +695,7 @@ FocusScope {
         var x1 = colX + colW + branchGap
         if (reachRight - x1 < minBranchWidth)
             parents = []
-        var selected = items[col.sel]
+        var selected = Rows.at(items, col.sel)
         var twoLevels = selected && selected.isFolder && !listing(selected.path, true).leaf
         var firstRoom = twoLevels ? (reachRight - x1 - branchGap) / 2 : reachRight - x1
         var first = branchLevel(parents, colX + colW, x1, firstRoom, rowHeight)
@@ -813,7 +809,7 @@ FocusScope {
             remembered[trail.get(i).path] = sel
             var next = saved[i + 1]
             if (!next) break
-            var item = l.items[sel]
+            var item = Rows.at(l.items, sel)
             var leadsOn = next.pushed || l.pending
                 || (item && item.isFolder && item.path === next.path)
             if (!leadsOn) break
@@ -914,12 +910,13 @@ FocusScope {
 
         readonly property var entries: { tree.revision; return tree.listing(folderPath) }
         readonly property var items: entries.items
-        readonly property string cursorLabel: items[cursorIndex] ? tree.displayName(items[cursorIndex]) : ""
+        readonly property var cursorEntry: Rows.at(items, cursorIndex)
+        readonly property string cursorLabel: cursorEntry ? tree.displayName(cursorEntry) : ""
         readonly property int reach: Math.ceil(tree.spine / tree.rowHeight) + 1
         property real slide: 0
         property int lastIndex: 0
 
-        width: columnWidth >= 0 ? columnWidth : entries.width
+        width: columnWidth >= 0 ? columnWidth : tree.columnWidthOf(entries)
         height: parent ? parent.height : 0
 
         onCursorIndexChanged: {
@@ -955,7 +952,7 @@ FocusScope {
                 opacity: col.collapsed ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: 120 } }
                 readonly property int entryIndex: col.cursorIndex + index - col.reach
-                readonly property var entry: col.items[entryIndex]
+                readonly property var entry: Rows.at(col.items, entryIndex)
                 readonly property bool current: index === col.reach
                 readonly property bool cursor: current && col.role === "active"
                 readonly property string label: entry ? tree.displayName(entry) : ""
