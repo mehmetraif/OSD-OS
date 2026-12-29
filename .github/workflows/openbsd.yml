@@ -118,7 +118,7 @@ jobs:
     name: Recomp programs
     needs: recomp-engines
     runs-on: ubuntu-24.04
-    # A program per game, 156 of Neogecomp's, on a slow machine: time enough
+    # A program per game, 180 of Neogecomp's, on a slow machine: time enough
     # for them all (GitHub ends a job after 360).
     timeout-minutes: 350
     strategy:
@@ -149,7 +149,8 @@ jobs:
 
       # The tag scripts/engines.env names, checked to be its commit, and the
       # archives its build compiles in (libarchive's, FAAC's where it records
-      # video, and libchdr's, libogg's and libvorbis's where it reads a CD),
+      # video, libchdr's, libogg's and libvorbis's where it reads a CD, and
+      # stb's where it shows the player's own pictures),
       # checked against their SHA-256: downloaded once here, not once a game
       # in the machine.
       - name: Download the source

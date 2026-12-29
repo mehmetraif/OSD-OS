@@ -632,11 +632,11 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Neogecomp
 
-[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, with a training mode, match replays and its own menu: 155 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Neogecomp](https://github.com/tmcleroy/neogecomp), by Tommy McLeroy, plays SNK's Neo Geo MVS games as native programs, with a training mode, match replays and its own menu: 160 games, among them The King of Fighters '94 to 2003, Garou: Mark of the Wolves, The Last Blade and its sequel, Samurai Shodown II and V Special, Metal Slug 1 to 5 and X, Blazing Star, Pulstar, Shock Troopers and Windjammers. It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Neogecomp** on in **Settings → Arcade** downloads it into `arcade/neogecomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/neogecomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/neogecomp/`.
-- Every game needs MAME's Neo Geo BIOS set, `neogeo.zip`, beside its own, for the MVS BIOS and the board's own ROMs (`sp-s2.sp1`, `sfix.sfix`, `sm1.sm1`, `000-lo.lo`). The King of Fighters '94 Team Edit (`kof94te`), which plays '94's set with patch files of its own beside it, isn't listed.
+- Every game needs MAME's Neo Geo BIOS set, `neogeo.zip`, beside its own, for the MVS BIOS and the board's own ROMs (`sp-s2.sp1`, `sfix.sfix`, `sm1.sm1`, `000-lo.lo`). Twenty of its programs aren't listed: hacks and translations played from a set of their own with the original's beside it too, such as The King of Fighters '94 Team Edit (`kof94te`), King of Gladiator (`kog`) and the English Samurai Shodown (`samshomm`).
 - [A game's own video mode](#a-games-own-video-mode): the board's 224 lines at 59.19 Hz.
 - Each game keeps its settings and saves in `arcade/neogecomp/user/<the game's name>`, so they last from one game to the next.
 - Each player's Game Buttons reach it as Buttons 1 to 4 (the board's A to D), Coin and Start, its training tools turned off on a button they use, as in [Spelunkomp](#spelunkomp).
@@ -668,7 +668,7 @@ A recomp engine is a program per game, some 20 MB each, and every new version br
 | CPS-2 Recomp | 700 MB | 2 GB | 0.7 GB |
 | SF3comp (on a Raspberry Pi it comes with OSD/OS) | 360 MB | 1.1 GB | 0.4 GB |
 | Spelunkomp | 360 MB | 1.1 GB | 0.4 GB |
-| Neogecomp (155 games) | 1 GB | 3.3 GB | 1.1 GB |
+| Neogecomp (160 games) | 1.3 GB | 4.1 GB | 1.4 GB |
 | TAD reComp Programs | 60 MB | 140 MB | 60 MB |
 
 - **Packed, where room is short.** On Linux, the OSD/OS image too, where a download would leave less than 8 GB free, OSD/OS keeps the engine's programs packed, at about a third of their size. A game's program is unpacked as the game starts, a fraction of a second, and the last four stay so for the next time. Nothing else about the games changes. With more room, and on Windows and macOS, the programs are kept as they come.

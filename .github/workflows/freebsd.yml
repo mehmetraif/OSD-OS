@@ -142,7 +142,8 @@ jobs:
 
       # The tag scripts/engines.env names, checked to be its commit, and the
       # archives its build compiles in (libarchive's, FAAC's where it records
-      # video, and libchdr's, libogg's and libvorbis's where it reads a CD),
+      # video, libchdr's, libogg's and libvorbis's where it reads a CD, and
+      # stb's where it shows the player's own pictures),
       # checked against their SHA-256: downloaded once here, not once a game
       # in the machine.
       - name: Download the source

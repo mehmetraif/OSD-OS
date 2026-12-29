@@ -155,7 +155,7 @@
       "name": "Neogecomp",
       "about": "Native ports of SNK's Neo Geo MVS games, fighting games first, a program per game, with training mode, match replays and its own menu",
       "license": "GPL-3.0",
-      "size": "some 1.1 GB",
+      "size": "some 1.3 GB",
       "repo": "tmcleroy/neogecomp",
       "pins": "NEOGECOMP",
       "archive": "Neogecomp",
@@ -183,7 +183,7 @@
       "tag": "NEOG",
       "online": "https://neogecomp-online.tmcleroy.workers.dev",
       "netplay": {
-        "protocol": 4009,
+        "protocol": 4010,
         "host": ["--host"],
         "listed": ["--net-list"],
         "name": ["--net-name", "{name}"],

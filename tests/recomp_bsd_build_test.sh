@@ -3,16 +3,17 @@
 # game programs with no game code, on a stand-in of a project's source (two
 # games, the files whose licences the script gathers) with stand-ins for
 # git, curl, CMake and strip: Neogecomp's in full, then what Spelunkomp's
-# (no video recording and no soundtrack of a CD, so no FAAC, libchdr, libogg
-# and libvorbis) and SF3comp's (its kit in cps3recomp/, a folder per game, no
+# (no video recording, no soundtrack of a CD and no pictures of the player's
+# own, so no FAAC, libchdr, libogg, libvorbis and stb) and SF3comp's (its kit in cps3recomp/, a folder per game, no
 # folder of translations to give, no words in its programs, its launcher's
 # parts downloaded once) do otherwise. The list of
 # engines it builds. The download: the tag fetched and refused when its commit isn't
 # engines.env's, FAAC's archive from the address the source's CMakeLists.txt
 # names and held to its SHA-256, libarchive's from the address
 # recomp-common/archive.cmake names (an xz archive, kept as a gzip'd one
-# too) and libchdr's, libogg's and libvorbis's from port/libchdr.cmake's and
-# port/vorbis.cmake's, each named after the engine, one already there kept.
+# too), libchdr's, libogg's and libvorbis's from port/libchdr.cmake's and
+# port/vorbis.cmake's and stb's from recomp-common/own_pictures.cmake's first,
+# each named after the engine, one already there kept.
 # The build: a patch of the test's own beside the script put in first, the
 # games configured together with an empty folder of translations and the
 # libraries' unpacked sources, built, stripped and started, the licences
@@ -81,27 +82,32 @@ echo "The libarchive distribution as a whole is Copyright by Tim Kientzle" > "$w
 tar -cJf "$work/libarchive.tar.xz" -C "$work/libarchive" libarchive-3.8.9
 libarchive_sum=$(sha256sum "$work/libarchive.tar.xz" | cut -d' ' -f1)
 libarchive_url=https://github.com/libarchive/libarchive/releases/download/v3.8.9/libarchive-3.8.9.tar.xz
-# libchdr's, libogg's and libvorbis's: one folder each, its licence in it.
-disc_library() {
+# libchdr's, libogg's, libvorbis's and stb's: one folder each, its licence
+# in it.
+library() {
     mkdir -p "$work/$1/$2"
-    echo "$1's BSD licence" > "$work/$1/$2/$3"
+    echo "$1's ${4:-BSD} licence" > "$work/$1/$2/$3"
     tar -czf "$work/$1.tar.gz" -C "$work/$1" "$2"
     sha256sum "$work/$1.tar.gz" | cut -d' ' -f1
 }
-libchdr_sum=$(disc_library libchdr libchdr-47d7941 LICENSE.txt)
+libchdr_sum=$(library libchdr libchdr-47d7941 LICENSE.txt)
 libchdr_url=https://github.com/rtissera/libchdr/archive/47d7941.tar.gz
-libogg_sum=$(disc_library libogg libogg-1.3.5 COPYING)
+libogg_sum=$(library libogg libogg-1.3.5 COPYING)
 libogg_url=https://github.com/xiph/ogg/releases/download/v1.3.5/libogg-1.3.5.tar.gz
-libvorbis_sum=$(disc_library libvorbis libvorbis-1.3.7 COPYING)
+libvorbis_sum=$(library libvorbis libvorbis-1.3.7 COPYING)
 libvorbis_url=https://github.com/xiph/vorbis/releases/download/v1.3.7/libvorbis-1.3.7.tar.gz
+stb_sum=$(library stb stb-2186693 LICENSE MIT)
+stb_url=https://github.com/nothings/stb/archive/2186693.tar.gz
 
 # Neogecomp's source as the tag has it, for what the script reads: two
 # games, its version, the files whose licences it gathers (the encoders'
 # statements after their header's first three lines, the decoders' from
 # their licence's first line, the sets' tables' licence), FAAC's address and
 # SHA-256 in CMakeLists.txt among other lines, libarchive's in
-# recomp-common/archive.cmake, and libchdr's, libogg's and libvorbis's in
-# port/. What the stand-in CMake builds from it:
+# recomp-common/archive.cmake, libchdr's, libogg's and libvorbis's in port/,
+# stb's in recomp-common/own_pictures.cmake with a second address after the
+# first, and the licences of the fonts its letters are from. What the
+# stand-in CMake builds from it:
 # `features`, which the test's patch changes, `kind`, the words in the
 # program, and `configure`, what its configure says, GAME for the game's id.
 # standin_source <folder> [<engine>]: Spelunkomp's has no FAAC, no encoders,
@@ -129,9 +135,13 @@ standin_source() {
             "$libchdr_url" "$libchdr_sum" > "$s/port/libchdr.cmake"
         printf 'FetchContent_Declare(libogg\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\nFetchContent_Declare(libvorbis\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n' \
             "$libogg_url" "$libogg_sum" "$libvorbis_url" "$libvorbis_sum" > "$s/port/vorbis.cmake"
-    else
-        echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/${kit}recomp-common/Galmuri-OFL.txt"
+        printf 'FetchContent_Declare(stb\n    URL %s\n        https://codeload.github.com/nothings/stb/tar.gz/2186693\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP ON)\n' \
+            "$stb_url" "$stb_sum" > "$s/recomp-common/own_pictures.cmake"
+        for font in Inter Jersey10; do
+            echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/recomp-common/$font-OFL.txt"
+        done
     fi
+    echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/${kit}recomp-common/Galmuri-OFL.txt"
     echo 'find_package(ZLIB REQUIRED)' > "$s/CMakeLists.txt"
     if [ "$engine" != spelunkomp ]; then
         for f in minih264e minimp4; do
@@ -161,7 +171,7 @@ standin_source "$work/source"
 # git clones the stand-in, says the commit STANDIN_COMMIT and archives the
 # clone as git archive does, under the prefix; curl copies STANDIN_FAAC, or
 # STANDIN_LIBARCHIVE for libarchive's address and the test's own archive for
-# SDL's, libchdr's, libogg's and libvorbis's.
+# SDL's, libchdr's, libogg's, libvorbis's and stb's.
 # Both, CMake's configure and strip write what they were given to $CALLS,
 # the run's folder written "." and ccache's launcher left out. CMake's
 # configure says what the source's `configure` says, for each game of GAMES
@@ -206,6 +216,7 @@ while [ $# -gt 0 ]; do
         */libchdr/*) from=$STANDIN_DISC/libchdr.tar.gz ;;
         */ogg/*) from=$STANDIN_DISC/libogg.tar.gz ;;
         */vorbis/*) from=$STANDIN_DISC/libvorbis.tar.gz ;;
+        */stb/*) from=$STANDIN_DISC/stb.tar.gz ;;
     esac
     shift
 done
@@ -265,7 +276,7 @@ done
 src=$2 dir=$4
 [ -z "$translations" ] || { [ -d "$translations" ] && [ -z "$(ls -A "$translations")" ]; }
 for part in "${given[@]}"; do
-    [ -f "${part#*=}/COPYING" ] || [ -f "${part#*=}/LICENSE.txt" ]
+    [ -f "${part#*=}/COPYING" ] || [ -f "${part#*=}/LICENSE.txt" ] || [ -f "${part#*=}/LICENSE" ]
 done
 mkdir -p "$dir"
 for part in $(cat "$src/launcher-parts" 2> /dev/null); do
@@ -313,7 +324,8 @@ curl -fsSL --retry 3 -o neogecomp-libarchive.tar.xz $libarchive_url
 curl -fsSL --retry 3 -o neogecomp-faac.tar.gz $faac_url
 curl -fsSL --retry 3 -o neogecomp-libchdr.tar.gz $libchdr_url
 curl -fsSL --retry 3 -o neogecomp-libogg.tar.gz $libogg_url
-curl -fsSL --retry 3 -o neogecomp-libvorbis.tar.gz $libvorbis_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+curl -fsSL --retry 3 -o neogecomp-libvorbis.tar.gz $libvorbis_url
+curl -fsSL --retry 3 -o neogecomp-stb.tar.gz $stb_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
 check "the source archived under one folder" "neogecomp/VERSION" \
     "$(tar -tzf neogecomp-src.tar.gz | grep VERSION)"
 check "libarchive's archive kept as a gzip'd one too" "libarchive-3.8.9/COPYING" \
@@ -347,7 +359,7 @@ download "$NEOGECOMP_COMMIT"
 build || { echo "FAIL: the build"; cat "$work/run/build.log"; exit 1; }
 src=./neogecomp-src/neogecomp build_dir=./neogecomp-build faac=./neogecomp-faac/faac-faac-2.2
 libarchive=./neogecomp-libarchive/libarchive-3.8.9
-discs="-DFETCHCONTENT_SOURCE_DIR_LIBCHDR=./neogecomp-libchdr/libchdr-47d7941 -DFETCHCONTENT_SOURCE_DIR_LIBOGG=./neogecomp-libogg/libogg-1.3.5 -DFETCHCONTENT_SOURCE_DIR_LIBVORBIS=./neogecomp-libvorbis/libvorbis-1.3.7"
+discs="-DFETCHCONTENT_SOURCE_DIR_LIBCHDR=./neogecomp-libchdr/libchdr-47d7941 -DFETCHCONTENT_SOURCE_DIR_LIBOGG=./neogecomp-libogg/libogg-1.3.5 -DFETCHCONTENT_SOURCE_DIR_LIBVORBIS=./neogecomp-libvorbis/libvorbis-1.3.7 -DFETCHCONTENT_SOURCE_DIR_STB=./neogecomp-stb/stb-2186693"
 check "the games configured together with no translated code and the libraries' sources, then stripped" \
     "cmake -S $src -B $build_dir/games -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES=aaa bbb -DGAMES_OUT=$build_dir/programs -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_FAAC=$faac $discs
 strip ./out/lib/osdos/neogecomp/aaa
@@ -359,12 +371,16 @@ check "the licences, the patch and SOURCE.txt beside them" "LICENSE.txt
 SOURCE.txt
 THIRD_PARTY_NOTICES.md
 licenses/FAAC-LGPL-2.1.txt
+licenses/Galmuri-OFL.txt
+licenses/Inter-OFL.txt
+licenses/Jersey10-OFL.txt
 licenses/libarchive-BSD-2-Clause.txt
 licenses/libchdr-BSD-3-Clause.txt
 licenses/libogg-BSD-3-Clause.txt
 licenses/libvorbis-BSD-3-Clause.txt
 licenses/neogeo-launcher-MIT.txt
 licenses/sound-decoders.txt
+licenses/stb-MIT.txt
 licenses/video-encoders.txt
 neogecomp-bsd.patch" "$(cd out/share/osdos/neogecomp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
 check "Neogecomp's licence, the libraries' and the sets' tables' from their archives" "GNU GENERAL PUBLIC LICENSE Version 3
@@ -373,9 +389,10 @@ The libarchive distribution as a whole is Copyright by Tim Kientzle
 libchdr's BSD licence
 libogg's BSD licence
 libvorbis's BSD licence
-MIT License" \
+MIT License
+stb's MIT licence" \
     "$(cd out/share/osdos/neogecomp && cat LICENSE.txt licenses/FAAC-LGPL-2.1.txt \
-        licenses/libarchive-BSD-2-Clause.txt licenses/lib{chdr,ogg,vorbis}-BSD-3-Clause.txt licenses/neogeo-launcher-MIT.txt)"
+        licenses/libarchive-BSD-2-Clause.txt licenses/lib{chdr,ogg,vorbis}-BSD-3-Clause.txt licenses/neogeo-launcher-MIT.txt licenses/stb-MIT.txt)"
 check "the encoders' and decoders' statements" "minih264e (third_party/minih264e.h):
     minih264e statement
 
@@ -396,7 +413,9 @@ if grep -q "at tag v$NEOGECOMP_VERSION, commit $NEOGECOMP_COMMIT," out/share/osd
     grep -qx "$faac_url." out/share/osdos/neogecomp/SOURCE.txt &&
     grep -qx "$libchdr_url." out/share/osdos/neogecomp/SOURCE.txt &&
     grep -qx "$libogg_url." out/share/osdos/neogecomp/SOURCE.txt &&
-    grep -qx "$libvorbis_url." out/share/osdos/neogecomp/SOURCE.txt; then
+    grep -qx "$libvorbis_url." out/share/osdos/neogecomp/SOURCE.txt &&
+    grep -qx "stb (MIT) is built in unchanged from" out/share/osdos/neogecomp/SOURCE.txt &&
+    grep -qx "$stb_url." out/share/osdos/neogecomp/SOURCE.txt; then
     echo "PASS: SOURCE.txt names the tag, the commit, the patch and the libraries' archives"
 else
     echo "FAIL: SOURCE.txt"
