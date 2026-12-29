@@ -74,10 +74,12 @@ game.cfg in their own boards' terms, read here as the same lists:
   set, every game's parent, gives the files the programs need of it: the
   MVS BIOS (sp-s2.sp1), the board's fix tiles and sound program
   (sfix.sfix, sm1.sm1) and the sprites' zoom table (000-lo.lo); the home
-  console's BIOS files it reads if they are there are left out. A game
-  that plays its set with a hack's patch files beside it (patch_set:
-  kof94te, The King of Fighters '94 Team Edit Edition on kof94) is left
-  out, as its set is another game's.
+  console's BIOS files it reads if they are there are left out. A hack or
+  translation in a set of its own names the game it is made of before the
+  BIOS set (rom_parent = kof94 neogeo), and both are kept; a file of its
+  own that has the original's CRC-32 (its patcher kept it) is kept with the
+  SHA-1 game.cfg gives it. A game that plays another game's set with patch
+  files beside it (patch_set) is left out.
 
 TAD reComp (github.com/mehmetraif/TAD-Corporation-Games-reComp: TAD
 Corporation's boards, Blood Bros., Cabal, Toki and Exzisus, each its
@@ -169,6 +171,8 @@ NEOGEO_REGIONS = {"p": "program", "c": "graphics", "a": "samples", "b": "samples
 NEOGEO_BIOS = (("sp-s2.sp1", "program"), ("sfix.sfix", "graphics"), ("000-lo.lo", "graphics"),
                ("sm1.sm1", "sound_program"))
 CRC = re.compile(r"^[0-9a-fA-F]{1,8}$")
+# A file game.cfg gives with its SHA-1 too (patched_sums()): "name:crc/sha1".
+PATCHED = re.compile(r"(?:^|[=:])([^=:]+):([0-9a-fA-F]{8})/([0-9a-fA-F]{40})(?=:|$)")
 # The DATs read, by games folder (read_dat()).
 DATS = {}
 SET = re.compile(r"^[a-z0-9_]+$")
@@ -267,13 +271,28 @@ def read_dat(folder):
     return sets
 
 
+def patched_sums(keys):
+    """The SHA-1 of each file a Neo Geo game's own game.cfg gives one of
+    ("name:crc/sha1", in rom_changed after the file it stands for, or in fix,
+    sound_program or rom_layout): a hack's whose patcher kept the original's
+    CRC-32, which its CRC-32 alone wouldn't tell from the original's."""
+    sums = {}
+    for key in ("rom_changed", "rom_layout", "fix", "sound_program"):
+        for word in one(keys, key).split():
+            m = PATCHED.search(word)
+            if m:
+                sums[m.group(1), m.group(2).lower()] = m.group(3).lower()
+    return sums
+
+
 def neogeo_files(keys, folder, path):
     """A Neo Geo game's files in the list's lists: its set's by kind, as the
     DAT names them, and what the programs read of its parent, the BIOS set."""
     dat = read_dat(folder)
     if dat is None:
         raise SystemExit("%s: a Neo Geo game, and no dat folder beside the games folder names its set's files" % path)
-    main, parent = one(keys, "rom_set"), one(keys, "rom_parent", "neogeo")
+    # (the BIOS set last, where a hack names the game it is made of first)
+    main, parent = one(keys, "rom_set"), one(keys, "rom_parent", "neogeo").split()[-1]
     if main not in dat or parent not in dat:
         raise SystemExit("%s: the DAT has no %s set" % (path, main if main not in dat else parent))
     out = {"program": [], "graphics": [], "sound_program": [], "samples": [], "key": []}
@@ -287,11 +306,12 @@ def neogeo_files(keys, folder, path):
     if said:
         said[one(keys, "fix").partition(":")[0]] = "graphics"
         said[one(keys, "sound_program").partition(":")[0]] = "sound_program"
+    sums = patched_sums(keys)
     for name, crc in dat[main]:
         kind = said.get(name) or next((k for pattern, k in NEOGEO_KINDS if pattern.search(name)), None)
         if kind is None:
             raise SystemExit("%s: the %s set's %s is not a kind of file this script knows" % (path, main, name))
-        out[kind].append([name, crc])
+        out[kind].append([name, crc] + ([sums[name, crc]] if (name, crc) in sums else []))
     bios = dict((name, crc) for name, crc in dat[parent])
     for name, kind in NEOGEO_BIOS:
         if name not in bios:
@@ -362,13 +382,6 @@ def game(folder, game_id):
     if one(keys, "patch_set"):
         return None, "it plays %s with %s's patch files beside it, and the set is another game's" % (
             one(keys, "rom_set"), one(keys, "patch_set"))
-    # Its own set, another game's and that one's BIOS (a hack in the set the
-    # list has it as: Neogecomp 1.0.0's kof94te on kof94), where the Arcade's
-    # check looks in the set and one archive beside it.
-    parents = one(keys, "rom_parent").split()
-    if len(parents) > 1 and all(SET.match(parent) for parent in parents):
-        return None, "it reads %s with %s beside it, and the check looks in one set beside a game's" % (
-            one(keys, "rom_set"), " and ".join(parents))
     main = one(keys, "rom_set")
     if not SET.match(main):
         raise SystemExit("%s: rom_set %r is not a set's name" % (path, main))
@@ -388,10 +401,11 @@ def game(folder, game_id):
         raise SystemExit("%s: rotate %d is not a turn of the screen" % (path, rotate))
     if rotate:
         screen["rotate"] = rotate
-    # One parent or none ("rom_parent =" empty).
-    parent = one(keys, "rom_parent", main)
-    if parent and not SET.match(parent):
-        raise SystemExit("%s: rom_parent %r is not one set's name" % (path, parent))
+    # Its parent, or the parent and its BIOS set (a hack's: Neogecomp's
+    # kof94te reads kof94 and neogeo), or none ("rom_parent =" empty).
+    parent = " ".join(one(keys, "rom_parent", main).split())
+    if not all(SET.match(name) for name in parent.split()):
+        raise SystemExit("%s: rom_parent %r is not sets' names" % (path, parent))
     entry = {
         "id": gid,
         "name": one(keys, "name"),

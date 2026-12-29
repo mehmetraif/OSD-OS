@@ -160,6 +160,24 @@ QList<Entry> entries(const QString &archive, QString *error) {
     return out;
 }
 
+void read(const QString &archive, const QStringList &names, qint64 mostBytes,
+          const std::function<void(const QString &name, const QByteArray &data)> &take) {
+    each(archive, nullptr, [&](unzFile zip, const Info &info) {
+        if (info.folder || info.size > mostBytes || !names.contains(info.name) || unzOpenCurrentFile(zip) != UNZ_OK)
+            return true;
+        QByteArray data(info.size, Qt::Uninitialized);
+        qint64 at = 0;
+        int got = 0;
+        while (at < info.size
+               && (got = unzReadCurrentFile(zip, data.data() + at, unsigned(qMin(info.size - at, qint64(1) << 20)))) > 0)
+            at += got;
+        // A wrong CRC-32: unzCloseCurrentFile() says so.
+        if (unzCloseCurrentFile(zip) == UNZ_OK && at == info.size)
+            take(info.name, data);
+        return true;
+    });
+}
+
 QString extract(const QString &archive, const QString &folder, qint64 mostTotalBytes,
                 const std::function<bool(qint64 written, qint64 total)> &progress) {
     // Its size as the table says first: nothing written for one too big.
@@ -260,6 +278,8 @@ QList<Entry> entries(const QString &, QString *error) {
         *error = QStringLiteral("This build of OSD/OS can't read a zip (no minizip)");
     return {};
 }
+
+void read(const QString &, const QStringList &, qint64, const std::function<void(const QString &, const QByteArray &)> &) {}
 
 QString extract(const QString &, const QString &, qint64, const std::function<bool(qint64, qint64)> &) {
     return QStringLiteral("This build of OSD/OS can't unpack a zip (no minizip)");

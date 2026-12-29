@@ -5,6 +5,7 @@
 #include "../../util/GzFile.h"
 #include "../../util/SevenZip.h"
 #include "../../util/ZipFiles.h"
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -893,8 +894,8 @@ QList<File> filesOf(const QJsonValue &value) {
         const QJsonArray file = pair.toArray();
         bool ok = false;
         const quint32 crc = file.at(1).toString().toUInt(&ok, 16);
-        if (file.size() == 2 && ok && !file.at(0).toString().isEmpty())
-            files.append({ file.at(0).toString(), crc });
+        if ((file.size() == 2 || file.size() == 3) && ok && !file.at(0).toString().isEmpty())
+            files.append({ file.at(0).toString(), crc, file.at(2).toString().toLatin1() });
     }
     return files;
 }
@@ -921,6 +922,9 @@ struct Place {
     bool readable = false;
     QList<std::pair<QString, quint32>> files;   // name, CRC-32
     QSet<QString> withoutCrc;                   // a 7z's files its table gives no CRC of
+    // The SHA-1 of its files with those CRC-32s a file with a SHA-1 is
+    // looked for by, by name, read as the first of them is.
+    mutable std::optional<QHash<QString, QByteArray>> sums;
 };
 
 Place read(const QString &path) {
@@ -954,40 +958,82 @@ QString hex(quint32 crc) {
     return QStringLiteral("%1").arg(crc, 8, 16, QLatin1Char('0'));
 }
 
+QByteArray sha1Of(const QByteArray &data) {
+    return QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex();
+}
+
+// The SHA-1 of an archive's file with the CRC-32 of one that has its own in
+// the list (withSums: all of those of the game), "" for one that can't be
+// read. All of the archive's are read at once: a 7z's block is decoded whole.
+QByteArray sumIn(const Place &place, const QString &name, const QSet<quint32> &withSums) {
+    // As much as a Neo Geo's biggest file by far, and a 7z's block as
+    // makeCopy() takes it.
+    constexpr qint64 kMostBytes = qint64(256) * 1024 * 1024;
+    constexpr qint64 kMostBlockBytes = qint64(1536) * 1024 * 1024;
+    if (!place.sums) {
+        QStringList names;
+        for (const auto &[file, crc] : place.files) {
+            if (withSums.contains(crc) && !place.withoutCrc.contains(file))
+                names << file;
+        }
+        QHash<QString, QByteArray> sums;
+        const auto take = [&sums](const QString &file, const QByteArray &data) { sums.insert(file, sha1Of(data)); };
+        if (formatOf(place.path) == k7z)
+            sevenzip::read(place.path, names, kMostBlockBytes, take);
+        else
+            zipfiles::read(place.path, names, kMostBytes, take);
+        place.sums = sums;
+    }
+    return place.sums->value(name);
+}
+
+// A folder's file as it was read: its CRC-32 and SHA-1; nullopt for none.
+using FolderFile = std::optional<std::pair<quint32, QByteArray>>;
+
 // Whether file is in the places, as the program looks for it; "" when it
-// is, else why not. A folder's file is read for its CRC-32 (folderCrcs
-// keeps what was read).
-QString find(const File &file, const QList<Place> &places, const QString &parentArchive,
-             QHash<QString, std::optional<quint32>> *folderCrcs) {
+// is, else why not. A folder's file is read for its CRC-32 (folderFiles
+// keeps what was read), and one with a SHA-1 for that too, as sumIn().
+QString find(const File &file, const QList<Place> &places, const QString &parentArchives,
+             const QSet<quint32> &withSums, QHash<QString, FolderFile> *folderFiles) {
+    const QString altered = QStringLiteral("%1 has the CRC32 expected (%2) but other contents: it is the original "
+                                           "game's, or of another version of the patch").arg(file.name, hex(file.crc));
+    bool other = false;
     for (const Place &place : places) {
         if (place.folder)
             continue;
         for (const auto &[name, crc] : place.files) {
             const QString base = name.section(QLatin1Char('/'), -1);
             const bool byCrc = file.crc != 0 && !place.withoutCrc.contains(name);
-            if (byCrc ? crc == file.crc : base == file.name)
+            if (byCrc ? crc != file.crc : base != file.name)
+                continue;
+            if (!byCrc || file.sha1.isEmpty() || sumIn(place, name, withSums) == file.sha1)
                 return QString();
+            other = true;
         }
     }
     const auto folder = std::find_if(places.cbegin(), places.cend(), [](const Place &p) { return p.folder; });
     if (folder == places.cend())
-        return QStringLiteral("The set has no %1 (CRC32 %2): it may be in %3, which should be beside it")
-            .arg(file.name, hex(file.crc), parentArchive);
+        return other ? altered
+                     : QStringLiteral("The set has no %1 (CRC32 %2): it may be in %3, which should be beside it")
+                           .arg(file.name, hex(file.crc), parentArchives);
     const QString path = folder->path + QLatin1Char('/') + file.name;
-    auto crc = folderCrcs->constFind(path);
-    if (crc == folderCrcs->constEnd()) {
+    auto read = folderFiles->constFind(path);
+    if (read == folderFiles->constEnd()) {
         QFile in(path);
-        std::optional<quint32> made;
-        if (in.open(QIODevice::ReadOnly))
-            made = crc32Of(in.readAll());
-        crc = folderCrcs->insert(path, made);
+        FolderFile made;
+        if (in.open(QIODevice::ReadOnly)) {
+            const QByteArray data = in.readAll();
+            made = { crc32Of(data), file.sha1.isEmpty() ? QByteArray() : sha1Of(data) };
+        }
+        read = folderFiles->insert(path, made);
     }
-    if (!crc->has_value())
-        return QStringLiteral("Missing file: %1").arg(file.name);
-    if (file.crc && **crc != file.crc)
+    if (!read->has_value())
+        return other ? altered : QStringLiteral("Missing file: %1").arg(file.name);
+    const auto &[crc, sha1] = **read;
+    if (file.crc && crc != file.crc)
         return QStringLiteral("%1 is not the file its program is made from (CRC32 %2, expected %3)")
-            .arg(file.name, hex(**crc), hex(file.crc));
-    return QString();
+            .arg(file.name, hex(crc), hex(file.crc));
+    return file.sha1.isEmpty() || sha1 == file.sha1 ? QString() : altered;
 }
 
 } // namespace
@@ -1007,7 +1053,7 @@ Catalog readCatalog(const QString &path, QString *error) {
         Game game;
         game.id = o.value(QLatin1String("id")).toString();
         game.name = o.value(QLatin1String("name")).toString();
-        game.parent = o.value(QLatin1String("parent")).toString();
+        game.parents = o.value(QLatin1String("parent")).toString().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         game.own.set = o.value(QLatin1String("set")).toString();
         game.own.name = o.value(QLatin1String("setName")).toString();
         const QJsonObject files = o.value(QLatin1String("files")).toObject();
@@ -1072,12 +1118,11 @@ QStringList placesOf(const Game &game, const QString &setPath) {
     // Beside a set's archive; inside a folder, as the program looks there.
     const QString beside = info.isDir() ? path : info.absolutePath();
     QStringList places{ path };
-    QStringList names{ game.own.set, game.parent };
+    QStringList names{ game.own.set };
+    names << game.parents;
     for (const Variant &other : game.others)
         names << other.set;
     for (const QString &name : std::as_const(names)) {
-        if (name.isEmpty())
-            continue;
         for (const char *ending : kEndings) {
             const QString archive = beside + QLatin1Char('/') + name + QLatin1String(ending);
             if (QFileInfo(archive).absoluteFilePath() != info.absoluteFilePath() && !places.contains(archive))
@@ -1170,26 +1215,36 @@ Verdict checkPlaces(const Game &game, const QString &set, const QString &setPath
         verdict.problem = QStringLiteral("There is no %1").arg(setPath);
         return verdict;
     }
-    const QString parentArchive = (game.parent.isEmpty() ? game.own.set : game.parent) + QStringLiteral(".zip");
-    QHash<QString, std::optional<quint32>> folderCrcs;
+    QStringList archives;
+    for (const QString &parent : game.parents.isEmpty() ? QStringList{ game.own.set } : game.parents)
+        archives << parent + QStringLiteral(".zip");
+    const QString parentArchives = archives.join(QStringLiteral(" or "));
+    QHash<QString, FolderFile> folderFiles;
+    QSet<quint32> withSums;
+    for (const QList<File> *list : { &game.own.program, &game.graphics, &game.soundProgram, &game.samples }) {
+        for (const File &file : *list) {
+            if (!file.sha1.isEmpty())
+                withSums.insert(file.crc);
+        }
+    }
     // The program, its key and its graphics (the game's, for a variant
     // without its own): the variant the set is named for first, then the
     // game's own, then any other whose files are all there.
     const auto programOf = [&](const Variant &variant) {
         for (const File &file : variant.program) {
-            const QString why = find(file, places, parentArchive, &folderCrcs);
+            const QString why = find(file, places, parentArchives, withSums, &folderFiles);
             if (!why.isEmpty())
                 return why;
         }
         // Its key, where the board has one (a CPS-2's; scripts/make-recomp-
         // sets.py lists none for a CPS-1 and refuses a CPS-2 game without).
         if (!variant.key.isEmpty()) {
-            const QString why = find(variant.key.first(), places, parentArchive, &folderCrcs);
+            const QString why = find(variant.key.first(), places, parentArchives, withSums, &folderFiles);
             if (!why.isEmpty())
                 return why;
         }
         for (const File &file : variant.graphics.isEmpty() ? game.graphics : variant.graphics) {
-            const QString why = find(file, places, parentArchive, &folderCrcs);
+            const QString why = find(file, places, parentArchives, withSums, &folderFiles);
             if (!why.isEmpty())
                 return why;
         }
@@ -1215,7 +1270,7 @@ Verdict checkPlaces(const Game &game, const QString &set, const QString &setPath
     }
     for (const QList<File> *list : { &game.soundProgram, &game.samples }) {
         for (const File &file : *list) {
-            const QString why = find(file, places, parentArchive, &folderCrcs);
+            const QString why = find(file, places, parentArchives, withSums, &folderFiles);
             if (!why.isEmpty()) {
                 verdict.problem = why;
                 return verdict;

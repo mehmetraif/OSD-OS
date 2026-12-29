@@ -935,7 +935,7 @@ private slots:
         const recomp::Game *third = sf3Sets.gameOf(QStringLiteral("sfiii3nr1"));
         QVERIFY(third);
         QCOMPARE(third->id, QStringLiteral("sfiii3"));
-        QCOMPARE(third->parent, QStringLiteral("sfiii3"));
+        QCOMPARE(third->parents, QStringList{ QStringLiteral("sfiii3") });
         QVERIFY(third->own.key.isEmpty());
         QVERIFY(!third->cps1);
         QCOMPARE(third->width, 384);
@@ -971,7 +971,7 @@ private slots:
         QCOMPARE(mazinger->rotate, 90);
         const recomp::Game *clone = caveSets.gameOf(QStringLiteral("ddpdfk10"));
         QVERIFY(clone);
-        QCOMPARE(clone->parent, QStringLiteral("ddpdfk"));
+        QCOMPARE(clone->parents, QStringList{ QStringLiteral("ddpdfk") });
         QCOMPARE(clone->own.program.size(), 1);
         QCOMPARE(clone->own.program.first().name, QStringLiteral("ddpdfk10_u4"));
         QCOMPARE(clone->graphics.first().name, QStringLiteral("ddpdfk10_u2"));
@@ -986,10 +986,17 @@ private slots:
                      qPrintable(game.id));
             QCOMPARE(game.refresh, 59.185606);
         }
-        // A game played with another's set and patch files beside it is
-        // left out of the list.
-        QVERIFY(!neoSets.gameOf(QStringLiteral("kof94te")));
-        QVERIFY(neoSets.gameOf(QStringLiteral("kof94")));
+        // A hack in a set of its own beside the game it is made of, and a
+        // retranslation whose files have the original's CRC-32.
+        QCOMPARE(neoSets.gameOf(QStringLiteral("kof94"))->parents, QStringList{ QStringLiteral("neogeo") });
+        const recomp::Game *hack = neoSets.gameOf(QStringLiteral("kof94te"));
+        QVERIFY(hack);
+        QCOMPARE(hack->parents, QStringList({ QStringLiteral("kof94"), QStringLiteral("neogeo") }));
+        QVERIFY(hack->own.program.first().sha1.isEmpty());
+        const recomp::Game *translated = neoSets.gameOf(QStringLiteral("samshomm"));
+        QVERIFY(translated);
+        QCOMPARE(translated->own.program.first().crc, neoSets.gameOf(QStringLiteral("samsho"))->own.program.first().crc);
+        QCOMPARE(translated->own.program.first().sha1, QByteArray("e3650c1334bf1bdadfd9bd5ea573955288a49347"));
     }
 
     // Where a game keeps what it keeps between games: the folder its
@@ -2733,6 +2740,174 @@ private slots:
         verdict = check(QStringLiteral("tfightu"), QStringLiteral("tfightu.zip"));
         QVERIFY(!verdict.ok);
         QCOMPARE(verdict.problem, QStringLiteral("tfightu.zip is not a zip or 7z file it can read"));
+    }
+
+    // Neogecomp's hacks and retranslations: a set of its own that names the
+    // game it is made of and the BIOS set, both beside it. One without either
+    // says where the file may be; a patched file with the original's CRC-32
+    // is told from the original's by its SHA-1, in a zip, a 7z and a folder;
+    // LAN Play hands on all three archives. In the lists, where neither MAME
+    // nor FinalBurn Neo knows it, it is under Not Recognized with what the
+    // check says until it is whole, then a game by the engine's name for it,
+    // played on a 15 kHz screen as the game it is made of is.
+    void hackSets() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        // The patched file: other contents than the original's, and four
+        // bytes that give them its CRC-32.
+        const auto withCrcOf = [](QByteArray data, const QByteArray &original) {
+            quint32 table[256];
+            for (quint32 i = 0; i < 256; ++i) {
+                table[i] = i;
+                for (int bit = 0; bit < 8; ++bit)
+                    table[i] = (table[i] >> 1) ^ (0xEDB88320u & (0u - (table[i] & 1u)));
+            }
+            // The register wanted run back over four bytes of 0, against the
+            // one the contents leave.
+            quint32 back = ~recomp::crc32Of(original);
+            for (int byte = 0; byte < 4; ++byte) {
+                for (quint32 i = 0; i < 256; ++i) {
+                    if ((table[i] >> 24) == (back >> 24)) {
+                        back = ((back ^ table[i]) << 8) | i;
+                        break;
+                    }
+                }
+            }
+            const quint32 suffix = back ^ ~recomp::crc32Of(data);
+            for (int byte = 0; byte < 4; ++byte)
+                data += char((suffix >> (8 * byte)) & 0xFF);
+            return data;
+        };
+        const QByteArray patched = withCrcOf("the retranslated program", romData("ts3.u2"));
+        QCOMPARE(recomp::crc32Of(patched), recomp::crc32Of(romData("ts3.u2")));
+        QVERIFY(patched != romData("ts3.u2"));
+
+        Setup setup(true);
+        writeSiblingCatalogs(setup.data.path());
+        QJsonArray program = romList({ "ts3.u2", "tbios.sp1" });
+        QJsonArray own = program.at(0).toArray();
+        own.append(QString::fromLatin1(QCryptographicHash::hash(patched, QCryptographicHash::Sha1).toHex()));
+        program[0] = own;
+        const QJsonObject hack{
+            { "id", "streetmm" }, { "name", "Test Street III (retranslation)" }, { "set", "tstreetmm" },
+            { "parent", "tstreet3 tbios" }, { "setName", "Test Street III (retranslation)" }, { "board", "neogeo" },
+            { "players", 2 }, { "buttons", QJsonArray{ "A", "B", "C", "D" } }, { "display", QJsonArray{} },
+            { "screen", QJsonObject{ { "width", 320 }, { "height", 224 }, { "refresh", 59.185606 } } },
+            { "files", QJsonObject{ { "program", program }, { "graphics", romList({ "ts3-simm3.0" }) },
+                                    { "sound_program", QJsonArray{} }, { "samples", QJsonArray{} }, { "key", QJsonArray{} } } },
+            { "others", QJsonArray{} } };
+        const recomp::Project neo = projectOf(QStringLiteral("neogecomp"));
+        const QString catalogPath = setup.data.path() + QStringLiteral("/modules/arcade/") + neo.sets;
+        writeFile(catalogPath, QJsonDocument(QJsonObject{ { "version", neo.version }, { "games", QJsonArray{ hack } },
+                                                          { "leftOut", QJsonObject{} } }).toJson());
+        const recomp::Catalog catalog = recomp::readCatalog(catalogPath);
+        const QString set = QStringLiteral("tstreetmm");
+        const recomp::Game *game = catalog.gameOf(set);
+        QVERIFY(game);
+        QCOMPARE(game->parents, QStringList({ QStringLiteral("tstreet3"), QStringLiteral("tbios") }));
+        QTemporaryDir scratch;
+        const auto zipOf = [&scratch](const QList<std::pair<QString, QByteArray>> &files) {
+            QList<Item> items;
+            for (const auto &[name, data] : files)
+                items << Item{ name, data, 0644 };
+            return zip(items, scratch.path());
+        };
+        const QString zipPath = setup.games + QStringLiteral("/tstreetmm.zip");
+        const QString crc = QStringLiteral("%1").arg(recomp::crc32Of(patched), 8, 16, QLatin1Char('0'));
+        const QString altered = QStringLiteral("ts3.u2 has the CRC32 expected (%1) but other contents: it is the original "
+                                               "game's, or of another version of the patch").arg(crc);
+        writeSetZip(setup.games + QStringLiteral("/tstreet3.zip"), streetFiles());
+
+        // The set without the BIOS set, then without its own file: the
+        // original's, which has its CRC-32, isn't it.
+        writeFile(zipPath, zipOf({ { QStringLiteral("TS3.U2"), patched } }));
+        QCOMPARE(recomp::checkSet(*game, set, zipPath).problem,
+                 QStringLiteral("The set has no tbios.sp1 (CRC32 %1): it may be in tstreet3.zip or tbios.zip, which should be beside it")
+                     .arg(recomp::crc32Of(romData("tbios.sp1")), 8, 16, QLatin1Char('0')));
+        writeSetZip(setup.games + QStringLiteral("/tbios.zip"), { "tbios.sp1" });
+        writeFile(zipPath, zipOf({ { QStringLiteral("readme.txt"), "a hack" } }));
+        QCOMPARE(recomp::checkSet(*game, set, zipPath).problem, altered);
+
+        // As the lists have it meanwhile, and once it is whole.
+        const QString folder = recomp::installFolder(neo, setup.data.path());
+        const QString system = QStringLiteral("linux-x86_64");
+        writeFile(recomp::launcherPath(neo, folder, system), "a stand-in launcher\n");
+        const QString native = recomp::programPath(neo, folder, system, game->id);
+        writeFile(native, kFakeProgram);
+        QFile::setPermissions(native, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString log = setup.data.path() + QStringLiteral("/program.log");
+        qputenv("RECOMP_LOG", log.toUtf8());
+        qputenv("RECOMP_MODE", "");
+        const auto unset = qScopeGuard([] {
+            qunsetenv("RECOMP_LOG");
+            qunsetenv("RECOMP_MODE");
+        });
+        DisplayHandoff handoff;
+        AppCore core(setup.data.path(), setup.data.path());
+        ArcadeBackend arcade(setup.data.path(), setup.data.path(), &core, &handoff);
+        readAll(arcade);
+        QVERIFY(!arcade.recompPlays(neo.id, set));
+        QCOMPARE(arcade.gameDetails(set).value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Test Street III (retranslation), for Neogecomp\n") + altered);
+        writeFile(zipPath, zipOf({ { QStringLiteral("TS3.U2"), patched } }));
+        recomp::Verdict verdict = recomp::checkSet(*game, set, zipPath);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        for (const char *beside : { "/tstreet3.zip", "/tbios.zip" })
+            QVERIFY2(verdict.stamps.value(setup.games + QLatin1String(beside), QStringLiteral("none")) != QLatin1String("none"), beside);
+        QStringList archives;
+        for (const QString &archive : recomp::archivesOf(*game, set, zipPath))
+            archives << QFileInfo(archive).fileName();
+        QCOMPARE(archives, QStringList({ "tstreetmm.zip", "tstreet3.zip", "tbios.zip" }));
+        // (a file changed under its name, which opening the list doesn't see)
+        arcade.markChanged();
+        readAll(arcade);
+        QTRY_VERIFY_WITH_TIMEOUT(arcade.recompPlays(neo.id, set), 10000);
+        QCOMPARE(arcade.engineOf(set), neo.id);
+        QCOMPARE(ids(arcade.filterGames(neo.id, 0, 10), "set"), QStringList{ set });
+        QCOMPARE(arcade.gameDetails(set).value(QStringLiteral("name")).toString(), QStringLiteral("Test Street III (retranslation)"));
+
+        // Across on a 15 kHz screen, as the game it is made of, which MAME
+        // knows: told of the arcade monitor.
+        writeFile(setup.data.path() + QStringLiteral("/prefix/lib/osdos/libSDL3.so.0"), "a stand-in library\n");
+        libretro::setPackagePrefix(setup.data.path() + QStringLiteral("/prefix"));
+        const auto prefix = qScopeGuard([] { libretro::setPackagePrefix(QString()); });
+        const QByteArray display = qgetenv("DISPLAY");
+        const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+        qunsetenv("DISPLAY");
+        qunsetenv("WAYLAND_DISPLAY");
+        const auto shown = qScopeGuard([display, wayland] {
+            if (!display.isEmpty())
+                qputenv("DISPLAY", display);
+            if (!wayland.isEmpty())
+                qputenv("WAYLAND_DISPLAY", wayland);
+        });
+        arcade.setScreen(true, QSize(1920, 240), 59.94);
+        QCOMPARE(arcade.engineOf(set), neo.id);
+        QSignalSpy finished(&arcade, &ArcadeBackend::finished);
+        QVERIFY2(arcade.play(set), qPrintable(arcade.gameDetails(set).value(QStringLiteral("detail")).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QCOMPARE(finished.first().at(1).toString(), QStringLiteral("ok"));
+        const QString args = linesOf(log).value(0);
+        QVERIFY2(args.contains(zipPath) && args.contains(QStringLiteral("crt_output=2")), qPrintable(args));
+
+        // In a 7z, and in a folder with the BIOS set's zip inside: its own
+        // file, and the original's in its place.
+        const QString seven = setup.data.path() + QStringLiteral("/seven/tstreetmm.7z");
+        const auto rest = QList<std::pair<QString, QByteArray>>{ { QStringLiteral("tbios.sp1"), romData("tbios.sp1") },
+                                                                 { QStringLiteral("ts3-simm3.0"), romData("ts3-simm3.0") } };
+        writeFile(seven, sevenZip(rest + QList<std::pair<QString, QByteArray>>{ { QStringLiteral("ts3.u2"), patched } }));
+        verdict = recomp::checkSet(*game, set, seven);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
+        writeFile(seven, sevenZip(rest + QList<std::pair<QString, QByteArray>>{ { QStringLiteral("ts3.u2"), romData("ts3.u2") } }));
+        QCOMPARE(recomp::checkSet(*game, set, seven).problem, altered);
+        const QString loose = setup.data.path() + QStringLiteral("/loose/tstreetmm");
+        writeSetFolder(loose, { "ts3-simm3.0", "ts3.u2" });
+        writeSetZip(loose + QStringLiteral("/tbios.zip"), { "tbios.sp1" });
+        QCOMPARE(recomp::checkSet(*game, set, loose).problem, altered);
+        writeFile(loose + QStringLiteral("/ts3.u2"), patched);
+        verdict = recomp::checkSet(*game, set, loose);
+        QVERIFY2(verdict.ok, qPrintable(verdict.problem));
     }
 
     // A set its programs can't read as it is (recomp::checkSet() with the

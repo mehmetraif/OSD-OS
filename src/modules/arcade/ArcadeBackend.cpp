@@ -1527,7 +1527,7 @@ bool ArcadeBackend::mameMissed() const {
         for (const QString &set : games) {
             const recomp::Game *game = recompCatalog(id).gameOf(set);
             if (game && (recompPlays(id, set) || recompAwaited(set)))
-                parents.insert(game->parent);
+                parents.unite(QSet<QString>(game->parents.cbegin(), game->parents.cend()));
         }
     }
     return std::any_of(games.cbegin(), games.cend(), [this, &parents](const QString &set) {
@@ -2744,6 +2744,13 @@ QString ArcadeBackend::unknownDetail(const QString &set) const {
     // FinalBurn Neo has it, but not as a folder of files.
     if (m_fbneoMachines.contains(set))
         return QStringLiteral("MAME has no game called %1\nFinalBurn Neo has it, but plays a zip or a 7z, not a folder").arg(set);
+    // A recomp engine that is here has it, but not of these files: what its
+    // check says of them (a hack's without the set of the game it is made of).
+    for (const auto &engine : m_recomps) {
+        const recomp::Verdict *verdict = recompVerdict(engine->project.id, set);
+        if (const recomp::Game *game = verdict && !verdict->ok ? recompCatalog(engine->project.id).gameOf(set) : nullptr)
+            return QStringLiteral("%1, for %2\n%3").arg(game->name, engine->project.name, verdict->problem);
+    }
     if (!m_fbneoMachines.isEmpty())
         return QStringLiteral("Neither MAME nor FinalBurn Neo has a game called %1\nIts set may be for another version of MAME")
             .arg(set);
@@ -3647,6 +3654,10 @@ ArcadeBackend::RecompPicture ArcadeBackend::recompPicture(const recomp::Game &ga
     // show its middle alone).
     RecompPicture picture;
     picture.figures = ownModeFigures(set);
+    // A hack or translation neither MAME nor FinalBurn Neo knows is turned as
+    // the game it is made of, whose set is beside it.
+    for (qsizetype i = 0; picture.figures.width <= 0 && i < game.parents.size(); ++i)
+        picture.figures = ownModeFigures(game.parents.at(i));
     // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
     const bool turnKnown = game.rotate || picture.figures.width > 0;
     picture.figures.width = game.width;
@@ -6040,7 +6051,7 @@ QSet<QString> ArcadeBackend::lanGameSets(const libretro::Room &room) const {
         return {};
     QStringList sets;
     const auto ofCatalog = [&sets, &room](const recomp::Game &game) {
-        sets << room.game << game.own.set << game.parent;
+        sets << room.game << game.own.set << game.parents;
         for (const recomp::Variant &other : game.others)
             sets << other.set;
     };
