@@ -233,6 +233,7 @@ It prints each pin as it changes: `P1 0x20 A6 pressed  a`. Another MCP23017 on t
 - **Consumer Control buttons** (Linux): a remote's extra buttons (Home, Back, Menu, the coloured buttons, zoom, the media buttons), sent from a second device of that name. Its OK and Select are Select. Its Channel + / − step through a folder or a playlist [during playback](https://github.com/mehmetraif/OSD-OS/wiki/Controls#during-playback).
 - **A button that does nothing** can be given an action in Settings → Controls → [Keyboards & Remotes](https://github.com/mehmetraif/OSD-OS/wiki/Controls#keyboards--remotes), on the remote's own page or under All Keyboards & Remotes.
 - **Air mice** work as [the mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse) does: OK is a left click while the pointer is on. After the arrows it chooses what they reached, wherever the pointer is.
+- **A 2.4 GHz remote that doesn't answer,** its USB receiver listed in Settings → Controls and new batteries in it, has often lost its receiver. Hold OK and Home together on it until its light blinks, take the receiver out and put it back in, and press a few buttons close to it. That is how the common voice remotes with an air mouse (the G10S and its like) pair again; for another, see its leaflet.
 
 ### HDMI-CEC
 
