@@ -4,24 +4,35 @@
 # one of the presets beside it. Settings → Screen → Display Output switches between the
 # ones the Pi has; from any computer, copy one over it:
 #   osdos-display-hdmi.txt            HDMI, resolution auto-detected
+#   osdos-display-hdmi-640x480.txt, -800x600.txt, -1024x768.txt, -1152x864.txt,
+#   -1280x960.txt, -1400x1050.txt and -1600x1200.txt
+#                                     HDMI at a 4:3 mode, for a monitor that
+#                                     takes its scan rate (the file says it)
 #   osdos-display-crt-ntsc.txt        composite, NTSC, 4:3 (AV jack, Pi 5 TV pads)
 #   osdos-display-crt-pal.txt         composite, PAL, 4:3
 #   osdos-display-crt-gpio-ntsc.txt   composite on a Pi 5's GPIO pins, NTSC
 #   osdos-display-crt-gpio-pal.txt    composite on a Pi 5's GPIO pins, PAL
 #   osdos-display-scart-rgb-ntsc.txt  RGB on the GPIO pins for SCART, 480i
 #   osdos-display-scart-rgb-pal.txt   RGB on the GPIO pins for SCART, 576i
-#   osdos-display-scart-rgb-240p.txt  the same on a Pi 4 or 3, 240p
-#   osdos-display-scart-rgb-288p.txt  the same on a Pi 4 or 3, 288p
+#   osdos-display-scart-rgb-480i-640.txt and -576i-768.txt
+#                                     the same with square pixels, 640x480i and
+#                                     768x576i
+#   osdos-display-scart-rgb-240p.txt, -240p-320.txt, -288p.txt and
+#   -288p-384.txt                     the same on a Pi 4 or 3, 240p and 288p,
+#                                     720 across or 320 and 384
 #   osdos-display-jamma-240p.txt      a JAMMA cabinet through a Raspberry Pi to
 #                                     JAMMA board (RGB-Pi's layout), 240p: its
 #                                     controls too, and on a Pi 4 or 3 its sound
-#   osdos-display-jamma-240p-native.txt, -240p-super.txt, -288p.txt and
-#   -288p-super.txt                   the same board at 320x240, 1920x240,
-#                                     720x288 or 1920x288
-#   osdos-display-jamma-480i.txt, -480i-640.txt and -576i.txt
+#   osdos-display-jamma-240p-native.txt, -240p-super.txt, -288p.txt,
+#   -288p-native.txt and -288p-super.txt
+#                                     the same board at 320x240, 1920x240,
+#                                     720x288, 384x288 or 1920x288
+#   osdos-display-jamma-480i.txt, -480i-640.txt, -576i.txt and -576i-768.txt
 #                                     the same on a Pi 4 or 3, interlaced:
-#                                     480i at 720 or 640 across, 576i
-#   osdos-display-jamma-25k.txt and -31k.txt
+#                                     480i at 720 or 640 across, 576i at 720
+#                                     or 768
+#   osdos-display-jamma-25k.txt, -25k-512.txt, -31k.txt, -31k-480p.txt and
+#   -31k-576p.txt
 #                                     the same for a 25 kHz or 31 kHz (VGA)
 #                                     monitor ONLY: too high a scan rate can
 #                                     damage a 15 kHz one

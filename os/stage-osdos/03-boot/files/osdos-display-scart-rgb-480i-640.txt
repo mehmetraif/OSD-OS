@@ -1,0 +1,40 @@
+# RGB to a CRT through SCART at 640x480 interlaced, from the GPIO pins: NTSC's
+# 480i with square pixels on a 4:3 tube (NTSC's square-pixel sampling, 12.27
+# MHz, 780 pixels a line). GPIO 4-21 carry the colours to a resistor DAC (the
+# VGA666's layout), GPIO 2 and 3 the vertical and horizontal sync
+# (os/README.md has the cable). Chosen in Settings → Screen → Display Output,
+# or copied over osdos-display.txt (config.txt says how).
+# A Pi 5 keeps HDMI on beside it: OSD/OS takes this output. Its composite
+# sync, for SCART, is on GPIO 1 (/etc/modprobe.d/osdos-display.conf).
+# osdos-output: DPI
+
+# The Pi 4's DPI is its firmware's, the only output, its syncs negative as a
+# TV's (dpi_timings' 2nd and 7th numbers): should the picture roll, try 1.
+[pi4]
+dtoverlay=vga666
+enable_dpi_lcd=1
+display_default_lcd=1
+hdmi_ignore_hotplug=1
+dpi_group=2
+dpi_mode=87
+dpi_timings=640 0 22 58 60 480 0 9 6 30 0 0 0 30 1 12272727 1
+
+# The Pi 3's DPI is the same firmware's, the same.
+[pi3]
+dtoverlay=vga666
+enable_dpi_lcd=1
+display_default_lcd=1
+hdmi_ignore_hotplug=1
+dpi_group=2
+dpi_mode=87
+dpi_timings=640 0 22 58 60 480 0 9 6 30 0 0 0 30 1 12272727 1
+
+# The Pi 5's DPI is the kernel's, interlaced as in osdos-display-scart-rgb-ntsc.txt.
+[pi5]
+dtoverlay=vc4-kms-v3d,cma-512
+dtoverlay=vc4-kms-dpi-generic,clock-frequency=12272727
+dtparam=hactive=640,hfp=22,hsync=58,hbp=60
+dtparam=vactive=480,vfp=6,vsync=6,vbp=33
+dtparam=hsync-invert,vsync-invert,interlaced
+
+[all]

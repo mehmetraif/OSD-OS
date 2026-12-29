@@ -1,0 +1,28 @@
+# HDMI at 1400x1050, 60 Hz, for a 4:3 monitor, or a PC's CRT through an HDMI
+# to VGA adapter: VESA's own mode, 65.3 kHz, which the monitor must take.
+# Chosen in Settings → Screen → Display Output, or copied over
+# osdos-display.txt (config.txt says how).
+# OSD/OS asks this of the HDMI display connected, when it lists the size (a
+# Pi 5, whose system picks the mode, has no other way to it):
+# osdos-mode: 1400x1050@60
+display_auto_detect=1
+hdmi_force_hotplug=1
+
+# A Pi 4's firmware drives either HDMI port at it (hdmi_group 2, VESA's modes,
+# hdmi_mode 42), whatever the monitor says it has. Should the sound be
+# missing on a monitor with speakers, add hdmi_drive=2.
+[pi4]
+hdmi_group=2
+hdmi_mode=42
+hdmi_group:1=2
+hdmi_mode:1=42
+
+# The Pi 3's firmware, the same, for its one port.
+[pi3]
+hdmi_group=2
+hdmi_mode=42
+
+[pi5]
+dtoverlay=vc4-kms-v3d
+
+[all]

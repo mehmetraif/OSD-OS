@@ -4,17 +4,18 @@ Work planned for Settings → Screen → Display Output and the Arcade's video, 
 
 ## 1. Presets with square pixels on a 4:3 tube
 
-A resolution is exactly 4:3 when its width is 4/3 of its height: its pixels are then square on a 4:3 screen. OSD/OS has three of them today: 320x240 (JAMMA 240p, 320 across), 640x480 interlaced (JAMMA 480i, 640 across) and 640x480 (JAMMA 31 kHz).
+A resolution is exactly 4:3 when its width is 4/3 of its height: its pixels are then square on a 4:3 screen. All of them below are in Settings → Screen → Display Output, beside 320x240 (JAMMA 240p, 320 across), 640x480 interlaced (JAMMA 480i, 640 across) and 640x480 (JAMMA 31 kHz). Their timings are held to the standards by `tests/display_output_test.cpp`; **none has been seen on a screen yet**.
 
-- [ ] **JAMMA 288p 15 kHz (384x288)**: PAL's square-pixel sampling, halved for progressive lines (half of 14.75 MHz, 472 pixels a line, 312 lines, 50 Hz). Pi 3, Pi 4 and Pi 5.
-- [ ] **JAMMA 576i 15 kHz (768x576)**: PAL's square-pixel sampling (14.75 MHz, 944 pixels a line, 625 lines, 50 fields a second). Pi 3 and Pi 4: the Pi 5 can't interlace beside the board's I2C on GPIO 1.
-- [ ] **JAMMA 25 kHz (512x384)**: the medium-resolution mode of Atari's Seattle and Vegas games, 23 working games in MAME 0.264. Take the timing from those drivers' own figures in `mame -listxml` (`pixclock`, `htotal`, `vtotal`). Pi 3, Pi 4 and Pi 5.
-- [ ] **SCART RGB at the same sizes**: 320x240 and 384x288 (Pi 3 and Pi 4), and 640x480 and 768x576 interlaced (Pi 3, Pi 4 and Pi 5, whose SCART leaves GPIO 1 free). Today every SCART RGB preset is 720 across.
+- [x] **JAMMA 288p 15 kHz (384x288)**: PAL's square-pixel sampling, halved for progressive lines (half of 14.75 MHz, 472 pixels a line, 312 lines, 50 Hz). Pi 3, Pi 4 and Pi 5.
+- [x] **JAMMA 576i 15 kHz (768x576)**: PAL's square-pixel sampling (14.75 MHz, 944 pixels a line, 625 lines, 50 fields a second). Pi 3 and Pi 4: the Pi 5 can't interlace beside the board's I2C on GPIO 1.
+- [x] **JAMMA 25 kHz (512x384)**: the medium-resolution mode of Atari's Seattle and Vegas games, 23 working games in MAME 0.264. The timing is Switchres' for its `arcade_25` at 60 Hz (15.974 MHz, 640 pixels a line, 416 lines): the figures MAME's drivers give are those games' own, with other totals and rates. Pi 3, Pi 4 and Pi 5.
+- [x] **SCART RGB at the same sizes**: 320x240 and 384x288 (Pi 3 and Pi 4), and 640x480 and 768x576 interlaced (Pi 3, Pi 4 and Pi 5, whose SCART leaves GPIO 1 free).
+- [ ] **Tried on a screen**, each on the board it is for: the JAMMA ones on an arcade monitor, SCART RGB's on a TV. HDMI's of the next section on a 4:3 monitor.
 
 ## 2. Other standard modes
 
-- [ ] **31 kHz SD**: 720x480p 60 Hz (CEA-861 VIC 2, 27 MHz, 858x525) and 720x576p 50 Hz (VIC 17, 27 MHz, 864x625), for a 31 kHz or tri-sync monitor.
-- [ ] **HDMI fixed 4:3 modes** (VESA DMT), for a 4:3 flat panel or a PC CRT through an HDMI to VGA adapter. HDMI otherwise takes whatever the screen reports. Each at 60 Hz unless noted; pixel clock, then line and frame totals:
+- [x] **31 kHz SD** on the JAMMA board: 720x480p 60 Hz (CEA-861 VIC 2, 27 MHz, 858x525) and 720x576p 50 Hz (VIC 17, 27 MHz, 864x625), for a 31 kHz or tri-sync monitor.
+- [x] **HDMI fixed 4:3 modes** (VESA DMT), for a 4:3 flat panel or a PC CRT through an HDMI to VGA adapter, 640x480 to 1600x1200. HDMI otherwise takes whatever the screen reports. The last three below are left out: OSD/OS draws 1080 lines at most on HDMI, and no 4:3 panel has them. Each at 60 Hz unless noted; pixel clock, then line and frame totals:
 
   | Mode | Clock | Totals | Horizontal |
   |---|---|---|---|
@@ -28,7 +29,7 @@ A resolution is exactly 4:3 when its width is 4/3 of its height: its pixels are 
   | 1856x1392 | 218.250 MHz | 2528x1439 | 86.3 kHz |
   | 1920x1440 | 234.000 MHz | 2600x1500 | 90.0 kHz |
 
-- [ ] **Exit codes for them.** osdos-stop's codes are full: 20-39 write a preset, 40-59 the same and power off. New presets need a new range (60-79, and 80-99 to power off), osdos-stop and `display-presets.json` taught it, `SuccessExitStatus` in both units, and launcher API 10.
+- [x] **No exit codes for them.** osdos-stop's codes are used up (20-39 write a preset, 40-59 the same and power off, 70 is the app's own), so a preset added since has none: it is written by name through `osdos-display.socket`, and the app then restarts or powers off as Quit does. Launcher API 14.
 
 ## 3. Each game in its own mode
 

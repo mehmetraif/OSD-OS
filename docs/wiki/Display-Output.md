@@ -13,6 +13,7 @@ The row is on Settings' Screen page. Its value is the output in force (`HDMI`, `
    - **Switch and Power Off** and **At Next Start**: level 5.
    - The JAMMA board's other modes: level 6.
    - JAMMA 480i at 640 across: level 9.
+   - HDMI's 4:3 modes, SCART RGB at 640x480i, 768x576i, 320x240 and 384x288, and JAMMA at 384x288, 768x576i, 512x384, 720x480 and 720x576: level 14 ([An older card](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#an-older-card)).
 4. The Pi is a model OSD/OS knows, with more than one output to choose from.
 
 | Setting | Values | Default | What it does | Config key |
@@ -35,31 +36,48 @@ A keyboard model (`Raspberry Pi 400`, `Raspberry Pi 500`) has no AV jack and no 
 
 ## What each Pi offers
 
-The menu lists, in this order, the presets that are on the boot partition and that the board has:
+The menu asks for the kind of output first, then for its mode. It lists, in this order, the presets that are on the boot partition and that the board has:
 
-| In the menu | Preset (`osdos-display-<id>.txt`) | Pi 3 | Pi 4 | Pi 5 |
-|---|---|---|---|---|
-| HDMI | `hdmi` | ✓ | ✓ | ✓ |
-| Composite NTSC | `crt-ntsc` | AV jack | AV jack | TV pads |
-| Composite PAL | `crt-pal` | AV jack | AV jack | TV pads |
-| GPIO NTSC | `crt-gpio-ntsc` | | | ✓ |
-| GPIO PAL | `crt-gpio-pal` | | | ✓ |
-| SCART RGB 480i | `scart-rgb-ntsc` (480i) | ✓ | ✓ | ✓ |
-| SCART RGB 576i | `scart-rgb-pal` (576i) | ✓ | ✓ | ✓ |
-| SCART RGB 240p | `scart-rgb-240p` | ✓ | ✓ | |
-| SCART RGB 288p | `scart-rgb-288p` | ✓ | ✓ | |
-| JAMMA 720x240 | `jamma-240p` | ✓ | ✓ | ✓ |
-| JAMMA 320x240 | `jamma-240p-native` | ✓ | ✓ | ✓ |
-| JAMMA 1920x240 | `jamma-240p-super` | ✓ | ✓ | ✓ |
-| JAMMA 720x288 | `jamma-288p` | ✓ | ✓ | ✓ |
-| JAMMA 1920x288 | `jamma-288p-super` | ✓ | ✓ | ✓ |
-| JAMMA 720x480i | `jamma-480i` | ✓ | ✓ | |
-| JAMMA 640x480i | `jamma-480i-640` | ✓ | ✓ | |
-| JAMMA 720x576i | `jamma-576i` | ✓ | ✓ | |
-| JAMMA 25 kHz | `jamma-25k` | ✓ | ✓ | ✓ |
-| JAMMA 31 kHz | `jamma-31k` | ✓ | ✓ | ✓ |
+| Kind | Then | Preset (`osdos-display-<id>.txt`) | Pi 3 | Pi 4 | Pi 5 |
+|---|---|---|---|---|---|
+| HDMI | HDMI | `hdmi` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 640x480 | `hdmi-640x480` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 800x600 | `hdmi-800x600` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 1024x768 | `hdmi-1024x768` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 1152x864 | `hdmi-1152x864` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 1280x960 | `hdmi-1280x960` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 1400x1050 | `hdmi-1400x1050` | ✓ | ✓ | ✓ |
+| HDMI | HDMI 1600x1200 | `hdmi-1600x1200` | ✓ | ✓ | ✓ |
+| Composite | Composite NTSC | `crt-ntsc` | AV jack | AV jack | TV pads |
+| Composite | Composite PAL | `crt-pal` | AV jack | AV jack | TV pads |
+| Composite | GPIO NTSC | `crt-gpio-ntsc` | | | ✓ |
+| Composite | GPIO PAL | `crt-gpio-pal` | | | ✓ |
+| SCART RGB | SCART RGB 720x480i | `scart-rgb-ntsc` | ✓ | ✓ | ✓ |
+| SCART RGB | SCART RGB 640x480i | `scart-rgb-480i-640` | ✓ | ✓ | ✓ |
+| SCART RGB | SCART RGB 720x576i | `scart-rgb-pal` | ✓ | ✓ | ✓ |
+| SCART RGB | SCART RGB 768x576i | `scart-rgb-576i-768` | ✓ | ✓ | ✓ |
+| SCART RGB | SCART RGB 720x240 | `scart-rgb-240p` | ✓ | ✓ | |
+| SCART RGB | SCART RGB 320x240 | `scart-rgb-240p-320` | ✓ | ✓ | |
+| SCART RGB | SCART RGB 720x288 | `scart-rgb-288p` | ✓ | ✓ | |
+| SCART RGB | SCART RGB 384x288 | `scart-rgb-288p-384` | ✓ | ✓ | |
+| JAMMA 15 kHz | JAMMA 720x240 | `jamma-240p` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 320x240 | `jamma-240p-native` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 1920x240 | `jamma-240p-super` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 720x288 | `jamma-288p` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 384x288 | `jamma-288p-native` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 1920x288 | `jamma-288p-super` | ✓ | ✓ | ✓ |
+| JAMMA 15 kHz | JAMMA 720x480i | `jamma-480i` | ✓ | ✓ | |
+| JAMMA 15 kHz | JAMMA 640x480i | `jamma-480i-640` | ✓ | ✓ | |
+| JAMMA 15 kHz | JAMMA 720x576i | `jamma-576i` | ✓ | ✓ | |
+| JAMMA 15 kHz | JAMMA 768x576i | `jamma-576i-768` | ✓ | ✓ | |
+| JAMMA 25 kHz | JAMMA 25 kHz 496x384 | `jamma-25k` | ✓ | ✓ | ✓ |
+| JAMMA 25 kHz | JAMMA 25 kHz 512x384 | `jamma-25k-512` | ✓ | ✓ | ✓ |
+| JAMMA 31 kHz | JAMMA 31 kHz 640x480 | `jamma-31k` | ✓ | ✓ | ✓ |
+| JAMMA 31 kHz | JAMMA 31 kHz 720x480 | `jamma-31k-480p` | ✓ | ✓ | ✓ |
+| JAMMA 31 kHz | JAMMA 31 kHz 720x576 | `jamma-31k-576p` | ✓ | ✓ | ✓ |
 
-- **The names** put first what tells an output apart, so a name cut short on the row still does: a 15 kHz JAMMA mode its resolution (an **i** after an interlaced one), the 25 and 31 kHz ones their rate, SCART RGB its lines. The chooser's help line says the rest: the board or jack, the lines and the rate. Saved values and OSD/OS Setup's files keep the ids.
+- **The names** say the output, then its resolution (an **i** after an interlaced one); the JAMMA modes of 25 and 31 kHz say their rate first. The chooser's help line says the rest: the board or jack, the lines and the rate. Saved values and OSD/OS Setup's files keep the ids.
+- **Square pixels on a 4:3 screen**: 320x240, 384x288, 640x480, 768x576, 512x384 and every HDMI mode but plain **HDMI**. A resolution is exactly 4:3 when its width is 4/3 of its height. OSD/OS shows every other mode in the tube's shape too, by stretching ([below](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#overscan-and-the-safe-area)).
 - **A Pi 400 or a Pi 500** offers what a Pi 4 or a Pi 5 does, but for Composite NTSC and PAL.
 - **Untested outputs.** [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#display-output-hdmi-composite-or-scart) names only the Pi 4's HDMI and composite as tested on hardware. The others are starting points. Report what works, or needs a change, in an [issue](https://github.com/mehmetraif/OSD-OS/issues).
 - **A Pi 4 has one output on at a time.** Composite or RGB turns its HDMI off.
@@ -67,8 +85,8 @@ The menu lists, in this order, the presets that are on the boot partition and th
 
 ## Switching
 
-1. Select **Settings → Screen → Display Output**. The chooser shows the Pi's model and **Now: <output>**, and the help line says what the output under the cursor is for: the board or jack it goes through, its lines and rate.
-2. Choose another output. OSD/OS asks **Switch to <output>?**:
+1. Select **Settings → Screen → Display Output**. The chooser shows the Pi's model and **Now: <output>**, and lists the kinds of output: HDMI, Composite, SCART RGB, JAMMA 15 kHz and so on. The help line says what the line under the cursor is for: the board or jack it goes through, its lines and rate.
+2. Choose the kind, then the mode. Back returns to the kinds. OSD/OS asks **Switch to <output>?**:
    - **Switch and Restart**: the Pi restarts on it now.
    - **At Next Start**: written now. The Pi stays on its output, and starts on the new one the next time it starts ([At the next start](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#at-the-next-start)).
    - **Switch and Power Off**: written, then the Pi powers off.
@@ -80,7 +98,7 @@ The menu lists, in this order, the presets that are on the boot partition and th
 ```mermaid
 flowchart TD
     A["Settings → Screen → Display Output<br/>choose an output"] --> B["Switch to …?<br/>Switch and Restart"]
-    B --> C["display-output.json: from, to<br/>exit 20 to 39, or 40 to 59 to power off"]
+    B --> C["display-output.json: from, to<br/>exit 20 to 39, or 40 to 59 to power off<br/>(level 14's outputs: osdos-display.socket, then exit 12 or 0)"]
     C --> D["osdos-stop, as root:<br/>osdos-display.txt → osdos-display-previous.txt<br/>preset → osdos-display.txt<br/>modprobe line for a Pi 5's SCART"]
     D --> E["reboot, or off until switched on"]
     E --> F["Keep this display output?<br/>30 seconds"]
@@ -157,7 +175,7 @@ The blocks below leave out each preset's prose comments. Four comment lines are 
 | Line | What it does |
 |---|---|
 | `# osdos-output: Composite` or `DPI` | On a Pi 5, the kind of output OSD/OS and mpv take ([The Pi 5's output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#the-pi-5s-output)) |
-| `# osdos-mode: 720x480` | On a Pi 5, that output's mode. In the HDMI preset, which names no output, `1920x1080@60`: the mode asked of the HDMI display connected, when it has 1920x1080 ([HDMI](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#hdmi)) |
+| `# osdos-mode: 720x480` | On a Pi 5, that output's mode. In the HDMI presets, which name no output, `1920x1080@60` or a 4:3 mode: the mode asked of the HDMI display connected, when it lists the size ([HDMI](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#hdmi)); a 4:3 one on a Pi 4 and a Pi 3 too |
 | `# osdos-controls: jamma` | `osdos-jamma` waits for the board's controls as the Pi starts ([Controls → A JAMMA cabinet](https://github.com/mehmetraif/OSD-OS/wiki/Controls#a-jamma-cabinet)) |
 | `# osdos-sync: separate` | The switch writes no `force_csync` for it. On a Pi 5 that would put a sync on GPIO 1, the controls' I2C clock |
 
@@ -186,6 +204,48 @@ The image's default (`OSDOS_DISPLAY=hdmi`). The TV's resolution is detected, at 
 - **A display without 1080p** (a 720p TV, a monitor of its own size) keeps the mode it gets: nothing is forced.
 
 What the display is at: `cat /sys/class/drm/card*-HDMI-A-1/modes | head -3` lists its modes, and during a video or a game `sudo grep -h -A3 'mode:' /sys/kernel/debug/dri/*/state` shows the one in use (`kmsprint` too, where it is installed).
+
+### HDMI at a 4:3 mode
+
+For a 4:3 monitor, or a PC's CRT through an HDMI to VGA adapter. The modes are VESA's, each with square pixels:
+
+| Preset | Mode | Horizontal rate | `hdmi_mode` |
+|---|---|---|---|
+| `hdmi-640x480` | 640×480, 60 Hz | 31.5 kHz | 4 |
+| `hdmi-800x600` | 800×600, 60 Hz | 37.9 kHz | 9 |
+| `hdmi-1024x768` | 1024×768, 60 Hz | 48.4 kHz | 16 |
+| `hdmi-1152x864` | 1152×864, 75 Hz (VESA's only one) | 67.5 kHz | 21 |
+| `hdmi-1280x960` | 1280×960, 60 Hz | 60.0 kHz | 32 |
+| `hdmi-1400x1050` | 1400×1050, 60 Hz | 65.3 kHz | 42 |
+| `hdmi-1600x1200` | 1600×1200, 60 Hz | 75.0 kHz | 51 |
+
+At 1024x768:
+
+```ini
+# osdos-mode: 1024x768@60
+display_auto_detect=1
+hdmi_force_hotplug=1
+
+[pi4]
+hdmi_group=2
+hdmi_mode=16
+hdmi_group:1=2
+hdmi_mode:1=16
+
+[pi3]
+hdmi_group=2
+hdmi_mode=16
+
+[pi5]
+dtoverlay=vc4-kms-v3d
+
+[all]
+```
+
+- **A Pi 4 and a Pi 3**: the firmware drives HDMI at the mode, whatever the monitor says it has.
+- **A Pi 5**: the launcher asks the HDMI display for the mode when it lists the size. A display that doesn't list it keeps its own mode.
+- **A CRT must take the horizontal rate.** Its manual gives the range. The modes of 60 kHz and more say so before the switch: too high a rate can damage an old CRT.
+- **No sound** on a monitor with speakers, on a Pi 4 or a Pi 3: add `hdmi_drive=2` to `osdos-display.txt`.
 
 ### Composite: the AV jack, or a Pi 5's TV pads
 
@@ -385,18 +445,23 @@ Each of the board's nine other presets is JAMMA 240p's but for its mode. Its nam
 
 | Preset | Mode | Scan rate | For | Timing |
 | --- | --- | --- | --- | --- |
-| `jamma-240p` | 720×240, 60 Hz | 15.73 kHz | A 15 kHz monitor | SCART RGB 240p's |
+| `jamma-240p` | 720×240, 60 Hz | 15.73 kHz | A 15 kHz monitor | `scart-rgb-240p`'s |
 | `jamma-240p-native` | 320×240, 60 Hz | 15.66 kHz | A 15 kHz monitor: one pixel for each of a game's 320 | Recalbox RGB JAMMA's |
 | `jamma-240p-super` | 1920×240, 60 Hz | 15.66 kHz | A 15 kHz monitor, a super resolution: a game of any width fills it | Switchres' (arcade_15) |
-| `jamma-288p` | 720×288, 50 Hz | 15.63 kHz | A 15 kHz monitor, for games of 50 Hz | CEA-861's, as SCART RGB 288p |
+| `jamma-288p` | 720×288, 50 Hz | 15.63 kHz | A 15 kHz monitor, for games of 50 Hz | CEA-861's, as `scart-rgb-288p` |
+| `jamma-288p-native` | 384×288, 50 Hz | 15.63 kHz | The same with square pixels on a 4:3 monitor | PAL's square-pixel sampling, halved (7.375 MHz, 472 pixels a line) |
 | `jamma-288p-super` | 1920×288, 50 Hz | 15.65 kHz | The same, a super resolution | Recalbox's |
-| `jamma-480i` | 720×480 interlaced, 60 fields a second | 15.73 kHz | A 15 kHz monitor, twice the lines, which flicker. A Pi 4 or a Pi 3 | SCART RGB 480i's |
+| `jamma-480i` | 720×480 interlaced, 60 fields a second | 15.73 kHz | A 15 kHz monitor, twice the lines, which flicker. A Pi 4 or a Pi 3 | `scart-rgb-ntsc`'s |
 | `jamma-480i-640` | 640×480 interlaced, 60 fields a second | 15.73 kHz | The same with square pixels on a 4:3 tube. A Pi 4 or a Pi 3 | NTSC's square-pixel sampling (12.27 MHz, 780 pixels a line) |
 | `jamma-576i` | 720×576 interlaced, 50 fields a second | 15.63 kHz | The same at 50 Hz. A Pi 4 or a Pi 3 | Raspberry Pi's 576i |
+| `jamma-576i-768` | 768×576 interlaced, 50 fields a second | 15.63 kHz | The same with square pixels on a 4:3 tube. A Pi 4 or a Pi 3 | PAL's square-pixel sampling (14.75 MHz, 944 pixels a line) |
 | `jamma-25k` | 496×384, 60 Hz | 24.96 kHz | A medium resolution (25 kHz) or tri-sync monitor only | Recalbox RGB JAMMA's |
+| `jamma-25k-512` | 512×384, 60 Hz | 24.96 kHz | The same with square pixels, the size of most 25 kHz games | Switchres' (arcade_25) |
 | `jamma-31k` | 640×480, 60 Hz | 31.47 kHz | A 31 kHz (VGA) or tri-sync monitor only | VESA's |
+| `jamma-31k-480p` | 720×480, 60 Hz | 31.47 kHz | The same, a DVD's 480p | CEA-861's (27 MHz) |
+| `jamma-31k-576p` | 720×576, 50 Hz | 31.25 kHz | The same, PAL's 576p | CEA-861's (27 MHz) |
 
-- **Too high a scan rate can damage a 15 kHz monitor.** Choose JAMMA 25 kHz or JAMMA 31 kHz only for a monitor made for that rate. The switch's question says so first: *For a 31 kHz (VGA) or tri-sync monitor only: too high a scan rate can damage a 15 kHz one.* The mode before comes back only after the 30 seconds.
+- **Too high a scan rate can damage a 15 kHz monitor.** Choose a JAMMA 25 kHz or JAMMA 31 kHz mode only for a monitor made for that rate. The switch's question says so first: *For a 31 kHz (VGA) or tri-sync monitor only: too high a scan rate can damage a 15 kHz one.* The mode before comes back only after the 30 seconds.
 - **No interlace on a Pi 5.** Its DPI interlaces only with a sync on GPIO 1, which carries the board's controls. JAMMA 480i and 576i are untested on the board.
 - **The picture's shape.** Every JAMMA mode is shown 4:3 whatever its pixels ([below](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#overscan-and-the-safe-area)).
 - **Should the picture roll**, change the syncs as for JAMMA 240p. Where the 288-line modes (50 Hz) stand still and every 240-line one (60 Hz) rolls, it is the monitor's vertical hold: turn its **V-HOLD** adjustment until 240 lines stand still too, or stay on a 288-line mode, which every game keeps to with **Game's Own Mode** on **Auto**.
@@ -553,6 +618,16 @@ monitoraspect=1.333
 
 mpv.conf doesn't apply to videos played with Transparent Background ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv)).
 
+### An older card
+
+An update inside OSD/OS replaces the app alone, not the presets on the boot partition or the launcher. A card made before an output was added gets it by running the installer once more, from a shell on the Pi ([Updating with install.sh](https://github.com/mehmetraif/OSD-OS/wiki/Installation#updating-with-installsh)):
+
+```sh
+bash <(curl -fsSL https://github.com/mehmetraif/OSD-OS/releases/latest/download/install.sh)
+```
+
+It adds the presets the card doesn't have, and leaves those it has and the output in force as they are. The JAMMA ones are added only where `osdos-display-jamma-240p.txt` is.
+
 ## Doing it by hand
 
 ### On the image, from a computer
@@ -593,6 +668,7 @@ sudo reboot
 ```
 
 - To undo it, copy `config.txt.before-osdos` back over `config.txt`.
+- `install.sh`, run again after this, adds the other presets (HDMI's 4:3 modes, SCART RGB's other sizes).
 - The JAMMA presets are left out: they need the image's `osdos-jamma.service`, and on a Pi 5 its `osdos-jamma-dpi` overlay.
 
 ## Troubleshooting a black screen

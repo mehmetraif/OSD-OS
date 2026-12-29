@@ -17,9 +17,11 @@ class QJsonObject;
 // code, and osdos-stop (scripts/install.sh), as root, copies it over, keeping
 // the one before, and reboots, or powers off. Or, at the next start, the app
 // sends its name to osdos-display.socket, and osdos-stop writes it while the
-// app goes on. On the new output the app asks to keep it (Main.qml,
-// DisplayKeep): without an answer, revert() brings the old one back the way
-// the switch went.
+// app goes on; a preset without a code (those from launcher API 14 on) is
+// written that way too, and the app then exits to restart or power off the
+// Pi (kReboot, kPowerOff). On the new output the app asks to keep it
+// (Main.qml, DisplayKeep): without an answer, revert() brings the old one
+// back the way the switch went.
 //
 // On the image for PCs (os/pc) an arcade monitor or a CRT TV is on one of the
 // PC's own outputs, VGA first of all, and /usr/lib/osdos/display says which
@@ -31,9 +33,10 @@ class DisplayOutput : public QObject {
     Q_OBJECT
     // The setting is offered: the image's presets are there, the app is run by
     // its service, whose stop helper writes them (launcher API 3; JAMMA 240p
-    // from 4, the JAMMA board's other modes from 6), and the board has more
-    // than one output to choose from. On a PC, where its image's helper has
-    // listed the outputs.
+    // from 4, the JAMMA board's other modes from 6, square pixels at every
+    // kind of RGB, 31 kHz SD and HDMI's 4:3 modes from 14, with
+    // osdos-display.socket there), and the board has more than one output to
+    // choose from. On a PC, where its image's helper has listed the outputs.
     Q_PROPERTY(bool available READ available CONSTANT)
     // Switch and Power Off, and At Next Start (launcher API 5; the latter with
     // osdos-display.socket there).
@@ -43,9 +46,12 @@ class DisplayOutput : public QObject {
     // or "PC".
     Q_PROPERTY(QString boardModel READ boardModel CONSTANT)
     Q_PROPERTY(QString boardWord READ boardWord CONSTANT)
-    // [{ id, label, help, warning }]: the outputs this board has, in the
-    // menu's order; help, the chooser's line for it; warning, said as one is
-    // chosen (a scan rate only some monitors take), or "".
+    // [{ id, label, group, groupHelp, help, warning }]: the outputs this
+    // board has, in the menu's order; group, the kind of output it is under
+    // in the chooser's first step ("HDMI", "JAMMA 15 kHz"), and its line
+    // there (a PC's have neither: one step); help, the chooser's line for
+    // it; warning, said as one is chosen (a scan rate only some monitors
+    // take), or "".
     Q_PROPERTY(QVariantList options READ options CONSTANT)
     // The preset in force, "" when osdos-display.txt is none of them.
     Q_PROPERTY(QString current READ current CONSTANT)
@@ -91,9 +97,10 @@ public:
 
     // The output with this id: noted, then the app exits for the stop helper
     // to write it and reboot (apply) or power off (applyAndPowerOff). False
-    // when it can't be chosen. On a PC its helper writes it first, and the
-    // app exits on its answer; where that is no, nextStartFinished() says so
-    // and the app goes on.
+    // when it can't be chosen. On a PC, and for a preset without a code, the
+    // helper writes it first, through its socket, and the app exits on its
+    // answer; where that is no, nextStartFinished() says so and the app goes
+    // on.
     Q_INVOKABLE bool apply(const QString &id);
     Q_INVOKABLE bool applyAndPowerOff(const QString &id);
     // The output with this id from the next start, the app going on: false
@@ -114,7 +121,8 @@ public:
     // output never comes up). Every preset but HDMI's is a CRT's, and on
     // HDMI an SD TV's mode, 480 or 576 lines of 720 pixels, which a set
     // shows 4:3 (an HD mode, 1280×720 or more, is 16:9 by HDMI's own
-    // standard). Without one, a mode of a TV's is: 288 lines or fewer, at
+    // standard, and the 4:3 modes of HDMI's other presets have square
+    // pixels). Without one, a mode of a TV's is: 288 lines or fewer, at
     // least twice as many pixels wide (720×240, 1920×240, 720×288), or 480
     // or 576 of 720 pixels (a Pi's composite out); not a small square-pixel
     // panel's, 480×272 or 800×480.
@@ -126,7 +134,7 @@ public:
     // porches and syncs it wants and the lines of its picture, as Switchres
     // writes a range, modetest::parseMonitorRange()): its arcade_15 for the
     // JAMMA presets of a 15 kHz arcade monitor. "" for a preset that names
-    // none (HDMI, composite, SCART RGB, the 25 and 31 kHz JAMMA presets),
+    // none (HDMI's, composite, SCART RGB, the 25 and 31 kHz JAMMA presets),
     // for none, and off the image. The Arcade's Game's Own Mode makes each
     // game's video mode within them, and never one outside.
     static QString monitorOf(const QString &preset);
@@ -147,7 +155,7 @@ private:
     // Its helper asked for the output, by its id or "previous", from the
     // next start, then the app gone with that code: on its yes, or whatever
     // it says.
-    void pcAskThenExit(const QByteArray &line, int code, bool evenIfRefused);
+    void askThenExit(const QByteArray &line, int code, bool evenIfRefused);
     QString labelOf(const QString &id) const;
     bool switchTo(const QString &id, bool powerOff);
     // unanswered: asked, and no answer came, so osdos-stop may yet write it.

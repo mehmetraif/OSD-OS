@@ -132,20 +132,22 @@ A card with less than 2 GiB to spare past the system gets no film partition, and
 | Output | Preset (`osdos-display-….txt`) | Pi 3 | Pi 4 | Pi 5 |
 |---|---|---|---|---|
 | HDMI, resolution auto-detected, 1080p at 60 Hz at most (the default) | `hdmi` | ✓ | ✓ | ✓ |
+| HDMI at a 4:3 mode of VESA's, for a 4:3 monitor or a PC's CRT through an HDMI to VGA adapter | `hdmi-640x480`, `hdmi-800x600`, `hdmi-1024x768`, `hdmi-1152x864` (75 Hz), `hdmi-1280x960`, `hdmi-1400x1050`, `hdmi-1600x1200` | ✓ | ✓ | ✓ |
 | Composite NTSC / PAL, 4:3: the AV jack, or a Pi 5's TV pads | `crt-ntsc`, `crt-pal` | ✓ | ✓ | ✓ |
 | Composite NTSC / PAL from a Pi 5's GPIO pins | `crt-gpio-ntsc`, `crt-gpio-pal` | | | ✓ |
 | SCART RGB on the GPIO pins, NTSC timing (480i) / PAL timing (576i) | `scart-rgb-ntsc`, `scart-rgb-pal` | ✓ | ✓ | ✓ |
-| SCART RGB on the GPIO pins, 240p / 288p | `scart-rgb-240p`, `scart-rgb-288p` | ✓ | ✓ | |
+| The same with square pixels: 480i at 640 across, 576i at 768 | `scart-rgb-480i-640`, `scart-rgb-576i-768` | ✓ | ✓ | ✓ |
+| SCART RGB on the GPIO pins, 240p at 720 or 320 across / 288p at 720 or 384 | `scart-rgb-240p`, `scart-rgb-240p-320`, `scart-rgb-288p`, `scart-rgb-288p-384` | ✓ | ✓ | |
 | A JAMMA arcade cabinet through a Raspberry Pi to JAMMA board in RGB-Pi's layout, 240p: its picture, sound and controls | `jamma-240p` | ✓ | ✓ | ✓ |
-| The same board in a 15 kHz monitor's other modes: 240p 320 across (Native) or 1920 (Super), 288p 720 or 1920 across | `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super` | ✓ | ✓ | ✓ |
-| The same board, interlaced: 480i at 720 or 640 across, 576i | `jamma-480i`, `jamma-480i-640`, `jamma-576i` | ✓ | ✓ | |
-| The same board for a medium resolution (25 kHz, 496×384) or VGA (31 kHz, 640×480) monitor, or a tri-sync one | `jamma-25k`, `jamma-31k` | ✓ | ✓ | ✓ |
+| The same board in a 15 kHz monitor's other modes: 240p 320 across (Native) or 1920 (Super), 288p 720, 384 or 1920 across | `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-native`, `jamma-288p-super` | ✓ | ✓ | ✓ |
+| The same board, interlaced: 480i at 720 or 640 across, 576i at 720 or 768 | `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-576i-768` | ✓ | ✓ | |
+| The same board for a medium resolution (25 kHz, 496×384 or 512×384) or VGA (31 kHz, 640×480, 720×480 or, at 50 Hz, 720×576) monitor, or a tri-sync one | `jamma-25k`, `jamma-25k-512`, `jamma-31k`, `jamma-31k-480p`, `jamma-31k-576p` | ✓ | ✓ | ✓ |
 
 HDMI goes to 1080p at 60 Hz at most: a 4K TV would take a Pi 4 to 2160p at 30 Hz, where the menus, videos and games run at 30 frames a second, and a Pi 5 to 2160p, four times the pixels for a picture that is 1080p or less underneath. A Pi 4's firmware is offered no mode above 1080p60's pixel clock (`hdmi_pixel_freq_limit=148500000`); a Pi 5's launcher asks the HDMI display connected for `1920x1080@60` when it has that size (`# osdos-mode:` in the preset), for OSD/OS's screen and mpv's videos. A display without 1080p keeps the mode it gets ([Display Output → HDMI](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#hdmi)).
 
 The Pi reads its display settings only as it powers on, so the switch is a restart:
 
-1. Choose an output, then **Switch and Restart**, **At Next Start** or **Switch and Power Off**. OSD/OS writes that preset over `osdos-display.txt` on the boot partition (as root, through its stop helper `osdos-stop`: no `sudo`), and reboots, or stays on as it is until the next start, or powers off. The last two are for a screen that isn't here yet, as a JAMMA cabinet's.
+1. Choose the kind of output, then its mode, then **Switch and Restart**, **At Next Start** or **Switch and Power Off**. OSD/OS writes that preset over `osdos-display.txt` on the boot partition (as root, through its stop helper `osdos-stop`: no `sudo`), and reboots, or stays on as it is until the next start, or powers off. The last two are for a screen that isn't here yet, as a JAMMA cabinet's.
 2. On the new output it asks **Keep this display output?** first, over the boot screen. **Keep** keeps it. Without an answer within 30 seconds (a screen that shows nothing, a TV that can't show that standard), it goes back to the output before, restarting again, and says so.
 
 From any computer, copy a preset over `osdos-display.txt` on the boot partition (the FAT one, **bootfs**), the way to put a card right that shows nothing. On a Pi 5 a SCART RGB preset also needs its composite sync: the line `options drm_rp1_dpi force_csync=1` in `/etc/modprobe.d/osdos-display.conf` (the setting writes it).

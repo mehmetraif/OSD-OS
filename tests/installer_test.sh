@@ -184,6 +184,57 @@ out=$(bash "$T/network.sh" 2>&1) || out="exited $?"
 check "network: an older release's tarball: nothing changed" "" "$(cat "$T/sudo")"
 check "network: ...and said, the install going on" 3 "$(grep -c '^Warning: ' <<< "$out")"
 
+# The display presets of this release a card doesn't have yet (its "display
+# presets" block): added to a card with Display Output's, those it has and
+# the output in force left as they are, the JAMMA board's only where its are;
+# a card without them gets none.
+PRESETS_DIR="$(cd "$IMAGE_FILES_DIR/../../03-boot/files" && pwd)"
+mkdir -p "$T/tmp/image-files" "$T/osdos-lib"
+cp "$PRESETS_DIR"/osdos-display-*.txt "$PRESETS_DIR/display-presets.json" "$T/tmp/image-files/"
+{
+    echo 'set -euo pipefail'
+    printf 'NETWORK_DIR=%q\n' "$T/tmp/image-files"
+    echo 'sudo() { "$@"; }'
+    sed -n '/^network_file() {/,/^}/p' "$INSTALL_SH"
+    awk '/# DISPLAY_FILES_BEGIN$/ { on = 1; next }
+         /# DISPLAY_FILES_END$/   { exit }
+         on                       { print }' "$INSTALL_SH" \
+        | sed "s|^BOOT_DIR=.*|BOOT_DIR=$T/bootfs|; s|/usr/lib/osdos/|$T/osdos-lib/|g"
+} > "$T/presets.sh"
+grep -q 'osdos-display-hdmi.txt' "$T/presets.sh" \
+    || { echo "FAIL: the display presets' block not found in $INSTALL_SH"; exit 1; }
+card() {  # a card with these presets, on the first
+    rm -rf "$T/bootfs"; mkdir -p "$T/bootfs"
+    local id
+    for id in "$@"; do echo "an older $id" > "$T/bootfs/osdos-display-$id.txt"; done
+    [ $# -eq 0 ] || cp "$T/bootfs/osdos-display-$1.txt" "$T/bootfs/osdos-display.txt"
+}
+card hdmi crt-ntsc jamma-240p
+echo old > "$T/osdos-lib/display-presets.json"
+out=$(bash "$T/presets.sh" 2>&1) || out="exited $?"
+check "presets: every one of this release is on the card" \
+      "$(cd "$PRESETS_DIR" && ls osdos-display-*.txt)" "$(cd "$T/bootfs" && ls osdos-display-*.txt)"
+check "presets: ...the new ones as they are" same \
+      "$(cmp -s "$T/bootfs/osdos-display-hdmi-1024x768.txt" "$PRESETS_DIR/osdos-display-hdmi-1024x768.txt" && echo same)"
+check "presets: ...those it had, and the output in force, left alone" "an older hdmi|an older crt-ntsc|an older hdmi" \
+      "$(cat "$T/bootfs/osdos-display-hdmi.txt" "$T/bootfs/osdos-display-crt-ntsc.txt" "$T/bootfs/osdos-display.txt" | paste -sd'|')"
+check "presets: ...their list with them" same \
+      "$(cmp -s "$T/osdos-lib/display-presets.json" "$PRESETS_DIR/display-presets.json" && echo same)"
+check "presets: ...and said" 1 "$(grep -c 'new display outputs added' <<< "$out")"
+out=$(bash "$T/presets.sh" 2>&1) || out="exited $?"
+check "presets: run again, nothing to add or say" "" "$out"
+rm "$T/osdos-lib/display-presets.json"
+card hdmi
+bash "$T/presets.sh" > /dev/null 2>&1
+check "presets: the JAMMA board's not where it has none" "" "$(find "$T/bootfs" -name '*jamma*')"
+check "presets: ...the others added" yes "$([ -f "$T/bootfs/osdos-display-scart-rgb-240p-320.txt" ] && echo yes)"
+check "presets: no list where the image's helper isn't" no "$([ -e "$T/osdos-lib/display-presets.json" ] && echo yes || echo no)"
+card
+out=$(bash "$T/presets.sh" 2>&1) || out="exited $?"
+check "presets: a card without Display Output's gets none" "" "$out$(ls "$T/bootfs")"
+check "presets: CMakeLists.txt puts them in the tarball, with their list" 2 \
+      "$(grep -c '/os/stage-osdos/03-boot/files/\(osdos-display-\*\.txt\|display-presets\.json\)"' "$CMAKELISTS")"
+
 # The tarball for the machine's arch (its "Verify architecture" and "Verify
 # release" blocks), with a stand-in uname, dpkg and os-release: arm64's on a
 # Pi or an arm64 PC, x86_64's on a PC, none on another arch, on a 32-bit

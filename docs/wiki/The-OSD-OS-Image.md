@@ -540,8 +540,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 11 | `osdos-game.socket`: an arcade game has the CPU at full speed |
 | 12 | `firewall on` and `firewall off` through `osdos-system.socket`: Settings → System offers Firewall |
 | 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
+| 14 | The presets with no exit code of their own, by name through `osdos-display.socket`: HDMI's 4:3 modes, SCART RGB's and the JAMMA board's other sizes. An HDMI one's mode asked for on a Pi 4 and a Pi 3 too |
 
-The image's launcher is level 13, as `install.sh`'s is.
+The image's launcher is level 14, as `install.sh`'s is.
 
 ### At Next Start's socket
 
@@ -786,7 +787,7 @@ All of them come through the environment:
 |---|---|---|
 | `FIRST_USER_PASS` | none | The first user's password. Without one the account is locked |
 | `FIRST_USER_NAME` | `pi` | The first user, as which OSD/OS runs |
-| `OSDOS_DISPLAY` | `hdmi` | The display preset the image starts on: `hdmi`, `crt-ntsc`, `crt-pal`, `crt-gpio-ntsc`, `crt-gpio-pal`, `scart-rgb-ntsc`, `scart-rgb-pal`, `scart-rgb-240p`, `scart-rgb-288p`, `jamma-240p`, `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super`, `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-25k`, `jamma-31k` ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)) |
+| `OSDOS_DISPLAY` | `hdmi` | The display preset the image starts on: `hdmi`, `crt-ntsc`, `crt-pal`, `crt-gpio-ntsc`, `crt-gpio-pal`, `scart-rgb-ntsc`, `scart-rgb-pal`, `scart-rgb-240p`, `scart-rgb-288p`, `jamma-240p`, `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super`, `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-25k`, `jamma-31k` and the rest of [the presets](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#what-each-pi-offers) ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)) |
 | `OSDOS_STREAMING` | `1` | `0` leaves out Chromium, Widevine, cage and wtype, about 400 MB |
 | `OSDOS_YOUTUBE` | `1` | `0` leaves out yt-dlp, Deno and ffmpeg, about 90 MB |
 | `OSDOS_ARCADE` | `1` | `0` leaves out MAME (`mame`, `mame-data`), about 450 MB, RetroArch with FinalBurn Neo, about 230 MB, and the Vulkan driver CPS-2 Recomp's games draw with (`mesa-vulkan-drivers`), about 71 MB |

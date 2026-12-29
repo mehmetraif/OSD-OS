@@ -554,14 +554,19 @@ else()
     # The OSD/OS image's network settings for games and streams and its
     # inbound filter, which scripts/install.sh takes from this tarball
     # (checked against GitHub's digest) to set up Raspberry Pi OS as the
-    # image has them. The app reads none of them.
+    # image has them, and its display presets, which it adds to a card that
+    # has Display Output's. The app reads none of them.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        file(GLOB OSDOS_DISPLAY_PRESETS CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/os/stage-osdos/03-boot/files/osdos-display-*.txt"
+            "${CMAKE_SOURCE_DIR}/os/stage-osdos/03-boot/files/display-presets.json")
         install(FILES
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-wifi-powersave.conf"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-netplay-priority.nft"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-netplay-priority.service"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall.nft"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall.service"
+            ${OSDOS_DISPLAY_PRESETS}
             DESTINATION "${OSDOS_INSTALL_DATADIR}/system"
             COMPONENT Runtime)
     endif()

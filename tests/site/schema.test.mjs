@@ -534,6 +534,8 @@ test("every display output is a preset the zip can carry, on the boards Settings
     for (const preset of schema.presets) {
         assert.ok(existsSync(join(setup, "presets", `osdos-display-${preset.id}.txt`)), preset.id);
         assert.ok(preset.models.length > 0 && preset.models.every(m => ["pi3", "pi4", "pi5"].includes(m)), preset.id);
+        // Under its kind's heading, and with what the page says of it.
+        assert.ok(preset.group && preset.about, preset.id);
     }
     assert.deepEqual(schema.presets.find(p => p.id === "hdmi").models, ["pi3", "pi4", "pi5"]);
     assert.ok(schema.countries.some(([, code]) => code === "TR"));

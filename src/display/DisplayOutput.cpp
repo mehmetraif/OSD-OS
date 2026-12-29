@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,7 +25,9 @@ namespace {
 struct Preset {
     QString id;     // osdos-display-<id>.txt
     QString label;
-    int exitCode = 0;
+    QString group;      // the chooser's first step, and its line there
+    QString groupHelp;
+    int exitCode = 0;   // 0: written through osdos-display.socket alone
     int launcherApi = 0;
     QStringList boards;
     bool keyboard = true;
@@ -45,11 +48,18 @@ const QList<Preset> &presets() {
         const QJsonArray array = all.value(QStringLiteral("presets")).toArray();
         // The monitors the presets name, each by its ranges.
         const QJsonObject monitors = all.value(QStringLiteral("monitors")).toObject();
+        QHash<QString, QString> groups;
+        const QJsonArray named = all.value(QStringLiteral("groups")).toArray();
+        for (const QJsonValue &g : named)
+            groups.insert(g.toObject().value(QStringLiteral("name")).toString(),
+                          g.toObject().value(QStringLiteral("help")).toString());
         for (const QJsonValue &v : array) {
             const QJsonObject o = v.toObject();
             Preset p;
             p.id = o.value(QStringLiteral("id")).toString();
             p.label = o.value(QStringLiteral("label")).toString();
+            p.group = o.value(QStringLiteral("group")).toString();
+            p.groupHelp = groups.value(p.group);
             p.exitCode = o.value(QStringLiteral("exitCode")).toInt();
             p.launcherApi = o.value(QStringLiteral("launcherApi")).toInt();
             for (const QJsonValue &b : o.value(QStringLiteral("boards")).toArray())
@@ -120,6 +130,7 @@ DisplayOutput::DisplayOutput(const QString &dataRoot, QObject *parent)
     const QByteArray atBoot = filetext::readText(atBootPath());
     const QByteArray inForce = atBoot.isEmpty() ? written : atBoot;
     const int launcherApi = legacy::envInt("LAUNCHER_API");
+    const bool socket = rootrequest::available(QStringLiteral("display"), kNextStartApi);
     for (const Preset &p : presets()) {
         const QString &id = p.id;
         const QByteArray preset = filetext::readText(presetPath(id));
@@ -129,15 +140,17 @@ DisplayOutput::DisplayOutput(const QString &dataRoot, QObject *parent)
             m_current = id;
         else if (preset == written)
             m_next = id;
-        if (boardHas(p) && launcherApi >= p.launcherApi)
+        if (boardHas(p) && launcherApi >= p.launcherApi && (p.exitCode || socket))
             m_options.append(QVariantMap{ { QStringLiteral("id"), id },
                                           { QStringLiteral("label"), p.label },
+                                          { QStringLiteral("group"), p.group },
+                                          { QStringLiteral("groupHelp"), p.groupHelp },
                                           { QStringLiteral("help"), p.help },
                                           { QStringLiteral("warning"), p.warning } });
     }
     m_available = legacy::envIsSet("AUTOSTART") && launcherApi >= 3 && m_options.size() > 1;
     m_powerOffAvailable = m_available && launcherApi >= kNextStartApi;
-    m_nextStartAvailable = m_powerOffAvailable && rootrequest::available(QStringLiteral("display"), kNextStartApi);
+    m_nextStartAvailable = m_powerOffAvailable && socket;
     readState();
 }
 
@@ -226,9 +239,9 @@ bool DisplayOutput::switchTo(const QString &id, bool powerOff) {
         return false;
     if (!writeState({ { QStringLiteral("from"), currentLabel() }, { QStringLiteral("to"), id } }))
         return false;
-    if (m_pc) {
+    if (m_pc || !p->exitCode) {
         qInfo("[DisplayOutput] %s -> %s%s", qPrintable(m_current), qPrintable(id), powerOff ? ", then off" : "");
-        pcAskThenExit(id.toUtf8(), powerOff ? exitcode::kPowerOff : exitcode::kReboot, false);
+        askThenExit(id.toUtf8(), powerOff ? exitcode::kPowerOff : exitcode::kReboot, false);
         return true;
     }
     const int code = p->exitCode + (powerOff ? exitcode::kDisplayThenPowerOff : 0);
@@ -238,7 +251,7 @@ bool DisplayOutput::switchTo(const QString &id, bool powerOff) {
     return true;
 }
 
-void DisplayOutput::pcAskThenExit(const QByteArray &line, int code, bool evenIfRefused) {
+void DisplayOutput::askThenExit(const QByteArray &line, int code, bool evenIfRefused) {
     m_busy = true;
     emit changed();
     rootrequest::ask(this, QStringLiteral("display"), line, kNextStartTimeoutMs,
@@ -327,7 +340,7 @@ void DisplayOutput::revert() {
     if (m_pc) {
         qInfo("[DisplayOutput] %s not kept", qPrintable(m_current));
         // Whatever the answer: a screen that shows nothing isn't left at that.
-        pcAskThenExit("previous", exitcode::kReboot, true);
+        askThenExit("previous", exitcode::kReboot, true);
         return;
     }
     qInfo("[DisplayOutput] %s not kept: exit %d for osdos-stop", qPrintable(m_current), exitcode::kDisplayRevert);
@@ -349,7 +362,7 @@ bool DisplayOutput::isTube(const QString &preset, const QSize &size) {
     // (720x480, 720x576): 4:3 on the glass, whatever the output.
     const bool sd = size.width() == 720 && (size.height() == 480 || size.height() == 576);
     if (!preset.isEmpty())
-        return (preset != QLatin1String("hdmi") && preset != kPcAuto) || sd;
+        return (!preset.startsWith(QLatin1String("hdmi")) && preset != kPcAuto) || sd;
     return (size.height() <= 288 && size.width() >= 2 * size.height()) || sd;
 }
 

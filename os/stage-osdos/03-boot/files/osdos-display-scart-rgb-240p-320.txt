@@ -1,0 +1,30 @@
+# RGB to a CRT through SCART at 320x240, from a Pi 4's or a Pi 3's GPIO pins:
+# 240 lines, progressive, with square pixels on a 4:3 tube (NTSC's
+# square-pixel sampling, halved: 6.14 MHz, 390 pixels a line). GPIO 4-21 carry
+# the colours to a resistor DAC (the VGA666's layout), GPIO 2 and 3 the
+# vertical and horizontal sync (os/README.md has the cable). Chosen in
+# Settings → Screen → Display Output, or copied over osdos-display.txt
+# (config.txt says how).
+
+# The Pi 4's DPI is its firmware's, the only output, its syncs negative as a
+# TV's (dpi_timings' 2nd and 7th numbers): should the picture roll, try 1.
+[pi4]
+dtoverlay=vga666
+enable_dpi_lcd=1
+display_default_lcd=1
+hdmi_ignore_hotplug=1
+dpi_group=2
+dpi_mode=87
+dpi_timings=320 0 11 29 30 240 0 4 3 15 0 0 0 60 0 6136364 1
+
+# The Pi 3's DPI is the same firmware's, the same.
+[pi3]
+dtoverlay=vga666
+enable_dpi_lcd=1
+display_default_lcd=1
+hdmi_ignore_hotplug=1
+dpi_group=2
+dpi_mode=87
+dpi_timings=320 0 11 29 30 240 0 4 3 15 0 0 0 60 0 6136364 1
+
+[all]

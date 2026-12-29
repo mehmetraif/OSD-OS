@@ -92,10 +92,17 @@ function idFor(...path) {
     return "o-" + path.join("-").replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
+// A choice of [label, value] options; one with a third item goes under that
+// heading, with those after it that have the same.
 function select(options, value, onchange, { id, leave = null } = {}) {
     const node = el("select", { id, onchange: e => onchange(e.target.value) },
-        leave !== null ? el("option", { value: "", text: leave }) : null,
-        options.map(([label, v]) => el("option", { value: v, text: label })));
+        leave !== null ? el("option", { value: "", text: leave }) : null);
+    let under = null;
+    for (const [label, v, heading = ""] of options) {
+        if (heading && under?.label !== heading)
+            node.append(under = el("optgroup", { label: heading }));
+        (heading ? under : node).append(el("option", { value: v, text: label }));
+    }
     node.value = value;
     return node;
 }
@@ -230,11 +237,14 @@ function displayOutput() {
     // A cabinet's JAMMA board first.
     if (state.kind === "arcade")
         offered = [...offered.filter(p => p.id.startsWith("jamma-")), ...offered.filter(p => !p.id.startsWith("jamma-"))];
+    // The kinds of output as Display Output's first step has them, one with
+    // a single output here without a heading of its own.
+    const alone = p => offered.filter(o => o.group === p.group).length === 1;
     const chosen = schema.presets.find(p => p.id === state.displayPreset);
     // Its warning once, as the paragraph under the line.
     const help = chosen ? chosen.about : "Leave as it is: a new card starts on HDMI.";
     return section("Display Output", "The picture's way out of the Pi, read as the Pi powers on: for a CRT or a JAMMA cabinet, the one it needs.",
-        line("Output", select(offered.map(p => [p.label, p.id]), state.displayPreset, value => {
+        line("Output", select(offered.map(p => [p.label, p.id, alone(p) ? "" : p.group]), state.displayPreset, value => {
             state.displayPreset = value;
             render();
         }, { id: "display", leave: "Leave as it is" }), {

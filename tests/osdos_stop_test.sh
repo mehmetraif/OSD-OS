@@ -171,9 +171,13 @@ check "exit 39 writes JAMMA 480i at 640 across" jamma-480i-640 "$(in_force)"
 check "exit 39 writes no composite sync" no "$(csync)"
 check "exit 39 reboots" reboot "$(asked)"
 new_boot
-on_exit 60
-check "exit 60 is no preset's: nothing written" jamma-480i-640 "$(in_force)"
-check "exit 60 is no preset's: nothing asked" "" "$(asked)"
+# Past them, names alone: no exit code writes one, 60 to 79 neither (70 is
+# the app's own, an error it is started again after).
+for code in 60 65 70 76; do
+    on_exit "$code"
+    check "exit $code is no preset's: nothing written" jamma-480i-640 "$(in_force)"
+    check "exit $code is no preset's: nothing asked" "" "$(asked)"
+done
 new_boot
 on_exit 29
 check "exit 29 goes back to JAMMA 31 kHz" jamma-31k "$(in_force)"
@@ -223,6 +227,19 @@ new_boot
 : > "$T/systemctl"
 check "next start: JAMMA 25 kHz answers ok" ok "$(next_start jamma-25k)"
 check "next start: JAMMA 25 kHz written" jamma-25k "$(in_force)"
+new_boot
+# Every preset the image has, by name, those without an exit code of their
+# own among them: SCART RGB's with its sync, no other.
+for file in "$T/boot"/osdos-display-*.txt; do
+    id="$(basename "$file" .txt)"; id="${id#osdos-display-}"
+    [ "$id" = previous ] && continue
+    check "next start: $id answers ok" ok "$(next_start "$id")"
+    check "next start: $id written" "$id" "$(in_force)"
+    # A Pi 5's SCART RGB alone (its presets that name the DPI output).
+    sync=no
+    case "$id" in scart-rgb-ntsc|scart-rgb-pal|scart-rgb-480i-640|scart-rgb-576i-768) sync=yes ;; esac
+    check "next start: $id's composite sync" "$sync" "$(csync)"
+done
 new_boot
 on_exit 20
 new_boot
