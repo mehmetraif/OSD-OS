@@ -16,7 +16,7 @@ Every screen works with these actions, whatever sends them.
 | **Select** | Enter | A (the bottom face button) | OK | Open, play, choose. During a video: pause |
 | **The mouse** | Left click, right click, the wheel | | | Select, Back and ▲ ▼ ([The mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)) |
 | **Back** | Esc, Backspace or Right Shift | B (the right face button), or Back / Select / View / Share | Back, when it sends Esc, Backspace or the Back key | One step back. On the main menu: Settings. During a video: leave it, or open its menu |
-| **Hold back** (2 seconds) | Esc (not Backspace) | B or Back | Back, when it sends Esc or the Back key | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
+| **Hold back** (2 seconds) | Esc (not Backspace) | B or Back | Back, when it sends Esc, the Back key or a right click. Its Home does the same at once | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
 | **Play/pause** | Space | Start | Its Play/Pause key only pauses: a media key goes to mpv | Pause a video. On the main menu: stop the video playing behind the menus. In Netflix's, Prime Video's or YouTube's tree: open the info screen |
 | **Info** | I | | Its Info key | A title's info screen (Netflix, Prime Video, YouTube) |
 

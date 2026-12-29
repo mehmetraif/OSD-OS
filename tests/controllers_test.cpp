@@ -2436,8 +2436,9 @@ private slots:
     // it no click, so the buttons are acted on from the mouse's node: Back
     // to the player, OK as ENTER to mpv, once per press, each let go with
     // its release. With the window there Qt has the click and the node's
-    // copy is nothing; with no video the node's is nothing either. A mouse
-    // alone is no device of the list's.
+    // copy is nothing; with no video the node's is nothing either, but for
+    // Back while a web player's browser has the screen, which closes that. A
+    // mouse alone is no device of the list's.
     void aMouseButtonReachesAVideoThroughItsNode() {
         AppCore core(m_app.path(), m_data.path());
         InputManager im(m_data.path(), &core);
@@ -2483,6 +2484,44 @@ private slots:
         QVERIFY(button(BTN_LEFT, 0));
         QTest::qWait(50);
         QCOMPARE(keys.count(), 3);
+
+        // A web player's browser with the screen, the window hidden but the
+        // keys still with it, as on a console: Back is held until it is let
+        // go, for the view to close the browser, and said to it. A left click
+        // is the browser's own.
+        window.show();
+        window.requestActivate();
+        QTRY_VERIFY(window.isActive());
+        window.hide();
+        QVERIFY(window.isActive());
+        struct KeyLog : QQuickItem {
+            using QQuickItem::QQuickItem;
+            QStringList said;
+            void keyPressEvent(QKeyEvent *event) override { note(QLatin1Char('+'), event); }
+            void keyReleaseEvent(QKeyEvent *event) override { note(QLatin1Char('-'), event); }
+            void note(QLatin1Char sign, const QKeyEvent *event) {
+                if (event->key() == Qt::Key_Escape)
+                    said << QString(sign) + QStringLiteral("ESC");
+            }
+        };
+        KeyLog view(window.contentItem());
+        view.setProperty("browserKeys", true);
+        view.setFlag(QQuickItem::ItemIsFocusScope);
+        view.forceActiveFocus();
+        QCOMPARE(window.activeFocusItem(), &view);
+        QSignalSpy said(&im, &InputManager::browserAction);
+        QVERIFY(button(BTN_LEFT, 1));
+        QVERIFY(button(BTN_LEFT, 0));
+        QVERIFY(button(BTN_RIGHT, 1));
+        QTRY_COMPARE(said.size(), 1);
+        QCOMPARE(said.last(), (QVariantList{ QStringLiteral("back"), true }));
+        QTRY_COMPARE(view.said, QStringList{ QStringLiteral("+ESC") });
+        QVERIFY(button(BTN_RIGHT, 0));
+        QTRY_COMPARE(said.size(), 2);
+        QCOMPARE(said.last(), (QVariantList{ QStringLiteral("back"), false }));
+        QTRY_COMPARE(view.said, QStringList({ QStringLiteral("+ESC"), QStringLiteral("-ESC") }));
+        QCOMPARE(keys.count(), 3);
+        view.setProperty("browserKeys", false);
 
         // The window there: the click is Qt's to give, and the node's copy
         // of it is nothing.

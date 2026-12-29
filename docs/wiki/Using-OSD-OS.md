@@ -266,9 +266,9 @@ Local Files, YouTube and Playlists give a video a menu of its own:
 
 ### A service's own player
 
-<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/netflix-player.png" width="100%" alt="NETFLIX HAS THE SCREEN: HOLD [ESC] FOR 2 SECONDS TO COME BACK TO OSD/OS OR CLOSE NETFLIX WITH CTRL+W" />
+<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/netflix-player.png" width="100%" alt="NETFLIX HAS THE SCREEN: HOLD BACK ([ESC]) FOR 2 SECONDS TO COME BACK TO OSD/OS OR PRESS HOME ON A REMOTE, OR CTRL+W" />
 
-Netflix and Prime Video play in the service's own web player, in Chromium. To come back, **hold back for two seconds**, or close the browser with Ctrl+W ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
+Netflix and Prime Video play in the service's own web player, in Chromium. To come back, **hold Back for two seconds** (Esc on a keyboard, B on a gamepad), press Home on a remote, or close the browser with Ctrl+W ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
 
 ## Transparent Background
 

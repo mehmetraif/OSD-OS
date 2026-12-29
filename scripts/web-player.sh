@@ -37,7 +37,8 @@
 # extension made for each run. Google Chrome takes no such extension, nor does a
 # Mac's browser get one: they are typed in with a real keyboard. The same
 # extension opens Prime Video's titles from its search (web-title.js), which
-# stays at its results without it.
+# stays at its results without it, and keeps the browser from asking whether to
+# leave a page (web-leave.js).
 #
 # Environment (optional):
 #   OSDOS_WEB_PLAYER_UA  the browser's user agent (default: see below; its
@@ -76,8 +77,15 @@ if [ "${1:-}" = "--close" ] && [ $# -eq 2 ]; then
     WAYLAND_FILE=$DATA/$2/wayland
     { [ -r "$WAYLAND_FILE" ] && command -v wtype >/dev/null 2>&1; } || exit 1
     { read -r RUNTIME_DIR && read -r SOCKET; } < "$WAYLAND_FILE" || exit 1
-    XDG_RUNTIME_DIR=$RUNTIME_DIR WAYLAND_DISPLAY=$SOCKET \
-        exec wtype -s 300 -M ctrl -M shift -k w -m shift -m ctrl
+    export XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$SOCKET"
+    wtype -s 300 -M ctrl -M shift -k w -m shift -m ctrl || exit 1
+    # A page can have the browser ask whether to leave it, and nothing closes
+    # until that is answered. web-leave.js keeps it from asking; where the
+    # browser took no extension it is answered here, a second on: Enter is
+    # its Leave. With the browser gone by then there is nothing to type into.
+    sleep 1
+    wtype -s 200 -k Return >/dev/null 2>&1
+    exit 0
 fi
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
@@ -91,7 +99,7 @@ SCALING=${3:-letterbox}
 SYSTEM=$(uname -s)
 # The browser's own profile for this service, so its sign-in survives between
 # runs, and the extension made for each run, the on-screen keyboard, the title
-# opened from a search and Scaling (below).
+# opened from a search, a page left without being asked and Scaling (below).
 # WebPlayerBackend::browserProfile() says where the profile is, and signOut()
 # deletes it.
 PROFILE=$DATA/$SERVICE/browser
@@ -248,6 +256,12 @@ if [ -r "$HERE/web-title.js" ]; then
     cat "$HERE/web-title.js" > "$EXTENSION/title.js"
     SCRIPTS="${SCRIPTS:+$SCRIPTS,
     }"'{ "matches": ["<all_urls>"], "js": ["title.js"], "run_at": "document_start" }'
+fi
+if [ -r "$HERE/web-leave.js" ]; then
+    cat "$HERE/web-leave.js" > "$EXTENSION/leave.js"
+    SCRIPTS="${SCRIPTS:+$SCRIPTS,
+    }"'{ "matches": ["<all_urls>"], "js": ["leave.js"], "run_at": "document_start",
+      "all_frames": true, "match_about_blank": true, "world": "MAIN" }'
 fi
 if [ -n "$CSS" ]; then
     printf '%s\n' "$CSS" > "$EXTENSION/scaling.css"

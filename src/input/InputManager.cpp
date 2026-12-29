@@ -2713,9 +2713,10 @@ void InputManager::adoptNodeForTest(int fd, const QString &name, bool mouse) {
 // while the window is there to take it. While a video's own process has the
 // screen the window is hidden (main.cpp's drawing switch), and Qt gives a
 // click no window can take to nobody: OK and Back did nothing in a film
-// played with Transparent Background off. Then the press is acted on from
-// here. Its release lets go of what its press began wherever it is seen
-// first, here or in Qt's own event.
+// played with Transparent Background off, and Back, held, didn't close a web
+// player's browser. Then the press is acted on from here. Its release lets go
+// of what its press began wherever it is seen first, here or in Qt's own
+// event.
 void InputManager::nodeClick(Qt::MouseButton button, bool press) {
     const HeldInput held{ mouseSource(), int(button) };
     if (!press) {
@@ -2725,7 +2726,8 @@ void InputManager::nodeClick(Qt::MouseButton button, bool press) {
     }
     // Not twice: a press Qt took a moment before the window went.
     const bool hidden = m_window && !m_window->isVisible();
-    if (!hidden || !m_playerTakesBack || !m_playerTakesBack() || m_heldInputs.contains(held))
+    const bool forPlayer = m_playerTakesBack && m_playerTakesBack();
+    if (!hidden || !(forPlayer || browserActions()) || m_heldInputs.contains(held))
         return;
     clickActs(button, true);
 }

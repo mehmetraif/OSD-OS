@@ -238,7 +238,7 @@ The catalogue comes from TMDB. A title plays in the service's own web player, in
 | The service's page says it can't play protected video | No Widevine | `sudo apt install libwidevinecdm0`. On a PC, open the service again: OSD/OS asks for Widevine each time it isn't there |
 | **Widevine could not be downloaded: …**, on a PC | Neither of Google's addresses gave it, for the reason shown | Check the network and open it again. **OPEN ANYWAY** opens the service without it, where its videos may not play |
 | The sign-in is gone next time | The browser was stopped before it saved its cookies, which it does every half minute | Install `wtype`, or wait half a minute after signing in before you leave. On a Linux desktop, close the browser with `Ctrl+W` |
-| Back does nothing in the browser | Back must be held for two seconds there, and Backspace doesn't count | Hold back for two seconds, or close the browser with Ctrl+W |
+| Back doesn't close the browser | Back must be held for two seconds there, and OK and Backspace don't count | Hold Back for two seconds, press Home on a remote, or close the browser with Ctrl+W |
 
 More in [Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video).
 

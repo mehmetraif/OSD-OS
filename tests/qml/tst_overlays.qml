@@ -1352,6 +1352,21 @@ StandInRoot {
             verify(held.page.browserKeys)
             return held
         }
+        // Told by the key's name too: a remote has none called ESC. The hint
+        // line has no other key's name in it (RETURN read as one).
+        function test_howToComeBack() {
+            var held = opened()
+            var said = []
+            function read(item) {
+                if (item.text !== undefined && item.visible)
+                    said.push(String(item.text))
+                for (var i = 0; i < item.children.length; i++)
+                    read(item.children[i])
+            }
+            read(held.page)
+            verify(said.indexOf("Hold Back ([ESC]) for 2 seconds") >= 0, said.join(" | "))
+            verify(said.indexOf("HOLD BACK ([ESC]) TO CLOSE") >= 0, said.join(" | "))
+        }
         function test_keyboardColors() {
             compare(opened().browser.colors, root.primaryColor + " " + root.surfaceColor)
         }
