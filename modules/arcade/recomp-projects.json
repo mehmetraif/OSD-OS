@@ -5,7 +5,7 @@
       "name": "CPS-2 Recomp",
       "about": "Native ports of Capcom's CPS-2 and CPS-1 games, a program per game, with training mode, widescreen and its own menu",
       "license": "GPL-3.0",
-      "size": "some 700 MB",
+      "size": "some 850 MB",
       "repo": "tmcleroy/cps2recomp",
       "pins": "CPS2RECOMP",
       "archive": "CPS2Recomp",
