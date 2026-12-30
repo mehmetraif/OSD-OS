@@ -88,10 +88,12 @@ for more in sandbox repart; do
     fi
 done
 
-# The ESP's and bootfs's partition UUIDs, new for each build, which the
-# image's fstab mounts them by (mkosi.postinst).
+# The ESP's and bootfs's partition UUIDs, and the one the film partition gets
+# on the first boot (files/disk-layout), new for each build, which the image's
+# fstab mounts them by (mkosi.postinst).
 ESP_UUID=$(cat /proc/sys/kernel/random/uuid)
 BOOTFS_UUID=$(cat /proc/sys/kernel/random/uuid)
+FILMS_UUID=$(cat /proc/sys/kernel/random/uuid)
 sed -i "s/@ESP_UUID@/${ESP_UUID}/" "${TREE}/mkosi.repart/00-esp.conf"
 sed -i "s/@BOOTFS_UUID@/${BOOTFS_UUID}/" "${TREE}/mkosi.repart/05-bootfs.conf"
 
@@ -137,6 +139,7 @@ mkosi -C "${TREE}" --force \
     --environment=OSDOS_ROOT_SIZE="${OSDOS_ROOT_SIZE}" \
     --environment=OSDOS_ESP_UUID="${ESP_UUID}" \
     --environment=OSDOS_BOOTFS_UUID="${BOOTFS_UUID}" \
+    --environment=OSDOS_FILMS_UUID="${FILMS_UUID}" \
     --environment=OSDOS_PC_ISO="${OSDOS_PC_ISO}" \
     build
 

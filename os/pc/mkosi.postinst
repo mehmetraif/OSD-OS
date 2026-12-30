@@ -97,6 +97,13 @@ done
 # what is on them waits (nofail). The film partition, which 05-media gives
 # three seconds, as a Pi's card may have none, has that long here too.
 sed -i '\#[[:space:]]/media/OSD-OS[[:space:]]#s/device-timeout=3s/device-timeout=60s/' "${ETC}/fstab"
+# Nor is the film partition by its label, as a Pi's is: OSD/OS on the PC's own
+# disk has one of the same name. disk-layout makes this one with this UUID.
+if [ -f "${UNITS}/osdos-media-check.service" ]; then
+	sed -i "s/^LABEL=OSD-OS\([[:space:]]\)/PARTUUID=${OSDOS_FILMS_UUID}\1/" "${ETC}/fstab"
+	sed -i -e "s#dev-disk-by[\\]x2dlabel-OSD[\\]x2dOS\.device#dev-disk-by\\\\x2dpartuuid-${OSDOS_FILMS_UUID//-/\\\\x2d}.device#" \
+		-e "s#/dev/disk/by-label/OSD-OS#/dev/disk/by-partuuid/${OSDOS_FILMS_UUID}#" "${UNITS}/osdos-media-check.service"
+fi
 install -d "${BUILDROOT}/boot/firmware" "${BUILDROOT}/boot/efi"
 install -m 644 "${PC}/bootfs-README.txt" "${BUILDROOT}/boot/firmware/README.txt"
 {
@@ -109,7 +116,7 @@ install -m 644 "${PC}/bootfs-README.txt" "${BUILDROOT}/boot/firmware/README.txt"
 # 05-media mounts. With OSDOS_ROOT_SIZE=0 the system takes the whole disk.
 install -D -m 755 "${PC}/disk-layout" "${BUILDROOT}/usr/lib/osdos/disk-layout"
 install -m 644 "${PC}/osdos-disk-layout.service" "${UNITS}/"
-sed -i "s/@ROOT_SIZE@/${OSDOS_ROOT_SIZE}/" "${UNITS}/osdos-disk-layout.service"
+sed -i -e "s/@ROOT_SIZE@/${OSDOS_ROOT_SIZE}/" -e "s/@FILMS_UUID@/${OSDOS_FILMS_UUID}/" "${UNITS}/osdos-disk-layout.service"
 
 # Kernels, and shim and GRUB, as apt updates them, put on the EFI system
 # partition, which the PC boots from (files/esp-update): Debian's packages
