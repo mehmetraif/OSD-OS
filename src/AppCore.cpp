@@ -23,6 +23,15 @@
 #include <QJSValue>
 #include <QQmlContext>
 #include <algorithm>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 AppCore::AppCore(const QString &appRoot, const QString &dataRoot, QObject *parent)
     : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot),
@@ -706,6 +715,26 @@ int AppCore::effectPower() const {
     return board::gpuPower();
 }
 
+#ifdef Q_OS_WIN
+// Whether a drive is a place to pick from, asked without waiting for it: a
+// network drive's server may be switched off, and a look at its folder then
+// held the menus for half a minute. Such a drive, and a disk that is always
+// there, is a place as it is; one whose disc or card may be out is one while
+// it is in.
+static bool isPlace(const QString &root) {
+    switch (GetDriveTypeW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(root).utf16()))) {
+    case DRIVE_REMOTE:
+    case DRIVE_FIXED:
+    case DRIVE_RAMDISK:
+        return true;
+    case DRIVE_NO_ROOT_DIR:
+        return false;
+    default:
+        return QFileInfo(root).isDir();
+    }
+}
+#endif
+
 QVariantList AppCore::filePlaces() const {
     QVariantList places;
     auto add = [&places](const QString &name, const QString &path) {
@@ -728,7 +757,8 @@ QVariantList AppCore::filePlaces() const {
     const QFileInfoList drives = QDir::drives();
     for (const QFileInfo &drive : drives) {
         const QString path = drive.absoluteFilePath();   // "D:/"
-        add(path.left(2), path);
+        if (isPlace(path))
+            places.append(QVariantMap{ { "name", path.left(2) }, { "path", path } });
     }
 #else
     add(QStringLiteral("Root"), QStringLiteral("/"));
