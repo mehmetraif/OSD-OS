@@ -99,6 +99,9 @@ struct DrmCover {
 //     of the connector, the CRTC and its planes; LEGACY drmModeSetCrtc when
 //     that is refused, and with Qt on legacy KMS. Either restores the cover,
 //     black by then, where there is one, and Qt's last frame buffer otherwise.
+//     Master refused (a child on its way out, stuck in the graphics driver)
+//     is asked for again, all that was saved kept and the app drawing nothing,
+//     for ten seconds; then the screen is lost, as below.
 //
 //   After the hand-back: Qt's flips counted for a few seconds (its own
 //     "Failed to commit atomic request" warnings against the frames it
@@ -253,6 +256,10 @@ public:
         m_standInScreen = screen;
     }
 
+    // In place of the kernel, for tests: whether the screen is the app's
+    // again as it is asked back.
+    void setScreenTaker(std::function<bool()> taker) { m_screenTaker = std::move(taker); }
+
     // Paints the app's frame as it is now into a cover of width x height
     // (32-bit XRGB pixels, pitch bytes a line), for a hand-off on headless
     // Linux (see the cover above); false when it can't, the hand-off then
@@ -279,9 +286,10 @@ signals:
     // playing behind the menus ends then (MpvController).
     void handingOff(const QString &owner);
     void heldChanged();
-    // After a hand-back, every frame Qt drew was refused by the screen: the
-    // menus run on unseen, and only a fresh start of the app sets its mode
-    // again (main.cpp starts it again in place).
+    // After a hand-back, every frame Qt drew was refused by the screen, or
+    // the screen was never the app's again (askScreenAgain()): the menus run
+    // on unseen, and only a fresh start of the app sets its mode again
+    // (main.cpp starts it again in place).
     void screenLost();
 
 private:
@@ -333,6 +341,12 @@ private:
 #endif
     // useCover false for shutdown: Qt's own last frame buffer put back.
     void doRestore(bool useCover = true);
+    // DRM master, and with it the screen as it was; false, and nothing let
+    // go of, while something else holds it.
+    bool takeScreenBack(bool useCover);
+    // Asked again (m_masterTimer) until it is back, the app drawing nothing
+    // meanwhile; screenLost() after a few seconds of it.
+    void askScreenAgain();
     // The drawing switch thrown, once each way.
     void setDrawing(bool draw);
 
@@ -344,6 +358,9 @@ private:
     int     m_qtDrmFd      = -1;
     QTimer *m_releaseTimer = nullptr;
     QTimer *m_coverTimer   = nullptr;
+    QTimer *m_masterTimer  = nullptr;
+    int     m_masterTries  = 0;
+    std::function<bool()> m_screenTaker;
     std::function<void()> m_onRestored;
     CoverPainter m_coverPainter;
     DrawingSwitch m_drawingSwitch;

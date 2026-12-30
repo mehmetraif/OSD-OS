@@ -190,6 +190,50 @@ private slots:
         handoff.releaseNow(QStringLiteral("arcade"));
     }
 
+    // Something holds on to the screen as it is asked back (a child on its
+    // way out): asked for again until it is the app's, which draws nothing
+    // meanwhile. Not once it goes again to another; and lost, for a fresh
+    // start to take, where it never comes.
+    void aScreenHeldOnTo() {
+        qunsetenv("DISPLAY");
+        const auto desktop = qScopeGuard([] { qputenv("DISPLAY", ":99"); });
+        DisplayHandoff handoff;
+        handoff.setModeSetter([](const modetest::ModeLine &, QString *) { return true; });
+        int asked = 0, freeAt = 3;
+        handoff.setScreenTaker([&] { return ++asked >= freeAt; });
+        QList<bool> drawing;
+        handoff.setDrawingSwitch([&](bool draw) { drawing << draw; });
+        QSignalSpy lost(&handoff, &DisplayHandoff::screenLost);
+
+        QCOMPARE(handoff.acquire(QStringLiteral("player")), 0);
+        bool over = false;
+        handoff.releaseDeferred(QStringLiteral("player"), [&] { over = true; }, 0);
+        QTRY_VERIFY(over);
+        QVERIFY(!handoff.held());
+        QCOMPARE(asked, 1);
+        QCOMPARE(drawing, QList<bool>{ false });
+        QTRY_COMPARE(drawing, (QList<bool>{ false, true }));
+        QCOMPARE(asked, 3);
+        QTest::qWait(600);
+        QCOMPARE(asked, 3);
+
+        freeAt = 1000;
+        handoff.acquire(QStringLiteral("player"));
+        handoff.releaseNow(QStringLiteral("player"));
+        QTRY_VERIFY(asked >= 5);
+        const int before = asked;
+        QCOMPARE(handoff.acquire(QStringLiteral("arcade")), 0);
+        QTest::qWait(600);
+        QCOMPARE(asked, before);
+        QCOMPARE(lost.size(), 0);
+
+        handoff.releaseNow(QStringLiteral("arcade"));
+        QTRY_COMPARE_WITH_TIMEOUT(lost.size(), 1, 12000);
+        QTest::qWait(600);
+        QCOMPARE(asked, before + 41);
+        QCOMPARE(lost.size(), 1);
+    }
+
     // A program started with a mode of its own: on it, with what keeps it
     // there (its other arguments, its variables over the rest, a library
     // preloaded after any the session preloads); where the mode wasn't set,

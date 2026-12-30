@@ -614,7 +614,8 @@ int main(int argc, char *argv[]) {
         });
     // Each frame handed to the screen, counted on the render thread: after a
     // hand-back, what the kernel's refusals of Qt's flips are counted
-    // against. Every one refused, the screen is lost to this run, and only a
+    // against. Every one refused, or the screen held by something else for
+    // seconds after it was asked back, the screen is lost to this run, and only a
     // fresh start sets its mode again: the app starts again in place
     // (DisplayHandoff::screenLost), the log saying so on both sides.
     if (rootWindow && DisplayHandoff::isHeadless()) {
@@ -636,8 +637,7 @@ int main(int argc, char *argv[]) {
         });
         QObject::connect(&displayHandoff, &DisplayHandoff::screenLost, &app, [] {
             qWarning("[main] The screen is lost to this run after the hand-back: OSD/OS starts again in place");
-            diagnostics::startAgain("the screen was lost to the run before after a hand-back "
-                                    "(every frame it drew was refused)");
+            diagnostics::startAgain("the screen was lost to the run before after a hand-back");
         }, Qt::QueuedConnection);
     }
 
