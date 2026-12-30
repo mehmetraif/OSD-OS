@@ -1131,6 +1131,37 @@ StandInRoot {
             compare(appCore.values.transparent_background, 40)
         }
 
+        // Broadcast and Flat Panel: what the system says while a value is
+        // being changed in two steps (a row on its way, then set) shows once
+        // that is over, whether the value was kept or left as it was.
+        function test_theSystemsRowsFollowAfterAnEdit_data() {
+            return [{ tag: "Broadcast, left", layout: "Broadcast", kept: false },
+                    { tag: "Broadcast, kept", layout: "Broadcast", kept: true },
+                    { tag: "Flat Panel, left", layout: "Flat Panel", kept: false },
+                    { tag: "Flat Panel, kept", layout: "Flat Panel", kept: true }]
+        }
+        function test_theSystemsRowsFollowAfterAnEdit(data) {
+            root.menuLayout = data.layout
+            systemSettings.available = true
+            var page = open({ group: "system" })
+            systemSettings.busy = true
+            compare(row(page, "Time Zone").value, "Setting")
+            // Another row's change begun, as one with choices is.
+            var other = page.settingsItems.filter(function(r) { return r.type === "list_single" })[0]
+            verify(!!other, "a row with choices on the page")
+            moveTo(page, other.label)
+            keyClick(Qt.Key_Return)
+            verify(page.editIndex >= 0)
+            systemSettings.timeZone = "Europe/Berlin"
+            systemSettings.busy = false
+            systemSettings.changed()
+            compare(row(page, "Time Zone").value, "Setting")
+            keyClick(data.kept ? Qt.Key_Return : Qt.Key_Escape)
+            compare(page.editIndex, -1)
+            tryVerify(function() { return row(page, "Time Zone").value === "Europe/Berlin" }, 1000)
+            compare(cursor(page), other.label)
+        }
+
         // A slider's bar takes its lines under the row only while it is
         // shown: Transparent Background off, or dimmed without libmpv, is its
         // line alone, Info Screen right under it, in every Menu Layout; on,

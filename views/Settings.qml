@@ -1100,11 +1100,13 @@ FocusScope {
         }
     }
     // Made again only while the two rows are on the page, the cursor kept,
-    // and never under a value being changed in two steps.
+    // and never under a value being changed in two steps: what changed
+    // meanwhile is read once that is over (onEditIndexChanged), kept or left.
     function followSystem() {
         if (editIndex < 0 && settingsItems.some(function(row) { return row.key === "time_zone" }))
             buildModel(settingsList.currentIndex)
     }
+    onEditIndexChanged: if (editIndex < 0) Qt.callLater(followSystem)
     ChoiceOverlay {
         id: systemNotice
         objectName: "systemNotice"
