@@ -304,8 +304,10 @@ Item {
     // cursor's), and as many to the page as its own height holds. The
     // list's last page is filled out with empty rows (pageFill(), its
     // footer's height), so every page's top is within the list's bounds,
-    // where a ListView keeps it. pageTo(null) is no list paged: a view
-    // without pages.
+    // where a ListView keeps it. The page's first row is asked for by its
+    // place in the list, not by where rows of that height would put it: a
+    // ListView reckons the rows it hasn't made yet, and moves its origin as
+    // it finds them. pageTo(null) is no list paged: a view without pages.
     function rowsOf(list) {
         var high = list.currentItem && list.currentItem.height > 0 ? list.currentItem.height : rowHeight
         return { height: high, per: Math.max(1, Math.floor(list.height / high + 0.001)) }
@@ -325,7 +327,7 @@ Item {
         var rows = rowsOf(list)
         pages = Math.max(1, Math.ceil(list.count / rows.per))
         page = Math.min(pages - 1, Math.floor(Math.max(0, list.currentIndex) / rows.per))
-        list.contentY = list.originY + page * rows.per * rows.height
+        list.positionViewAtIndex(page * rows.per, ListView.Beginning)
     }
 
     // Broadcast's and Flat Panel's ground over the whole screen, as solid

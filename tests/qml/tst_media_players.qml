@@ -127,8 +127,12 @@ StandInRoot {
             var l = lists
             l[list] = (l[list] || []).concat([entry])
             lists = l
+            return true
         }
-        function list_contains(moduleId, list, path) { return false }
+        function get_list(moduleId, list) { return lists[list] || [] }
+        function list_contains(moduleId, list, path) {
+            return get_list(moduleId, list).some(function(e) { return e.path === path })
+        }
     }
 
     // LocalFilesBackend as its player uses it: a folder's entries, which
@@ -3445,13 +3449,20 @@ StandInRoot {
         // goes off FAVORITES; named by its title, else its name.
         function test_entryFavorites() {
             var core = {
-                favorites: [], startup: "",
+                favorites: [], startup: "", writable: true,
+                get_list: function(id, list) { return this.favorites },
                 list_contains: function(id, list, path) {
                     return this.favorites.some(function(e) { return e.path === path })
                 },
-                add_to_list: function(id, list, entry, max) { this.favorites = this.favorites.concat([entry]) },
+                add_to_list: function(id, list, entry, max) {
+                    if (this.writable)
+                        this.favorites = this.favorites.concat([entry])
+                    return this.writable
+                },
                 remove_from_list: function(id, list, path) {
-                    this.favorites = this.favorites.filter(function(e) { return e.path !== path })
+                    if (this.writable)
+                        this.favorites = this.favorites.filter(function(e) { return e.path !== path })
+                    return this.writable
                 },
                 get_setting: function(id, key) { return this.startup },
                 save_setting: function(id, key, value) { this.startup = value }
@@ -3463,25 +3474,92 @@ StandInRoot {
             compare(EntryFavorites.choices(true, true).map(function(c) { return c.label }),
                     ["Remove from Favorites", "Don't Play at Startup"])
 
-            EntryFavorites.toggleFavorite(core, "m", film)
+            compare(EntryFavorites.toggle(core, "m", film, "favorite"), null)
             verify(EntryFavorites.isFavorite(core, "m", film))
             verify(!EntryFavorites.isAtStartup(core, "m", film))
             // Already a favourite: nothing more on FAVORITES.
-            verify(!EntryFavorites.toggleStartup(core, "m", film))
+            compare(EntryFavorites.toggle(core, "m", film, "startup"), null)
+            compare(core.favorites, [film])
             compare(core.startup, { module: "m", path: "/films/B.mkv", name: "B.mkv" })
             verify(EntryFavorites.isAtStartup(core, "m", film))
             verify(!EntryFavorites.isAtStartup(core, "other", film))
             // Off FAVORITES, and so off at startup.
-            EntryFavorites.toggleFavorite(core, "m", film)
+            compare(EntryFavorites.toggle(core, "m", film, "favorite"), null)
             compare([core.favorites.length, core.startup], [0, ""])
 
             // Played at startup from FAVORITES: it goes there too.
-            verify(EntryFavorites.toggleStartup(core, "m", talk))
+            compare(EntryFavorites.toggle(core, "m", talk, "startup"), null)
             compare(core.favorites, [talk])
             compare(core.startup.name, "A Talk")
-            verify(!EntryFavorites.toggleStartup(core, "m", talk))
+            compare(EntryFavorites.toggle(core, "m", talk, "startup"), null)
             compare(core.startup, "")
             compare(core.favorites, [talk])
+
+            // FAVORITES full: one more is refused, by either line, with none
+            // of those on them pushed off and the startup favourite as it
+            // was; one that is on them can still be played at startup, and
+            // taken off.
+            for (var i = core.favorites.length; i < 100; i++)
+                core.favorites = core.favorites.concat([{ name: "F" + i, path: "f/" + i }])
+            var full = core.favorites
+            EntryFavorites.toggle(core, "m", talk, "startup")
+            for (var action of ["favorite", "startup"]) {
+                var refused = EntryFavorites.toggle(core, "m", film, action)
+                compare(refused.title, "Favorites are full")
+                compare(refused.text, "100 at most: take one off to add another")
+                compare(core.favorites, full)
+                compare(core.startup.path, talk.path)
+            }
+            compare(EntryFavorites.toggle(core, "m", full[50], "startup"), null)
+            compare(core.startup.path, full[50].path)
+            compare(EntryFavorites.toggle(core, "m", full[50], "favorite"), null)
+            compare(core.favorites.length, 99)
+            compare(EntryFavorites.toggle(core, "m", film, "favorite"), null)
+            compare(core.favorites.length, 100)
+
+            // A list that can't be written says so, and changes nothing.
+            core.writable = false
+            compare(EntryFavorites.toggle(core, "m", film, "favorite").title, "Not saved")
+            core.favorites = []
+            compare(EntryFavorites.toggle(core, "m", film, "startup").title, "Not saved")
+            compare(core.startup, "")
+        }
+
+        // Full FAVORITES, from a video's own menu: said over it, the menu
+        // under it again once that is read.
+        function test_aVideosMenuSaysFavoritesAreFull_data() {
+            return [{ tag: "youtube", module: "youtube",
+                      params: { item: { url: "https://www.youtube.com/watch?v=abc123", videoId: "abc123", title: "A Talk" } } },
+                    { tag: "local_files", module: "local_files", params: { filePath: "/films/B.mkv", title: "B.mkv" } }]
+        }
+        function test_aVideosMenuSaysFavoritesAreFull(data) {
+            var full = []
+            for (var i = 0; i < 100; i++)
+                full.push({ name: "F" + i, path: "f/" + i })
+            appCore.lists = { favorites: full }
+            var player = open(data.module, "Player.qml", data.params)
+            var refusal = findChild(player, "menuRefusal")
+            verify(refusal !== null)
+            var menu = refusal.parent
+            menu.actions = player.menuActions()
+            menu.open("A video")
+            var line = function() { return menu.rows.findIndex(function(row) { return row.action === "favorite" }) }
+            compare(menu.rows[line()].label, "Add to Favorites")
+            for (var step = 0; step < line() - 1; step++)
+                keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            verify(refusal.visible)
+            compare(refusal.promptText, "Favorites are full")
+            compare(appCore.lists.favorites, full)
+            keyClick(Qt.Key_Escape)
+            verify(!refusal.visible)
+            verify(menu.visible)
+            appCore.lists = { favorites: full.slice(1) }
+            keyClick(Qt.Key_Return)
+            verify(!refusal.visible)
+            compare(appCore.lists.favorites.length, 100)
+            compare(menu.rows[line()].label, "Remove from Favorites")
+            appCore.lists = ({})
         }
 
         // Every player sends mpv the same keys through that one table as

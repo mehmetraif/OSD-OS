@@ -409,6 +409,36 @@ private slots:
         QTRY_COMPARE(lines(wifi->networks()), QStringList{ "Cafe 3 wpa secured known heard active" });
     }
 
+    // The network joined, as Export to OSD/OS Setup carries it: a WPA one
+    // with its password, an open one with none, and one the setup can't join
+    // named for what it is, not as a password that couldn't be read.
+    void joinedNetworkForTheSetup() {
+        m_nm->addAccessPoint(QStringLiteral("Cafe"), 70, Security::Wpa, QStringLiteral("espresso-42"));
+        m_nm->addAccessPoint(QStringLiteral("Library"), 60, Security::Open);
+        m_nm->addAccessPoint(QStringLiteral("Garden"), 60, Security::Owe);
+        const QStringList saved = { m_nm->addSaved(QStringLiteral("Cafe"), QStringLiteral("espresso-42")),
+                                    m_nm->addSaved(QStringLiteral("Library")), m_nm->addSaved(QStringLiteral("Garden")) };
+        QVERIFY(m_nm->start(m_fakeBus));
+        auto wifi = makeWifi();
+        QVERIFY(loaded(*wifi));
+        const auto joined = [&wifi, this](const QString &path, const QString &ssid) {
+            m_nm->join(path);
+            QVariantMap found;
+            bool answered = false;
+            if (!QTest::qWaitFor([&] { return wifi->current().value(QStringLiteral("ssid")).toString() == ssid; }, 5000))
+                return found;
+            wifi->readJoined([&](const QVariantMap &network) { found = network; answered = true; });
+            return QTest::qWaitFor([&] { return answered; }, 5000) ? found : QVariantMap();
+        };
+        QCOMPARE(joined(saved[0], QStringLiteral("Cafe")),
+                 (QVariantMap{ { "ssid", "Cafe" }, { "hidden", false }, { "read", true }, { "password", "espresso-42" } }));
+        QCOMPARE(joined(saved[1], QStringLiteral("Library")),
+                 (QVariantMap{ { "ssid", "Library" }, { "hidden", false }, { "read", true }, { "password", "" } }));
+        QCOMPARE(joined(saved[2], QStringLiteral("Garden")),
+                 (QVariantMap{ { "ssid", "Garden" }, { "hidden", false }, { "read", false },
+                               { "why", "encrypted without a password (Enhanced Open)" } }));
+    }
+
     // The bands: a network's from every access point heard by its name, the
     // one joined from the access point it is on, and its change followed; a
     // frequency below 3000 MHz is 2.4 GHz. With the route to the local

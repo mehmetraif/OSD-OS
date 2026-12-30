@@ -523,6 +523,53 @@ StandInRoot {
             compare(root.chrome.pages, 1)
         }
 
+        // The cursor's row is on the page, whatever the screen's lines make a
+        // row's height: down through every row and back up, by the keys, and
+        // to the last from the first. A ListView reckons the rows it hasn't
+        // made yet, so rows of the cursor's own height from its origin
+        // aren't always where the page's are.
+        function test_flatPanelShowsTheCursorsRow_data() {
+            return [[320, 240], [360, 288], [640, 480], [720, 576], [1024, 768], [800, 600], [1280, 800],
+                    [1280, 1024], [1920, 1080]].map(function(size) {
+                return { tag: size[0] + "x" + size[1], wide: size[0], high: size[1] }
+            })
+        }
+        function test_flatPanelShowsTheCursorsRow(data) {
+            root.width = data.wide
+            root.height = data.high
+            try {
+                for (var component of [menuPage, listPage]) {
+                    var page = open(component, "Flat Panel")
+                    var view = find(page, function(item) { return item.contentY !== undefined && item.count >= 20 })
+                    verify(view !== null)
+                    var seen = function(why) {
+                        view.forceLayout()
+                        var row = view.itemAtIndex(view.currentIndex)
+                        verify(row !== null, why + ": row " + view.currentIndex + " is made")
+                        var y = row.mapToItem(view, 0, 0).y
+                        verify(y > -0.6 && y + row.height < view.height + 0.6,
+                               why + ": row " + view.currentIndex + " at " + y + " of " + view.height)
+                    }
+                    for (var i = 1; i < view.count; i++) {
+                        keyClick(Qt.Key_Down)
+                        compare(view.currentIndex, i)
+                        seen("down")
+                    }
+                    for (var j = view.count - 2; j >= 0; j--) {
+                        keyClick(Qt.Key_Up)
+                        seen("up")
+                    }
+                    view.currentIndex = view.count - 1
+                    seen("the last")
+                    view.currentIndex = 0
+                    seen("the first")
+                }
+            } finally {
+                root.width = 640
+                root.height = 480
+            }
+        }
+
         // A list that draws its own rows: paged by its ListPager, as tall as
         // the pane with no help line under it.
         function test_ownListInThePane_data() { return layouts() }

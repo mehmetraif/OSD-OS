@@ -440,12 +440,81 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(m_music->findChildren<QProcess *>().isEmpty(), 1000);
     }
 
-    // No file there: nothing started.
+    // No file there (on a USB drive not mounted yet as the Pi starts):
+    // nothing started, said once, and played once it is there.
     void missingFile() {
-        m_music->setSource(m_dir.path() + QStringLiteral("/gone.ogg"));
+        const QString gone = m_dir.path() + QStringLiteral("/gone.ogg");
+        QFile::remove(gone);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("^\\[MenuMusic\\] .*/gone\\.ogg: no such file")));
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("no such file")));
+        // Looked for every three seconds, more often here.
+        QCOMPARE(m_music->m_fileWait.interval(), 3000);
+        m_music->m_fileWait.setInterval(200);
+        m_music->setSource(gone);
         m_music->setWanted(true);
-        QTest::qWait(1200);
+        QTest::qWait(1500);
         QVERIFY(starts().isEmpty());
+        QVERIFY(writeFile(gone, "OggS"));
+        TRY_PLAYING_ON_RECORD(1, 5000);
+        // Not looked for while something holds the music off.
+        QFile::remove(gone);
+        MenuMusic::hold(QStringLiteral("x"));
+        QVERIFY(!m_music->playing());
+        QVERIFY(writeFile(gone, "OggS"));
+        QTest::qWait(1000);
+        QCOMPARE(starts().size(), 1);
+        MenuMusic::release(QStringLiteral("x"));
+        TRY_PLAYING_ON_RECORD(2, 3000);
+        QFile::remove(gone);
+    }
+
+    // The app killed, or crashed, with a tune playing: mpv ends with it
+    // (util/TiedProcess.h). The app is a second run of this test, which plays
+    // and waits (main()).
+    void endsWithTheApp() {
+        QProcess app;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("OSDOS_TEST_PLAYS"), m_tune);
+        app.setProcessEnvironment(env);
+        app.start(QCoreApplication::applicationFilePath(), QStringList());
+        QVERIFY(app.waitForStarted(3000));
+        QTRY_COMPARE_WITH_TIMEOUT(starts().size(), 1, 10000);
+        QVERIFY(lastAlive());
+        app.kill();
+        QVERIFY(app.waitForFinished(3000));
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+        QTRY_VERIFY_WITH_TIMEOUT(!lastAlive(), 3000);
+#endif
+    }
+
+    // One left playing all the same (macOS and OpenBSD say nothing of a
+    // parent's end) is told to quit as OSD/OS starts, by the socket it left;
+    // that of an OSD/OS that runs is left alone.
+    void leftOverEnded() {
+        QProcess gone;
+        gone.start(QStringLiteral("true"), QStringList());
+        QVERIFY(gone.waitForStarted(3000));
+        const qint64 pid = gone.processId();
+        QVERIFY(gone.waitForFinished(3000));
+        const QString left = runtimefiles::path(QStringLiteral("osdos-menu-music-%1.sock").arg(pid));
+        QProcess other;
+        other.start(QStringLiteral("sleep"), { QStringLiteral("30") });
+        QVERIFY(other.waitForStarted(3000));
+        const QString runs = runtimefiles::path(QStringLiteral("osdos-menu-music-%1.sock").arg(other.processId()));
+        QLocalServer mpv, another;
+        QVERIFY(mpv.listen(left));
+        QVERIFY(another.listen(runs));
+        delete m_music;
+        m_music = new MenuMusic(m_dir.path() + QStringLiteral("/data"));
+        QTRY_VERIFY_WITH_TIMEOUT(mpv.hasPendingConnections(), 3000);
+        QLocalSocket *ipc = mpv.nextPendingConnection();
+        QTRY_COMPARE_WITH_TIMEOUT(ipc->bytesAvailable(), 21, 3000);
+        QCOMPARE(ipc->readAll(), QByteArray("{\"command\":[\"quit\"]}\n"));
+        QVERIFY(!QFile::exists(left));
+        QTest::qWait(100);
+        QVERIFY(!another.hasPendingConnections());
+        other.kill();
+        other.waitForFinished(3000);
     }
 
     // The control socket of the menu music's mpv, and of Weather's music's,
@@ -647,5 +716,16 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(MenuMusicTest)
+int main(int argc, char *argv[]) {
+    QCoreApplication app(argc, argv);
+    // The app that endsWithTheApp() kills: a tune played until then.
+    if (const QString tune = qEnvironmentVariable("OSDOS_TEST_PLAYS"); !tune.isEmpty()) {
+        MenuMusic music;
+        music.setSource(tune);
+        music.setWanted(true);
+        return app.exec();
+    }
+    MenuMusicTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "menu_music_test.moc"

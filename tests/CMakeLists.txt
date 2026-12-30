@@ -223,7 +223,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # other audio mpvs beside it, Weather's music and Ambient Mode's audio.
     osdos_cpp_test(menu_music
         SOURCES ../src/modules/ambient_mode/AmbientModeBackend.cpp ../src/modules/weather/WeatherBackend.cpp
-        DEFINITIONS APP_VERSION="test" LIBRARIES osdos_test_audio Qt6::Network Qt6::Qml)
+        DEFINITIONS APP_VERSION="test" LIBRARIES osdos_test_audio Qt6::Network Qt6::Qml TIMEOUT 120)
 
     # The crash and stall reports (util/Diagnostics), from child processes
     # that crash or freeze on purpose. Linux only, as the reports are.
@@ -278,7 +278,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # the system says, Linux's files from a stand-in root, the name a network
     # takes of what is typed, and the device renamed through a stand-in for
     # osdos-name.socket.
-    osdos_cpp_test(system_info SOURCES ../src/system/SystemInfo.cpp LIBRARIES osdos_test_system Qt6::Network)
+    osdos_cpp_test(system_info SOURCES ../src/system/SystemInfo.cpp LIBRARIES osdos_test_system Qt6::Concurrent Qt6::Network)
 
     # The system around an arcade game (GameSystem) against a stand-in for
     # osdos-game.socket: what a game's start sends and its end, the

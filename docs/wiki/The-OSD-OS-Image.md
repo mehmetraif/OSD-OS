@@ -306,6 +306,8 @@ LABEL=OSD-OS  /media/OSD-OS  exfat  rw,noexec,nosuid,nodev,nofail,noatime,uid=10
 
 It is mounted read-write and nothing on it can run. A card without the partition holds the boot 3 seconds at most.
 
+On a PC, from the stick or installed to its disk, the line names the partition by its id (`PARTUUID=…`) in place of its label, so a stick and a disk that both have OSD/OS never mount each other's. A stick too small for a film partition has no such line.
+
 The line has no check of its own (its last field is `0`): a full `fsck.exfat` at every boot cost a card with thousands of files seconds before the app could start. `osdos-media-check.service` runs before the mount instead, and `/usr/lib/osdos/media-check` reads the flag exFAT keeps in its boot sector while the partition is written to (VolumeDirty, bit 1 of VolumeFlags at byte 106), which a clean unmount by Linux or Windows clears:
 
 - clear: no check, a few milliseconds;

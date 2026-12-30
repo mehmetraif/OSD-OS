@@ -23,6 +23,15 @@
 #include <QJSValue>
 #include <QQmlContext>
 #include <algorithm>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 AppCore::AppCore(const QString &appRoot, const QString &dataRoot, QObject *parent)
     : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot),
@@ -119,6 +128,10 @@ bool AppCore::menuOrderBefore(const ModuleEntry &a, const ModuleEntry &b) {
 // ---------------------------------------------------------------------------
 // Config helpers
 // ---------------------------------------------------------------------------
+
+// How long after a notice of a config.json that can't be read the next change
+// refused for it brings it up again.
+static constexpr int kBrokenAgainMs = 60 * 1000;
 
 // Left with a setting held back (the app's own end comes through
 // aboutToQuit first): written, with no one left to tell if it can't be.
@@ -290,14 +303,28 @@ QStringList AppCore::settingPath(const QString &key) {
     return parts.size() == 2 ? parts : QStringList{ key };
 }
 
-bool AppCore::configWritable(const QString &moduleId, const QString &key) const {
+bool AppCore::configWritable(const QString &moduleId, const QString &key) {
     bool broken = false;
     storedConfig(&broken);
-    if (broken)
+    if (broken) {
+        sayConfigBroken();
         qWarning("[AppCore] Setting not saved: config.json is there but isn't valid JSON, "
                  "and saving %s.%s would write the defaults over it",
                  qPrintable(moduleId.isEmpty() ? "app" : moduleId), qPrintable(key));
+    }
     return !broken;
+}
+
+void AppCore::sayConfigBroken() {
+    bool broken = false;
+    storedConfig(&broken);
+    // Not over a notice still up, nor at every step of a slider held.
+    if (!broken || !m_setupNotice.isEmpty() || (m_brokenSaid.isValid() && m_brokenSaid.elapsed() < kBrokenAgainMs))
+        return;
+    m_brokenSaid.start();
+    setSetupNotice(QStringLiteral("The settings can't be read"),
+                   QStringLiteral("config.json in the data folder isn't valid JSON, so OSD/OS runs on its defaults.\n"
+                                  "Nothing changed here is saved until the file is put right, or moved away"));
 }
 
 // A JS object or array from QML arrives wrapped as a QJSValue, which
@@ -706,6 +733,26 @@ int AppCore::effectPower() const {
     return board::gpuPower();
 }
 
+#ifdef Q_OS_WIN
+// Whether a drive is a place to pick from, asked without waiting for it: a
+// network drive's server may be switched off, and a look at its folder then
+// held the menus for half a minute. Such a drive, and a disk that is always
+// there, is a place as it is; one whose disc or card may be out is one while
+// it is in.
+static bool isPlace(const QString &root) {
+    switch (GetDriveTypeW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(root).utf16()))) {
+    case DRIVE_REMOTE:
+    case DRIVE_FIXED:
+    case DRIVE_RAMDISK:
+        return true;
+    case DRIVE_NO_ROOT_DIR:
+        return false;
+    default:
+        return QFileInfo(root).isDir();
+    }
+}
+#endif
+
 QVariantList AppCore::filePlaces() const {
     QVariantList places;
     auto add = [&places](const QString &name, const QString &path) {
@@ -728,7 +775,8 @@ QVariantList AppCore::filePlaces() const {
     const QFileInfoList drives = QDir::drives();
     for (const QFileInfo &drive : drives) {
         const QString path = drive.absoluteFilePath();   // "D:/"
-        add(path.left(2), path);
+        if (isPlace(path))
+            places.append(QVariantMap{ { "name", path.left(2) }, { "path", path } });
     }
 #else
     add(QStringLiteral("Root"), QStringLiteral("/"));

@@ -86,7 +86,7 @@ The catalogue uses the same tree, with the same keys, as Local Files ([Using OSD
 | Entry | What it holds |
 |---|---|
 | **Recently Watched** | The last 30 titles you opened, newest first. |
-| **Favorites** | Titles you added from their options, newest first, at most 100. |
+| **Favorites** | Titles you added from their options, newest first, at most 100: take one off to add another then. |
 | **Search** | TMDB's first page of matches, films and series together, kept to those the service carries in your country. |
 | **Movies** | **Popular**, then a folder per genre. |
 | **Series** | The same, for series. |

@@ -27,7 +27,8 @@
 #
 # The newest ten folders are kept. Nothing is done when the folder isn't
 # there or can't be written (the partition not mounted, or read-only). Prints
-# the folder it wrote.
+# the folder it wrote. Where one of them doesn't get there whole (a full
+# partition) it says so and exits 1, with none of this copy left behind.
 set -u
 
 data=${1:-}
@@ -43,7 +44,12 @@ fi
 logs="$card/Logs"
 # Without colons: exFAT and Windows take none in a name.
 dir="$logs/$(date +%Y-%m-%d_%H-%M-%S)"
-mkdir -p "$dir" || exit 1
+not_saved() {
+    rm -rf "$dir"
+    echo "The OSD-OS partition is full or can't be written. Make room on it, then save them again" >&2
+    exit 1
+}
+mkdir -p "$dir" 2> /dev/null || not_saved
 
 # A secret in an address blanked on the way, as the app's own log does
 # (src/util/RedactSecrets.h, whose every pattern is here too), whatever wrote
@@ -105,22 +111,36 @@ fold() {
     END { flush() }'
 }
 
+# What a pipe here ends with is its last command's: awk's, or sed's, which
+# fail where the partition has no room for what they write.
+full=""
 # The small files first, on the card before the journal is read: a journal
 # a flood has filled takes longest, and should the copy be cut short (the
 # app's time limit, the Pi switched off), what matters most is there.
-[ -f "$data/osdos.log" ] && hide < "$data/osdos.log" | fold > "$dir/app-this-run.log"
-[ -f "$data/osdos-previous.log" ] && hide < "$data/osdos-previous.log" | fold > "$dir/app-previous-run.log"
+if [ -f "$data/osdos.log" ]; then
+    hide < "$data/osdos.log" | fold 2> /dev/null > "$dir/app-this-run.log" || full=1
+fi
+if [ -f "$data/osdos-previous.log" ]; then
+    hide < "$data/osdos-previous.log" | fold 2> /dev/null > "$dir/app-previous-run.log" || full=1
+fi
 for report in stall-report.txt crash-report.txt; do
-    [ -f "$data/$report" ] && hide < "$data/$report" > "$dir/$report"
+    if [ -f "$data/$report" ]; then
+        hide < "$data/$report" 2> /dev/null > "$dir/$report" || full=1
+    fi
 done
-[ -f "$data/arcade/retroarch/last.log" ] && hide < "$data/arcade/retroarch/last.log" | fold > "$dir/retroarch-last.log"
+if [ -f "$data/arcade/retroarch/last.log" ]; then
+    hide < "$data/arcade/retroarch/last.log" | fold 2> /dev/null > "$dir/retroarch-last.log" || full=1
+fi
 sync
 
-if command -v journalctl > /dev/null 2>&1; then
-    journalctl -b --no-pager -o short-precise -u osdos.service 2>&1 | hide | fold > "$dir/osdos.log"
+if [ -z "$full" ] && command -v journalctl > /dev/null 2>&1; then
+    journalctl -b --no-pager -o short-precise -u osdos.service 2>&1 | hide 2> /dev/null \
+        | fold 2> /dev/null > "$dir/osdos.log" || full=1
     sync
-    journalctl -b --no-pager -o short-precise -n 50000 2>&1 | hide | fold > "$dir/system.log"
+    journalctl -b --no-pager -o short-precise -n 50000 2>&1 | hide 2> /dev/null \
+        | fold 2> /dev/null > "$dir/system.log" || full=1
 fi
+[ -z "$full" ] || not_saved
 
 # The oldest gone, past the newest ten: the shell lists them by name, which
 # is by their time.
@@ -132,6 +152,7 @@ if [ -d "$1" ]; then
     done
 fi
 
-# On the card before the Pi powers off.
-sync
+# On the card before the Pi powers off; a card that failed as it was written
+# says so here.
+sync -f "$dir" 2> /dev/null || not_saved
 echo "$dir"

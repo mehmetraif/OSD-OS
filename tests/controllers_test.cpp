@@ -1633,6 +1633,120 @@ private slots:
         QCOMPARE(again.keyCapture(QString(), Qt::Key_F9, "play_pause").value("outcome").toString(), QString("already"));
     }
 
+#ifdef Q_OS_LINUX
+    // A remote's keys as a wait has them, whichever node they come from. Its
+    // Back from a Consumer Control node, bound to nothing (Qt's copy of it is
+    // back in the views), ends the wait, and its arrows and Enter do what they
+    // do already, as a keyboard's; bound to something of its own, it is that.
+    // Keys Qt has no symbol for (a key of 0, told by its scan code) are each
+    // a key of its own, named, not one that stands for them all: a second
+    // bound takes nothing from the first, and Replace takes away only the
+    // action's others.
+    void remoteKeysInAWait() {
+        AppCore core(m_app.path(), m_data.path());
+        InputManager im(m_data.path(), &core);
+        const QString all = InputManager::allKeys();
+        const QString remote = QStringLiteral("kbd-0003-1915-1025");
+        const auto node = [](int code) { return 0x02000000 + code; };
+        for (const QString &key : { all, remote }) {
+            for (const int code : { KEY_BACK, KEY_ESC, KEY_BACKSPACE })
+                QCOMPARE(outcome(im.bindControllerInput(key, QString::number(node(code)), "left")), QString("cancel"));
+            for (const int code : { KEY_UP, KEY_ENTER, KEY_KPENTER, KEY_SPACE })
+                QCOMPARE(outcome(im.bindControllerInput(key, QString::number(node(code)), "left")), QString("already"));
+            QCOMPARE(im.inputRoles(key, QString::number(node(KEY_BACK))).value("action").toString(), QString("Back"));
+        }
+        QCOMPARE(core.get_setting(QString(), "remote_keymap.left").toInt(), 0);
+        core.save_setting(QString(), "remote_keymap.play_pause", node(KEY_BACK));
+        QCOMPARE(outcome(im.bindControllerInput(all, QString::number(node(KEY_BACK)), "play_pause")), QString("already"));
+
+        // From a keyboard node, through the window.
+        QQuickWindow window;
+        window.resize(64, 48);
+        im.setTargetWindow(&window);
+        QStringList captured, names;
+        connect(&im, &InputManager::controllerInputCaptured, this,
+                [&](const QString &, const QString &input, const QString &label) { captured << input; names << label; });
+        const auto press = [&](int code) {
+            im.captureController(all);
+            for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+                QKeyEvent key(type, 0, Qt::NoModifier, code + 8, 0, 0);
+                QCoreApplication::sendEvent(&window, &key);
+            }
+        };
+        press(KEY_RED);
+        press(KEY_GREEN);
+        QCOMPARE(captured, QStringList({ QString::number(node(KEY_RED)), QString::number(node(KEY_GREEN)) }));
+        QCOMPARE(names, QStringList({ "Red", "Green" }));
+        QCOMPARE(outcome(im.bindControllerInput(all, captured.at(0), "left")), QString("set"));
+        QCOMPARE(outcome(im.bindControllerInput(all, captured.at(1), "right")), QString("set"));
+        QCOMPARE(core.get_setting(QString(), "remote_keymap.left").toInt(), node(KEY_RED));
+        QCOMPARE(core.get_setting(QString(), "remote_keymap.right").toInt(), node(KEY_GREEN));
+        QCOMPARE(outcome(im.replaceControllerInput(all, QString::number(node(KEY_YELLOW)), "right")), QString("set"));
+        QCOMPARE(core.get_setting(QString(), "remote_keymap.left").toInt(), node(KEY_RED));
+        QCOMPARE(core.get_setting(QString(), "remote_keymap.right").toInt(), node(KEY_YELLOW));
+        // And it acts, from that node too.
+        im.captureController(QString());
+        QSignalSpy keys(&im, &InputManager::mpvKeyRequested);
+        QKeyEvent red(QEvent::KeyPress, 0, Qt::NoModifier, KEY_RED + 8, 0, 0);
+        QCoreApplication::sendEvent(&window, &red);
+        QCOMPARE(keysOf(keys), QStringList({ "LEFT" }));
+        im.setTargetWindow(nullptr);
+    }
+#endif
+
+    // The on-screen keyboard is typed on from a keyboard: a letter bound to
+    // an action is typed there, as in a text field, held by no unlock button
+    // either; what types nothing (an F key) and Enter go on doing what they
+    // are bound to. Away from it the letter acts.
+    void lettersOnTheOnScreenKeyboard() {
+        AppCore core(m_app.path(), m_data.path());
+        core.save_setting(QString(), "remote_keymap.left", int(Qt::Key_X));
+        core.save_setting(QString(), "remote_keymap.right", int(Qt::Key_F5));
+        InputManager im(m_data.path(), &core);
+        QQuickWindow window;
+        window.resize(64, 48);
+        window.show();
+        window.requestActivate();
+        QTRY_VERIFY(window.isActive());
+        im.setTargetWindow(&window);
+        QQuickItem keyboard(window.contentItem());
+        keyboard.setProperty("typesShift", true);
+        keyboard.forceActiveFocus();
+        QTRY_COMPARE(window.activeFocusItem(), &keyboard);
+        struct KeyLog : QObject {
+            QList<int> keys;
+            QStringList typed;
+            bool eventFilter(QObject *, QEvent *event) override {
+                if (event->type() == QEvent::KeyPress) {
+                    keys << static_cast<QKeyEvent *>(event)->key();
+                    typed << static_cast<QKeyEvent *>(event)->text();
+                }
+                return false;
+            }
+        } log;
+        keyboard.installEventFilter(&log);
+        window.installEventFilter(&log);
+        // The key as the item with the focus has it, once, pressed at the
+        // window (which the log sees too, before it: only the last counts).
+        const auto press = [&](int key, const QString &text) {
+            log.keys.clear();
+            log.typed.clear();
+            for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+                QKeyEvent event(type, key, Qt::NoModifier, 200, 0, 0, text);
+                QCoreApplication::sendEvent(&window, &event);
+            }
+            QCoreApplication::processEvents();
+            return log.keys.isEmpty() ? 0 : log.keys.last();
+        };
+        QCOMPARE(press(Qt::Key_X, "x"), int(Qt::Key_X));
+        QCOMPARE(log.typed.last(), QString("x"));
+        QCOMPARE(press(Qt::Key_F5, QString()), int(Qt::Key_Right));
+        QCOMPARE(press(Qt::Key_Enter, "\r"), int(Qt::Key_Return));
+        keyboard.setProperty("typesShift", QVariant());
+        QCOMPARE(press(Qt::Key_X, "x"), int(Qt::Key_Left));
+        im.setTargetWindow(nullptr);
+    }
+
     // Every keyboard's extra keys set whole (a pasted OSD/OS Setup's
     // config.app.remote_keymap, which AppCore tells as "remote_keymap", not
     // action by action) are taken up at once, as one set from the page is:
@@ -3817,6 +3931,18 @@ private slots:
         // The screen stops taking one: Back.
         screen.setProperty("takesCoin", false);
         QCOMPARE(press(SDL_CONTROLLER_BUTTON_BACK), int(Qt::Key_Escape));
+
+        // One with nothing to do here sends no key, and says it was pressed,
+        // for the screen saver to go (Main.qml); one that does says nothing.
+        QSignalSpy forNothing(&im, &InputManager::pressedForNothing);
+        QCOMPARE(press(SDL_CONTROLLER_BUTTON_B), int(Qt::Key_Escape));
+        QCOMPARE(forNothing.count(), 0);
+        catcher.pressed.clear();
+        pad.button(SDL_CONTROLLER_BUTTON_Y, true);
+        QTRY_COMPARE(forNothing.count(), 1);
+        release(pad, SDL_CONTROLLER_BUTTON_Y);
+        QVERIFY(catcher.pressed.isEmpty());
+        QCOMPARE(forNothing.count(), 1);
 
         // Its Arcade Buttons' Coin is the coin there instead, a button or a
         // trigger pressed, and the hints name it; Back is Back again.

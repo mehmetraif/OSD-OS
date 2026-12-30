@@ -4,10 +4,12 @@
 #include "../util/FileText.h"
 #include "../util/LegacyNames.h"
 #include "../util/NetInterfaces.h"
+#include "../util/OffThread.h"
 #include "../util/ProcessOver.h"
 #include "../util/RootRequest.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -68,6 +70,41 @@ qint64 meminfoBytes(const QString &meminfo, const QString &key) {
     const QRegularExpressionMatch match = line.match(meminfo);
     return match.hasMatch() ? match.captured(1).toLongLong() * 1024 : -1;
 }
+
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MACOS) && !defined(Q_OS_FREEBSD) && !defined(Q_OS_OPENBSD)
+// The processor's temperature in °C: a thermal zone's of its own (a
+// Raspberry Pi's "cpu-thermal", an Intel PC's "x86_pkg_temp"), else a sensor
+// of its own (an AMD PC's "k10temp"), else the first zone's. A PC's first is
+// often its board's ("acpitz"), a number that says nothing of the processor
+// and may never move.
+std::optional<double> processorTemperature() {
+    const auto read = [](const QString &path) -> std::optional<double> {
+        bool known = false;
+        const int milli = systemText(path).toInt(&known);
+        return known ? std::optional<double>(milli / 1000.0) : std::nullopt;
+    };
+    const auto folders = [](const QString &path, const QString &named) {
+        return QDir(systemPath(path)).entryList({ named }, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    };
+    const QString zones = QStringLiteral("/sys/class/thermal/");
+    for (const QString &zone : folders(zones, QStringLiteral("thermal_zone*"))) {
+        const QString type = systemText(zones + zone + QStringLiteral("/type"));
+        if (type != QLatin1String("x86_pkg_temp") && !type.startsWith(QLatin1String("cpu"), Qt::CaseInsensitive))
+            continue;
+        if (const std::optional<double> degrees = read(zones + zone + QStringLiteral("/temp")))
+            return degrees;
+    }
+    const QString sensors = QStringLiteral("/sys/class/hwmon/");
+    for (const QString &sensor : folders(sensors, QStringLiteral("hwmon*"))) {
+        const QString name = systemText(sensors + sensor + QStringLiteral("/name"));
+        if (name != QLatin1String("k10temp") && name != QLatin1String("coretemp"))
+            continue;
+        if (const std::optional<double> degrees = read(sensors + sensor + QStringLiteral("/temp1_input")))
+            return degrees;
+    }
+    return read(zones + QStringLiteral("thermal_zone0/temp"));
+}
+#endif
 
 // The processor's name from /proc/cpuinfo: an x86's own, or an ARM core's
 // by its part number (a Raspberry Pi's); "" for another.
@@ -172,9 +209,38 @@ void SystemInfo::refresh() {
         m_fixed.emplace();
         readFixed(&*m_fixed);
     }
-    Facts facts = *m_fixed;
-    readChanging(&facts, m_dataRoot, m_mediaRoot ? m_mediaRoot() : QString());
-    facts.browser = m_browserVersion;
+    const QString mediaRoot = m_mediaRoot ? m_mediaRoot() : QString();
+    // Another folder's drive says nothing of this one's.
+    if (mediaRoot != m_mediaFolder) {
+        m_mediaFolder = mediaRoot;
+        m_media = MediaDrive();
+    }
+    m_facts = *m_fixed;
+    readChanging(&m_facts, m_dataRoot);
+    putMedia(&m_facts, m_media);
+    m_facts.browser = m_browserVersion;
+    show(m_facts);
+    if (!mediaRoot.isEmpty())
+        readMedia(mediaRoot);
+}
+
+void SystemInfo::readMedia(const QString &mediaRoot) {
+    if (m_mediaReading)
+        return;
+    m_mediaReading = true;
+    offThread(this, [mediaRoot, data = m_dataRoot] { return mediaDriveOf(mediaRoot, data); },
+              [this, mediaRoot](const MediaDrive &drive) {
+        m_mediaReading = false;
+        // The folder was changed meanwhile: the next refresh reads that one.
+        if (mediaRoot != m_mediaFolder)
+            return;
+        m_media = drive;
+        putMedia(&m_facts, drive);
+        show(m_facts);
+    }, driveReaders());
+}
+
+void SystemInfo::show(const Facts &facts) {
     QVariantList rows = rowsOf(facts);
     if (facts.name == m_name && rows == m_rows)
         return;
@@ -210,8 +276,25 @@ void SystemInfo::askBrowser() {
 SystemInfo::Facts SystemInfo::read(const QString &dataRoot, const QString &mediaRoot) {
     Facts facts;
     readFixed(&facts);
-    readChanging(&facts, dataRoot, mediaRoot);
+    readChanging(&facts, dataRoot);
+    putMedia(&facts, mediaDriveOf(mediaRoot, dataRoot));
     return facts;
+}
+
+SystemInfo::MediaDrive SystemInfo::mediaDriveOf(const QString &mediaRoot, const QString &dataRoot) {
+    if (mediaRoot.isEmpty() || !QFileInfo::exists(mediaRoot))
+        return {};
+    const QStorageInfo media(mediaRoot);
+    const QStorageInfo data(dataRoot);
+    if (!media.isValid() || !media.isReady() || (data.isValid() && media.device() == data.device()))
+        return {};
+    return { mediaRoot, media.bytesTotal(), media.bytesAvailable() };
+}
+
+void SystemInfo::putMedia(Facts *facts, const MediaDrive &drive) {
+    facts->mediaPath = drive.path;
+    facts->mediaTotal = drive.total;
+    facts->mediaFree = drive.free;
 }
 
 qint64 SystemInfo::memoryTotal() {
@@ -298,7 +381,7 @@ void SystemInfo::readFixed(Facts *facts) {
     }
 }
 
-void SystemInfo::readChanging(Facts *facts, const QString &dataRoot, const QString &mediaRoot) {
+void SystemInfo::readChanging(Facts *facts, const QString &dataRoot) {
     facts->name = device::name();
 #if defined(Q_OS_WIN)
     MEMORYSTATUSEX memory {};
@@ -339,10 +422,7 @@ void SystemInfo::readChanging(Facts *facts, const QString &dataRoot, const QStri
     const double up = systemText(QStringLiteral("/proc/uptime")).section(QLatin1Char(' '), 0, 0).toDouble(&known);
     if (known)
         facts->uptime = qint64(up);
-    // The processor's, in thousandths of a degree.
-    const int milli = systemText(QStringLiteral("/sys/class/thermal/thermal_zone0/temp")).toInt(&known);
-    if (known)
-        facts->temperature = milli / 1000.0;
+    facts->temperature = processorTemperature();
 #endif
 
     const QStorageInfo data(dataRoot);
@@ -350,15 +430,6 @@ void SystemInfo::readChanging(Facts *facts, const QString &dataRoot, const QStri
         facts->storagePath = dataRoot;
         facts->storageTotal = data.bytesTotal();
         facts->storageFree = data.bytesAvailable();
-    }
-    // The media folder's own drive: the image's film partition, a USB drive.
-    if (!mediaRoot.isEmpty() && QFileInfo::exists(mediaRoot)) {
-        const QStorageInfo media(mediaRoot);
-        if (media.isValid() && media.isReady() && (!data.isValid() || media.device() != data.device())) {
-            facts->mediaPath = mediaRoot;
-            facts->mediaTotal = media.bytesTotal();
-            facts->mediaFree = media.bytesAvailable();
-        }
     }
 
     const QList<netif::Interface> interfaces = netif::list();

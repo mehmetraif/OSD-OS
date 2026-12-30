@@ -6,7 +6,10 @@
 # asked for as it is, the system's grown and the films' made and formatted, and
 # bootfs, which has the same type, left alone; NVMe's names; a disk too small
 # for films; a disk systemd-repart refuses; and a film partition that can't be
-# formatted. The start goes on in all of them, and it isn't tried again.
+# formatted. The start goes on in all of them, and it isn't tried again. Where
+# no film partition came of it, fstab's line for one goes. And a start cut short
+# (switched off at the wall) once the partitions are there: the next one makes
+# the file systems, but never over one that is whole or has films on it.
 #   pc_disk_layout_test.sh <os/pc>
 set -u
 
@@ -26,8 +29,10 @@ check() {  # what, expected, actual
 
 sed -e "s#/sys/block/#$T/sys/block/#g" \
     -e "s#^DONE=/var/lib/#DONE=$T/var/lib/#" \
-    -e "s#^DEFS=/run/#DEFS=$T/run/#" "$PC/files/disk-layout" > "$T/disk-layout"
-check "its paths are the image's (/var/lib, /run)" 2 "$(grep -c "^[A-Z]*=$T/" "$T/disk-layout")"
+    -e "s#^DEFS=/run/#DEFS=$T/run/#" \
+    -e "s#^FSTAB=/etc/#FSTAB=$T/etc/#" \
+    -e "s#mktemp -d /run/#mktemp -d $T/#" "$PC/files/disk-layout" > "$T/disk-layout"
+check "its paths are the image's (/var/lib, /run, /etc)" 3 "$(grep -c "^[A-Z]*=$T/" "$T/disk-layout")"
 DONE="$T/var/lib/osdos/disk-layout"
 
 BASIC=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7
@@ -75,13 +80,26 @@ IN
 stand_in systemctl <<'IN'
 echo "systemctl $*" >> "$T/log"
 IN
+# A film partition's file system: whole, or with films on it as it is mounted.
+stand_in fsck.exfat <<'IN'
+[ "$1" = -n ] && [ -e "$T/whole" ]
+IN
+stand_in mount <<'IN'
+[ -e "$T/films" ] && cp "$T/films" "${*: -1}/"
+IN
+stand_in umount <<'IN'
+rm -f "$1/films"
+IN
+FILMS_UUID=11111111-2222-4333-8444-555555555555
 
 # A disk as the image leaves it: its name, its partitions' names without their
 # number, and its size in GiB. The stand-ins have the names from HAS and P.
 disk() {
     export T HAS="$1" P="$2"
-    rm -rf "${T:?}"/{sys,run,var,asked,log,repart-refuses,mkfs-fails}
-    mkdir -p "$T/sys/block/$HAS"
+    rm -rf "${T:?}"/{sys,run,var,etc,asked,log,repart-refuses,mkfs-fails,whole,films}
+    mkdir -p "$T/sys/block/$HAS" "$T/etc"
+    printf '%s\n' "PARTUUID=$FILMS_UUID  /media/OSD-OS  exfat  rw,nofail  0  0" \
+        "PARTUUID=aaaa  /boot/efi  vfat  rw,nofail  0  2" > "$T/etc/fstab"
     : > "$T/log"
     echo $(($3 * 2097152)) > "$T/sys/block/$HAS/size"
     local n
@@ -96,10 +114,11 @@ disk() {
     done
 }
 lay_out() {
-    PATH="$T/bin:$PATH" bash "$T/disk-layout" 16 > "$T/out" 2>&1
+    PATH="$T/bin:$PATH" bash "$T/disk-layout" 16 "$FILMS_UUID" > "$T/out" 2>&1
     check "$1: the start goes on, and it isn't tried again" "0 yes" "$? $([ -e "$DONE" ] && echo yes)"
 }
 did() { grep "^$1" "$T/log" | tr '\n' ';'; }
+mounts() { awk '{ print $2 }' "$T/etc/fstab" | tr '\n' ' '; }
 
 disk sda sda 32
 lay_out "a 32 GiB stick"
@@ -112,6 +131,30 @@ check "the system's file system grown" "resize2fs /dev/sda4;" "$(did resize2fs)"
 check "the film partition formatted, udev not having come to it, and bootfs not" \
     "mkfs.exfat -L OSD-OS /dev/sda5;" "$(did mkfs)"
 check "then mounted" 'systemctl start --no-block media-OSD\x2dOS.mount;' "$(did systemctl)"
+check "the films' partition has the UUID fstab names it by" "UUID=$FILMS_UUID" "$(grep UUID "$T/asked/99-media.conf")"
+check "...whose line stays" "/media/OSD-OS /boot/efi " "$(mounts)"
+
+# Cut short: this start's partitions, without its mark, and without a file
+# system on the films'.
+again() {
+    rm -rf "$DONE" "$T/asked"
+    : > "$T/log"
+}
+again
+lay_out "the start after one cut short"
+check "the partitions left as they are" "" "$(did repart)"
+check "the file systems made" "resize2fs /dev/sda4;mkfs.exfat -L OSD-OS /dev/sda5;" "$(did 'resize2fs\|^mkfs')"
+check "the film partition mounted" 'systemctl start --no-block media-OSD\x2dOS.mount;' "$(did systemctl)"
+again
+touch "$T/whole"
+lay_out "one cut short with the films' file system made"
+check "it isn't made again" "" "$(did mkfs)"
+check "...and mounted" 'systemctl start --no-block media-OSD\x2dOS.mount;' "$(did systemctl)"
+rm "$T/whole"
+again
+echo film > "$T/films"
+lay_out "one with films on it since, its file system untidy"
+check "they are kept" "" "$(did mkfs)"
 
 disk nvme0n1 nvme0n1p 64
 lay_out "an NVMe disk"
@@ -121,11 +164,14 @@ disk sda sda 17
 lay_out "a disk too small for films"
 check "the system asked for with all of it" "repart /dev/sda;0" "$(did repart)$(grep -c SizeMax "$T/asked/04-sda4.conf")"
 check "nothing formatted there" "" "$(did mkfs)"
+check "no line for films in fstab, which the app would wait for" "/boot/efi " "$(mounts)"
+check "...nor waited for at this start" 'systemctl stop --no-block media-OSD\x2dOS.mount;' "$(did systemctl)"
 
 disk sda sda 32
 touch "$T/repart-refuses"
 lay_out "a disk systemd-repart refuses"
-check "nothing grown or formatted there" "" "$(cat "$T/log")"
+check "nothing grown or formatted there" "" "$(did 'resize2fs\|^mkfs')"
+check "no line for films in fstab there" "/boot/efi " "$(mounts)"
 
 disk sda sda 32
 touch "$T/mkfs-fails"

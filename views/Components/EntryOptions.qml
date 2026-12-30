@@ -66,28 +66,43 @@ ChoiceOverlay {
     }
 
     // ADD TO PLAYLIST opens the adder over these options, which stay under
-    // it, as they do under a page a choice opens (stays); any other choice
-    // closes them first, as a ChoiceOverlay's does.
+    // it, as they do under a page a choice opens (stays), and under why an
+    // entry couldn't go on FAVORITES (refusal: they are full); any other
+    // choice closes them first, as a ChoiceOverlay's does.
     function choose(action) {
         if (action === "playlist") {
             adder.offer(moduleId, entry)
             return
+        }
+        if ((action === "favorite" || action === "startup") && entry) {
+            var refused = EntryFavorites.toggle(appCore, moduleId, entry, action)
+            if (refused) {
+                refusal.promptText = refused.title
+                refusal.subtitleText = refused.text
+                refusal.open()
+                return
+            }
         }
         if (!(choices[choiceIndex] || {}).stays)
             close()
         activated(action)
     }
 
+    // Closed, with FAVORITES as choose() left them: the host's folder again
+    // where the entry is now on them, or no longer.
     onActivated: function(action) {
-        if (!entry)
-            return
-        if (action === "favorite") {
-            EntryFavorites.toggleFavorite(appCore, moduleId, entry)
+        if (entry && (action === "favorite" || action === "startup")
+                && EntryFavorites.isFavorite(appCore, moduleId, entry) !== favorite)
             favoritesEdited()
-        } else if (action === "startup") {
-            if (EntryFavorites.toggleStartup(appCore, moduleId, entry))
-                favoritesEdited()
-        }
+    }
+
+    ChoiceOverlay {
+        id: refusal
+        objectName: "favoritesRefusal"
+        anchors.fill: parent
+        promptKind: "notice"
+        choices: [{ label: "OK", action: "ok" }]
+        onClosed: options.forceActiveFocus()
     }
 
     PlaylistAdder {

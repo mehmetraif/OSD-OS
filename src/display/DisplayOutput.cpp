@@ -234,11 +234,10 @@ bool DisplayOutput::applyAndPowerOff(const QString &id) {
 
 bool DisplayOutput::switchTo(const QString &id, bool powerOff) {
     const Preset *p = presetById(id);
-    if (!m_available || !(p || m_pc) || id == m_current || !offered(id) || m_busy
-        || (powerOff && !m_powerOffAvailable))
+    if (!m_available || !(p || m_pc) || id == m_current || !offered(id) || (powerOff && !m_powerOffAvailable))
         return false;
-    if (!writeState({ { QStringLiteral("from"), currentLabel() }, { QStringLiteral("to"), id } }))
-        return false;
+    if (m_busy || !writeState({ { QStringLiteral("from"), currentLabel() }, { QStringLiteral("to"), id } }))
+        return refuse(id);
     if (m_pc || !p->exitCode) {
         qInfo("[DisplayOutput] %s -> %s%s", qPrintable(m_current), qPrintable(id), powerOff ? ", then off" : "");
         askThenExit(id.toUtf8(), powerOff ? exitcode::kPowerOff : exitcode::kReboot, false);
@@ -249,6 +248,14 @@ bool DisplayOutput::switchTo(const QString &id, bool powerOff) {
           powerOff ? ", then off" : "", code);
     QCoreApplication::exit(code);
     return true;
+}
+
+bool DisplayOutput::refuse(const QString &id) {
+    const QString why = m_busy ? QStringLiteral("the last one asked for is still being written, try again in a moment")
+                               : QStringLiteral("the card is full, or can't be written");
+    qWarning("[DisplayOutput] %s not switched to: %s", qPrintable(id), qPrintable(why));
+    QMetaObject::invokeMethod(this, [this, why] { emit nextStartFinished(false, why); }, Qt::QueuedConnection);
+    return false;
 }
 
 void DisplayOutput::askThenExit(const QByteArray &line, int code, bool evenIfRefused) {
@@ -270,14 +277,15 @@ void DisplayOutput::askThenExit(const QByteArray &line, int code, bool evenIfRef
 bool DisplayOutput::applyAtNextStart(const QString &id) {
     // The one in force takes back what waits; another is written over it.
     const QString waiting = m_next.isEmpty() ? m_current : m_next;
-    if (!m_nextStartAvailable || m_busy || !(m_pc || presetById(id)) || id == waiting
-        || (id != m_current && !offered(id)))
+    if (!m_nextStartAvailable || !(m_pc || presetById(id)) || id == waiting || (id != m_current && !offered(id)))
         return false;
+    if (m_busy)
+        return refuse(id);
     // Noted first, as for a switch: what osdos-stop writes is asked about at
     // the next start even should its answer never come back.
     if (id != m_current
         && !writeState({ { QStringLiteral("from"), currentLabel() }, { QStringLiteral("to"), id } }))
-        return false;
+        return refuse(id);
     m_busy = true;
     emit changed();
 

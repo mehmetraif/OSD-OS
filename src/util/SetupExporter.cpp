@@ -88,6 +88,10 @@ void SetupExporter::finish(const QVariantMap &joined, int maxVersion, int run) {
                 system.ssid = joined.value(QStringLiteral("ssid")).toString();
                 system.wifiPassword = joined.value(QStringLiteral("password")).toString();
                 system.wifiHidden = joined.value(QStringLiteral("hidden")).toBool();
+            } else if (const QString why = joined.value(QStringLiteral("why")).toString(); !why.isEmpty()) {
+                // The setup joins an open network, or one with a WPA password.
+                m_missing << QStringLiteral("Wi-Fi: %1 is %2, which the setup can't join")
+                                 .arg(joined.value(QStringLiteral("ssid")).toString(), why);
             } else {
                 m_missing << QStringLiteral("Wi-Fi: %1's password couldn't be read")
                                  .arg(joined.value(QStringLiteral("ssid")).toString());

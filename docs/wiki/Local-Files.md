@@ -409,7 +409,7 @@ The playlist names its videos by file name, one a line. The tree lists the folde
 ```
 
 - Edit the file with OSD/OS stopped: `sudo systemctl stop osdos`, then `sudo systemctl start osdos`.
-- A file that isn't valid JSON is read as empty, and the next setting saved writes the defaults over everything. Check it first:
+- A file that isn't valid JSON is read as empty, and nothing is saved until it is put right. Check it first:
 
 ```sh
 python3 -m json.tool ~/.local/share/OSD-OS/config.json > /dev/null && echo OK

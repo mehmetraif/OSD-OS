@@ -96,12 +96,13 @@ FocusScope {
     function menuAction(action) {
         if (session.menuAction(action))
             return
-        if (action === "favorite")
-            EntryFavorites.toggleFavorite(appCore, moduleRoot.moduleId, entry)
-        else if (action === "startup")
-            EntryFavorites.toggleStartup(appCore, moduleRoot.moduleId, entry)
+        var refused = null
+        if (action === "favorite" || action === "startup")
+            refused = EntryFavorites.toggle(appCore, moduleRoot.moduleId, entry, action)
         playerMenu.actions = menuActions()
         playerMenu.refresh()
+        if (refused)
+            playerMenu.refuse(refused)
     }
     function backToVideo() {
         session.backToVideo()

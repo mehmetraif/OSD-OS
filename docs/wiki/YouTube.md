@@ -155,7 +155,7 @@ YouTube uses the same tree, with the same keys, as Local Files ([Using OSD/OS](h
 | Entry | What it holds | Shown when |
 |---|---|---|
 | **Recently Watched** | Videos you played, newest first, at most 100. | Always |
-| **Favorites** | Videos you added, newest first, at most 100. | Always |
+| **Favorites** | Videos you added, newest first, at most 100: take one off to add another then. | Always |
 | **Search** | YouTube's search. | Always |
 | **Subscriptions** | Your channels' newest videos, merged. | Subscriptions in Settings, or `youtube_subscriptions.txt`, lists a channel |
 | **Channels** | A folder per channel. | As above |

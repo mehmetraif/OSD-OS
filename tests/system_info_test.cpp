@@ -257,6 +257,30 @@ private slots:
         QDir(m_root.path() + QStringLiteral("/sys/class/net")).removeRecursively();
     }
 
+    // The processor's temperature by what a zone or a sensor says it is: a
+    // PC's first zone is its board's, a number that never moves; the first
+    // zone's where nothing says more.
+    void processorsTemperature() {
+        const auto degrees = [this] { return SystemInfo::read(m_data.path(), QString()).temperature.value_or(-1); };
+        QCOMPARE(degrees(), 51.6);
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone0/type"), "acpitz\n");
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone0/temp"), "27800\n");
+        QCOMPARE(degrees(), 27.8);
+        writeFile(QStringLiteral("/sys/class/hwmon/hwmon0/name"), "nvme\n");
+        writeFile(QStringLiteral("/sys/class/hwmon/hwmon0/temp1_input"), "38000\n");
+        writeFile(QStringLiteral("/sys/class/hwmon/hwmon1/name"), "k10temp\n");
+        writeFile(QStringLiteral("/sys/class/hwmon/hwmon1/temp1_input"), "44250\n");
+        QCOMPARE(degrees(), 44.25);
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone1/type"), "x86_pkg_temp\n");
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone1/temp"), "61000\n");
+        QCOMPARE(degrees(), 61.0);
+        QDir(m_root.path() + QStringLiteral("/sys/class/hwmon")).removeRecursively();
+        QDir(m_root.path() + QStringLiteral("/sys/class/thermal/thermal_zone1")).removeRecursively();
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone0/type"), "cpu-thermal\n");
+        writeFile(QStringLiteral("/sys/class/thermal/thermal_zone0/temp"), "51600\n");
+        QCOMPARE(degrees(), 51.6);
+    }
+
     // Read again for the page: what changes (the time up, the free memory),
     // while what doesn't (the processor, the memory there is) was read once;
     // the media folder's drive as the given folder's.
@@ -280,11 +304,23 @@ private slots:
         QCOMPARE(descriptionOf(info.rows(), "memory"), QStringLiteral("1.0 GB free now"));
         QCOMPARE(valueOf(info.rows(), "memory"), QStringLiteral("7.9 GB"));
         QCOMPARE(valueOf(info.rows(), "processor").section(QLatin1Char(','), 0, 0), QStringLiteral("Cortex-A76"));
-        // A media folder on a drive of its own (a tmpfs here): its row.
-        SystemInfo shm(m_data.path(), [] { return QStringLiteral("/dev/shm"); });
+        // A media folder on a drive of its own (a tmpfs here): its row, once
+        // the drive has answered (it is asked off the screen's thread: a
+        // share whose server is gone never does), and as last read from then.
+        QString folder = QStringLiteral("/dev/shm");
+        SystemInfo shm(m_data.path(), [&folder] { return folder; });
         shm.refresh();
-        if (QStorageInfo(QStringLiteral("/dev/shm")).device() != QStorageInfo(m_data.path()).device())
+        QVERIFY(rowOf(shm.rows(), "media").isEmpty());
+        QCOMPARE(valueOf(shm.rows(), "uptime"), QStringLiteral("3D 4H 13M"));
+        if (QStorageInfo(folder).device() != QStorageInfo(m_data.path()).device()) {
+            QTRY_VERIFY_WITH_TIMEOUT(descriptionOf(shm.rows(), "media").endsWith(QStringLiteral("(/dev/shm)")), 5000);
+            shm.refresh();
             QVERIFY(descriptionOf(shm.rows(), "media").endsWith(QStringLiteral("(/dev/shm)")));
+            // Another folder: not the last one's drive.
+            folder = m_data.path();
+            shm.refresh();
+            QVERIFY(rowOf(shm.rows(), "media").isEmpty());
+        }
         writeFile(QStringLiteral("/proc/uptime"), "274325.42 1000000.00\n");
         writeFile(QStringLiteral("/proc/cpuinfo"), "CPU part\t: 0xd0b\n");
         writeFile(QStringLiteral("/proc/meminfo"), "MemTotal:        8245100 kB\nMemAvailable:    6291456 kB\n");

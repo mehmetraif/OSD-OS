@@ -68,7 +68,9 @@ Item {
 
     // One face of the cube as it turns, as a 4×4 matrix: the old window's
     // turning away, the new one's turning in. The cube's edge is the
-    // screen's width (its height, turning up or down), its middle that far
+    // window's width (its height, turning up or down: the window's own, not
+    // the stage's, which on a screen taller than wide is a band across its
+    // middle), its middle that far
     // behind the screen; its points are seen from two and a half widths in
     // front, and flattened onto the screen as Qt Quick draws in two
     // dimensions (as Rotation's projected turn is).
@@ -76,7 +78,7 @@ Item {
         if (kind !== "Cube")
             return Qt.matrix4x4()
         var across = direction < 2
-        var w = across ? root.sw : root.sh
+        var w = across ? windowChange.width : windowChange.height
         var h = w / 2
         var turn = progress * Math.PI / 2
         var c = Math.cos(turn), s = Math.sin(turn)
@@ -94,7 +96,7 @@ Item {
             z = -z
         }
         var d = distance * w
-        var cx = root.sw / 2, cy = root.sh / 2
+        var cx = windowChange.width / 2, cy = windowChange.height / 2
         if (across)
             return Qt.matrix4x4(a + cx * z / d, 0, 0, b + cx * e / d,
                                 cy * z / d,     1, 0, cy * e / d,

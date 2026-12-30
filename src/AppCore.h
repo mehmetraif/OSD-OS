@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 
 class QQmlContext;
 class QTimer;
@@ -47,7 +48,8 @@ class AppCore : public QObject {
     // What became of OSD/OS Setup's file as the app started (main.cpp,
     // setupfile::applyAtStart()): the notice's title and its lines, shown
     // once the app is up (views/SetupNotice.qml) until dismissed; empty
-    // without a file.
+    // without a file. A config.json that can't be read is said the same way
+    // (sayConfigBroken()).
     Q_PROPERTY(QString setupNotice READ setupNotice NOTIFY setupNoticeChanged)
     Q_PROPERTY(QString setupNoticeDetail READ setupNoticeDetail NOTIFY setupNoticeChanged)
 public:
@@ -60,6 +62,10 @@ public:
     QString setupNoticeDetail() const { return m_setupNoticeDetail; }
     void setSetupNotice(const QString &title, const QString &detail);
     Q_INVOKABLE void dismissSetupNotice();
+    // A config.json there but not valid JSON (a stray comma from editing it
+    // by hand), said in that notice: as the app starts (main.cpp), and again
+    // as a change is refused for it, a minute after the last time.
+    void sayConfigBroken();
     // Settings → System → Paste OSD/OS Setup: the text copied on OSD/OS Setup's page
     // (its Copy), as its file, applied at once: the settings merged into
     // config.json, each change told as Settings tells one (appSettingChanged,
@@ -273,8 +279,9 @@ private:
         return value + QLatin1Char('.') + subkey;
     }
     // False, with a line in the log, when config.json is there but isn't
-    // valid JSON: saving a setting would write the defaults over it.
-    bool configWritable(const QString &moduleId, const QString &key) const;
+    // valid JSON: saving a setting would write the defaults over it. Said on
+    // the screen too (sayConfigBroken()).
+    bool configWritable(const QString &moduleId, const QString &key);
     // A setting put in a config: an app's (moduleId empty) or a module's, by
     // its key's path (settingPath()).
     static void putSetting(QJsonObject *config, const QString &moduleId, const QString &key, const QVariant &value);
@@ -329,4 +336,5 @@ private:
     QStringList m_statusIcons;
     QString m_setupNotice;
     QString m_setupNoticeDetail;
+    QElapsedTimer m_brokenSaid;   // since sayConfigBroken() last said it
 };

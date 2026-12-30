@@ -348,7 +348,7 @@ A module's settings are under `modules.<module id>`, with the keys its `manifest
 - **Then announced** with `appSettingChanged` or `moduleSettingChanged`. A change that couldn't be written is not announced, and `save_setting` returns `false`.
 - **A slider's and a list's steps are written once.** Each step of ◄ ► on a slider or a list row (but a list whose module acts on it at once, Plex's Current User and Server) is announced, and is `get_setting()`'s, at once (`appCore.save_setting_soon()`), but the file is written half a second after the last step, or sooner: as the page is left, with the next setting saved, or as OSD/OS quits. Should that write fail, the setting is as the file has it again and is announced again with that value.
 - **A missing file** reads as `{ "app": { "color_scheme": "Video 1" }, "modules": {} }`, and the first change writes a new file.
-- **An invalid file is left alone.** A `config.json` that isn't valid JSON reads as those defaults but is never written over: every `save_setting` returns `false` until it is fixed. `lists.json` is kept the same way.
+- **An invalid file is left alone.** A `config.json` that isn't valid JSON reads as those defaults but is never written over: every `save_setting` returns `false` until it is fixed, and OSD/OS says so on the screen (**The settings can't be read**) as it starts and as a change is refused. `lists.json` is kept the same way.
 
 When each part is read:
 
@@ -453,7 +453,7 @@ OSD/OS carries over what a 240-MP install left:
 - **Module ids.** At every start, keys and values beginning `com.240mp.` in the data folder's `.json` files, `nfc_tags` included, are renamed `com.osdos.`.
 - **Environment variables.** Every `OSDOS_<NAME>` is read as `MP240_<NAME>` when unset. `web-player.sh` reads `MP240_WEB_PLAYER_UA`, and `scripts/rpi-run-local.sh` `MP240_BIN`.
 - **Old settings.** `app.theme` is read while `app.skin` is unset, and `app.auto_crop` while `app.video_scaling` is. The `true`/`false` values of Local Files' Shuffle Playback and Subtitles still read.
-- **The install.** `install.sh` removes a 240-MP install (`240mp.service`, `/opt/240mp`, `/usr/local/bin/240mp`) first. An app still running from `/opt/240mp` can't update itself: run the installer once ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)).
+- **The install.** `install.sh` removes a 240-MP install (`240mp.service`, `/opt/240mp`, `/usr/local/bin/240mp`) first, and gives the console on the screen its login back where OSD/OS isn't to start with the system. An app still running from `/opt/240mp` can't update itself: run the installer once ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation)).
 
 ## The cache folder
 

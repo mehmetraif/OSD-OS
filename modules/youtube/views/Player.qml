@@ -84,10 +84,9 @@ FocusScope {
     function menuAction(action) {
         if (session.menuAction(action))
             return
-        if (action === "favorite") {
-            EntryFavorites.toggleFavorite(appCore, moduleRoot.moduleId, entry)
-        } else if (action === "startup") {
-            EntryFavorites.toggleStartup(appCore, moduleRoot.moduleId, entry)
+        var refused = null
+        if (action === "favorite" || action === "startup") {
+            refused = EntryFavorites.toggle(appCore, moduleRoot.moduleId, entry, action)
         } else if (action === "later") {
             if (youtubeBackend.isInWatchLater(videoId))
                 youtubeBackend.removeFromWatchLater(videoId)
@@ -96,6 +95,8 @@ FocusScope {
         }
         playerMenu.actions = menuActions()
         playerMenu.refresh()
+        if (refused)
+            playerMenu.refuse(refused)
     }
     function backToVideo() {
         session.backToVideo()

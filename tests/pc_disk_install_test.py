@@ -41,6 +41,9 @@ BOOTFS = "22222222-2222-4222-8222-222222222222"
 BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
 ROOT_PART = "33333333-3333-4333-8333-333333333333"
 FILMS = "44444444-4444-4444-8444-444444444444"
+# osdos-media-check.service, by the film partition's id.
+CHECK = ("[Unit]\nBindsTo=dev-disk-by\\x2dpartuuid-{device}.device\nAfter=dev-disk-by\\x2dpartuuid-{device}.device "
+         "local-fs-pre.target\n[Service]\nExecStart=-/usr/lib/osdos/media-check /dev/disk/by-partuuid/{id}\n")
 
 LSBLK = r'''
 import json, os, sys
@@ -179,14 +182,15 @@ class DiskInstallTest(unittest.TestCase):
 
         for name, text in {
             "/etc/fstab": "# the image's\n"
-                          "LABEL=OSD-OS  /media/OSD-OS  exfat  rw,nofail  0  0\n"
+                          f"PARTUUID={FILMS}  /media/OSD-OS  exfat  rw,nofail  0  0\n"
                           f"PARTUUID={BOOTFS}  /boot/firmware  vfat  rw,nofail  0  2\n"
                           f"PARTUUID={ESP}  /boot/efi  vfat  rw,nofail  0  2\n",
             "/etc/machine-id": "0123456789abcdef0123456789abcdef\n",
             "/etc/ssh/ssh_host_ed25519_key": "the stick's\n",
             "/etc/ssh/sshd_config": "UsePAM yes\n",
             "/etc/systemd/system/osdos-disk-layout.service":
-                "[Service]\nExecStart=/usr/lib/osdos/disk-layout 16\n",
+                f"[Service]\nExecStart=/usr/lib/osdos/disk-layout 16 {FILMS}\n",
+            "/etc/systemd/system/osdos-media-check.service": CHECK.format(device=FILMS.replace("-", "\\x2d"), id=FILMS),
             "/home/pi/.local/share/OSD-OS/config.json": '{"app": {}}\n',
             "/var/log/journal/0123/system.journal": "the stick's\n",
             "/tmp/left": "x",
@@ -359,6 +363,9 @@ class DiskInstallTest(unittest.TestCase):
                          f"PARTUUID={ids[3]}  /media/OSD-OS  exfat  rw,nofail  0  0\n"
                          f"PARTUUID={ids[1]}  /boot/firmware  vfat  rw,nofail  0  2\n"
                          f"PARTUUID={ids[0]}  /boot/efi  vfat  rw,nofail  0  2\n")
+        # Checked before it is mounted by the same id, the stick's left alone.
+        self.assertEqual(self.read("/etc/systemd/system/osdos-media-check.service", system),
+                         CHECK.format(device=ids[3].replace("-", "\\x2d"), id=ids[3]))
         self.assertEqual(self.read("/grub/grub.cfg", esp),
                          f"linux /osdos-pc/a/vmlinuz root=PARTUUID={ids[2]} rw quiet\n"
                          f"linux /osdos-pc/b/vmlinuz root=PARTUUID={ids[2]} rw quiet\n")

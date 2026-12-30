@@ -79,6 +79,14 @@ FocusScope {
         list.currentIndex = Math.min(index, rows.length - 1)
     }
 
+    // Why a line couldn't do what it says ({ title, text }), over the menu
+    // until back or select: EntryFavorites.js's, of a favourite.
+    function refuse(refused) {
+        refusal.promptText = refused.title
+        refusal.subtitleText = refused.text
+        refusal.open()
+    }
+
     // The setting with this key, at any depth of the manifest's settings.
     function findItem(items, key) {
         for (var i = 0; i < items.length; i++) {
@@ -275,5 +283,14 @@ FocusScope {
         text: root.hintLine(["back:VIDEO", "navigate:NAVIGATE",
                              menuRoot.changes(currentRow) ? "change:CHANGE" : "",
                              currentRow && currentRow.type === "action" ? "select:SELECT" : ""])
+    }
+
+    ChoiceOverlay {
+        id: refusal
+        objectName: "menuRefusal"
+        anchors.fill: parent
+        promptKind: "notice"
+        choices: [{ label: "OK", action: "ok" }]
+        onClosed: list.forceActiveFocus()
     }
 }

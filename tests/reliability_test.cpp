@@ -826,6 +826,10 @@ private slots:
     // Only a newer release is offered: not the release before a prerelease
     // running (which GitHub's "latest" passes over), nor the same one.
     void updateOffersOnlyNewerReleases() {
+        // This build's file of a release; none for a machine it has none for.
+        QVERIFY(UpdateManager::isAsset("OSD-OS-0.1.0-linux-arm64.tar.gz", "-linux-arm64.tar.gz"));
+        QVERIFY(!UpdateManager::isAsset("OSD-OS-0.1.0-linux-x86_64.tar.gz", "-linux-arm64.tar.gz"));
+        QVERIFY(!UpdateManager::isAsset("OSD-OS-0.1.0-macOS-arm64.dmg", QString()));
         QVERIFY(UpdateManager::isNewer("v0.1.0", "v0.0.9"));
         QVERIFY(UpdateManager::isNewer("v0.0.10", "v0.0.9"));
         QVERIFY(UpdateManager::isNewer("v0.1.0", "v0.1.0-rc.1"));
@@ -2725,6 +2729,43 @@ private slots:
         // Gone: the defaults, as before, not what was read.
         QVERIFY(QFile::remove(path));
         QCOMPARE(core.get_setting(QString(), "osd_theme").toString(), QString());
+    }
+
+    // A config.json that isn't JSON (a stray comma from editing it by hand):
+    // the defaults, nothing saved and the file left as it is, and said on the
+    // screen, as the app starts and at a change, not at every one; once it is
+    // put right, saved as ever.
+    void brokenConfigIsSaid() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + "/config.json";
+        const QByteArray broken = R"({"app": {"osd_theme": "VHS",}})";
+        const auto writeFile = [&path](const QByteArray &data) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        QVERIFY(writeFile(broken));
+        AppCore core(dir.path(), dir.path());
+        QCOMPARE(core.setupNotice(), QString());
+        core.sayConfigBroken();
+        QCOMPARE(core.setupNotice(), QString("The settings can't be read"));
+        QVERIFY(core.setupNoticeDetail().contains(QString("config.json")));
+        core.dismissSetupNotice();
+        QVERIFY(!core.save_setting(QString(), "osd_theme", "Video 1"));
+        QCOMPARE(core.setupNotice(), QString());
+        QCOMPARE(contents(path), broken);
+        // A change alone, nothing said yet.
+        AppCore later(dir.path(), dir.path());
+        QVERIFY(!later.save_setting_soon(QString(), "volume", 5));
+        QCOMPARE(later.setupNotice(), QString("The settings can't be read"));
+        QVERIFY(writeFile(R"({"app": {"osd_theme": "VHS"}})"));
+        QVERIFY(core.save_setting(QString(), "volume", 5));
+        QCOMPARE(core.get_setting(QString(), "osd_theme").toString(), QString("VHS"));
+        QCOMPARE(core.setupNotice(), QString());
+        // One that is fine, and none: nothing to say.
+        AppCore fine(dir.path(), dir.path());
+        fine.sayConfigBroken();
+        QCOMPARE(fine.setupNotice(), QString());
     }
 
     // A JSON file as last read or written (CachedJsonFile, config.json's and

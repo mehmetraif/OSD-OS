@@ -93,7 +93,8 @@ public:
     Q_INVOKABLE void clearMessage();
 
     // The system as it is now, the data folder's and the media folder's
-    // drives among it. Linux's files under OSDOS_SYSTEM_ROOT, for tests.
+    // drives among it (refresh() reads the media folder's off the screen's
+    // thread). Linux's files under OSDOS_SYSTEM_ROOT, for tests.
     static Facts read(const QString &dataRoot, const QString &mediaRoot);
     static QVariantList rowsOf(const Facts &facts);
     // The memory there is, in bytes; -1 where it can't be read. The Arcade
@@ -116,7 +117,22 @@ private:
     static void readFixed(Facts *facts);
     // What changes: the name, the free memory and storage, the temperature,
     // the time up and the connections.
-    static void readChanging(Facts *facts, const QString &dataRoot, const QString &mediaRoot);
+    static void readChanging(Facts *facts, const QString &dataRoot);
+    // The media folder's own drive: the image's film partition, a USB drive,
+    // a share; a path of "" for none, a folder that isn't there and one on
+    // the data folder's drive.
+    struct MediaDrive {
+        QString path;
+        qint64 total = -1;
+        qint64 free = -1;
+    };
+    static MediaDrive mediaDriveOf(const QString &mediaRoot, const QString &dataRoot);
+    static void putMedia(Facts *facts, const MediaDrive &drive);
+    // It read off the screen's thread, one reading at a time, its row there
+    // once it lands: a share whose server is gone answers after minutes, or
+    // never, and the last reading stays until then.
+    void readMedia(const QString &mediaRoot);
+    void show(const Facts &facts);
     void setMessage(const QString &text);
 
     QString m_dataRoot;
@@ -125,6 +141,10 @@ private:
     bool m_browserAsked = false;
     QString m_browserVersion;
     std::optional<Facts> m_fixed;
+    Facts m_facts;               // as last read, for the rows
+    QString m_mediaFolder;       // the one m_media was read of
+    MediaDrive m_media;
+    bool m_mediaReading = false;
     QString m_name;
     QVariantList m_rows;
     bool m_renameAvailable = false;

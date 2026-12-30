@@ -802,6 +802,16 @@ def main():
         check("the film partition is exFAT, labelled OSD-OS",
               fields.get("TYPE") == "exfat" and fields.get("LABEL") == "OSD-OS",
               f"{fields.get('TYPE')} {fields.get('LABEL')}")
+        # By its own id, not its label, which a disk's OSD/OS has too; and
+        # mounted once it was made, at that start: the Movies folder is on it.
+        if root:
+            fstab = in_system(disk, root, sector, "cat /etc/fstab")
+            check("fstab mounts the stick's own film partition",
+                  f"PARTUUID={media['uuid'].lower()}  /media/OSD-OS" in fstab, fstab)
+        with open(disk, "rb") as f:
+            f.seek(media["start"] * sector)
+            check("the film partition was mounted, with its Movies folder",
+                  "Movies".encode("utf-16-le") in f.read(64 * 1024 * 1024))
 
     # OSD/OS Setup's file taken off bootfs and applied, its log left there.
     bootfs = bootfs_of(parts)

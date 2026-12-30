@@ -12,7 +12,11 @@
 //     var favorite = EntryFavorites.isFavorite(appCore, moduleId, entry)
 //     var atStartup = EntryFavorites.isAtStartup(appCore, moduleId, entry)
 //     choices = EntryFavorites.choices(favorite, atStartup)
-//     … EntryFavorites.toggleFavorite(appCore, moduleId, entry)
+//     var refused = EntryFavorites.toggle(appCore, moduleId, entry, action)
+//     if (refused) … say refused.title and refused.text
+
+// As many as FAVORITES holds, in every module.
+var most = 100
 
 function isFavorite(core, moduleId, entry) {
     return core.list_contains(moduleId, "favorites", entry.path)
@@ -31,30 +35,45 @@ function choices(favorite, atStartup) {
             { label: atStartup ? "Don't Play at Startup" : "Play at Startup", action: "startup" }]
 }
 
+// One of the two lines' action done. null once it is; else nothing has
+// changed and this is why, as a notice says it ({ title, text }): FAVORITES
+// is full (the entry put on it would have pushed the oldest one off, without
+// a word), or the list couldn't be written.
+function toggle(core, moduleId, entry, action) {
+    return action === "startup" ? toggleStartup(core, moduleId, entry) : toggleFavorite(core, moduleId, entry)
+}
+
+// The entry put on FAVORITES. null once it is on it, else as toggle() says.
+function add(core, moduleId, entry) {
+    if (core.get_list(moduleId, "favorites").length >= most)
+        return { title: "Favorites are full", text: most + " at most: take one off to add another" }
+    return core.add_to_list(moduleId, "favorites", entry, most) ? null : notSaved
+}
+var notSaved = { title: "Not saved", text: "The favorites can't be written: the card may be full" }
+
 // "favorite": on FAVORITES, or off it. The startup favourite is one of the
 // favourites, so it stops being that too.
 function toggleFavorite(core, moduleId, entry) {
-    if (isFavorite(core, moduleId, entry)) {
-        var atStartup = isAtStartup(core, moduleId, entry)
-        core.remove_from_list(moduleId, "favorites", entry.path)
-        if (atStartup)
-            core.save_setting("", "startup_favorite", "")
-    } else {
-        core.add_to_list(moduleId, "favorites", entry, 100)
-    }
+    if (!isFavorite(core, moduleId, entry))
+        return add(core, moduleId, entry)
+    var atStartup = isAtStartup(core, moduleId, entry)
+    if (!core.remove_from_list(moduleId, "favorites", entry.path))
+        return notSaved
+    if (atStartup)
+        core.save_setting("", "startup_favorite", "")
+    return null
 }
 
 // "startup": the startup favourite, or no longer. Played at startup from
-// FAVORITES, it goes there too. True when that put it on FAVORITES.
+// FAVORITES, it goes there too.
 function toggleStartup(core, moduleId, entry) {
     if (isAtStartup(core, moduleId, entry)) {
         core.save_setting("", "startup_favorite", "")
-        return false
+        return null
     }
-    var added = !isFavorite(core, moduleId, entry)
-    if (added)
-        core.add_to_list(moduleId, "favorites", entry, 100)
-    core.save_setting("", "startup_favorite",
-                      { module: moduleId, path: entry.path, name: entry.title || entry.name || "" })
-    return added
+    var refused = isFavorite(core, moduleId, entry) ? null : add(core, moduleId, entry)
+    if (!refused)
+        core.save_setting("", "startup_favorite",
+                          { module: moduleId, path: entry.path, name: entry.title || entry.name || "" })
+    return refused
 }

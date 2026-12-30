@@ -303,7 +303,7 @@ journalctl -u osdos -b | grep MenuMusic
 |---|---|---|
 | `[MenuMusic] playing /home/pi/.local/share/OSD-OS/themes/x/menu.ogg` | It plays, the file or the WAV made of it | — |
 | `[MenuMusic] making /…/tune.mid into a WAV with fluidsynth` | A MIDI file (or, `with openmpt123`, a module) being made into a WAV, the first time | Wait a moment |
-| `[MenuMusic] /…/tune.mid: no such file` | The file isn't there any more | Choose it again, or another |
+| `[MenuMusic] /…/tune.mid: no such file: looking for it every 3 s` | The file isn't there: moved, or on a drive that isn't plugged in or ready yet | Nothing for a drive, the music starts once it is there; moved, choose it again, or another |
 | `[MenuMusic] /…/tune.mid: a MIDI file needs FluidSynth and a SoundFont: fluidsynth is not installed` | No FluidSynth | [Install it](#installing-what-it-needs) |
 | `[MenuMusic] /…/tune.mid: a MIDI file needs FluidSynth and a SoundFont: no SoundFont found` | No SoundFont beside it, in `soundfonts`, or on the system | [Add one](#adding-a-soundfont) |
 | `[MenuMusic] /…/tune.mid couldn't be made into a WAV (exit 1): …` | FluidSynth or openmpt123 failed; its own words follow | A damaged file, or SoundFont |

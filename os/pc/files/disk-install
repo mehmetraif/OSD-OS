@@ -428,7 +428,7 @@ def root_share():
     service); 0: all of it."""
     try:
         with open(path("/etc/systemd/system/osdos-disk-layout.service")) as f:
-            found = re.search(r"^ExecStart=/usr/lib/osdos/disk-layout (\d+)$", f.read(), re.M)
+            found = re.search(r"^ExecStart=/usr/lib/osdos/disk-layout (\d+)(?: \S+)?$", f.read(), re.M)
         return int(found.group(1)) if found else 16
     except OSError:
         return 16
@@ -470,6 +470,13 @@ def make_its_own(target, own, ids, films):
             lines.append(line)
         return "\n".join(lines) + "\n"
     edit(target + "/etc/fstab", fstab)
+    # The film partition's check, by the same id (osdos-media-check.service).
+    check = target + "/etc/systemd/system/osdos-media-check.service"
+    if films and os.path.isfile(check):
+        unit = "dev-disk-by\\x2dpartuuid-" + ids["films"].replace("-", "\\x2d") + ".device"
+        edit(check, lambda text: re.sub(
+            r"/dev/disk/by-(?:label|partuuid)/\S+", "/dev/disk/by-partuuid/" + ids["films"], re.sub(
+                r"dev-disk-by\\x2d(?:label|partuuid)-\S+\.device", lambda _: unit, text)))
     # Empty, not gone: a new id at the next start, which is no first boot, so
     # that systemd leaves the units (SSH) as they are turned on or off.
     open(target + "/etc/machine-id", "w").close()

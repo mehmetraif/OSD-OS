@@ -90,6 +90,13 @@ bool propValue(int fd, uint32_t object, uint32_t type, const char *name, uint64_
 } // namespace
 #endif
 
+namespace {
+// How often a screen something else holds on to is asked back, and how many
+// times: ten seconds of it, and it is lost to this run.
+constexpr int kMasterRetryMs = 250;
+constexpr int kMasterTries = 40;
+} // namespace
+
 DisplayHandoff::DisplayHandoff(QObject *parent)
     : QObject(parent)
 {
@@ -118,6 +125,10 @@ DisplayHandoff::DisplayHandoff(QObject *parent)
         doRestore();
         if (cb) cb();
     });
+    // The screen asked back again, where something held on to it.
+    m_masterTimer = new QTimer(this);
+    m_masterTimer->setInterval(kMasterRetryMs);
+    connect(m_masterTimer, &QTimer::timeout, this, &DisplayHandoff::askScreenAgain);
     // While a child has the screen, whether its own picture is up yet: the
     // cover is blacked out then (checkCover()).
     m_coverTimer = new QTimer(this);
@@ -142,6 +153,8 @@ DisplayHandoff::~DisplayHandoff() {
         blockSignals(true);
         // Qt's own frame, not the cover: nothing is drawn after this.
         doRestore(false);
+    } else if (m_masterTimer->isActive()) {
+        takeScreenBack(false);
     }
 #ifdef Q_OS_LINUX
     // The cover's mapping; the buffer itself goes with the app's DRM file,
@@ -197,6 +210,9 @@ int DisplayHandoff::acquire(const QString &owner) {
     // VT/DRM work; elsewhere the child just opens a window over ours.
     m_owner = owner;
     m_modeSet = false;
+    // Not asked back any more: it goes again.
+    const bool wasAway = m_masterTimer->isActive();
+    m_masterTimer->stop();
     // The same in a test with a stand-in for the screen (setModeSetter()):
     // it has no console to switch and no DRM device to let go of.
     if (!isHeadless() || m_modeSetter) {
@@ -205,7 +221,12 @@ int DisplayHandoff::acquire(const QString &owner) {
     }
 
     m_previousVt = getActiveVt();
-    m_qtDrmFd    = -1;
+    // The last hand-off's screen isn't back yet (askScreenAgain()): its DRM
+    // file holds no master to be found by, and what it saved is still what to
+    // go back to.
+    const bool stillAway = wasAway && m_qtDrmFd >= 0;
+    if (!stillAway)
+        m_qtDrmFd = -1;
 
 #ifdef Q_OS_LINUX
     // A hand-back still being watched is over: the screen goes again.
@@ -213,7 +234,8 @@ int DisplayHandoff::acquire(const QString &owner) {
     // This hand-off's own saved state, or none: the last one's could be left
     // valid (its restore skipped for a DRM master still held), and a takeover
     // would then be allowed that cannot be restored.
-    m_savedDrm = {};
+    if (!stillAway)
+        m_savedDrm = {};
     // The app stops drawing before the screen goes; with a cover, once it is
     // painted from the app's frame (below). Neither the VT switch nor the
     // master drop pauses Qt (DisplayHandoff.h says what that did on a Pi 5).
@@ -244,8 +266,11 @@ int DisplayHandoff::acquire(const QString &owner) {
                  "may not.");
     }
 
-    m_qtDrmFd = findQtDrmFd();
-    if (m_qtDrmFd < 0) {
+    if (!stillAway)
+        m_qtDrmFd = findQtDrmFd();
+    if (stillAway) {
+        qWarning("[DisplayHandoff] The screen wasn't back from the last hand-off: it goes on from there");
+    } else if (m_qtDrmFd < 0) {
         qWarning("[DisplayHandoff] Could not find Qt DRM fd");
     } else {
         qDebug("[DisplayHandoff] DRM master dropped (fd %d)", m_qtDrmFd);
@@ -411,6 +436,64 @@ bool DisplayHandoff::firmwareTakesModes(int fd) {
 }
 #endif
 
+bool DisplayHandoff::takeScreenBack(bool useCover) {
+    // No screen in a test: its stand-in answers for the kernel.
+    if (m_screenTaker)
+        return m_screenTaker();
+#ifdef Q_OS_LINUX
+    if (m_qtDrmFd < 0)
+        return true;
+    if (::ioctl(m_qtDrmFd, DRM_IOCTL_SET_MASTER, 0) < 0) {
+        if (!m_masterTimer->isActive())
+            qWarning("[DisplayHandoff] drmSetMaster failed: %s", strerror(errno));
+        return false;
+    }
+    qDebug("[DisplayHandoff] DRM master restored (fd %d)", m_qtDrmFd);
+    // Restore the CRTC to its pre-hand-off state (restoreDrmCrtcState():
+    // Qt's state committed whole on atomic KMS, else legacy
+    // drmModeSetCrtc). This re-enables the CRTC with the original mode and
+    // the cover, black, or Qt's last framebuffer, so EGLFS's first
+    // atomic page flip succeeds instead of getting EINVAL from a
+    // disabled CRTC.
+    const uint32_t crtcId = m_savedDrm.crtcId;
+    const bool restored = m_savedDrm.valid;
+    restoreDrmCrtcState(m_qtDrmFd, useCover);
+    // Whether Qt's frames reach the screen now, watched for a few
+    // seconds (checkFramesShown()); not at shutdown, with nothing
+    // drawn after.
+    if (restored && useCover) {
+        m_verifyFd = m_qtDrmFd;
+        m_verifyCrtc = crtcId;
+        m_framesBefore = m_frames.load(std::memory_order_relaxed);
+        m_refusedBefore = g_refusedFlips.load(std::memory_order_relaxed);
+        m_checksLeft = 6;
+        m_verifyTimer->start();
+    }
+    m_qtDrmFd = -1;
+    m_cover.shown = false;
+#else
+    Q_UNUSED(useCover)
+#endif
+    return true;
+}
+
+void DisplayHandoff::askScreenAgain() {
+    if (takeScreenBack(true)) {
+        m_masterTimer->stop();
+        qInfo("[DisplayHandoff] Screen back after %d ms more", ++m_masterTries * kMasterRetryMs);
+        setDrawing(true);
+        return;
+    }
+    if (++m_masterTries < kMasterTries)
+        return;
+    m_masterTimer->stop();
+    m_qtDrmFd = -1;
+    qWarning("[DisplayHandoff] Screen lost: something has held it for %d s since it was asked back",
+             kMasterTries * kMasterRetryMs / 1000);
+    setDrawing(true);
+    emit screenLost();
+}
+
 void DisplayHandoff::doRestore(bool useCover) {
     m_coverTimer->stop();
     m_modeTimer->stop();
@@ -419,38 +502,17 @@ void DisplayHandoff::doRestore(bool useCover) {
     if (m_modeSet && m_modeFrame.shown && !m_owner.isEmpty())
         qInfo("[DisplayHandoff] %s ended before a picture of its own was on the screen", qPrintable(m_owner));
     m_modeFrame.shown = false;
-    if (m_qtDrmFd >= 0) {
-        if (::ioctl(m_qtDrmFd, DRM_IOCTL_SET_MASTER, 0) < 0) {
-            qWarning("[DisplayHandoff] drmSetMaster failed: %s", strerror(errno));
-        } else {
-            qDebug("[DisplayHandoff] DRM master restored (fd %d)", m_qtDrmFd);
-            // Restore the CRTC to its pre-hand-off state (restoreDrmCrtcState():
-            // Qt's state committed whole on atomic KMS, else legacy
-            // drmModeSetCrtc). This re-enables the CRTC with the original mode and
-            // the cover, black, or Qt's last framebuffer, so EGLFS's first
-            // atomic page flip succeeds instead of getting EINVAL from a
-            // disabled CRTC.
-            const uint32_t crtcId = m_savedDrm.crtcId;
-            const bool restored = m_savedDrm.valid;
-            restoreDrmCrtcState(m_qtDrmFd, useCover);
-            // Whether Qt's frames reach the screen now, watched for a few
-            // seconds (checkFramesShown()); not at shutdown, with nothing
-            // drawn after.
-            if (restored && useCover) {
-                m_verifyFd = m_qtDrmFd;
-                m_verifyCrtc = crtcId;
-                m_framesBefore = m_frames.load(std::memory_order_relaxed);
-                m_refusedBefore = g_refusedFlips.load(std::memory_order_relaxed);
-                m_checksLeft = 6;
-                m_verifyTimer->start();
-            }
-        }
-        m_qtDrmFd = -1;
-    }
-    m_cover.shown = false;
-#else
-    Q_UNUSED(useCover)
 #endif
+    // Something still holds DRM master (a child on its way out, stuck in the
+    // graphics driver): what was saved is kept, and the screen asked for
+    // again. Given up here, the menus ran on unseen, and no hand-off after it
+    // found the app's DRM file either.
+    const bool back = takeScreenBack(useCover);
+    if (!back && useCover) {
+        setDrawing(false);
+        m_masterTries = 0;
+        m_masterTimer->start();
+    }
     // The mode went back with the rest, where one was set.
     m_modeSet = false;
     // Only switch back if we actually switched away — otherwise this just logs a
@@ -463,7 +525,7 @@ void DisplayHandoff::doRestore(bool useCover) {
     m_switchedVt = false;
     // The app draws again, the screen its own once more; not at shutdown,
     // with nothing drawn after.
-    if (useCover)
+    if (useCover && back)
         setDrawing(true);
     if (!m_owner.isEmpty()) {
         m_lastOwner = std::exchange(m_owner, QString());

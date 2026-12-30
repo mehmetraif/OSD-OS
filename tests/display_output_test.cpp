@@ -268,9 +268,13 @@ private slots:
         QSignalSpy finished(&output, &DisplayOutput::nextStartFinished);
         QVERIFY(output.applyAtNextStart(QStringLiteral("jamma-240p")));
         QVERIFY(output.busy());
-        QVERIFY(!output.applyAtNextStart(QStringLiteral("crt-pal")));  // one at a time
-        QVERIFY(finished.wait(5000));
-        QCOMPARE(finished.first().at(0).toBool(), true);
+        // One at a time: the other is told so, then how the first went.
+        QVERIFY(!output.applyAtNextStart(QStringLiteral("scart-rgb-ntsc")));
+        QVERIFY(finished.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 5000);
+        QCOMPARE(finished.first().at(0).toBool(), false);
+        QVERIFY(finished.first().at(1).toString().contains(QStringLiteral("still being written")));
+        QCOMPARE(finished.last().at(0).toBool(), true);
         QCOMPARE(helper.asked, QByteArrayList{ "jamma-240p" });
         QVERIFY(!output.busy());
         QCOMPARE(output.current(), QStringLiteral("hdmi"));
@@ -331,6 +335,30 @@ private slots:
         QCOMPARE(finished.last().at(0).toBool(), false);
         QVERIFY(!finished.last().at(1).toString().isEmpty());
         QVERIFY(!QFile::exists(statePath()));
+    }
+
+    // The switch can't be noted (a full card): not done, now or for the next
+    // start, and said why rather than nothing.
+    void notNotedIsSaid() {
+        inForce(QStringLiteral("hdmi"));
+        qputenv("OSDOS_LAUNCHER_API", "5");
+        StopHelper helper(this);
+        DisplayOutput output(m_data.path());
+        QSignalSpy finished(&output, &DisplayOutput::nextStartFinished);
+        // A folder where the note goes: no file can take its place.
+        QVERIFY(QDir().mkpath(statePath() + QStringLiteral("/full")));
+        const auto cleared = qScopeGuard([this] { QDir(statePath()).removeRecursively(); });
+        for (const bool nextStart : { true, false }) {
+            finished.clear();
+            QVERIFY(!(nextStart ? output.applyAtNextStart(QStringLiteral("jamma-240p"))
+                                : output.apply(QStringLiteral("jamma-240p"))));
+            QVERIFY(finished.isEmpty());
+            QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 2000);
+            QCOMPARE(finished.first().at(0).toBool(), false);
+            QCOMPARE(finished.first().at(1).toString(), QStringLiteral("the card is full, or can't be written"));
+        }
+        QVERIFY(!output.busy());
+        QVERIFY(helper.asked.isEmpty());
     }
 
     void atNextStartWithoutAnAnswer() {
