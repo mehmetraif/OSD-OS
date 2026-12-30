@@ -80,6 +80,10 @@ public:
     bool inputConnected() const { return hasInputConnected(devices()); }
     // Whether devices, as devices() lists them, has an input device connected.
     static bool hasInputConnected(const QVariantList &devices);
+    // Why a call to BlueZ failed, its error's name and message, in a few
+    // words for the screen: late what one that wasn't answered in its time
+    // says, "" for a line that says no more than that.
+    static QString failureText(const QString &name, const QString &text, const QString &late = QString());
     QVariantMap prompt() const { return m_prompt; }
     QString message() const { return m_message; }
     bool powerFailed() const { return m_powerFailed; }

@@ -83,6 +83,42 @@ private slots:
         QVERIFY(!manager.inputConnected());
     }
 
+    // Why BlueZ couldn't do as asked, in words: the codes it names a failed
+    // connection by among them, none shown as it is, and a call that wasn't
+    // answered in its time by what was asked, not always as a pairing.
+    void whyItFailed_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("late");
+        QTest::addColumn<QString>("says");
+        const auto failed = [](const char *text, const char *says) {
+            QTest::newRow(text) << "org.bluez.Error.Failed" << text << "" << says;
+        };
+        failed("br-connection-page-timeout", "no answer, is it on and close by?");
+        failed("le-connection-timeout", "no answer, is it on and close by?");
+        failed("br-connection-create-socket", "the connection failed, try again");
+        failed("le-connection-abort-by-local", "the connection failed, try again");
+        failed("br-connection-aborted-by-remote", "it turned the connection down");
+        failed("br-connection-refused", "it turned the connection down");
+        failed("br-connection-key-missing", "it has forgotten this pairing: forget it here and pair again");
+        failed("br-connection-busy", "Bluetooth is busy with another device, try again");
+        failed("br-connection-adapter-not-powered", "Bluetooth is off");
+        failed("br-connection-profile-unavailable", "it offers nothing to connect to");
+        failed("Page Timeout", "no answer, is it on, close by and in pairing mode?");
+        failed("Something else", "Something else");
+        const QString none = QStringLiteral("org.freedesktop.DBus.Error.NoReply");
+        QTest::newRow("late, pairing") << none << "Did not receive a reply" << "pairing took too long" << "pairing took too long";
+        QTest::newRow("late, another call") << none << "Did not receive a reply" << "" << "Bluetooth didn't answer, try again";
+        QTest::newRow("declined") << "org.bluez.Error.AuthenticationRejected" << "" << "" << "pairing declined";
+    }
+    void whyItFailed() {
+        QFETCH(QString, name);
+        QFETCH(QString, text);
+        QFETCH(QString, late);
+        QFETCH(QString, says);
+        QCOMPARE(BluetoothManager::failureText(name, text, late), says);
+    }
+
     // A log that takes too long (a large journal on a slow card): a press
     // while it is read starts no second one; at the time limit what it wrote
     // by then is shown, with why there is no more, and it is ended. A press

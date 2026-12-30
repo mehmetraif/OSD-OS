@@ -106,30 +106,10 @@ QString kindOf(const QVariantMap &device) {
     return QString();
 }
 
-// A failed call, in a few words for the screen.
-QString describe(const QDBusMessage &reply) {
-    const QString name = reply.errorName();
-    const QString text = reply.errorMessage();
-    if (name.endsWith(QLatin1String(".AuthenticationCanceled")))
-        return QStringLiteral("pairing canceled");
-    if (name.endsWith(QLatin1String(".AuthenticationRejected")))
-        return QStringLiteral("pairing declined");
-    if (name.endsWith(QLatin1String(".AuthenticationTimeout"))
-        || name == QLatin1String("org.freedesktop.DBus.Error.NoReply"))
-        return QStringLiteral("pairing took too long");
-    if (name.endsWith(QLatin1String(".AuthenticationFailed")))
-        return QStringLiteral("pairing failed, was the code typed right?");
-    if (name.endsWith(QLatin1String(".ConnectionAttemptFailed"))
-        || text.contains(QLatin1String("Page Timeout"), Qt::CaseInsensitive)
-        || text.contains(QLatin1String("Host is down"), Qt::CaseInsensitive))
-        return QStringLiteral("no answer, is it on, close by and in pairing mode?");
-    if (text.contains(QLatin1String("rfkill"), Qt::CaseInsensitive))
-        return QStringLiteral("Bluetooth is blocked (rfkill)");
-    if (name.endsWith(QLatin1String(".NotReady")))
-        return QStringLiteral("Bluetooth is off");
-    if (name.endsWith(QLatin1String(".DoesNotExist")))
-        return QStringLiteral("it has gone out of reach");
-    return text.isEmpty() ? name : text;
+// A failed call, in a few words for the screen; late what one that had no
+// answer in its time says.
+QString describe(const QDBusMessage &reply, const QString &late = QString()) {
+    return BluetoothManager::failureText(reply.errorName(), reply.errorMessage(), late);
 }
 
 // What of rfkill's keeps the adapter at path off, in words; empty if nothing.
@@ -146,12 +126,18 @@ QString rfkillBlock(const QString &adapterPath) {
     return QString();
 }
 
+// Whether the same is being done already.
+bool underWay(const QDBusMessage &reply) {
+    return reply.errorName().endsWith(QLatin1String(".InProgress"));
+}
+
 // Errors that mean the thing asked for is so already, or about to be.
 bool alreadySo(const QDBusMessage &reply) {
     const QString name = reply.errorName();
     return name.endsWith(QLatin1String(".AlreadyConnected"))
         || name.endsWith(QLatin1String(".AlreadyExists"))
-        || name.endsWith(QLatin1String(".InProgress"));
+        || reply.errorMessage().endsWith(QLatin1String("-connection-already-connected"))
+        || underWay(reply);
 }
 #endif
 }
@@ -261,6 +247,49 @@ QVariantList BluetoothManager::devices() const {
     return list;
 }
 
+QString BluetoothManager::failureText(const QString &name, const QString &text, const QString &late) {
+    if (name.endsWith(QLatin1String(".AuthenticationCanceled")))
+        return QStringLiteral("pairing canceled");
+    if (name.endsWith(QLatin1String(".AuthenticationRejected")))
+        return QStringLiteral("pairing declined");
+    if (name.endsWith(QLatin1String(".AuthenticationTimeout")))
+        return QStringLiteral("pairing took too long");
+    if (name == QLatin1String("org.freedesktop.DBus.Error.NoReply"))
+        return late.isEmpty() ? QStringLiteral("Bluetooth didn't answer, try again") : late;
+    if (name.endsWith(QLatin1String(".AuthenticationFailed")))
+        return QStringLiteral("pairing failed, was the code typed right?");
+    if (name.endsWith(QLatin1String(".ConnectionAttemptFailed"))
+        || text.contains(QLatin1String("Page Timeout"), Qt::CaseInsensitive)
+        || text.contains(QLatin1String("Host is down"), Qt::CaseInsensitive))
+        return QStringLiteral("no answer, is it on, close by and in pairing mode?");
+    // Why a connection wasn't made, as BlueZ says it since 5.62, in codes of
+    // its own ("br-connection-page-timeout", "le-connection-abort-by-local").
+    static const QRegularExpression code(QStringLiteral("^(?:br|le)-connection-(.+)$"));
+    if (const QRegularExpressionMatch match = code.match(text); match.hasMatch()) {
+        const QString why = match.captured(1);
+        if (why.contains(QLatin1String("timeout")))
+            return QStringLiteral("no answer, is it on and close by?");
+        if (why == QLatin1String("key-missing"))
+            return QStringLiteral("it has forgotten this pairing: forget it here and pair again");
+        if (why == QLatin1String("refused") || why == QLatin1String("canceled") || why.endsWith(QLatin1String("by-remote")))
+            return QStringLiteral("it turned the connection down");
+        if (why == QLatin1String("adapter-not-powered"))
+            return QStringLiteral("Bluetooth is off");
+        if (why == QLatin1String("busy") || why.startsWith(QLatin1String("concurrent")))
+            return QStringLiteral("Bluetooth is busy with another device, try again");
+        if (why == QLatin1String("profile-unavailable") || why == QLatin1String("not-supported"))
+            return QStringLiteral("it offers nothing to connect to");
+        return QStringLiteral("the connection failed, try again");
+    }
+    if (text.contains(QLatin1String("rfkill"), Qt::CaseInsensitive))
+        return QStringLiteral("Bluetooth is blocked (rfkill)");
+    if (name.endsWith(QLatin1String(".NotReady")))
+        return QStringLiteral("Bluetooth is off");
+    if (name.endsWith(QLatin1String(".DoesNotExist")))
+        return QStringLiteral("it has gone out of reach");
+    return text.isEmpty() ? name : text;
+}
+
 bool BluetoothManager::hasInputConnected(const QVariantList &devices) {
     static const QStringList kInput = { QStringLiteral("Gamepad"), QStringLiteral("Keyboard"),
                                         QStringLiteral("Mouse"), QStringLiteral("Keyboard+Mouse"),
@@ -349,7 +378,7 @@ void BluetoothManager::pair(const QString &path) {
         setPrompt({});
         if (reply.type() == QDBusMessage::ErrorMessage && !alreadySo(reply)) {
             setBusy(path, QString());
-            setMessage(nameOf(path) + QStringLiteral(": ") + describe(reply));
+            setMessage(nameOf(path) + QStringLiteral(": ") + describe(reply, QStringLiteral("pairing took too long")));
             return;
         }
         // Trusted, it comes back by itself after a restart (a keyboard at
@@ -366,11 +395,19 @@ void BluetoothManager::connectDevice(const QString &path) {
 #ifdef OSDOS_BLUETOOTH
     if (!m_devices.contains(path))
         return;
+    // What was said of the last thing asked is over.
+    clearMessage();
     setBusy(path, QStringLiteral("connecting"));
     call(path, kDevice, QStringLiteral("Connect"), {}, kConnectTimeoutMs, [this, path](const QDBusMessage &reply) {
         setBusy(path, QString());
-        if (reply.type() == QDBusMessage::ErrorMessage && !alreadySo(reply))
-            setMessage(nameOf(path) + QStringLiteral(": ") + describe(reply));
+        // Connecting already (a controller switched on as it was chosen): not
+        // connected yet, and it may not come to it. Its line says so once it is.
+        if (reply.type() == QDBusMessage::ErrorMessage && underWay(reply)
+                && !m_devices.value(path).value(QStringLiteral("Connected")).toBool())
+            setMessage(nameOf(path) + QStringLiteral(" is connecting already"));
+        else if (reply.type() == QDBusMessage::ErrorMessage && !alreadySo(reply))
+            setMessage(nameOf(path) + QStringLiteral(": ")
+                       + describe(reply, QStringLiteral("no answer, is it on and close by?")));
         else
             setMessage(nameOf(path) + QStringLiteral(" is connected"));
     });
