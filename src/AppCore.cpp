@@ -129,6 +129,10 @@ bool AppCore::menuOrderBefore(const ModuleEntry &a, const ModuleEntry &b) {
 // Config helpers
 // ---------------------------------------------------------------------------
 
+// How long after a notice of a config.json that can't be read the next change
+// refused for it brings it up again.
+static constexpr int kBrokenAgainMs = 60 * 1000;
+
 // Left with a setting held back (the app's own end comes through
 // aboutToQuit first): written, with no one left to tell if it can't be.
 AppCore::~AppCore() {
@@ -299,14 +303,28 @@ QStringList AppCore::settingPath(const QString &key) {
     return parts.size() == 2 ? parts : QStringList{ key };
 }
 
-bool AppCore::configWritable(const QString &moduleId, const QString &key) const {
+bool AppCore::configWritable(const QString &moduleId, const QString &key) {
     bool broken = false;
     storedConfig(&broken);
-    if (broken)
+    if (broken) {
+        sayConfigBroken();
         qWarning("[AppCore] Setting not saved: config.json is there but isn't valid JSON, "
                  "and saving %s.%s would write the defaults over it",
                  qPrintable(moduleId.isEmpty() ? "app" : moduleId), qPrintable(key));
+    }
     return !broken;
+}
+
+void AppCore::sayConfigBroken() {
+    bool broken = false;
+    storedConfig(&broken);
+    // Not over a notice still up, nor at every step of a slider held.
+    if (!broken || !m_setupNotice.isEmpty() || (m_brokenSaid.isValid() && m_brokenSaid.elapsed() < kBrokenAgainMs))
+        return;
+    m_brokenSaid.start();
+    setSetupNotice(QStringLiteral("The settings can't be read"),
+                   QStringLiteral("config.json in the data folder isn't valid JSON, so OSD/OS runs on its defaults.\n"
+                                  "Nothing changed here is saved until the file is put right, or moved away"));
 }
 
 // A JS object or array from QML arrives wrapped as a QJSValue, which

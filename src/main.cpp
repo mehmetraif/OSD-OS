@@ -337,6 +337,7 @@ int main(int argc, char *argv[]) {
 
     AppCore             appCore(appRoot, dataRoot);
     appCore.setSetupNotice(setupfile::noticeTitle(setup, setupfile::Taken::AtStart), setup.lines.join(QLatin1Char('\n')));
+    appCore.sayConfigBroken();
 
     // Which physical display the UI launches on. App-level "display_index"
     // (0 = primary screen). Lets the UI open on a secondary display without

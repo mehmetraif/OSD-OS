@@ -2731,6 +2731,43 @@ private slots:
         QCOMPARE(core.get_setting(QString(), "osd_theme").toString(), QString());
     }
 
+    // A config.json that isn't JSON (a stray comma from editing it by hand):
+    // the defaults, nothing saved and the file left as it is, and said on the
+    // screen, as the app starts and at a change, not at every one; once it is
+    // put right, saved as ever.
+    void brokenConfigIsSaid() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.path() + "/config.json";
+        const QByteArray broken = R"({"app": {"osd_theme": "VHS",}})";
+        const auto writeFile = [&path](const QByteArray &data) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        QVERIFY(writeFile(broken));
+        AppCore core(dir.path(), dir.path());
+        QCOMPARE(core.setupNotice(), QString());
+        core.sayConfigBroken();
+        QCOMPARE(core.setupNotice(), QString("The settings can't be read"));
+        QVERIFY(core.setupNoticeDetail().contains(QString("config.json")));
+        core.dismissSetupNotice();
+        QVERIFY(!core.save_setting(QString(), "osd_theme", "Video 1"));
+        QCOMPARE(core.setupNotice(), QString());
+        QCOMPARE(contents(path), broken);
+        // A change alone, nothing said yet.
+        AppCore later(dir.path(), dir.path());
+        QVERIFY(!later.save_setting_soon(QString(), "volume", 5));
+        QCOMPARE(later.setupNotice(), QString("The settings can't be read"));
+        QVERIFY(writeFile(R"({"app": {"osd_theme": "VHS"}})"));
+        QVERIFY(core.save_setting(QString(), "volume", 5));
+        QCOMPARE(core.get_setting(QString(), "osd_theme").toString(), QString("VHS"));
+        QCOMPARE(core.setupNotice(), QString());
+        // One that is fine, and none: nothing to say.
+        AppCore fine(dir.path(), dir.path());
+        fine.sayConfigBroken();
+        QCOMPARE(fine.setupNotice(), QString());
+    }
+
     // A JSON file as last read or written (CachedJsonFile, config.json's and
     // lists.json's): none, or one empty, is no object and nothing broken; one
     // that isn't JSON is broken and leaves the object as it was; a write is
