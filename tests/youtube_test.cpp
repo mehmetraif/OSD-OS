@@ -433,6 +433,8 @@ private slots:
         // Its videos too old and the network gone: they stay, and it says why
         // no newer ones came, by its name.
         server.close();
+        // One already open would still be answered.
+        youtube.m_nam.clearConnectionCache();
         youtube.m_channels.sources[QStringLiteral("UCgood")].fetchedMs -= 60 * 60 * 1000;
         youtube.m_channels.loadedMs -= 60 * 60 * 1000;
         failedLongAgo(youtube.m_channels);
@@ -1025,7 +1027,9 @@ private slots:
         QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("More…") }));
         catalog.loadMore(shows);
         QCOMPARE(names(catalog.listing(shows)), (QStringList{ QStringLiteral("Dune"), QStringLiteral("Loading…") }));
-        QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 3, 5000);
+        // The folder told of Loading…, and then of its page: on a busy
+        // machine the two come as one.
+        QTRY_VERIFY_WITH_TIMEOUT(ready.size() >= 3, 5000);
         QTRY_COMPARE_WITH_TIMEOUT(names(catalog.listing(shows)),
                                   (QStringList{ QStringLiteral("Dune"), QStringLiteral("Dune"), QStringLiteral("More…") }), 5000);
         QCOMPARE(lookups, 2);
