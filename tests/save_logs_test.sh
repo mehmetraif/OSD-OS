@@ -3,8 +3,8 @@
 # a stand-in card partition and data folder, with a stand-in journalctl: the
 # logs copied into Logs/<date_time>/ with their tokens and their addresses'
 # sign-ins (scheme://user:password@host, ?username=...&password=...) blanked,
-# the newest ten folders kept, and nothing done for a partition that isn't
-# there or can't be written.
+# the newest ten folders kept, nothing done for a partition that isn't there or
+# can't be written, and one that fills up on the way told as not saved.
 #
 #   save_logs_test.sh <path to save-logs.sh>
 set -euo pipefail
@@ -169,6 +169,21 @@ if [ "$(id -u)" != 0 ]; then
     out=$(sh "$script" "$data" "$work/readonly") || status=$?
     check "read-only partition: nothing done" "0 " "$status $out"
 fi
+
+# A partition that fills up on the way: said, not taken for saved, and what
+# was written of it gone; whichever file didn't fit. (Its folder made with that
+# file on /dev/full, where every write finds no room.)
+full="$work/full"
+mkdir -p "$full/Logs/2020-02-02_00-00-00" "$work/fullbin"
+for file in app-this-run.log app-previous-run.log stall-report.txt retroarch-last.log osdos.log system.log; do
+    printf '#!/bin/sh\n/bin/mkdir "$@" && ln -s /dev/full "$2/%s"\n' "$file" > "$work/fullbin/mkdir"
+    chmod +x "$work/fullbin/mkdir"
+    status=0
+    out=$(PATH="$work/fullbin:$PATH" sh "$script" "$data" "$full" 2> "$work/said") || status=$?
+    check "no room for $file: not saved" "1  2020-02-02_00-00-00" "$status $out $(ls "$full/Logs")"
+    check "no room for $file: said" \
+        "The OSD-OS partition is full or can't be written. Make room on it, then save them again" "$(cat "$work/said")"
+done
 
 # Without its arguments it says how it is used.
 status=0
