@@ -1030,7 +1030,7 @@ and run it:
 
 ```sh
 cmake -S tests -B build-tests
-cmake --build build-tests --parallel
+cmake --build build-tests --parallel 4
 ctest --test-dir build-tests -R hello_channel --output-on-failure
 ```
 

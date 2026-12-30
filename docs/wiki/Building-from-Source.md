@@ -307,7 +307,7 @@ The tests in [`tests/`](https://github.com/mehmetraif/OSD-OS/tree/main/tests) ar
 
 ```sh
 cmake -S tests -B build-tests
-cmake --build build-tests --parallel
+cmake --build build-tests --parallel 4
 ctest --test-dir build-tests --output-on-failure
 ```
 

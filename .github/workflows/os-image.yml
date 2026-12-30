@@ -91,7 +91,9 @@ jobs:
             -DAPP_VERSION="$VERSION"
 
       - name: Build
-        run: cmake --build build --parallel
+        # As many at once as there are cores: make takes a bare --parallel as no
+        # limit, and a hundred compilers at once used up the runner's memory.
+        run: cmake --build build --parallel "$(nproc)"
 
       - name: Install
         run: cmake --install build

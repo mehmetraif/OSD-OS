@@ -758,7 +758,7 @@ You need Docker, on an arm64 Linux host (an x86 host takes hours). First the tar
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install/usr/local"
-cmake --build build --parallel
+cmake --build build --parallel "$(nproc)"
 cmake --install build
 tar -czf OSD-OS-dev-linux-arm64.tar.gz -C install .
 ```

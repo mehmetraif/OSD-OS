@@ -96,7 +96,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/sdl2-install" \
             -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
-          cmake --build "$BUILD" --parallel
+          cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
           cmake --install "$BUILD"
           echo "SDL2_PREFIX=${RUNNER_TEMP}/sdl2-install" >> "$GITHUB_ENV"
 
@@ -129,7 +129,9 @@ jobs:
             -DAPP_VERSION="$TAG"
 
       - name: Build
-        run: cmake --build build --parallel
+        # As many at once as there are cores: make takes a bare --parallel as no
+        # limit, and a hundred compilers at once used up the runner's memory.
+        run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Install
         run: cmake --install build
@@ -390,7 +392,7 @@ jobs:
             -DAPP_VERSION="$TAG"
 
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel "$(nproc)"
 
       # OSD/OS's FinalBurn Neo cores, the whole one and the LAN one,
       # with FinalBurn Neo's list of games and its licence, laid out as a
