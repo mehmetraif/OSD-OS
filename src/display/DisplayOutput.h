@@ -97,10 +97,11 @@ public:
 
     // The output with this id: noted, then the app exits for the stop helper
     // to write it and reboot (apply) or power off (applyAndPowerOff). False
-    // when it can't be chosen. On a PC, and for a preset without a code, the
-    // helper writes it first, through its socket, and the app exits on its
-    // answer; where that is no, nextStartFinished() says so and the app goes
-    // on.
+    // when it can't be chosen, and nextStartFinished() says why where that is
+    // no fault of the choice (the note can't be written). On a PC, and for a
+    // preset without a code, the helper writes it first, through its socket,
+    // and the app exits on its answer; where that is no, nextStartFinished()
+    // says so and the app goes on.
     Q_INVOKABLE bool apply(const QString &id);
     Q_INVOKABLE bool applyAndPowerOff(const QString &id);
     // The output with this id from the next start, the app going on: false
@@ -158,6 +159,9 @@ private:
     void askThenExit(const QByteArray &line, int code, bool evenIfRefused);
     QString labelOf(const QString &id) const;
     bool switchTo(const QString &id, bool powerOff);
+    // Not done, and said why, once the question that asked is closed: another
+    // one still on its way, or a card that can't be written. Always false.
+    bool refuse(const QString &id);
     // unanswered: asked, and no answer came, so osdos-stop may yet write it.
     void nextStartDone(const QString &id, bool ok, const QString &reason, bool unanswered);
     bool offered(const QString &id) const;
