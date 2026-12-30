@@ -826,6 +826,10 @@ private slots:
     // Only a newer release is offered: not the release before a prerelease
     // running (which GitHub's "latest" passes over), nor the same one.
     void updateOffersOnlyNewerReleases() {
+        // This build's file of a release; none for a machine it has none for.
+        QVERIFY(UpdateManager::isAsset("OSD-OS-0.1.0-linux-arm64.tar.gz", "-linux-arm64.tar.gz"));
+        QVERIFY(!UpdateManager::isAsset("OSD-OS-0.1.0-linux-x86_64.tar.gz", "-linux-arm64.tar.gz"));
+        QVERIFY(!UpdateManager::isAsset("OSD-OS-0.1.0-macOS-arm64.dmg", QString()));
         QVERIFY(UpdateManager::isNewer("v0.1.0", "v0.0.9"));
         QVERIFY(UpdateManager::isNewer("v0.0.10", "v0.0.9"));
         QVERIFY(UpdateManager::isNewer("v0.1.0", "v0.1.0-rc.1"));

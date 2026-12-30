@@ -480,7 +480,14 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
                      .arg(tag));
         return;
     }
-#elif !defined(Q_OS_MAC) && !defined(Q_OS_WIN)
+#elif defined(Q_OS_MAC)
+    if (suffix.isEmpty()) {
+        setState(QStringLiteral("error"),
+                 QStringLiteral("%1 is for Macs with Apple silicon: for this one, build it from its source,"
+                                " github.com/mehmetraif/OSD-OS/releases.").arg(tag));
+        return;
+    }
+#elif !defined(Q_OS_WIN)
     const QString arch = QSysInfo::currentCpuArchitecture();
     if (arch != QStringLiteral("arm64") && arch != QStringLiteral("x86_64")) {
         setState(QStringLiteral("error"),
@@ -497,7 +504,7 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     for (const QJsonValue &v : assets) {
         const QJsonObject asset = v.toObject();
         const QString name = asset.value(QStringLiteral("name")).toString();
-        if (!name.endsWith(suffix))
+        if (!isAsset(name, suffix))
             continue;
         const QString url = asset.value(QStringLiteral("browser_download_url")).toString();
         // The website's record names GitHub's own file of that release, or none.

@@ -68,6 +68,12 @@ private:
     friend class ReliabilityTest;
     // Whether release is a newer version than running (UpdateManager.cpp).
     static bool isNewer(const QString &release, const QString &running);
+    // Whether a release's file is this build's, by the end of its name; none
+    // is for a machine the release has nothing for (no suffix), whose every
+    // name an empty end would fit.
+    static bool isAsset(const QString &name, const QString &suffix) {
+        return !suffix.isEmpty() && name.endsWith(suffix);
+    }
     void setState(const QString &state, const QString &error = QString());
     void evaluateApplyCapability();
     void reconcileStagingDir();
