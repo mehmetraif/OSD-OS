@@ -245,6 +245,47 @@ Rectangle {
             verify(windowChange.lastShown)
         }
 
+        // On a screen taller than wide the stage is a band across the
+        // window's middle: the cube is the window's all the same.
+        function test_cubeOnATallScreen() {
+            root.sh = 200
+            windowChange.kind = "Cube"
+            try {
+                for (var direction = 0; direction < 4; ++direction) {
+                    windowChange.direction = direction
+                    var corners = [[0, 0], [windowChange.width, 0], [0, windowChange.height],
+                                   [windowChange.width, windowChange.height]]
+                    for (var i = 0; i < corners.length; ++i) {
+                        windowChange.progress = 0
+                        var p = root.project(windowChange.lastMatrix, corners[i][0], corners[i][1])
+                        fuzzyCompare(p.x, corners[i][0], 0.01)
+                        fuzzyCompare(p.y, corners[i][1], 0.01)
+                        windowChange.progress = 1
+                        var q = root.project(windowChange.faceMatrix, corners[i][0], corners[i][1])
+                        fuzzyCompare(q.x, corners[i][0], 0.01)
+                        fuzzyCompare(q.y, corners[i][1], 0.01)
+                    }
+                    // Halfway the faces meet along the window's middle.
+                    windowChange.progress = 0.5
+                    var across = direction < 2
+                    var newEdge = direction % 2 ? [windowChange.width, windowChange.height] : [0, 0]
+                    var lastEdge = direction % 2 ? [0, 0] : [windowChange.width, windowChange.height]
+                    var a = across ? root.project(windowChange.faceMatrix, newEdge[0], windowChange.height / 2)
+                                   : root.project(windowChange.faceMatrix, windowChange.width / 2, newEdge[1])
+                    var b = across ? root.project(windowChange.lastMatrix, lastEdge[0], windowChange.height / 2)
+                                   : root.project(windowChange.lastMatrix, windowChange.width / 2, lastEdge[1])
+                    fuzzyCompare(a.x, windowChange.width / 2, 0.01)
+                    fuzzyCompare(a.y, windowChange.height / 2, 0.01)
+                    fuzzyCompare(b.x, a.x, 0.01)
+                    fuzzyCompare(b.y, a.y, 0.01)
+                }
+            } finally {
+                windowChange.kind = ""
+                windowChange.progress = 0
+                root.sh = Qt.binding(function() { return root.height })
+            }
+        }
+
         function test_cube_data() {
             // Where the new face's edge meets the old one's: the new face
             // comes from the right (it turns left), the left, below (it
