@@ -2,9 +2,11 @@ import QtQuick
 import Components
 
 // Settings → Screen → Display Output's questions, over the page: the outputs
-// this board has (open(), the cursor on the one in force), then how to
-// switch to the one chosen, or, on the one in force with another written
-// for the next start, whether to stay; and why At Next Start didn't happen.
+// this board has (open(), the cursor on the one in force), a Pi's in two
+// steps, the kind first (HDMI, SCART RGB, JAMMA 15 kHz: its presets'
+// group), then its modes, back to the kinds with back; then how to switch
+// to the one chosen, or, on the one in force with another written for the
+// next start, whether to stay; and why At Next Start didn't happen.
 // What they say is displayOutput's: the outputs, the one in force, the one
 // written for the next start and the ways to switch the launcher knows.
 // closed() as each goes, for the page to take the keys back.
@@ -24,6 +26,32 @@ Item {
     readonly property string outputNextLabel: available ? displayOutput.nextLabel : ""
     readonly property bool outputAtNextStart: available && displayOutput.nextStartAvailable
     readonly property bool outputPowerOff: available && displayOutput.powerOffAvailable
+    // The kinds of output, in the menu's order: none for a list too short to
+    // be worth the step, or whose outputs have no kind (a PC's).
+    readonly property var outputGroups: {
+        var groups = []
+        for (var i = 0; i < outputOptions.length; i++) {
+            var group = outputOptions[i].group || ""
+            if (group === "")
+                return []
+            if (groups.indexOf(group) < 0)
+                groups.push(group)
+        }
+        return groups.length > 1 && groups.length < outputOptions.length ? groups : []
+    }
+    // The kind whose modes the chooser shows, "" on the first step.
+    property string outputGroup: ""
+    // The chooser's lines, { label, action, help }: the kinds, one of a
+    // single output that output itself, or outputs.
+    readonly property var outputRows: {
+        var output = function(o) { return { label: o.label, action: o.id, help: o.help || "" } }
+        if (outputGroup !== "" || outputGroups.length === 0)
+            return outputOptions.filter(function(o) { return outputGroup === "" || o.group === outputGroup }).map(output)
+        return outputGroups.map(function(group) {
+            var of = outputOptions.filter(function(o) { return o.group === group })
+            return of.length === 1 ? output(of[0]) : { label: group, action: "group:" + group, help: of[0].groupHelp || "" }
+        })
+    }
     // The one chosen to switch to, and why it couldn't be written for the
     // next start.
     property var outputChoice: ({})
@@ -41,9 +69,17 @@ Item {
 
     // The outputs, the cursor on the one in force.
     function open() {
+        var inForce = outputOptions.filter(function(o) { return o.id === outputCurrent })[0]
+        showOutputs("", inForce && inForce.group || "")
+    }
+
+    // The kinds (""), or one kind's modes, the cursor on the one in force,
+    // or on the kind named.
+    function showOutputs(group, on) {
+        outputGroup = group
         outputPrompt.open()
-        for (var i = 0; i < outputOptions.length; i++) {
-            if (outputOptions[i].id === outputCurrent)
+        for (var i = 0; i < outputRows.length; i++) {
+            if (outputRows[i].action === outputCurrent || outputRows[i].action === "group:" + on)
                 outputPrompt.choiceIndex = i
         }
     }
@@ -52,11 +88,19 @@ Item {
     ChoiceOverlay {
         id: outputPrompt
         anchors.fill: parent
-        promptText: "Display Output"
+        promptText: prompts.outputGroup !== "" ? prompts.outputGroup : "Display Output"
         subtitleText: prompts.boardModel + "\nNow: " + prompts.outputCurrentLabel
                       + (prompts.outputNext !== "" ? "\nNext start: " + prompts.outputNextLabel : "")
-        choices: prompts.outputOptions.map(function(o) { return { label: o.label, action: o.id } })
+        choices: prompts.outputRows
+        onCanceled: {
+            if (prompts.outputGroup !== "")
+                prompts.showOutputs("", prompts.outputGroup)
+        }
         onActivated: function(id) {
+            if (id.indexOf("group:") === 0) {
+                prompts.showOutputs(id.substring(6), "")
+                return
+            }
             for (var i = 0; i < prompts.outputOptions.length; i++) {
                 if (prompts.outputOptions[i].id === id)
                     prompts.outputChoice = prompts.outputOptions[i]
@@ -72,13 +116,14 @@ Item {
         }
         onClosed: prompts.closed()
     }
-    // The line for the output under the cursor (display-presets.json's
-    // help): what it is for, its lines and rate, what its name leaves out.
+    // The line for the output, or the kind of output, under the cursor
+    // (display-presets.json's help): what it is for, its lines and rate,
+    // what its name leaves out.
     // In the chooser's own window (the PromptScreen it draws), over its
     // ground. A question has no help line in a monitor layout's frame,
     // whose own is under the question's window: this one draws itself
     // where the frame has its own, as the frame's would be drawn.
-    readonly property var outputUnder: outputOptions[outputPrompt.choiceIndex] || ({})
+    readonly property var outputUnder: outputRows[outputPrompt.choiceIndex] || ({})
     function promptWindow(overlay) {
         for (var i = 0; i < overlay.children.length; i++) {
             if (overlay.children[i].item)

@@ -784,6 +784,113 @@ private slots:
         QCOMPARE(opened(QString()), search);
     }
 
+    // Where the service's search opens the title itself (Prime Video), the
+    // search's address carries it for the browser: its names in every
+    // language TMDB knows one in, what it is and its year, or its name alone
+    // where TMDB doesn't answer. Wikidata's id still comes before the search.
+    void webTitleCarriedByTheSearch() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QFile key(data.path() + QStringLiteral("/tmdb_api_key.txt"));
+        QVERIFY(key.open(QIODevice::WriteOnly));
+        key.write("fake-key\n");
+        key.close();
+
+        QByteArray asked, query, wikidataId;
+        bool answers = true;
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+                const QByteArray request = socket->property("request").toByteArray() + socket->readAll();
+                socket->setProperty("request", request);
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                const bool wikidata = request.startsWith("GET /sparql");
+                (wikidata ? query : asked) = request.left(request.indexOf("\r\n"));
+                QByteArray body = "{}";
+                if (wikidata && !wikidataId.isEmpty())
+                    body = "{\"results\":{\"bindings\":[{\"id\":{\"value\":\"" + wikidataId + "\"}}]}}";
+                else if (!wikidata && request.contains("/movie/7"))
+                    body = QStringLiteral("{\"title\":\"Dune\",\"original_title\":\"Dune\",\"release_date\":\"2021-09-15\","
+                                          "\"external_ids\":{\"imdb_id\":\"tt0000007\"},\"translations\":{\"translations\":["
+                                          "{\"data\":{\"title\":\"\"}},{\"data\":{\"title\":\"\u00c7\u00f6l & \\\"Gezegeni\\\"\"}},"
+                                          "{\"data\":{\"title\":\"Dune\"}}]}}").toUtf8();
+                else if (!wikidata)
+                    body = "{\"name\":\"Reacher\",\"original_name\":\"Reacher\",\"first_air_date\":\"2022-02-03\"}";
+                socket->write((answers || wikidata ? QByteArray("HTTP/1.1 200 OK") : QByteArray("HTTP/1.1 500 No"))
+                              + "\r\nContent-Type: application/json\r\nContent-Length: "
+                              + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        const QByteArray base = QByteArrayLiteral("http://127.0.0.1:") + QByteArray::number(server.serverPort());
+        qputenv("OSDOS_TMDB_URL", base + "/3");
+        qputenv("OSDOS_WIKIDATA_URL", base + "/sparql");
+        TmdbCatalog::Service service;
+        service.providerName       = QStringLiteral("Stand-in");
+        service.fallbackProviderId = 1;
+        service.homeLabel          = QStringLiteral("Home");
+        service.titleUrl           = QStringLiteral("https://service.invalid/title/%1?autoplay=1");
+        service.searchUrl          = QStringLiteral("https://service.invalid/search?q=%1");
+        service.wikidataProperty   = QStringLiteral("P14440");
+        service.searchOpensTitle   = true;
+        TmdbCatalog catalog(data.path(), nullptr, service);
+        qunsetenv("OSDOS_TMDB_URL");
+        qunsetenv("OSDOS_WIKIDATA_URL");
+        QSignalSpy ready(&catalog, &TmdbCatalog::titleUrlReady);
+        const auto opened = [&](const QString &name, const QString &type, int id) {
+            ready.clear();
+            catalog.resolveTitleUrl({ { QStringLiteral("path"), QStringLiteral("title/x") },
+                                      { QStringLiteral("title"), name },
+                                      { QStringLiteral("mediaType"), type },
+                                      { QStringLiteral("tmdbId"), id } });
+            if (ready.isEmpty() && !ready.wait(5000))
+                return QString();
+            return ready.first().at(1).toString();
+        };
+        // What scripts/web-title.js reads of it.
+        const auto carried = [](const QString &url) {
+            const QString mark = QStringLiteral("#osdos-title=");
+            const qsizetype at = url.indexOf(mark);
+            return at < 0 ? QJsonObject()
+                          : QJsonDocument::fromJson(QByteArray::fromPercentEncoding(
+                                url.mid(at + mark.size()).toLatin1())).object();
+        };
+
+        QString url = opened(QStringLiteral("Dune (2021)"), QStringLiteral("movie"), 7);
+        QVERIFY2(url.startsWith(QStringLiteral("https://service.invalid/search?q=Dune%20%282021%29#osdos-title=%7B")),
+                 qPrintable(url));
+        // Nothing in it that would end a word or the address.
+        QVERIFY2(!url.contains(QRegularExpression(QStringLiteral("[\"' <>\\\\]|#.*[#&]"))), qPrintable(url));
+        QCOMPARE(carried(url),
+                 (QJsonObject{ { QStringLiteral("names"), QJsonArray{ QStringLiteral("Dune (2021)"), QStringLiteral("Dune"),
+                                                                     QStringLiteral("\u00c7\u00f6l & \"Gezegeni\"") } },
+                               { QStringLiteral("type"), QStringLiteral("movie") },
+                               { QStringLiteral("year"), 2021 } }));
+        // One request to TMDB for it all, and Wikidata asked by IMDb's id.
+        QVERIFY2(asked.contains("/3/movie/7?append_to_response=external_ids%2Ctranslations&"), asked.constData());
+        QVERIFY2(query.contains("tt0000007"), query.constData());
+
+        QCOMPARE(carried(opened(QStringLiteral("Reacher"), QStringLiteral("tv"), 8)),
+                 (QJsonObject{ { QStringLiteral("names"), QJsonArray{ QStringLiteral("Reacher") } },
+                               { QStringLiteral("type"), QStringLiteral("tv") },
+                               { QStringLiteral("year"), 2022 } }));
+
+        const QJsonObject nameAlone{ { QStringLiteral("names"), QJsonArray{ QStringLiteral("Dune") } },
+                                     { QStringLiteral("type"), QStringLiteral("movie") } };
+        // No TMDB id, or no answer.
+        QCOMPARE(carried(opened(QStringLiteral("Dune"), QStringLiteral("movie"), 0)), nameAlone);
+        answers = false;
+        QCOMPARE(carried(opened(QStringLiteral("Dune"), QStringLiteral("movie"), 7)), nameAlone);
+        answers = true;
+
+        wikidataId = "0ABC";
+        QCOMPARE(opened(QStringLiteral("Dune"), QStringLiteral("movie"), 7),
+                 QStringLiteral("https://service.invalid/title/0ABC?autoplay=1"));
+    }
+
     // A title's details in a language TMDB has no story in, against a
     // stand-in for TMDB: the story asked for in English. That request
     // failing, the details are told without it and not kept, so the next

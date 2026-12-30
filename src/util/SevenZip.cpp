@@ -259,6 +259,37 @@ QList<Entry> entries(const QString &archivePath, QString *error) {
     return files;
 }
 
+void read(const QString &archivePath, const QStringList &names, qint64 mostBlockBytes,
+          const std::function<void(const QString &name, const QByteArray &data)> &take) {
+    Archive archive;
+    if (!archive.open(archivePath).isEmpty())
+        return;
+    const CSzArEx &db = archive.db;
+    // The block last decoded, kept for the next file of it.
+    UInt32 blockIndex = 0xFFFFFFFF;
+    Byte *outBuffer = nullptr;
+    size_t outBufferSize = 0;
+    const auto freeBlock = qScopeGuard([&] { ISzAlloc_Free(&archive.alloc, outBuffer); });
+    for (UInt32 i = 0; i < db.NumFiles; ++i) {
+        const QString name = SzArEx_IsDir(&db, i) ? QString() : archive.nameOf(i);
+        if (name.isEmpty() || !names.contains(name))
+            continue;
+        // An empty file, in no block.
+        if (SzArEx_GetFileSize(&db, i) == 0) {
+            take(name, QByteArray());
+            continue;
+        }
+        const UInt32 block = db.FileToFolder[i];
+        if (block >= db.db.NumFolders || SzAr_GetFolderUnpackSize(&db.db, block) > UInt64(mostBlockBytes))
+            continue;
+        size_t offset = 0;
+        size_t size = 0;
+        if (SzArEx_Extract(&db, &archive.look.vt, i, &blockIndex, &outBuffer, &outBufferSize, &offset, &size,
+                           &archive.alloc, &archive.allocTemp) == SZ_OK)
+            take(name, QByteArray(reinterpret_cast<const char *>(outBuffer + offset), qsizetype(size)));
+    }
+}
+
 QString extract(const QString &archivePath, const QString &folder, qint64 mostTotalBytes, qint64 mostBlockBytes,
                 const std::function<bool(qint64, qint64)> &progress) {
     Archive archive;

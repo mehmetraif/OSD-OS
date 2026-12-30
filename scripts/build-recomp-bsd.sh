@@ -28,9 +28,11 @@
 # recomp-common/archive.cmake) into <id>-libarchive.tar.xz, kept as
 # <id>-libarchive.tar.gz too (OpenBSD's tar reads no xz); for an engine that
 # records video, FAAC's (the recording's sound, the source's CMakeLists.txt)
-# into <id>-faac.tar.gz; and for one that makes a soundtrack of the player's
+# into <id>-faac.tar.gz; for one that makes a soundtrack of the player's
 # own CD, those that read the disc and write the music (libchdr's,
-# port/libchdr.cmake, and libogg's and libvorbis's, port/vorbis.cmake), each
+# port/libchdr.cmake, and libogg's and libvorbis's, port/vorbis.cmake); and
+# for one that shows the player's own pictures and draws the text over the
+# game in letters of its own, stb's (recomp-common/own_pictures.cmake), each
 # into <id>-<library>.tar.gz. Once here, not once a game as each game's
 # configure would, which GitHub refuses after a few dozen (403).
 # build unpacks them and removes the archives, applies scripts/<id>-bsd.patch
@@ -54,9 +56,11 @@
 # The licences' folder gets the project's licence (LICENSE.txt, GPL-3.0), its
 # THIRD_PARTY_NOTICES.md, the licences of the code built in from others
 # (licenses/: libarchive's BSD-2-Clause, and where they are built in, FAAC's
-# LGPL-2.1, libchdr's, libogg's and libvorbis's BSD-3-Clause, the sound
-# decoders' and video encoders' statements and Neogecomp's tables of the
-# sets' files' MIT), OSD/OS's patch, and SOURCE.txt, which names the source: the tag, the commit and the patch.
+# LGPL-2.1, libchdr's, libogg's and libvorbis's BSD-3-Clause, stb's MIT, the
+# sound decoders' and video encoders' statements, Neogecomp's tables of the
+# sets' files' MIT, and the SIL Open Font License of the fonts whose letters
+# the programs draw), OSD/OS's patch, and SOURCE.txt, which names the source:
+# the tag, the commit and the patch.
 #
 # With RECOMP_FOR=linux-arm64, for both steps, it builds the programs of an
 # engine whose releases have no Linux arm64 archive (SF3comp's) for OSD/OS's
@@ -100,7 +104,8 @@ id=${1:-}
 # Each engine: its name; its prefix in engines.env; the folder of its kit,
 # where recomp-common and third_party are; whether it records video (FAAC,
 # minih264 and minimp4 built in, and the sound decoders); whether it makes a
-# soundtrack of a CD (disc_libraries, below); what its configure says after
+# soundtrack of a CD, and whether it shows the player's own pictures
+# (libraries, below); what its configure says after
 # the game's id when it finds no translated code; the words its program
 # carries then (port/build_note.h), where it has them; whether its CMake
 # builds every game together (GAMES) and takes the folder of translations
@@ -108,17 +113,17 @@ id=${1:-}
 # launcher, which the programs leave out. A game's target is its id.
 case "$id" in
     neogecomp)
-        name=Neogecomp pins=NEOGECOMP kit= records=yes discs=yes
+        name=Neogecomp pins=NEOGECOMP kit= records=yes discs=yes pictures=yes
         configure_says="interpreted build: no translated code"
         program_says="interpreted build: no translated code"
         together=yes launcher_parts= ;;
     spelunkomp)
-        name=Spelunkomp pins=SPELUNKOMP kit= records=no discs=no
+        name=Spelunkomp pins=SPELUNKOMP kit= records=no discs=no pictures=no
         configure_says="interpreted build: no translated code"
         program_says="interpreted build: no translated code"
         together=yes launcher_parts= ;;
     sf3comp)
-        name=SF3comp pins=SF3COMP kit=cps3recomp/ records=yes discs=no
+        name=SF3comp pins=SF3COMP kit=cps3recomp/ records=yes discs=no pictures=no
         configure_says="no translated code of its own"
         program_says=
         together=no launcher_parts="imgui inter" ;;
@@ -141,14 +146,19 @@ libarchive_archive="$id-libarchive.tar.gz"
 sdl_archive="$id-sdl.tar.gz"
 patch_file=$here/$id-bsd.patch
 
-# What an engine that makes a soundtrack of the player's own CD builds in for
-# it, a line each: the library, the file that names its archive, its licence
-# in it, and the address the archive's has to look like.
-disc_libraries() {
-    [ "$discs" = yes ] || return 0
-    printf '%s\n' "libchdr port/libchdr.cmake LICENSE.txt https://*/libchdr/*.tar.gz" \
-        "libogg port/vorbis.cmake COPYING https://*/ogg/*.tar.gz" \
-        "libvorbis port/vorbis.cmake COPYING https://*/vorbis/*.tar.gz"
+# What an engine builds in for a soundtrack made of the player's own CD, and
+# for the player's own pictures and the letters over the game, a line each:
+# the library, the file that names its archive, its licence's name, that
+# licence's file in it, and the address the archive's has to look like.
+libraries() {
+    if [ "$discs" = yes ]; then
+        printf '%s\n' "libchdr port/libchdr.cmake BSD-3-Clause LICENSE.txt https://*/libchdr/*.tar.gz" \
+            "libogg port/vorbis.cmake BSD-3-Clause COPYING https://*/ogg/*.tar.gz" \
+            "libvorbis port/vorbis.cmake BSD-3-Clause COPYING https://*/vorbis/*.tar.gz"
+    fi
+    if [ "$pictures" = yes ]; then
+        echo "stb ${kit}recomp-common/own_pictures.cmake MIT LICENSE https://*/stb/*.tar.gz"
+    fi
 }
 
 sha256_of() {
@@ -226,10 +236,10 @@ case "${2:-}" in
             fetch "$faac_archive" "$(fetched "$work/src/CMakeLists.txt" faac)" FAAC 'https://*/faac/*.tar.gz'
             archives+=", $faac_archive"
         fi
-        while read -r library file _ pattern; do
+        while read -r library file _ _ pattern; do
             fetch "$id-$library.tar.gz" "$(fetched "$work/src/$file" "$library")" "$library" "$pattern"
             archives+=", $id-$library.tar.gz"
-        done < <(disc_libraries)
+        done < <(libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             fetch "$sdl_archive" "https://github.com/libsdl-org/SDL/releases/download/release-$RECOMP_SDL_VERSION/SDL3-$RECOMP_SDL_VERSION.tar.gz
 $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download/*'
@@ -243,7 +253,7 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
         [ "$records" = no ] || archives+=("$faac_archive")
         while read -r library _; do
             archives+=("$id-$library.tar.gz")
-        done < <(disc_libraries)
+        done < <(libraries)
         [ -z "${RECOMP_FOR:-}" ] || archives+=("$sdl_archive")
         for f in "${archives[@]}"; do
             [ -f "$f" ] || { echo "$f is not here: build-recomp-bsd.sh $id download first" >&2; exit 1; }
@@ -267,7 +277,7 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
         while read -r library _; do
             folder=$(unpack "$id-$library.tar.gz" "$id-$library")
             fetched_parts+=(-DFETCHCONTENT_SOURCE_DIR_"$(tr '[:lower:]' '[:upper:]' <<< "$library")"="$(cd "$folder" && pwd)")
-        done < <(disc_libraries)
+        done < <(libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             sdl=$(unpack "$sdl_archive" "$id-sdl")
             sdl=$(cd "$sdl" && pwd)
@@ -398,10 +408,12 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
         if [ -f "$src/third_party/neogeo-launcher/LICENSE" ]; then
             cp "$src/third_party/neogeo-launcher/LICENSE" "$licenses/licenses/neogeo-launcher-MIT.txt"
         fi
-        # (the in-game menu's Korean letters, which the font's licence goes with)
-        if [ -f "$src/${kit}recomp-common/Galmuri-OFL.txt" ]; then
-            cp "$src/${kit}recomp-common/Galmuri-OFL.txt" "$licenses/licenses/Galmuri-OFL.txt"
-        fi
+        # (the fonts the programs have letters of: the in-game menu's Korean
+        # ones, Galmuri's, and those of Neogecomp's text over the game, Inter's
+        # and Jersey 10's)
+        for font in "$src/${kit}recomp-common"/*-OFL.txt; do
+            [ ! -f "$font" ] || cp "$font" "$licenses/licenses/"
+        done
         third_party=${kit}third_party
         if [ "$records" = yes ]; then
             cp "$faac/COPYING" "$licenses/licenses/FAAC-LGPL-2.1.txt"
@@ -422,9 +434,9 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
                 done
             } > "$licenses/licenses/sound-decoders.txt"
         fi
-        while read -r library _ licence _; do
-            cp "$id-$library"/*/"$licence" "$licenses/licenses/$library-BSD-3-Clause.txt"
-        done < <(disc_libraries)
+        while read -r library _ licence file _; do
+            cp "$id-$library"/*/"$file" "$licenses/licenses/$library-$licence.txt"
+        done < <(libraries)
         if [ -n "${RECOMP_FOR:-}" ]; then
             cp "$sdl/LICENSE.txt" "$licenses/licenses/SDL3.txt"
         else
@@ -461,15 +473,15 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             else
                 echo "$libarchive_url."
             fi
-            while read -r library file _; do
-                echo "$library (BSD-3-Clause) is built in unchanged from"
+            while read -r library file licence _; do
+                echo "$library ($licence) is built in unchanged from"
                 echo "$(fetched "$src/$file" "$library" | sed -n 1p)."
-            done < <(disc_libraries)
+            done < <(libraries)
         } > "$licenses/SOURCE.txt"
         rm -rf "$build" "$id-src" "$id-faac" "$id-libarchive" "$id-sdl"
         while read -r library _; do
             rm -rf "${id:?}-$library"
-        done < <(disc_libraries)
+        done < <(libraries)
         echo "$name v$version (${commit:0:8}), no game code: $count programs in $out," \
              "$(( $(du -sk "$out" | cut -f1) / 1024 )) MB" ;;
     *)

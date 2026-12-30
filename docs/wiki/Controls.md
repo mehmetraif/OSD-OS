@@ -16,7 +16,7 @@ Every screen works with these actions, whatever sends them.
 | **Select** | Enter | A (the bottom face button) | OK | Open, play, choose. During a video: pause |
 | **The mouse** | Left click, right click, the wheel | | | Select, Back and ▲ ▼ ([The mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)) |
 | **Back** | Esc, Backspace or Right Shift | B (the right face button), or Back / Select / View / Share | Back, when it sends Esc, Backspace or the Back key | One step back. On the main menu: Settings. During a video: leave it, or open its menu |
-| **Hold back** (2 seconds) | Esc (not Backspace) | B or Back | Back, when it sends Esc or the Back key | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
+| **Hold back** (2 seconds) | Esc (not Backspace) | B or Back | Back, when it sends Esc, the Back key or a right click. Its Home does the same at once | Closes Netflix's, Prime Video's or YouTube's sign-in browser |
 | **Play/pause** | Space | Start | Its Play/Pause key only pauses: a media key goes to mpv | Pause a video. On the main menu: stop the video playing behind the menus. In Netflix's, Prime Video's or YouTube's tree: open the info screen |
 | **Info** | I | | Its Info key | A title's info screen (Netflix, Prime Video, YouTube) |
 
@@ -232,7 +232,8 @@ It prints each pin as it changes: `P1 0x20 A6 pressed  a`. Another MCP23017 on t
 - **Remotes that type keys.** Most USB and 2.4 GHz remotes are keyboards to OSD/OS. An OK that arrives as keypad Enter, or as a Select or OK key, is Select. Bluetooth remotes are paired in [Settings → Network → Bluetooth](https://github.com/mehmetraif/OSD-OS/wiki/Controls#bluetooth).
 - **Consumer Control buttons** (Linux): a remote's extra buttons (Home, Back, Menu, the coloured buttons, zoom, the media buttons), sent from a second device of that name. Its OK and Select are Select. Its Channel + / − step through a folder or a playlist [during playback](https://github.com/mehmetraif/OSD-OS/wiki/Controls#during-playback).
 - **A button that does nothing** can be given an action in Settings → Controls → [Keyboards & Remotes](https://github.com/mehmetraif/OSD-OS/wiki/Controls#keyboards--remotes), on the remote's own page or under All Keyboards & Remotes.
-- **Air mice** work as [the mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse) does: OK is a left click while the pointer is on.
+- **Air mice** work as [the mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse) does: OK is a left click while the pointer is on. After the arrows it chooses what they reached, wherever the pointer is.
+- **A 2.4 GHz remote that doesn't answer,** its USB receiver listed in Settings → Controls and new batteries in it, has often lost its receiver. Hold OK and Home together on it until its light blinks, take the receiver out and put it back in, and press a few buttons close to it. That is how the common voice remotes with an air mouse (the G10S and its like) pair again; for another, see its leaflet.
 
 ### HDMI-CEC
 
@@ -600,6 +601,7 @@ A mouse, or a keyboard's touchpad, shows OSD/OS's own pointer while it moves, on
 - Over a menu or the Arcade screen's list, the selection follows the pointer.
 - In a file tree the wheel moves a row a notch, and a click opens what the cursor is on.
 - On the on-screen keyboard a click types the key under the pointer.
+- After the arrow keys the selection stays theirs until the pointer moves a good way (about a seventh of the screen), so an air mouse that shakes in the hand doesn't take it, and its OK chooses what the arrows reached.
 - Moving the mouse wakes the screen saver.
 - With Mouse Pointer Off, the selection stays put and moving doesn't wake the screen saver.
 

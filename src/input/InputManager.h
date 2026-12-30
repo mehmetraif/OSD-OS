@@ -320,6 +320,9 @@ signals:
     // too, and its release. The key its action is comes to the views as
     // always.
     void browserAction(const QString &action, bool pressed);
+    // Up, Down, Left or Right pressed, or repeated while held, on a keyboard,
+    // a remote or a pad; not a notch of the wheel, which a mouse has too.
+    void arrowPressed();
     void controllersChanged();
     void activeControllerChanged();
     void playersChanged();
@@ -538,7 +541,7 @@ private:
     // back goes on as a replay of it, posted after that one's.
     std::optional<bool> unlockKey(const QKeyEvent *ke, int id, const QString &device);
     void replayKey(const QKeyEvent &ke, const QString &device);
-    void deliverPress(Action a, bool autoRepeat);
+    void deliverPress(Action a, bool autoRepeat, bool byWheel = false);
     bool clickActs(Qt::MouseButton pressed, bool isPress);
     void deliverRelease(Action a, bool autoRepeat);
     // Whether this back is the player's (setBackTaker()), said in the log

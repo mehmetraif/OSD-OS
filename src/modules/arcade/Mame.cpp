@@ -629,9 +629,13 @@ QString makerOf(const QString &manufacturer) {
 
 QString decadeOf(const QString &year) {
     // "1981", "198?", and "1982?" where MAME isn't sure of the year.
-    static const QRegularExpression decade(QStringLiteral("^(\\d{3})[\\d?]\\??$"));
-    const QRegularExpressionMatch m = decade.match(year.trimmed());
-    return m.hasMatch() ? m.captured(1) + QStringLiteral("0s") : QString();
+    // By hand, as isShortName() is: asked of every game.
+    const QString text = year.trimmed();
+    const auto digit = [&text](qsizetype i) { return text.at(i) >= QLatin1Char('0') && text.at(i) <= QLatin1Char('9'); };
+    if (text.size() < 4 || text.size() > 5 || !digit(0) || !digit(1) || !digit(2)
+        || !(digit(3) || text.at(3) == QLatin1Char('?')) || (text.size() == 5 && text.at(4) != QLatin1Char('?')))
+        return QString();
+    return text.left(3) + QStringLiteral("0s");
 }
 
 QString titleOf(const QString &description) {

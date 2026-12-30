@@ -9,6 +9,7 @@
 #include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QUrlQuery>
 #include <QtTest>
 #include <cstring>
@@ -394,11 +395,19 @@ class MediaServersTest : public QObject {
         if (type == QtWarningMsg && s_logged)
             s_logged->append(message);
     }
+    // What a reply holds is read off the screen's thread (util/OffThread.h):
+    // read, and what follows from it done.
+    static void settle() {
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
+    }
+
     template <typename What> static QStringList logged(What what) {
         QStringList lines;
         s_logged = &lines;
         const QtMessageHandler previous = qInstallMessageHandler(keepWarning);
         what();
+        settle();
         qInstallMessageHandler(previous);
         s_logged = nullptr;
         return lines;
@@ -594,9 +603,11 @@ class MediaServersTest : public QObject {
         backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
         QCOMPARE(startOf(network->last()), 0);
         network->last()->complete(page(0, 500, 502));
+        settle();
         QCOMPARE(episodes.count(), 0);
         QCOMPARE(startOf(network->last()), 500);
         network->last()->complete(page(500, 2, 502));
+        settle();
         QCOMPARE(episodes.count(), 1);
         QCOMPARE(episodes.last().at(0).toList().size(), 502);
         QCOMPARE(episodes.last().at(0).toList().last().toMap().value(QStringLiteral("title")).toString(),
@@ -604,7 +615,9 @@ class MediaServersTest : public QObject {
 
         backend.load_episodes(QStringLiteral("show"), QStringLiteral("season"));
         network->last()->complete(page(0, 500, 0));
+        settle();
         network->last()->complete(page(0, 500, 0));
+        settle();
         QCOMPARE(episodes.count(), 2);
         QCOMPARE(episodes.last().at(0).toList().size(), 500);
     }
@@ -629,6 +642,13 @@ class MediaServersTest : public QObject {
         Reply *season2 = network->last();
         season2->complete(films({ "S2E1", "S2E2" }));
         season1->complete(films({ "S1E1" }));
+        settle();
+        QCOMPARE(episodes.count(), 1);
+        // Left while its episodes were being read.
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season3"));
+        network->last()->complete(films({ "S3E1" }));
+        backend.load_episodes(QStringLiteral("show"), QStringLiteral("season4"));
+        settle();
         QCOMPARE(episodes.count(), 1);
         QCOMPARE(titles(episodes, 0), QStringList({ "S2E1", "S2E2" }));
 
@@ -1678,6 +1698,7 @@ private slots:
         network->last()->complete(plexContainer({ { "Metadata", QJsonArray{
             QJsonObject{ { "ratingKey", "show" }, { "type", "show" } } } } }));
         network->last()->complete(episode);
+        settle();
         QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
         renew();
         QCOMPARE(path(), QStringLiteral("/library/metadata/7"));
@@ -2515,10 +2536,13 @@ private slots:
         QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("a2"));
         backend.load_next_episode(QStringLiteral("a2"));
         QVERIFY(answer().contains(QStringLiteral("show/allLeaves")));
+        settle();
+        answer();
         QCOMPARE(next.count(), 2);
         QCOMPARE(next.last().at(0).toMap().value(QStringLiteral("ratingKey")).toString(), QStringLiteral("b1"));
         backend.load_next_episode(QStringLiteral("b2"));
         answer();
+        settle();
         QCOMPARE(next.count(), 3);
         QVERIFY(next.last().at(0).toMap().isEmpty());
         backend.load_next_episode(QStringLiteral("s1"));
@@ -3092,6 +3116,7 @@ private slots:
                     reply->complete(plexContainer({ { "Metadata", plexFilms({ "101", "102", "201" }) } }));
                 else
                     reply->complete(plexContainer({ { "Metadata", plexFilms({ path.section(QLatin1Char('/'), -1) }) } }));
+                settle();
             }
         };
         const auto drawn = [&]() { return network->replies.size(); };

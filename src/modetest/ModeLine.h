@@ -57,6 +57,19 @@ const std::vector<ModeLine> &builtInModes();
 // pixel clock a Pi's DPI can make (1 to 200 MHz). There is no way around it.
 bool safeFor(const ModeLine &mode, double currentLineRateHz, std::string *why);
 
+// Whether an output took a mode it was given, told by its picture's own rate:
+// a mode whose frames are of linesAfter lines, set after one of linesBefore at
+// the same line rate, slows the screen by just that. beforeHz and afterHz are
+// what the screen was measured at on each (measuredRefreshHz(), DrmMode.h; 0
+// where nothing could be measured, which is no mode taken). A Raspberry Pi 3's
+// or 4's DPI is its firmware's, which answers for any mode it is given
+// whether it changes the output's timing or not.
+bool followed(double beforeHz, double afterHz, int linesBefore, int linesAfter);
+// How many lines longer a frame is made for that: 2% of a 15 kHz screen's, a
+// tenth of what measuring over kMeasuredFrames is out by at worst.
+inline constexpr int kProofLines = 6;
+inline constexpr int kMeasuredFrames = 20;
+
 // The picture for a mode, into width x height pixels of XRGB8888, stride
 // pixels a row: the mode's edge in white (a picture that fits shows all four
 // sides), a frame 5% in, a cross through the middle, eight colour bars,

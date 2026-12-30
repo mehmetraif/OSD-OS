@@ -19,6 +19,7 @@
 #include "range_server.h"
 #include "util/DisplayHandoff.h"
 #include "util/Flatpak.h"
+#include "util/RowList.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -587,6 +588,9 @@ private slots:
         QCOMPARE(mame::decadeOf(QStringLiteral("198?")), QStringLiteral("1980s"));
         QCOMPARE(mame::decadeOf(QStringLiteral("1982?")), QStringLiteral("1980s"));
         QCOMPARE(mame::decadeOf(QStringLiteral("19??")), QString());
+        QCOMPARE(mame::decadeOf(QStringLiteral("198??")), QStringLiteral("1980s"));
+        QCOMPARE(mame::decadeOf(QStringLiteral("19811")), QString());
+        QCOMPARE(mame::decadeOf(QStringLiteral("198")), QString());
         QCOMPARE(mame::decadeOf(QString()), QString());
 
         // Each player's controller as MAME's joystick of the same number;
@@ -928,6 +932,15 @@ private slots:
                                QStringLiteral("Metal Slug - Super Vehicle-001"), QStringLiteral("Pac-Man (Midway)"),
                                QStringLiteral("Street Fighter II: The World Warrior"),
                                QStringLiteral("X-Men (6 Players ver EAB)") }));
+        // Not made until they are read: the first, one looked for by its set,
+        // and what none of them has.
+        const RowList all = arcade.requestEntries(QStringLiteral("all")).value<RowList>();
+        QCOMPARE(all.length(), 7);
+        QCOMPARE(all.at(0), QVariant(all.all().first()));
+        QCOMPARE(all.indexOf(QStringLiteral("path"), QStringLiteral("game:galaga")), 1);
+        QCOMPARE(all.first(QStringLiteral("isFolder")), -1);
+        QCOMPARE(all.longest(QStringLiteral("name"), 1).first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Street Fighter II: The World Warrior"));
         const QVariantMap ace = arcade.requestEntries(QStringLiteral("all")).toList().first().toMap();
         QCOMPARE(ace.value(QStringLiteral("detail")).toString(),
                  QStringLiteral("1982?\nunknown\n1 player\nNot working in MAME\nacefruit.zip"));
@@ -1661,7 +1674,7 @@ private slots:
 
     // Game's Own Mode in MAME: off, and on where it can do nothing, a game
     // starts with the very arguments it has without it and the screen is
-    // never asked for a mode; on a Raspberry Pi 5 with a 15 kHz arcade
+    // never asked for a mode; on a Raspberry Pi with a 15 kHz arcade
     // monitor's display output, a horizontal game's mode is asked for, and
     // set, MAME is told of a screen of its lines, unfiltered, and preloaded
     // with osdos_keepmode.so; refused by the kernel, or for a game that
@@ -1671,10 +1684,13 @@ private slots:
         DisplayHandoff handoff;
         QStringList asked;
         bool take = true;
+        bool firmwares = false; // a Pi 4's output, whose firmware keeps its mode
         handoff.setModeSetter([&](const modetest::ModeLine &m, QString *why) {
             asked << QString::fromStdString(modetest::describe(m));
             if (!take)
                 *why = QStringLiteral("the kernel refused it: Invalid argument");
+            if (firmwares)
+                handoff.setModesTaken(false);
             return take;
         });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, &handoff);
@@ -1716,7 +1732,7 @@ private slots:
                  qPrintable(unset));
         QVERIFY(asked.isEmpty());
 
-        // Where it can do nothing: a Pi 4, a display output that names no
+        // Where it can do nothing: a display output that names no
         // monitor (any computer without the OSD/OS image among them), and no
         // osdos_keepmode.so. The row's capability isn't there, the arguments
         // are those without the setting, and the screen is never asked.
@@ -1724,7 +1740,8 @@ private slots:
         const Where nowhere[] = {
             { board::Family::Other, QString(), QStringLiteral(KEEPMODE_LIBRARY),
               "only on a display output for a 15 kHz arcade monitor" },
-            { board::Family::Pi4, arcade15, QStringLiteral(KEEPMODE_LIBRARY), "not on this Raspberry Pi" },
+            { board::Family::Pi4, QString(), QStringLiteral(KEEPMODE_LIBRARY),
+              "only on a display output for a 15 kHz arcade monitor" },
             { board::Family::Pi5, QString(), QStringLiteral(KEEPMODE_LIBRARY),
               "only on a display output for a 15 kHz arcade monitor" },
             { board::Family::Pi5, arcade15, m_data.path() + QStringLiteral("/no-such.so"),
@@ -1813,6 +1830,32 @@ private slots:
         QVERIFY(run("mslug").contains(QStringLiteral(" -nofilter")));
         QCOMPARE(asked.size(), 1);
         arcade.onSettingChanged(module, QStringLiteral("vertical_monitor"), QStringLiteral("Horizontal"));
+
+        // On a Pi 4, whose display output is its firmware's, as on the Pi 5
+        // where the output takes the mode.
+        asked.clear();
+        arcade.setBoard(board::Family::Pi4);
+        QCOMPARE(arcade.ownModeUnavailable(), QString());
+        QCOMPARE(run("mslug"), on);
+        QCOMPARE(asked.size(), 1);
+        // Where it turns out to keep its own: the game as without the
+        // setting, said once as it ends, and no mode asked for from then on.
+        firmwares = true;
+        take = false;
+        const QString told = QStringLiteral("This Raspberry Pi keeps its display output's mode: Game's Own Mode does "
+                                            "nothing on it");
+        QCOMPARE(run("mslug"), off);
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(handoff.modesIgnored());
+        // (not over what a game has to say itself: that one lacks files)
+        const auto notice = [&arcade] { return played(arcade, QStringLiteral("pacman")).value(2).toString(); };
+        QCOMPARE(notice(), told);
+        QTest::ignoreMessage(QtInfoMsg, "[Arcade] Game's own mode for pacman in MAME: none, this Raspberry Pi's firmware "
+                                        "keeps the display output's mode");
+        QCOMPARE(notice(), QString());
+        QCOMPARE(asked.size(), 2);
+        QCOMPARE(run("mslug"), off);
+        QCOMPARE(arcade.ownModeUnavailable(), QString());
         arcade.setBoard(board::Family::Other);
     }
 
@@ -12707,9 +12750,9 @@ private slots:
 
         // Emulator Video → Game's Own Mode: a row of Emulator Video's, Auto
         // (the recomp engines' alone) unless set, which waits for a capability of its own from the
-        // same slot. That comes only on a Raspberry Pi 5 or a PC on a display
-        // output that names its monitor's ranges, with osdos_keepmode.so
-        // there: never on a Pi 4, whatever the display output.
+        // same slot. That comes only on a display output that names its
+        // monitor's ranges, with osdos_keepmode.so there: on a Raspberry Pi
+        // or a PC.
         QCOMPARE(ownModeIn, QStringLiteral("emulator_video"));
         QCOMPARE(ownMode.value(QLatin1String("label")).toString(), QStringLiteral("Game's Own Mode"));
         QCOMPARE(ownMode.value(QLatin1String("type")).toString(), QStringLiteral("list_single"));
@@ -12719,7 +12762,7 @@ private slots:
         QCOMPARE(need.value(QLatin1String("name")).toString(), QStringLiteral("own_video_mode"));
         QCOMPARE(need.value(QLatin1String("slot")).toString(), QStringLiteral("machineCapabilities"));
         QCOMPARE(need.value(QLatin1String("reason")).toString(),
-                 QStringLiteral("Only on a Raspberry Pi 5 or a PC with a display output for a 15 kHz monitor"));
+                 QStringLiteral("Only on a Raspberry Pi or a PC with a display output for a 15 kHz monitor"));
         const QString help = ownMode.value(QLatin1String("description")).toString();
         QVERIFY2(help.contains(QStringLiteral("\n[AUTO] ")) && help.contains(QStringLiteral("  [ON] "))
                      && help.contains(QStringLiteral("  [OFF] ")), qPrintable(help));
@@ -12734,8 +12777,9 @@ private slots:
         const QString arcade15 = QString::fromLatin1(modetest::kArcade15);
         QVERIFY(offered(board::Family::Pi5, arcade15));
         QVERIFY(!offered(board::Family::Pi5, QString()));
-        QVERIFY(!offered(board::Family::Pi4, arcade15));
-        QVERIFY(!offered(board::Family::Pi3, arcade15));
+        QVERIFY(offered(board::Family::Pi4, arcade15));
+        QVERIFY(!offered(board::Family::Pi4, QString()));
+        QVERIFY(offered(board::Family::Pi3, arcade15));
         QVERIFY(offered(board::Family::Other, arcade15));
         QVERIFY(!offered(board::Family::Other, QString()));
         arcade.setBoard(board::Family::Other);
@@ -13107,8 +13151,8 @@ private slots:
         const auto restore = qScopeGuard([this] { QFile::remove(m_games + QStringLiteral("/1944.zip")); });
         ArcadeBackend arcade(m_data.path(), m_data.path(), nullptr, nullptr);
         refreshed(arcade);                                  // the first: read
-        const QVariant before = arcade.requestEntries(QStringLiteral("all"));
-        QVERIFY(before.isValid());
+        const QVariantList before = arcade.requestEntries(QStringLiteral("all")).toList();
+        QVERIFY(!before.isEmpty());
         QSignalSpy reading(&arcade, &ArcadeBackend::readingChanged);
         QSignalSpy looked(&arcade, &ArcadeBackend::lookedAtNames);
         arcade.refresh();
@@ -13117,7 +13161,7 @@ private slots:
         QVERIFY(arcade.requestEntries(QStringLiteral("all")).isValid());
         QTRY_COMPARE_WITH_TIMEOUT(looked.size(), 1, 10000);
         QCOMPARE(reading.size(), 0);
-        QCOMPARE(arcade.requestEntries(QStringLiteral("all")), before);
+        QCOMPARE(arcade.requestEntries(QStringLiteral("all")).toList(), before);
 
         writeFile(m_games + QStringLiteral("/1944.zip"));
         arcade.refresh();

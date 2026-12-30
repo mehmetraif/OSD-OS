@@ -282,6 +282,26 @@ python3 -I "$script" "$work/homebrew/games" 1.0.0 "$work/out.json" > /dev/null
 check "Neogecomp: a homebrew's files, named by a letter and number before .bin" \
       "['tf-p1.bin', '999-p2.sp2', 'tf.neo-sma', 'sp-s2.sp1'] ['tf-c1.bin', '999-c2.c2', 'tf-s1.bin', 'sfix.sfix', '000-lo.lo'] ['tf-m1.bin', 'sm1.sm1'] ['tf-v1.bin']" \
       "$(say "' '.join(str([f[0] for f in $fighter['files'][k]]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+# A game that lays its files out itself (rom_layout, one of them a part of
+# its file): each file's kind from there and from fix and sound_program,
+# whatever its name; a layout of another form refused.
+mkdir -p "$work/layout/games" "$work/layout/dat"
+cp -r "$data/neogeo/games/fighter" "$work/layout/games/"
+sed -e 's/999-p1\.p1/tf-p1sp.bin/; s/999-c1\.c1/tf-c1d.bin/; s/999-s1\.s1/tf-s1p.bin/; s/999-v1\.v1/tf-v1d.bin/' \
+    -e '/tf\.neo-sma/d' "$data/neogeo/dat/test.dat" > "$work/layout/dat/test.dat"
+layout="p:0:tf-p1sp.bin:a2000001 p:100000:999-p2.sp2:a2000002:0:100000 c:0:tf-c1d.bin:a2000004 c:1:999-c2.c2:a2000007 a:0:tf-v1d.bin:a2000003"
+sed -i -e 's/^fix = .*/fix = tf-s1p.bin:a2000005/' -e "/^rom_parent/a rom_layout = $layout" "$work/layout/games/fighter/game.cfg"
+python3 -I "$script" "$work/layout/games" 1.2.0 "$work/out.json" > /dev/null
+check "Neogecomp: a game's own layout says its files' kinds, whatever their names" \
+      "['tf-p1sp.bin', '999-p2.sp2', 'sp-s2.sp1'] ['tf-c1d.bin', '999-c2.c2', 'tf-s1p.bin', 'sfix.sfix', '000-lo.lo'] ['999-m1.m1', 'sm1.sm1'] ['tf-v1d.bin']" \
+      "$(say "' '.join(str([f[0] for f in $fighter['files'][k]]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+sed -i 's/ a:0:tf-v1d/ x:0:tf-v1d/' "$work/layout/games/fighter/game.cfg"
+if out=$(python3 -I "$script" "$work/layout/games" 1.2.0 "$work/layout.json" 2>&1); then
+    check "Neogecomp: a layout with a region it doesn't know" "refused" "made"
+else
+    check "Neogecomp: a layout with a region it doesn't know" \
+          "$work/layout/games/fighter/game.cfg: rom_layout's 'x:0:tf-v1d.bin:a2000003' is not 'region:place:file:crc[:from:length]'" "$out"
+fi
 mkdir -p "$work/nodat/games"
 cp -r "$data/neogeo/games/fighter" "$work/nodat/games/"
 if out=$(python3 -I "$script" "$work/nodat/games" 0.4.0-beta.1 "$work/nodat.json" 2>&1); then
@@ -316,21 +336,34 @@ if out=$(python3 -I "$script" "$work/board" 0.7.0-beta.1 "$work/board.json" 2>&1
 else
     check "a board it doesn't know" "$work/board/odd/game.cfg: hardware 'st0016' is not a board this script knows" "$out"
 fi
-# A parent and its BIOS both named (Neogecomp's hacks in sets of their own):
-# the Arcade's check looks in one parent's archive, so the game is left out
-# of the list, and says why; a name that is no set's is refused.
+# A hack in a set of its own (Neogecomp's): the game it is made of and the
+# BIOS set both its parents, in that order, the board's files the BIOS set's;
+# a file of its own with the original's CRC-32, which game.cfg gives a SHA-1,
+# kept with it, the others without; a parent that is no set's name refused.
+sum1=0123456789abcdef0123456789abcdef01234567
+sum2=89abcdef0123456789abcdef0123456789abcdef
+mkdir -p "$work/hack/games/fightermm" "$work/hack/dat"
+awk '/<game name="tfight"/ { own = 1 }
+     own { set = set $0 "\n" }
+     { print }
+     own && /<\/game>/ { sub(/name="tfight" romof="neogeo"/, "name=\"tfightmm\" romof=\"tfight\"", set); printf "%s", set; own = 0 }' \
+    "$data/neogeo/dat/test.dat" > "$work/hack/dat/test.dat"
+sed -e 's/^id = .*/id = fightermm/' -e 's/^rom_set = .*/rom_set = tfightmm/' \
+    -e "s/^rom_parent = .*/rom_parent = tfight  neogeo\nrom_changed = 999-p1.p1:a2000001=999-p1.p1:a2000001\/$sum1 999-c1.c1:a20000ff=999-c1.c1:a2000004/" \
+    -e "s/^fix = .*/fix = 999-s1.s1:a2000005\/$sum2/" "$data/neogeo/games/fighter/game.cfg" > "$work/hack/games/fightermm/game.cfg"
+check "Neogecomp: a hack in a set of its own is listed" "$work/out.json: 1 games, 0 left out (none)" \
+      "$(python3 -I "$script" "$work/hack/games" 1.2.0 "$work/out.json" 2>&1)"
+check "Neogecomp: the hack's set, its game's and the BIOS set its parents" "tfightmm | tfight neogeo" \
+      "$(say 'd["games"][0]["set"] + " | " + d["games"][0]["parent"]')"
+check "Neogecomp: a file with the original's CRC-32 has its SHA-1, no other" \
+      "[['999-p1.p1', 'a2000001', '$sum1'], ['999-s1.s1', 'a2000005', '$sum2']] 12" \
+      "$(say 'str([f for k in d["games"][0]["files"].values() for f in k if len(f) != 2]) + " " + str(sum(len(k) for k in d["games"][0]["files"].values()))')"
 mkdir -p "$work/parents/bee"
-sed -e 's/^rom_parent = .*/rom_parent = tbeep cave/' "$data/cave/bee/game.cfg" > "$work/parents/bee/game.cfg"
-check "two parents named: left out" "$work/parents.json: 0 games, 1 left out (bee)" \
-      "$(python3 -I "$script" "$work/parents" 0.7.0-beta.1 "$work/parents.json" 2>&1)"
-check "two parents named: why" "it reads tbee with tbeep and cave beside it, and the check looks in one set beside a game's" \
-      "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["leftOut"]["bee"])' "$work/parents.json")"
-rm -f "$work/parents.json"
-sed -i -e 's/^rom_parent = .*/rom_parent = tbeep ca\/ve/' "$work/parents/bee/game.cfg"
+sed -e 's/^rom_parent = .*/rom_parent = tbeep ca\/ve/' "$data/cave/bee/game.cfg" > "$work/parents/bee/game.cfg"
 if out=$(python3 -I "$script" "$work/parents" 0.7.0-beta.1 "$work/parents.json" 2>&1); then
     check "a parent that is no set's name" "refused" "made"
 else
-    check "a parent that is no set's name" "$work/parents/bee/game.cfg: rom_parent 'tbeep ca/ve' is not one set's name" "$out"
+    check "a parent that is no set's name" "$work/parents/bee/game.cfg: rom_parent 'tbeep ca/ve' is not sets' names" "$out"
 fi
 check "nothing written for those refused" "no" \
       "$([ -e "$work/mixed.json" ] || [ -e "$work/board.json" ] || [ -e "$work/parents.json" ] || [ -e "$work/tadscreen.json" ] ||

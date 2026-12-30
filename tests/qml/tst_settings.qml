@@ -1583,6 +1583,72 @@ StandInRoot {
             compare(promptShown(page), null)
         }
 
+        // A Pi's outputs in two steps, the kind first, then its modes, the
+        // cursor on the one in force in both; back from the modes goes to
+        // the kinds, on the one left, and back from those to the row. A kind
+        // of a single output is that output, with no step of its own.
+        function test_displayOutputKinds() {
+            displayOutput.available = true
+            var few = displayOutput.options
+            displayOutput.options = [
+                { id: "hdmi", label: "HDMI", group: "HDMI", groupHelp: "A TV or a monitor", help: "A TV on HDMI" },
+                { id: "crt-ntsc", label: "Composite NTSC", group: "Composite", groupHelp: "A TV on composite", help: "NTSC" },
+                { id: "crt-pal", label: "Composite PAL", group: "Composite", groupHelp: "A TV on composite", help: "PAL" },
+                { id: "jamma-240p", label: "JAMMA 720x240", group: "JAMMA 15 kHz", groupHelp: "An arcade monitor", help: "240 lines" },
+                { id: "jamma-288p", label: "JAMMA 720x288", group: "JAMMA 15 kHz", groupHelp: "An arcade monitor", help: "288 lines" }]
+            displayOutput.current = "jamma-288p"
+            displayOutput.currentLabel = "JAMMA 720x288"
+            var page = open({ group: "screen" })
+            moveTo(page, "Display Output")
+            keyClick(Qt.Key_Return)
+            var prompt = promptShown(page)
+            compare(prompt.promptText, "Display Output")
+            compare(labelsOf(prompt), ["HDMI", "Composite", "JAMMA 15 kHz"])
+            compare(prompt.choiceIndex, 2)
+            var outputHelp = findChild(prompt, "outputHelp") || findChild(page, "outputHelp")
+            compare(outputHelp.text, "An arcade monitor")
+            keyClick(Qt.Key_Return)
+            compare(promptShown(page), prompt)
+            compare(prompt.promptText, "JAMMA 15 kHz")
+            compare(prompt.subtitleText, "Raspberry Pi 4 Model B\nNow: JAMMA 720x288")
+            compare(labelsOf(prompt), ["JAMMA 720x240", "JAMMA 720x288"])
+            compare(prompt.choiceIndex, 1)
+            compare(outputHelp.text, "288 lines")
+            keyClick(Qt.Key_Escape)
+            verify(prompt.visible && prompt.activeFocus)
+            compare(prompt.promptText, "Display Output")
+            compare(prompt.choiceIndex, 2)
+            // Another kind, left with back: the cursor stays on it.
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Return)
+            compare(labelsOf(prompt), ["Composite NTSC", "Composite PAL"])
+            compare(prompt.choiceIndex, 0)
+            keyClick(Qt.Key_Escape)
+            compare(prompt.choiceIndex, 1)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(promptShown(page).promptText, "Switch to Composite PAL?")
+            keyClick(Qt.Key_Escape)
+            compare(promptShown(page), null)
+            compare(cursor(page), "Display Output")
+            // The kind of one output: asked about at once.
+            keyClick(Qt.Key_Return)
+            compare(prompt.promptText, "Display Output")
+            keyClick(Qt.Key_Down)
+            compare(outputHelp.text, "A TV on HDMI")
+            keyClick(Qt.Key_Return)
+            compare(promptShown(page).promptText, "Switch to HDMI?")
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Escape)
+            compare(promptShown(page), null)
+            compare(cursor(page), "Display Output")
+            displayOutput.options = few
+            displayOutput.current = "hdmi"
+            displayOutput.currentLabel = "HDMI"
+        }
+
         // The same on a PC, which says PC and gives longer to turn the
         // monitor on.
         function test_displayOutputOnAPc() {

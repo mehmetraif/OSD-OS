@@ -10,6 +10,8 @@
 #include "../AppCore.h"
 #include "AtomicFile.h"
 #include "EmbyApi.h"
+#include "OffThread.h"
+#include "RowList.h"
 #include "ServerLog.h"
 #include "SslErrors.h"
 #include <QVariantList>
@@ -22,9 +24,7 @@
 #include <QSet>
 #include <QDateTime>
 #include <QRegularExpression>
-#include <QFutureWatcher>
 #include <QTimer>
-#include <QtConcurrent/QtConcurrentRun>
 #include <tuple>
 #include <utility>
 
@@ -208,24 +208,29 @@ void EmbyApiBackend::browse(const QString &parentId, QObject *context,
                             std::function<void(bool, const QVariantList &)> done) {
     auto *reply = serverGet(embyapi::browseUrl(m_serverUrl, m_userId, parentId));
     const bool libraries = parentId.isEmpty();
-    connect(reply, &QNetworkReply::finished, context, [this, reply, libraries, done]() {
+    connect(reply, &QNetworkReply::finished, context, [this, reply, context, libraries, done]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
             done(false, {});
             return;
         }
-        QVariantList items;
-        const QJsonArray array = QJsonDocument::fromJson(reply->readAll()).object()["Items"].toArray();
-        for (const QJsonValue &v : array) {
-            const QJsonObject item = v.toObject();
-            // The libraries with videos in them; in one, its folders and videos.
-            const bool wanted = libraries
-                ? kSupportedCollectionTypes.contains(item["CollectionType"].toString())
-                : item["IsFolder"].toBool() || item["MediaType"].toString() == QLatin1String("Video");
-            if (wanted)
-                items.append(formatItem(item));
-        }
-        done(true, items);
+        // Off the screen's thread, as the lists are: a library's thousands.
+        const auto read = [data = reply->readAll(), libraries, serverUrl = m_serverUrl, token = m_accessToken] {
+            QVariantList items;
+            const QJsonArray array = QJsonDocument::fromJson(data).object()["Items"].toArray();
+            for (const QJsonValue &v : array) {
+                const QJsonObject item = v.toObject();
+                // The libraries with videos in them; in one, its folders and
+                // videos.
+                const bool wanted = libraries
+                    ? kSupportedCollectionTypes.contains(item["CollectionType"].toString())
+                    : item["IsFolder"].toBool() || item["MediaType"].toString() == QLatin1String("Video");
+                if (wanted)
+                    items.append(formatItem(item, serverUrl, token));
+            }
+            return items;
+        };
+        offThread(context, read, [done](const QVariantList &items) { done(true, items); });
     });
 }
 
@@ -591,7 +596,7 @@ void EmbyApiBackend::loadList(void (EmbyApiBackend::*answer)(const QVariant &), 
         // Told as a reply is: once the view that asked has done asking.
         QTimer::singleShot(0, this, [this, request, answer, rows = *found]() {
             if (request == m_listRequest)
-                emit (this->*answer)(rows);
+                emit (this->*answer)(RowList::of(rows));
         });
         return;
     }
@@ -604,17 +609,13 @@ void EmbyApiBackend::loadList(void (EmbyApiBackend::*answer)(const QVariant &), 
             emit errorOccurred(failure + serverlog::why(reply));
             return;
         }
-        auto *watcher = new QFutureWatcher<QVariantList>(this);
-        connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
-                [this, watcher, request, answer, kept]() {
-            watcher->deleteLater();
+        offThread(this, [read, data = reply->readAll()] { return read(data); },
+                  [this, request, answer, kept](const QVariantList &rows) {
             if (request != m_listRequest)
                 return;
-            const QVariantList rows = watcher->result();
             m_keptLists.keep(kept, rows);
-            emit (this->*answer)(rows);
+            emit (this->*answer)(RowList::of(rows));
         });
-        watcher->setFuture(QtConcurrent::run(read, reply->readAll()));
     });
 }
 
@@ -799,28 +800,37 @@ void EmbyApiBackend::loadEpisodesFrom(const QString &seriesId, const QString &se
             emit errorOccurred("LOAD EPISODES FAILED: " + serverlog::why(reply));
             return;
         }
-        const QJsonObject answer = QJsonDocument::fromJson(reply->readAll()).object();
-        if (!answer.contains(QLatin1String("Items")))
-            serverlog::loadFailed(m_tag, "the episodes of season " + seasonId, reply,
-                                  QStringLiteral("the answer is not a list"));
-        const QJsonArray items = answer["Items"].toArray();
-        bool fresh = false;
-        for (const QJsonValue &v : items) {
-            const QJsonObject item = v.toObject();
-            const QString id = item["Id"].toString();
-            if (seen.contains(id))
-                continue;
-            seen.insert(id);
-            found.append(formatItem(item));
-            fresh = true;
-        }
-        const int total = answer["TotalRecordCount"].toInt();
-        const int next = start + int(items.size());
-        if (fresh && items.size() == kEpisodePage && (total == 0 || next < total) && next < kMostEpisodes) {
-            loadEpisodesFrom(seriesId, seasonId, request, next, found, seen);
-            return;
-        }
-        emit episodesLoaded(found);
+        struct Page { bool isList; int total; QVariantList rows; };
+        auto read = [serverUrl = m_serverUrl, token = urlToken(), data = reply->readAll()] {
+            const QJsonObject answer = QJsonDocument::fromJson(data).object();
+            Page page{ answer.contains(QLatin1String("Items")), answer["TotalRecordCount"].toInt(), {} };
+            for (const QJsonValue &v : answer["Items"].toArray())
+                page.rows.append(formatItem(v.toObject(), serverUrl, token));
+            return page;
+        };
+        offThread(this, read, [this, url = reply->url(), seriesId, seasonId, request, start, found, seen]
+                              (const Page &page) mutable {
+            if (request != m_episodesRequest) return;
+            if (!page.isList)
+                serverlog::loadFailed(m_tag, "the episodes of season " + seasonId, url,
+                                      QStringLiteral("the answer is not a list"));
+            bool fresh = false;
+            for (const QVariant &row : page.rows) {
+                const QString id = row.toMap()["itemId"].toString();
+                if (seen.contains(id))
+                    continue;
+                seen.insert(id);
+                found.append(row);
+                fresh = true;
+            }
+            const int next = start + int(page.rows.size());
+            if (fresh && page.rows.size() == kEpisodePage && (page.total == 0 || next < page.total)
+                && next < kMostEpisodes) {
+                loadEpisodesFrom(seriesId, seasonId, request, next, found, seen);
+                return;
+            }
+            emit episodesLoaded(RowList::of(found));
+        });
     });
 }
 

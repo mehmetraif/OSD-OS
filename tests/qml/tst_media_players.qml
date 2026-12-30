@@ -602,7 +602,7 @@ StandInRoot {
         // A server's folders (Add Videos), none in by itself.
         property var failedListings: []
         signal serverListingReady(string moduleId, string parentId)
-        function serverListing(moduleId, parentId, preview) {
+        function serverListing(moduleId, parentId, under, preview) {
             return failedListings.indexOf(moduleId + "|" + parentId) >= 0 ? [] : undefined
         }
         function serverListingFailed(moduleId, parentId) {
@@ -670,6 +670,11 @@ StandInRoot {
         function onNavigateTo(path, params, listState) {
             root.navigations = root.navigations.concat([{ path: path, params: params, listState: listState }])
         }
+    }
+
+    Component {
+        id: pointerUnderTest
+        MousePointer { visible: false }
     }
 
     TestCase {
@@ -1741,7 +1746,7 @@ StandInRoot {
                 var list = open(data.module, "Items.qml", { mode: data.mode, libraryName: "Films",
                                                             navListState: navListState })
                 if (data.mode === "resume")
-                    backend.continueWatchingLoaded(rows(ids))
+                    backend.continueWatchingLoaded(rowLists.of(rows(ids)))
                 else
                     backend.upNextLoaded(rows(ids))
                 return list
@@ -1794,14 +1799,14 @@ StandInRoot {
         function test_listErrorOnlyWhileWaiting(data) {
             var backend = data.module === "plex" ? plexBackend : data.module === "emby" ? embyBackend : jellyfinBackend
             var page = open(data.module, data.view, data.params)
-            backend[data.answer](data.rows)
+            backend[data.answer](rowLists.of(data.rows))
             backend.errorOccurred("LOAD DETAIL FAILED: HTTP 404")
             compare(page[data.error], "")
             loader.source = ""
             page = open(data.module, data.view, data.params)
             backend.errorOccurred("LOAD LIBRARY FAILED: HTTP 500")
             compare(page[data.error], "LOAD LIBRARY FAILED: HTTP 500")
-            backend[data.answer](data.rows)
+            backend[data.answer](rowLists.of(data.rows))
             compare(page[data.error], "")
         }
 
@@ -1811,7 +1816,7 @@ StandInRoot {
             for (var i = 0; i < list.children.length; i++) {
                 var child = list.children[i]
                 if (child.currentIndex !== undefined && child.count > 0 && child.count === list.items.length)
-                    return list.items[child.currentIndex].itemId
+                    return Rows.at(list.items, child.currentIndex).itemId
             }
             return ""
         }
@@ -2253,11 +2258,11 @@ StandInRoot {
                            "playlistsLoaded", "categoriesLoaded", "folderLoaded"]
             for (var i = 0; i < answers.length; i++) {
                 if (answers[i] !== data.answer)
-                    plexBackend[answers[i]]([{ ratingKey: "w", title: "NOT THIS ONE", type: "movie" }])
+                    plexBackend[answers[i]](rowLists.of([{ ratingKey: "w", title: "NOT THIS ONE", type: "movie" }]))
             }
             verify(list.isLoading)
             compare(list.items.length, 0)
-            plexBackend[data.answer](data.rows)
+            plexBackend[data.answer](rowLists.of(data.rows))
             verify(!list.isLoading)
             compare(list.items.length, data.rows.length)
             keyClick(Qt.Key_Return)
@@ -2283,22 +2288,22 @@ StandInRoot {
                 return null
             }
             var view = open("plex", "Items.qml", { listType: "library_all", sectionId: "7", libraryName: "Films" })
-            plexBackend.itemsLoaded(films)
+            plexBackend.itemsLoaded(rowLists.of(films))
             compare(lettersOf(view), "#AB")
             loader.source = ""
             view = open("plex", "Items.qml", { listType: "folders", sectionId: "7", libraryName: "Films" })
-            plexBackend.folderLoaded(films)
+            plexBackend.folderLoaded(rowLists.of(films))
             compare(lettersOf(view), "")
             loader.source = ""
             view = open("plex", "Items.qml", { listType: "folders", sectionId: "7", libraryName: "Films" })
-            plexBackend.folderLoaded([films[0], films[2], films[3], films[1]])
+            plexBackend.folderLoaded(rowLists.of([films[0], films[2], films[3], films[1]]))
             compare(lettersOf(view), "#ABT")
             loader.source = ""
             view = open("plex", "Items.qml", { listType: "playlist_items", ratingKey: "p1", libraryName: "Films",
                                                navListState: { currentIndex: 5 } })
-            plexBackend.itemsLoaded(films)
+            plexBackend.itemsLoaded(rowLists.of(films))
             compare(view.rows.length, 6)
-            compare(view.rows[0].__action, "play_all")
+            compare(Rows.at(view.rows, 0).__action, "play_all")
             keyClick(Qt.Key_Return)
             compare(root.navigations[0].params.item.ratingKey, "d")
             compare(root.navigations[0].listState.currentIndex, 5)
@@ -3164,6 +3169,47 @@ StandInRoot {
             compare(keyboard.text, "")
         }
 
+        // An air mouse's pointer shakes with the hand that presses the
+        // remote's arrows: the box stays where they put it, and select types
+        // that key, until the pointer is moved a good way (MousePointer's
+        // leads, as Main.qml goes by it).
+        function test_keyboardBoxStaysAsThePointerShakes() {
+            var auth = open("jellyfin", "Auth.qml", {})
+            keyClick(Qt.Key_Return)
+            var keyboard = keyboardOf(auth)
+            keyboard.open("")
+            var pointer = createTemporaryObject(pointerUnderTest, root)
+            var over = function(r, c, dx, dy) {
+                var key = keyboard.keyItem(r, c)
+                var at = key.mapToItem(root, key.width / 2, key.height / 2)
+                pointer.moveTo(at.x + dx * root.sw, at.y + dy * root.sh)
+                if (pointer.leads)
+                    Hover.follow(root, root.Window.activeFocusItem, pointer.x, pointer.y)
+            }
+            // Leading, before any arrow: the box is under it.
+            over(1, 0, 0, 0)
+            compare([keyboard.row, keyboard.col], [1, 0])
+            // To "l", the pointer still over "k" and shaking.
+            keyClick(Qt.Key_Right)
+            pointer.arrowPressed()
+            over(1, 0, 0.01, -0.01)
+            over(1, 0, -0.02, 0.02)
+            compare([keyboard.row, keyboard.col], [1, 1])
+            keyClick(Qt.Key_Return)
+            compare(keyboard.text, "l")
+            // Moved on purpose, it leads again, near keys too.
+            over(3, 4, 0, 0)
+            compare([keyboard.row, keyboard.col], [3, 4])
+            over(3, 5, 0, 0)
+            compare([keyboard.row, keyboard.col], [3, 5])
+            // The first move of all is where the mouse was, not a move.
+            pointer = createTemporaryObject(pointerUnderTest, root)
+            pointer.arrowPressed()
+            over(0, 0, 0, 0)
+            verify(!pointer.leads)
+            compare([keyboard.row, keyboard.col], [3, 5])
+        }
+
         // Local Files with nothing in its media folder says so, and its hint
         // bar offers back alone: nothing to move to or open. With files, the
         // keys that move and open again.
@@ -3436,20 +3482,6 @@ StandInRoot {
             verify(!EntryFavorites.toggleStartup(core, "m", talk))
             compare(core.startup, "")
             compare(core.favorites, [talk])
-        }
-
-        // The episode a show's or a season's PLAY opens (Episodes.js): the
-        // first part-watched, else the first unwatched, else the first.
-        function test_bestEpisode() {
-            function seen(ep) { return ep.viewCount > 0 }
-            var watched = { id: "1", viewCount: 1 }, fresh = { id: "2" }, fresh2 = { id: "3", viewCount: 0 }
-            var partly = { id: "4", viewCount: 1, viewOffset: 5000 }
-            compare(Episodes.best([], seen), null)
-            compare(Episodes.best([watched, fresh, partly], seen).id, "4")
-            compare(Episodes.best([watched, fresh2, fresh], seen).id, "3")
-            compare(Episodes.best([watched, { id: "5", viewCount: 2 }], seen).id, "1")
-            compare(Episodes.best([{ id: "6", played: true }, { id: "7", played: false }],
-                                  function(ep) { return ep.played }).id, "7")
         }
 
         // Every player sends mpv the same keys through that one table as
@@ -4716,10 +4748,10 @@ StandInRoot {
             plexBackend.onDeckAsks = 0
             var page = open("plex", "ItemShow.qml", { item: { ratingKey: "show", title: "Show" } })
             compare(plexBackend.childrenAsks, ["show"])
-            plexBackend.childrenLoaded([
+            plexBackend.childrenLoaded(rowLists.of([
                 { ratingKey: "s0", title: "Specials", index: 0, leafCount: 3, viewedLeafCount: 0 },
                 { ratingKey: "s1", title: "Season 1", index: 1, leafCount: 10, viewedLeafCount: 10 },
-                { ratingKey: "s2", title: "Season 2", index: 2, leafCount: 10, viewedLeafCount: 2 }])
+                { ratingKey: "s2", title: "Season 2", index: 2, leafCount: 10, viewedLeafCount: 2 }]))
             verify(!page.isLoading)
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Return)
@@ -4747,9 +4779,9 @@ StandInRoot {
             verify(String(hints.text).indexOf("SELECT") >= 0)
 
             // Every numbered season watched: Specials, which are not.
-            plexBackend.childrenLoaded([
+            plexBackend.childrenLoaded(rowLists.of([
                 { ratingKey: "s0", title: "Specials", index: 0, leafCount: 3, viewedLeafCount: 0 },
-                { ratingKey: "s1", title: "Season 1", index: 1, leafCount: 10, viewedLeafCount: 10 }])
+                { ratingKey: "s1", title: "Season 1", index: 1, leafCount: 10, viewedLeafCount: 10 }]))
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Return)
             plexBackend.inProgressEpisodeLoaded({})
@@ -4795,7 +4827,7 @@ StandInRoot {
                                                                 subtitleStreams: [] }) } },
                 { view: "ItemSeason.qml", item: { ratingKey: "s1", title: "Season 1", index: 1 },
                   title: "Can't load the season", asks: function() { return plexBackend.childrenAsks },
-                  answer: function() { plexBackend.childrenLoaded([{ ratingKey: "e1", title: "Pilot", index: 1 }]) } }]
+                  answer: function() { plexBackend.childrenLoaded(rowLists.of([{ ratingKey: "e1", title: "Pilot", index: 1 }])) } }]
             for (var at of pages) {
                 var key = at.item.ratingKey
                 var page = open("plex", at.view, { item: at.item })
@@ -4834,7 +4866,7 @@ StandInRoot {
             compare(root.backs, 1)
 
             page = open("plex", "ItemSeason.qml", { item: pages[1].item })
-            plexBackend.childrenLoaded([])
+            plexBackend.childrenLoaded(rowLists.of([]))
             keyClick(Qt.Key_Return)
             var played = findChild(page, "playFailed")
             verify(played.visible)
@@ -4863,7 +4895,7 @@ StandInRoot {
                   answer: function() { backend.seasonsLoaded([{ itemId: "se1", title: "Season 1", index: 1 }]) } },
                 { view: "ItemSeason.qml", params: { item: { itemId: "se1", title: "Season 1" }, seriesId: "sh1" },
                   title: "Can't load the season", ask: ["episodes", "sh1", "se1"],
-                  answer: function() { backend.episodesLoaded([{ itemId: "e1", title: "Pilot", index: 1 }]) } }
+                  answer: function() { backend.episodesLoaded(rowLists.of([{ itemId: "e1", title: "Pilot", index: 1 }])) } }
             ]
             for (var i = 0; i < pages.length; i++) {
                 backend.loads = []
@@ -4919,7 +4951,7 @@ StandInRoot {
             keyClick(Qt.Key_Return)
             backend.seriesNextUpReady({})
             compare(backend.loads[backend.loads.length - 1], ["episodes", "sh1", "se1"])
-            backend.episodesLoaded([])
+            backend.episodesLoaded(rowLists.of([]))
             verify(played.visible)
             compare(played.reason, "This show has no episodes")
             keyClick(Qt.Key_Escape)

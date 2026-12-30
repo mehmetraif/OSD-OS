@@ -453,7 +453,11 @@ INSTALL_DIR="/opt/osdos"
 # 13: osdos-stop also sets the keyboard and the Wi-Fi country itself where
 #    there is no raspi-config (a PC), with Wi-Fi switched on, so Settings
 #    offers them there too.
-export OSDOS_LAUNCHER_API=13
+# 14: osdos-stop also takes the names of the presets that have no exit code of
+#    their own (square pixels on a 4:3 tube, 31 kHz SD, HDMI's 4:3 modes) on
+#    osdos-display.socket, and the launcher asks an HDMI one's mode of a Pi 4
+#    and a Pi 3 too, so Display Output offers them.
+export OSDOS_LAUNCHER_API=14
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes
@@ -574,7 +578,9 @@ else
     # plays on it too (OSDOS_DRM_*). A Pi 4 has one output on at a time.
     # A preset with a mode and no output (HDMI's, "# osdos-mode: 1920x1080@60")
     # asks it of the display connected, if that is HDMI and has the mode's
-    # size, progressive: otherwise the display's own choice, as before.
+    # size, progressive: otherwise the display's own choice, as before. On a
+    # Pi 4 and a Pi 3 only an HDMI preset that sets the firmware's mode
+    # (hdmi_mode=) does, so that the screen Qt and mpv open is on it too.
     #
     # On the OSD/OS image for PCs, the card, the output and the mode that
     # /usr/lib/osdos/display put a CRT on for this start, by the service's
@@ -582,7 +588,8 @@ else
     KMS_CARD="${OSDOS_KMS_CARD:-}"; KMS_OUTPUT="${OSDOS_KMS_OUTPUT:-}"; KMS_MODE="${OSDOS_KMS_MODE:-}"
     want=""; mode=""
     PRESET=/boot/firmware/osdos-display.txt
-    if [ -r "$PRESET" ] && tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -Eq '^Raspberry Pi (Compute Module )?5'; then
+    if [ -r "$PRESET" ] && { tr -d '\0' 2>/dev/null < /proc/device-tree/model | grep -Eq '^Raspberry Pi (Compute Module )?5' \
+            || grep -q '^hdmi_mode=' "$PRESET"; }; then
         want=$(sed -n 's/^# osdos-output: *\([A-Za-z-]*\).*/\1/p' "$PRESET" | head -n1)
         mode=$(sed -n 's/^# osdos-mode: *\([0-9]*x[0-9]*\(@[0-9]*\)\{0,1\}\).*/\1/p' "$PRESET" | head -n1)
         # Composite and DPI come from the RP1's drivers, which may register
@@ -789,6 +796,34 @@ else
 fi
 # NETWORK_FILES_END
 
+# ── The display presets ───────────────────────────────────────────────────────
+# A card with Display Output's presets on its boot partition (the OSD/OS
+# image, or an install they were added to by hand) gets those of this release
+# it doesn't have yet, from the same checked tarball: the image's own files
+# otherwise come only with a new image. Those it has stay as they are, and so
+# does the output in force. The JAMMA ones only where that board's are, as
+# their controls and a Pi 5's overlay are the image's.
+# DISPLAY_FILES_BEGIN
+BOOT_DIR=/boot/firmware
+if [ -f "${BOOT_DIR}/osdos-display.txt" ] && [ -f "${BOOT_DIR}/osdos-display-hdmi.txt" ]; then
+    added=0
+    for preset in "${NETWORK_DIR}"/osdos-display-*.txt; do
+        name="$(basename "${preset}")"
+        network_file "${name}" || continue
+        [ -e "${BOOT_DIR}/${name}" ] && continue
+        case "${name}" in
+            osdos-display-jamma-*) [ -f "${BOOT_DIR}/osdos-display-jamma-240p.txt" ] || continue ;;
+        esac
+        sudo install -m 644 "${preset}" "${BOOT_DIR}/${name}" && added=$((added + 1))
+    done
+    # Their names and boards, for OSD/OS Setup's display output (osdos-setup).
+    if [ -f /usr/lib/osdos/display-presets.json ] && network_file display-presets.json; then
+        sudo install -m 644 "${NETWORK_DIR}/display-presets.json" /usr/lib/osdos/display-presets.json
+    fi
+    [ "${added}" -eq 0 ] || echo "${added} new display outputs added: Settings → Screen → Display Output."
+fi
+# DISPLAY_FILES_END
+
 # ── Optional: systemd autostart ───────────────────────────────────────────────
 # The service is written when it is asked for, never over the OSD/OS image's
 # own. The helpers around it (osdos-stop, the sockets the app asks root
@@ -916,10 +951,17 @@ display_output() {
     sync -f "$boot/osdos-display.txt" /etc/modprobe.d
 }
 # The app's codes for them (os/stage-osdos/03-boot/files/display-presets.json): keep the two in step.
+# The codes are used up with the first twenty: the ones after them are written
+# by name alone, through osdos-display.socket (next_start), and the app then
+# exits to reboot or power off.
 DISPLAY_PRESETS=(hdmi crt-ntsc crt-pal crt-gpio-ntsc crt-gpio-pal
                  scart-rgb-ntsc scart-rgb-pal scart-rgb-240p scart-rgb-288p previous
                  jamma-240p jamma-240p-native jamma-240p-super jamma-288p jamma-288p-super
-                 jamma-480i jamma-576i jamma-25k jamma-31k jamma-480i-640)
+                 jamma-480i jamma-576i jamma-25k jamma-31k jamma-480i-640
+                 hdmi-640x480 hdmi-800x600 hdmi-1024x768 hdmi-1152x864
+                 hdmi-1280x960 hdmi-1400x1050 hdmi-1600x1200
+                 scart-rgb-480i-640 scart-rgb-576i-768 scart-rgb-240p-320 scart-rgb-288p-384
+                 jamma-288p-native jamma-576i-768 jamma-25k-512 jamma-31k-480p jamma-31k-576p)
 
 # A switch the app has ended for: the preset written, or why not in the
 # journal. The Pi restarts or goes off either way, since only that brings the

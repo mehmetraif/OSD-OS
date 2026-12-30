@@ -418,10 +418,14 @@ QList<QPair<QString, QString>> menuEnvironment(
 // --- The sets it plays (modules/arcade/recomp-sets.json, made by
 // scripts/make-recomp-sets.py from the release's game.cfg files) ---
 
-// A file a program reads, as game.cfg names it, with its CRC-32.
+// A file a program reads, as game.cfg names it, with its CRC-32, and its
+// SHA-1 where the list gives one: a hack's file whose patcher kept the
+// original's CRC-32 (Neogecomp's retranslations), which its program tells
+// from the original's by it.
 struct File {
     QString name;
     quint32 crc = 0;
+    QByteArray sha1;
 };
 // A set a game's program plays: its own (the set it is translated from),
 // or another region's that also plays (game.cfg's other_set), whose
@@ -438,7 +442,9 @@ struct Variant {
 struct Game {
     QString id;        // its program's name: "sfa2"
     QString name;      // "Street Fighter Alpha 2"
-    QString parent;    // the set looked for beside it: "sfa2"
+    // The sets looked for beside it: "sfa2"; a hack's the game it is made of
+    // and its BIOS set ("kof94", "neogeo").
+    QStringList parents;
     Variant own;       // "sfa2u"
     QList<Variant> others;
     QList<File> graphics, soundProgram, samples;
@@ -475,7 +481,7 @@ Catalog readCatalog(const QString &path, QString *error = nullptr);
 // looks for its files (CPS-2 Recomp's machine/romset.cpp, LoadRomSet()) ---
 
 // Where a set's files are looked for: the set's own zip, 7z or folder
-// (setPath), then the zips and 7zs named after the game's set, its parent
+// (setPath), then the zips and 7zs named after the game's set, its parents
 // and every other region's set beside it (inside the folder, for a folder,
 // as the program looks), those of them that are there.
 QStringList placesOf(const Game &game, const QString &setPath);
@@ -500,15 +506,16 @@ struct Verdict {
 };
 // Whether the program plays set (one of the game's) from setPath: every
 // file it reads there with the CRC-32 it is made from, nothing inflated (a
-// zip's and a 7z's table, a folder's files read for their CRC-32). In an
-// archive a file is found by its CRC-32 whatever its name, in a folder by
-// its name. The program and its key are the set's own, else another
-// region's whose files are all there (the set named first), as the program
-// takes them; the graphics, sound program and samples every region's. With
-// formats (a project's romFormats; none for every kind) that leave out a
-// kind the set's places have, the set is checked again as the programs
-// would see it: where it passes only with every kind, it plays from a copy
-// (copy) where they read a folder, else not ("needs a .zip").
+// zip's and a 7z's table, a folder's files read for their CRC-32) but a file
+// with a SHA-1 (File::sha1), whose contents are read. In an archive a file
+// is found by its CRC-32 whatever its name, in a folder by its name. The
+// program and its key are the set's own, else another region's whose files
+// are all there (the set named first), as the program takes them; the
+// graphics, sound program and samples every region's. With formats (a
+// project's romFormats; none for every kind) that leave out a kind the set's
+// places have, the set is checked again as the programs would see it: where
+// it passes only with every kind, it plays from a copy (copy) where they
+// read a folder, else not ("needs a .zip").
 Verdict checkSet(const Game &game, const QString &set, const QString &setPath, const QStringList &formats = {});
 // The archives set plays from at setPath: its own, then those beside it with a
 // file it needs, none that it plays without (which LAN Play hands to a

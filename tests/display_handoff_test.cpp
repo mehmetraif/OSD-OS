@@ -169,6 +169,25 @@ private slots:
         QTRY_VERIFY(back);
         QVERIFY(!handoff.modeSet());
         QVERIFY(!handoff.held());
+
+        // A Raspberry Pi 4's output found to take its modes: as ever. Found
+        // to keep its own: no mode is asked of it any more.
+        QVERIFY(!handoff.modesIgnored());
+        handoff.setModesTaken(true);
+        QVERIFY(!handoff.modesIgnored());
+        const qsizetype before = asked.size();
+        QCOMPARE(handoff.acquire(QStringLiteral("arcade")), 0);
+        QVERIFY(handoff.setMode(QStringLiteral("arcade"), mode));
+        QCOMPARE(asked.size(), before + 1);
+        handoff.releaseNow(QStringLiteral("arcade"));
+        handoff.setModesTaken(false);
+        QVERIFY(handoff.modesIgnored());
+        QCOMPARE(handoff.acquire(QStringLiteral("arcade")), 0);
+        QVERIFY(!handoff.setMode(QStringLiteral("arcade"), mode, &why));
+        QCOMPARE(why, QStringLiteral("this Raspberry Pi's firmware keeps the display output's own"));
+        QVERIFY(!handoff.modeSet());
+        QCOMPARE(asked.size(), before + 1);
+        handoff.releaseNow(QStringLiteral("arcade"));
     }
 
     // A program started with a mode of its own: on it, with what keeps it

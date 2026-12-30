@@ -305,9 +305,9 @@ def preset_about(text):
 
 
 def presets():
-    """The presets with the names, boards and warnings Settings → Screen →
-    Display Output gives them (display-presets.json, which the app has built
-    in)."""
+    """The presets with the names, groups, boards and warnings Settings →
+    Screen → Display Output gives them (display-presets.json, which the app
+    has built in)."""
     out = []
     for preset in json.loads((PRESETS / "display-presets.json").read_text())["presets"]:
         pid = preset["id"]
@@ -315,7 +315,7 @@ def presets():
         if not path.is_file():
             sys.exit(f"build-site: {path} is missing for the preset {pid}")
         text = path.read_text()
-        out.append({"id": pid, "label": preset["label"], "models": preset["boards"],
+        out.append({"id": pid, "label": preset["label"], "group": preset["group"], "models": preset["boards"],
                     "about": preset_about(text), "warning": preset.get("warning", "")})
     files = {p.name for p in PRESETS.glob("osdos-display-*.txt")}
     named = {f"osdos-display-{p['id']}.txt" for p in out}

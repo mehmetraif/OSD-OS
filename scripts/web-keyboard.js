@@ -16,6 +16,11 @@
 // typed on a real keyboard is the field's, and closes it: from then on it
 // stays away until an arrow is pressed.
 //
+// An air mouse's OK is a left click, wherever its pointer happens to be. With
+// the arrows used last that is select all the same: on the key in the box, or
+// on what the arrows went to in the page. The pointer has the click once it is
+// moved a good way, and the box follows it over the keys.
+//
 // The field keeps the focus throughout and the letters go into it as typed
 // ones do (execCommand), so the page sees them as it sees a keyboard's.
 (() => {
@@ -40,6 +45,9 @@
     const SIGNS = "@_!?#$%*+="
     const MORE_SIGNS = "/:,;()[]\"\\"
     const MORE_SIGNS_SHIFTED = "/:^`<>{}~|"
+    // How far the pointer goes, of the window's width or height, before it is
+    // moved on purpose: a hand pressing a remote's buttons moves it as well.
+    const STRAY = 0.15
 
     let field = null            // the field typed into, while the keyboard shows
     let rows = []
@@ -50,6 +58,12 @@
     let typist = false          // a real keyboard was typed on last
     let ui = null
     const taken = new Set()     // keys whose press was the keyboard's: their release is too
+    let pointing = !settings.console    // the pointer was used last, not the arrows
+    let pointer = null          // where it is
+    let rest = null             // where it was as an arrow or OK was last pressed
+    let clickTaken = false      // a click that was select: the page gets none of it
+    let arrowAt = 0             // when an arrow was last pressed
+    let reached = null          // what the arrows went to in the page
 
     // ── The fields ──────────────────────────────────────────────────────────
 
@@ -156,7 +170,7 @@
         return false
     }
 
-    // OK clicked with a mouse: no Enter to hand the page.
+    // OK clicked: no Enter to hand the page.
     function send(el) {
         if (!el.form)
             return
@@ -165,6 +179,13 @@
             el.form.requestSubmit()
         else if (!button.disabled)
             button.click()
+    }
+
+    // Select by a click, on the key in the box.
+    function select() {
+        const el = field
+        if (press(rows[row][col]))
+            send(el)
     }
 
     // ── Drawing ─────────────────────────────────────────────────────────────
@@ -212,7 +233,16 @@
         board.style.setProperty("--paper", PAPER)
         const typed = element("typed", element("line", board))
         const keys = element("keys", board)
-        // A mouse's click types, and leaves the field its focus.
+        // The box goes to the key under a pointer moved there, and a click
+        // types it, and leaves the field its focus.
+        board.addEventListener("pointermove", event => {
+            const at = pointing && field && event.target.closest(".key")
+            if (!at || (row === Number(at.dataset.row) && col === Number(at.dataset.col)))
+                return
+            row = Number(at.dataset.row)
+            col = Number(at.dataset.col)
+            draw()
+        })
         for (const name of ["mousedown", "mouseup", "pointerdown", "pointerup"])
             board.addEventListener(name, event => { event.preventDefault(); event.stopPropagation() })
         board.addEventListener("click", event => {
@@ -222,9 +252,7 @@
                 return
             row = Number(at.dataset.row)
             col = Number(at.dataset.col)
-            const el = field
-            if (press(rows[row][col]))
-                send(el)
+            select()
         })
         // The menus' letters: the page's rules on fonts are for its own.
         if (globalThis.chrome?.runtime?.getURL) {
@@ -357,6 +385,11 @@
         const chord = event.ctrlKey || event.altKey || event.metaKey
         const letter = event.key.length === 1 && (!chord || event.getModifierState("AltGraph"))
         const arrow = ARROWS[event.key]
+        if (arrow) {
+            pointing = false
+            rest = pointer
+            arrowAt = Date.now()
+        }
         if (!field) {
             const el = focused()
             if (arrow)
@@ -417,12 +450,69 @@
         if (event.isTrusted && taken.delete(event.code || event.key))
             swallow(event)
     }, true)
+
+    // The pointer, before the page hears of it.
+    function follow(event) {
+        pointer = { x: event.clientX, y: event.clientY }
+        if (!rest)
+            rest = pointer
+        if (Math.abs(pointer.x - rest.x) > innerWidth * STRAY || Math.abs(pointer.y - rest.y) > innerHeight * STRAY)
+            pointing = true
+    }
+
+    // Whether a click is select, with the arrows used last: the box's key
+    // typed, else the field with the focus given its keyboard, or what the
+    // arrows went to in the page chosen. Where they went to nothing (a
+    // player's picture) the click is the page's.
+    function clicks(event) {
+        if (event.pointerType !== "mouse")
+            pointing = true
+        if (event.button !== 0 || pointing)
+            return false
+        if (field) {
+            select()
+        } else {
+            const el = focused()
+            if (el && isField(el) && !typist)
+                show(el)
+            else if (el && el === reached)
+                el.click()
+            else
+                return false
+        }
+        rest = pointer
+        return true
+    }
+
+    addEventListener("pointermove", event => {
+        if (event.isTrusted)
+            follow(event)
+    }, true)
+    addEventListener("pointerdown", event => {
+        if (!event.isTrusted)
+            return
+        follow(event)
+        clickTaken = clicks(event)
+        if (clickTaken)
+            swallow(event)
+    }, true)
+    // The rest of a click that was select, up to the next one's start.
+    for (const name of ["mousedown", "pointerup", "mouseup", "click", "dblclick"]) {
+        addEventListener(name, event => {
+            if (event.isTrusted && clickTaken)
+                swallow(event)
+        }, true)
+    }
+
     // A remote's back that is a mouse's right button (an air mouse's) opens no
     // menu of the browser's.
     if (settings.console)
         addEventListener("contextmenu", swallow, true)
 
-    addEventListener("focusin", () => followFocus(), true)
+    addEventListener("focusin", () => {
+        reached = Date.now() - arrowAt < 500 ? focused() : null
+        followFocus()
+    }, true)
     addEventListener("focusout", () => setTimeout(followFocus, 0), true)
     addEventListener("input", () => draw(), true)
     // The window takes its size after the page's first moments.

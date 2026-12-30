@@ -20,7 +20,7 @@ What Netflix and Prime Video carry in your country, browsed in OSD/OS's own menu
 ## How it works
 
 - **The catalogue** comes from [TMDB](https://www.themoviedb.org) (The Movie Database), which lists per country what each service carries, from [JustWatch](https://www.justwatch.com)'s data.
-- **Playback** is the service's own website, opened full screen in Chromium with Widevine. It opens at the title's own page when [Wikidata](https://www.wikidata.org) knows it, else at the service's search for the title.
+- **Playback** is the service's own website, opened full screen in Chromium with Widevine. It opens at the title's own page when [Wikidata](https://www.wikidata.org) knows it, else at the service's search for the title. Prime Video's search then goes on to the title by itself.
 
 ## What they need
 
@@ -113,10 +113,11 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 ## Opening a title
 
 1. Select on a title. A screen says **Opening** and its name; back cancels.
-2. Chromium opens the title's page full screen, or the service's search for its name when the page isn't known.
-3. The service plays the title in its own player. The arrow keys move between links and titles; a mouse works too.
+2. Chromium opens the title full screen, or the service's search for its name when its page isn't known. Prime Video's search shows for a moment, and the title opens from it.
+3. The service plays the title in its own player, from where you left it; a series goes on with its next episode. The arrow keys move between links and titles; a mouse works too.
 
 - If you aren't signed in, the service asks you to. It is easier to [sign in](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out) first, from Settings.
+- Prime Video's page stays open, with its prices, for a title your account can't play. Its search stays where no result has the title's name, or once you press a key there.
 - A video left playing behind the menus (Transparent Background) ends when the browser opens.
 
 ## In the browser
@@ -134,18 +135,19 @@ Netflix and Prime Video titles can't go on a [playlist](https://github.com/mehme
 - **OK** goes to the form's next empty field, and from the last one sends the form.
 - Back closes the keyboard and leaves the field as it is.
 - Typing on a real keyboard closes it, and it stays away until an arrow is pressed.
+- An [air mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)'s OK types the key in the box after the arrows, wherever its pointer is. Move the pointer over a key, and OK types that one.
 
-The on-screen keyboard is in Chromium, on Linux, FreeBSD and OpenBSD. Google Chrome takes no such addition, so there, and on a Mac, type with a keyboard. A gamepad's buttons reach the browser where there is no desktop, as on the OSD/OS image.
+The on-screen keyboard is in Chromium, on Linux, FreeBSD and OpenBSD. Google Chrome takes no such addition, so there, and on a Mac, type with a keyboard, and choose the title from Prime Video's search yourself. A gamepad's buttons reach the browser where there is no desktop, as on the OSD/OS image.
 
 ## Coming back
 
 | Do this | Remote, keyboard | Gamepad | What happens |
 |---|---|---|---|
 | Hold back for two seconds | Back, Esc | B (or Back) | OSD/OS closes the browser and returns to the tree where you were. |
-| Press Home | A remote's Home | | The same, at once. |
+| Press Home | A remote's Home | | The same, at once: the quickest way with a remote. |
 | Close the browser | `Ctrl+W` (or `Alt+F4`) | | The same. |
 
-Some remotes send Home when their Back key is held: that closes the browser too. A key given to Back in Settings → Controls counts as back in the browser, unless it types a character. Backspace and Right Shift don't count as back while the browser is open. On a Mac, quit the browser (`⌘Q`), or hold back on a gamepad, which closes Chrome or Chromium as `⌘Q` does; Safari stays open until it is quit.
+Holding **OK** does nothing here: it is Back that is held. An [air mouse](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)'s Back closes the browser the same way, also where it is the mouse's right button. Some remotes send Home when their Back key is held: that closes the browser too. A key given to Back in Settings → Controls counts as back in the browser, unless it types a character. Backspace and Right Shift don't count as back while the browser is open. On a Mac, quit the browser (`⌘Q`), or hold back on a gamepad, which closes Chrome or Chromium as `⌘Q` does; Safari stays open until it is quit.
 
 ## Signing in and out
 
@@ -173,7 +175,7 @@ web-player.sh --close <service>
 - On a Mac, Chrome's (or Chromium's) own program runs, rather than through `open`, so that holding back can close it: its process id is kept in `<service>/pid`.
 - On an Arm board the browser tells the sites it is ChromeOS, which these players require, with its own version: asked of it once and kept in the data folder's `web-player-browser` until the browser changes. `OSDOS_WEB_PLAYER_UA` sets another user agent.
 - **Scaling** enlarges the player's picture: 8/7 for 14:9, 4/3 for Pan & Scan, 4/3 taller for Anamorphic. Letterbox adds nothing. It doesn't apply on a Mac.
-- The on-screen keyboard ([scripts/web-keyboard.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-keyboard.js)) and Scaling are a small extension the script makes for each run. The browser opens a page of the extension's first, which goes on to the service. It also turns off what Chromium offers over a field (what was typed there before, keeping a password, a translation), as that takes the arrows from the keyboard.
+- The on-screen keyboard ([scripts/web-keyboard.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-keyboard.js)), what opens a title from Prime Video's search ([scripts/web-title.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-title.js)), what keeps the browser from asking **Leave site?** as a page is left or closed ([scripts/web-leave.js](https://github.com/mehmetraif/OSD-OS/blob/main/scripts/web-leave.js)) and Scaling are a small extension the script makes for each run. The browser opens a page of the extension's first, which goes on to the service. It also turns off what Chromium offers over a field (what was typed there before, keeping a password, a translation), as that takes the arrows from the keyboard.
 
 ## Settings
 
@@ -199,7 +201,7 @@ In the data folder:
 | `tmdb_api_key.txt` | The TMDB key, shared by both modules |
 | `lists.json` | Recently Watched (`recent`) and Favorites (`favorites`), under `com.osdos.netflix` and `com.osdos.prime_video` |
 | `netflix/browser/`, `prime_video/browser/` | Each service's Chromium profile, with its sign-in |
-| `netflix/extension/`, `prime_video/extension/` | The on-screen keyboard and Scaling, rewritten for each run |
+| `netflix/extension/`, `prime_video/extension/` | The on-screen keyboard, the title's opening and Scaling, rewritten for each run |
 | `netflix/wayland`, `prime_video/wayland` | Where cage's socket is, while the browser is open |
 | `netflix/pid`, `prime_video/pid` | On a Mac, the browser's process id, for holding back to close it |
 
@@ -250,7 +252,7 @@ See [Credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits).
 | **Widevine could not be downloaded: …**, on a PC | The download failed at both of Google's addresses, for the reason given. Check the network and open it again. **OPEN ANYWAY** opens the service without Widevine: you can sign in and browse, and its videos may not play. |
 | The service says it can't play protected content. | On a Raspberry Pi, install Widevine (`sudo apt install libwidevinecdm0`). If you set `OSDOS_WEB_PLAYER_UA`, unset it. |
 | Signed out again after closing the browser. | See [Signing in and out](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video#signing-in-and-out). |
-| Holding back does nothing. | Hold Esc (or B on a gamepad), not Backspace, for the full two seconds. A remote's Home closes the browser as well. |
+| Holding back does nothing. | Hold Back or Esc (B on a gamepad), not OK or Backspace, for the full two seconds. A remote's Home closes the browser as well. If the browser asks **Leave site?**, press OK. |
 | No on-screen keyboard on a field. | Press an arrow, then select on the field. Google Chrome has none: type with a keyboard, or install Chromium. |
 | No sound. | The browser plays through the card set in Settings → Sound → Audio Output ([Audio Output](https://github.com/mehmetraif/OSD-OS/wiki/Audio-Output)). |
 

@@ -93,7 +93,7 @@ if [ "$CONFIGURE" = "1" ]; then
     log "Configuring + building ($BUILD_DIR)"
     cmake -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION="$VERSION" \
         ${CMAKE_PREFIX_PATH:+-DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH"} .
-    cmake --build "$BUILD_DIR" --parallel
+    cmake --build "$BUILD_DIR" --parallel "$(nproc)"
 fi
 
 # ── 3. Install into the AppDir (FHS layout) ───────────────────────────────────

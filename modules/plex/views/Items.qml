@@ -31,6 +31,7 @@ FocusScope {
     property string folderKey: navParams.folderKey || ""
     property string folderTrail: navParams.folderTrail || ""
 
+    // An array, or the backend's RowList (Rows.js).
     property var items: []
     property bool isLoading: false
     property string errorMessage: ""
@@ -54,23 +55,27 @@ FocusScope {
     // into their episodes. The ordering (and any shuffle) happens after that
     // expansion, in QueuePlay.qml — shuffling here would randomize shows, not
     // episodes.
-    property var queueItems: canQueue
-        ? items.filter(function(i) { return i && i.ratingKey })
-        : []
+    // Read as one is chosen (queueItems()): whether they are worth it goes by
+    // how many can play.
+    function queueItems() {
+        return Rows.all(items).filter(function(i) { return i && i.ratingKey })
+    }
     // The write row rides on the same warrant as the play rows, so the three stay
     // one block: a set worth playing as a queue is a set worth putting on a card.
-    property var actionRows: !queueRowsWarranted(queueItems) ? []
+    property var actionRows: !(canQueue && queueRowsWarranted(items)) ? []
         : [{ __action: "play_all", title: "» PLAY ALL" },
            { __action: "shuffle",  title: "~ SHUFFLE"  }]
           .concat(cardWriter.available
                   ? [{ __action: "write_card", title: "@ WRITE NFC CARD" }] : [])
-    property var rows: actionRows.concat(items)
+    property var rows: Rows.after(actionRows, items)
 
     // One show is already a queue — all of its episodes — so it earns the rows on
     // its own, where a lone movie does not.
-    function queueRowsWarranted(candidates) {
-        if (candidates.length > 1) return true
-        return candidates.length === 1 && candidates[0].type === "show"
+    function queueRowsWarranted(items) {
+        var types = Rows.column(items, "type")
+        var playing = Rows.column(items, "ratingKey").map(function(key, i) { return key ? i : -1 })
+                                                     .filter(function(i) { return i >= 0 })
+        return playing.length > 1 || (playing.length === 1 && types[playing[0]] === "show")
     }
 
     // '#' sorts ahead of the letters, matching the panel's own ordering.
@@ -101,12 +106,13 @@ FocusScope {
     // could only ever reach the folder. Testing the whole listing catches that
     // along with any other ordering surprise, and it also drops the panel for a
     // single-bucket folder, where every row shares one letter anyway.
-    function letterNavUsable(itemArr) {
-        if (itemArr.length === 0) return false
+    function letterNavUsable(rows) {
+        var letters = itemList.rowLetters(rows)
+        if (letters.length === 0) return false
         var distinct = 1
-        var prev = sortKey(itemArr[0])
-        for (var i = 1; i < itemArr.length; i++) {
-            var key = sortKey(itemArr[i])
+        var prev = letters[0]
+        for (var i = 1; i < letters.length; i++) {
+            var key = letters[i]
             if (bucketRank(key) < bucketRank(prev)) return false
             if (key !== prev) distinct++
             prev = key
@@ -234,7 +240,7 @@ FocusScope {
     // ----------------------------------------------------------------
 
     function selectItem() {
-        var item = rows[itemList.currentIndex]
+        var item = Rows.at(rows, itemList.currentIndex)
         if (!item) return
 
         // Virtual rows — act on the whole set instead of drilling into one item.
@@ -244,7 +250,7 @@ FocusScope {
         }
         if (item.__action) {
             itemListRoot.navigateTo("QueuePlay.qml", {
-                queueItems: queueItems,
+                queueItems: queueItems(),
                 shuffle: item.__action === "shuffle",
                 title: listTitle,
                 libraryName: libraryName

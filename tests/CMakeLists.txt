@@ -19,6 +19,7 @@ add_library(osdos_test_core STATIC
     ../src/AppCore.cpp
     ../src/util/LogSaver.cpp
     ../src/util/Looks.cpp
+    ../src/util/RowList.cpp
     ../src/util/SetupFile.cpp)
 target_link_libraries(osdos_test_core PUBLIC osdos_test_names Qt6::Concurrent Qt6::Network Qt6::Qml)
 add_library(osdos_test_audio STATIC
@@ -574,12 +575,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME web_player COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/web_player_test.sh
                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/web-player.sh)
 
+    # The title that its extension opens from Prime Video's search
+    # (scripts/web-title.js), against a stand-in for the results' page. Only
+    # where there is a Node to run it.
+    find_program(NODE_PROGRAM NAMES node nodejs)
+    if(NODE_PROGRAM)
+        add_test(NAME web_title COMMAND ${NODE_PROGRAM} --test ${CMAKE_CURRENT_SOURCE_DIR}/web_title_test.mjs)
+    endif()
+
     # FinalBurn Neo's source unpacked and both cores built in order
     # (scripts/build-fbneo-cores.sh), with stand-ins for curl and the builds;
     # and each system's settings (scripts/fbneo-make.sh), -ffp-contract=off
     # on all of them, with stand-ins for uname and make.
     add_test(NAME fbneo_cores COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/fbneo_cores_test.sh
                                        ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-fbneo-cores.sh)
+
+    # OpenBSD's package (scripts/bsd-package.sh), with stand-ins for its
+    # package tools: the recomp engines' programs in one zstd archive.
+    find_program(ZSTD_PROGRAM zstd)
+    if(ZSTD_PROGRAM)
+        add_test(NAME bsd_package COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/bsd_package_test.sh
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/bsd-package.sh)
+    endif()
 
     # TAD reComp's core (scripts/build-tadrecomp.sh), with stand-ins for curl,
     # uname, tar, cmake and strip: the source unpacked, the core alone built
@@ -746,8 +763,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # The runner's engine has the app's provider of the pixel symbols' pictures
-# (PixelIcon, image://osdpixel), as main.cpp's has.
-add_executable(tree_browser_test tree_browser_test.cpp ../src/util/OsdIconProvider.cpp)
+# (PixelIcon, image://osdpixel), as main.cpp's has, and makes a RowList of an
+# array, as the backends hand their long lists over (rowLists.of()).
+add_executable(tree_browser_test tree_browser_test.cpp ../src/util/OsdIconProvider.cpp
+                                 ../src/util/RowList.cpp)
 target_include_directories(tree_browser_test PRIVATE ../src)
 target_link_libraries(tree_browser_test PRIVATE Qt6::QuickTest Qt6::Quick)
 # A QML test (qml/<file>), run by tree_browser's runner offscreen with the
@@ -761,6 +780,9 @@ function(osdos_qml_test name qml)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endfunction()
 osdos_qml_test(tree_browser tst_tree_browser.qml)
+# The lists the backends hand to their views (src/util/RowList.h), read by
+# views/Components/Rows.js and Episodes.js as an array of the same rows is.
+osdos_qml_test(rows tst_rows.qml)
 # Settings → Controls' pages (views/Controllers.qml, ControllerSettings.qml,
 # MenuButtons.qml, ControllerTest.qml, ArcadeButtons.qml) against a stand-in
 # for InputManager, with the same QML test runner; and the JAMMA board's pages

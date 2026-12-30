@@ -234,7 +234,7 @@ ProgramInstaller::Source ProgramInstaller::recomp(const recomp::Project &project
     source.target = recomp::installFolder(project, dataRoot);
     source.keep = { QStringLiteral("user"), QStringLiteral("portable.txt"), QStringLiteral("sets") };
     source.touch = { QStringLiteral("portable.txt") };
-    // 350 MB to over 1 GB (Neogecomp 1.0.0's 155 games), and some three
+    // 350 MB to over 1 GB (Neogecomp 1.2.0's 160 games), and some three
     // times that unpacked, with room to grow.
     source.archiveMaxBytes = qint64(4) * 1024 * 1024 * 1024;
     source.unpackedMaxBytes = qint64(12) * 1024 * 1024 * 1024;

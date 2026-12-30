@@ -1,4 +1,5 @@
 #pragma once
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -39,6 +40,12 @@ struct Entry {
 // The archive's files, not its folders, as its table gives them, nothing
 // inflated. Empty, with why in error where given, for one that can't be read.
 QList<Entry> entries(const QString &archive, QString *error = nullptr);
+
+// The archive's files of those names (as entries() gives them), each read
+// whole into memory and handed to take; one bigger than mostBytes, or that
+// can't be read, passed over.
+void read(const QString &archive, const QStringList &names, qint64 mostBytes,
+          const std::function<void(const QString &name, const QByteArray &data)> &take);
 
 // Every file and folder of the archive under folder (made where it isn't
 // there), a file already there written over. "" once all are written, else

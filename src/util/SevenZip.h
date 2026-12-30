@@ -1,4 +1,5 @@
 #pragma once
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <functional>
@@ -38,6 +39,12 @@ struct Entry {
 // with why in error where given, for a file that can't be read as a 7z
 // archive.
 QList<Entry> entries(const QString &archive, QString *error = nullptr);
+
+// The archive's files of those names (as entries() gives them), each decoded
+// whole into memory and handed to take; one in a solid block bigger than
+// mostBlockBytes, or that can't be read, passed over.
+void read(const QString &archive, const QStringList &names, qint64 mostBlockBytes,
+          const std::function<void(const QString &name, const QByteArray &data)> &take);
 
 // Every file of the archive at that path, under folder (made where it isn't
 // there, as the files' own are), a file already there written over; an

@@ -202,7 +202,7 @@ public:
     // preloaded with so that it keeps it: beside the app; a test's.
     void setKeepModeLibrary(const QString &path) { m_keepModeLibrary = path; }
     // Why Game's Own Mode can do nothing on this machine, "" where it can:
-    // a Raspberry Pi 5 or a PC drawing on the console, on a display output
+    // a Raspberry Pi or a PC drawing on the console, on a display output
     // that names its monitor's ranges, with osdos_keepmode.so there.
     QString ownModeUnavailable() const;
 
@@ -221,7 +221,8 @@ public:
     // game (its set), detail (its year, maker, players, how well MAME runs it
     // and its file, a line each) }; a set under Not Recognized is { name (its
     // file's), path ("unknown:" and the set), kind: "unknown", detail (why,
-    // two lines) }. Every folder asked for gets
+    // two lines) }. A folder of games is a RowList, its rows made as they are
+    // read, any other an array. Every folder asked for gets
     // entriesReady again once what it holds may have changed: MAME has
     // answered.
     Q_INVOKABLE QVariant requestEntries(const QString &path);
@@ -1236,7 +1237,7 @@ private:
     QString placeOf(const QString &kind, const QString &set, const mame::Machine *machine) const;
     // The tree's folders of "players", "years" or "makers".
     QVariantList folders(const QString &kind) const;
-    QVariantList gameEntries(const QStringList &sets) const;
+    QVariant gameEntries(const QStringList &sets) const;
     QVariantMap gameEntry(const QString &set) const;
     QVariantMap unknownEntry(const QString &set) const;
     QVariantList listEntries(const QString &list) const;
@@ -1881,6 +1882,9 @@ private:
     mutable QHash<QString, std::pair<QString, bool>> m_tadNative;
     AppCore *m_appCore = nullptr;
     ScriptLauncher *m_launcher = nullptr;
+    DisplayHandoff *m_handoff = nullptr;
+    // The player told that this screen takes no mode of a game's own.
+    bool m_modesIgnoredTold = false;
     // The system around a game: its CPU governor (GameSystem.h).
     GameSystem *m_gameSystem = nullptr;
 

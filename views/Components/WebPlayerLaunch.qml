@@ -35,6 +35,9 @@ FocusScope {
     // A word on signing in, under how to come back (YouTube's on its account).
     property string signInNote: ""
 
+    // Back by its name too, for a remote, which has no key called ESC.
+    readonly property string backName: root.hints.back === "[ESC]" ? "Back ([ESC])" : root.hints.back
+
     signal goBack()
 
     focus: true
@@ -331,9 +334,9 @@ FocusScope {
                 spacing: root.sh * 0.0125 //6
                 Repeater {
                     model: (launchRoot.signIn ? ["Sign in on the screen, then"] : []).concat([
-                        "Hold " + root.hints.back + " for 2 seconds",
+                        "Hold " + launchRoot.backName + " for 2 seconds",
                         "to come back to OSD/OS",
-                        "or close " + launchRoot.serviceName + " with Ctrl+W"
+                        "or press Home on a remote, or Ctrl+W"
                     ])
                     Text {
                         required property string modelData
@@ -425,6 +428,6 @@ FocusScope {
             : launchRoot.phase === "error" || launchRoot.phase === "failed" || launchRoot.phase === "closed"
               || launchRoot.phase === "preparing"
             ? root.hints.back + ":BACK"
-            : root.hints.back + " HOLD:RETURN"
+            : "HOLD " + launchRoot.backName.toUpperCase() + " TO CLOSE"
     }
 }

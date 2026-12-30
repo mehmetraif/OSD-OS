@@ -96,6 +96,28 @@ private slots:
         QCOMPARE(error, QStringLiteral("The file is not a 7z archive"));
     }
 
+    // The files asked for by name, their contents and nothing written: from a
+    // solid block, an empty one, none for a name it hasn't, and none from a
+    // block bigger than allowed.
+    void reading() {
+        const QStringList names{ QStringLiteral("RetroArch-Win64/assets/readme.txt"), QStringLiteral("RetroArch-Win64/retroarch.exe"),
+                                 QStringLiteral("RetroArch-Win64/assets/empty.txt"), QStringLiteral("none.txt") };
+        QHash<QString, QByteArray> read;
+        const auto take = [&read](const QString &name, const QByteArray &data) { read.insert(name, data); };
+        sevenzip::read(fixture("retroarch.7z"), names, kPlenty, take);
+        QCOMPARE(read.size(), 3);
+        QVERIFY(read.value(names.at(2), "none").isEmpty());
+        QCOMPARE(read.value(names.at(1)), program());
+        QTemporaryDir out;
+        QCOMPARE(sevenzip::extract(fixture("retroarch.7z"), out.path(), kPlenty, kPlenty), QString());
+        QVERIFY(!read.value(names.at(0)).isEmpty());
+        QCOMPARE(read.value(names.at(0)), contents(out.path() + QLatin1Char('/') + names.at(0)));
+        read.clear();
+        sevenzip::read(fixture("retroarch.7z"), names.mid(0, 2), 1024, take);
+        sevenzip::read(fixture("fbneo-arcade.dat"), names, kPlenty, take);
+        QVERIFY(read.isEmpty());
+    }
+
     // Every file out, whole, with its folders, the progress as they come,
     // and a file already there written over.
     void extraction() {

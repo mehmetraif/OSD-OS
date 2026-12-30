@@ -12,6 +12,7 @@ StandInRoot {
     property var entries: ({})
     // How often each folder was asked for.
     property var asks: ({})
+    // What a branch alone is given of a folder.
     // A host's own keys, for the select the tree leaves (nothing under the
     // cursor).
     property int selectsLeft: 0
@@ -25,7 +26,6 @@ StandInRoot {
         id: browser
         anchors.fill: parent
         rootPath: "/"
-        expandedFolderPreviews: true
         fetch: function(path, preview) {
             root.asks[path] = (root.asks[path] || 0) + 1
             return root.entries[path] === undefined ? [] : root.entries[path]
@@ -57,7 +57,6 @@ StandInRoot {
             root.titleBar = true
             browser.listings = ({})
             browser.remembered = ({})
-            browser.expandedFolderPreviews = true
             browser.refresh("/")
             var trail = browser.trailState()
             if (trail[0].sel !== 0) browser.move(-trail[0].sel)
@@ -87,16 +86,140 @@ StandInRoot {
             compare(JSON.stringify(browser.columnW), widths)
         }
 
-        function test_completeSiblingContents() {
-            compare(block("/projects").rows.length, 7)
-            compare(block("/films").rows.length, 4)
+        function labels(path) {
+            return block(path).rows.map(function(row) { return row.label })
+        }
+        function test_everyFolderBranches() {
+            compare(labels("/projects"), ["source", "tests", "README", "build", "assets"])
+            compare(labels("/films")[0], "one")
             // An empty folder off the spine has no block: "(empty)" beside a
             // folder read as if it held nothing.
             compare(block("/empty"), null)
+            // Where there is no folder beside it, one shows all it holds.
+            root.entries["/"] = [root.folder("projects", "/projects")]
+            browser.refresh("/")
+            root.hintBar = false
+            browser.relayout()
+            compare(block("/projects").rows.length, 7)
+            root.hintBar = true
+            browser.relayout()
             verify(block("/projects/source") !== null)
             verify(block("/projects/tests") !== null)
             verify(block("/projects/assets") !== null)
-            verify(block("/projects/docs") !== null)
+        }
+        // A list of folders as long as the screen, the cursor on each of them
+        // in turn: every one whose row shows has a branch, of its first
+        // entries under the cursor's and of its last over it, the row nearest
+        // the cursor's the list's own end; the cursor's has the most. None
+        // is on another or past the area, and none has a line that ends on
+        // another folder's row, but where the rows are closer together.
+        function test_everyFolderOnTheScreenBranches_data() {
+            return [{ tag: "both bars", bars: true }, { tag: "neither bar", bars: false }]
+        }
+        function test_everyFolderOnTheScreenBranches(data) {
+            root.hintBar = data.bars
+            root.titleBar = data.bars
+            var folders = []
+            for (var i = 0; i < 19; i++) {
+                var path = "/" + i
+                folders.push(root.folder("folder " + i, path))
+                root.entries[path] = []
+                for (var j = 0; j < 20; j++)
+                    root.entries[path].push(root.file(i + "-" + j, path + "/" + j))
+            }
+            root.entries["/"] = folders
+            browser.refresh("/")
+            for (var at = 0; at < folders.length; at++) {
+                browser.relayout()
+                compare(browser.selectedItem().path, "/" + at)
+                var blocks = 0
+                for (var k = 0; k < folders.length; k++) {
+                    var middle = (k - at) * browser.rowHeight
+                    var shows = middle - browser.rowHeight / 2 >= browser.bandTop
+                             && middle + browser.rowHeight / 2 <= browser.bandBottom
+                    var b = block("/" + k)
+                    compare(b !== null, shows, "folder " + k + " with the cursor on " + at)
+                    if (!b) continue
+                    blocks++
+                    var rows = labels("/" + k)
+                    verify(rows.length <= block("/" + at).rows.length || k < at, k + " with the cursor on " + at)
+                    if (k < at)
+                        compare(rows[rows.length - 1], k + "-19")
+                    else
+                        compare(rows[0], k + "-0")
+                    // The ends say where the list goes on, away from the cursor.
+                    for (var r = 0; r < rows.length; r++)
+                        compare(rows[r] === "\u2026", k !== at && rows.length > 2 && r === (k < at ? 0 : rows.length - 1))
+                    verify(b.top >= browser.bandTop - 0.5 && b.top + b.rows.length * b.pitch <= browser.bandBottom + 0.5)
+                }
+                compare(browser.blocks.length, blocks)
+                noOverlap()
+                browser.move(1)
+            }
+            // Many folders over the cursor's, none under it: each on its own
+            // row, with a straight line to it.
+            browser.move(-1)
+            browser.relayout()
+            compare(browser.selectedItem().path, "/18")
+            for (var w = 0; w < browser.wires.length; w++)
+                compare(browser.wires[w].y0, browser.wires[w].y1)
+        }
+        // A folder's MORE… is not one of its entries to a branch.
+        function test_moreIsNotShownInABranch() {
+            root.entries["/films"].push({ name: "More\u2026", path: "/films#more", isFolder: false, kind: "more" })
+            root.entries["/"] = [root.folder("films", "/films"), root.folder("projects", "/projects")]
+            browser.refresh("/")
+            browser.refresh("/films")
+            browser.move(1)
+            browser.relayout()
+            compare(browser.selectedItem().path, "/projects")
+            compare(labels("/films"), ["one", "two", "three", "four"])
+        }
+        // A folder of a thousand, as an array and as a backend's RowList: its
+        // ends in the branch off it, any of it under the cursor once it is
+        // open, and the cursor back on its entry as the folder is listed
+        // again, closed, or open with entries come in above it.
+        function test_aLongFolder_data() {
+            return [{ tag: "array", rows: function(all) { return all } },
+                    { tag: "RowList", rows: function(all) { return rowLists.of(all) } }]
+        }
+        function test_aLongFolder(data) {
+            var all = []
+            for (var i = 0; i < 1000; i++)
+                all.push(root.file("game " + i, "/films/" + i))
+            root.entries["/films"] = data.rows(all)
+            browser.refresh("/films")
+            laidOut()
+            compare(labels("/films")[0], "game 0")
+            browser.move(1)
+            browser.relayout()
+            compare(labels("/films")[4], "game 4")
+            browser.move(1)
+            browser.relayout()
+            compare(labels("/films").slice(-1), ["game 999"])
+            browser.move(-1)
+            verify(browser.openFolder())
+            browser.move(500)
+            compare(browser.selectedItem().path, "/films/500")
+            compare(browser.listings["/films"].items.length, 1000)
+            verify(browser.closeFolder())
+            browser.refresh("/films")
+            laidOut()
+            verify(browser.openFolder())
+            compare(browser.selectedItem().path, "/films/500")
+            root.entries["/films"] = data.rows([root.file("new", "/films/new")].concat(all))
+            browser.refresh("/films", true)
+            compare(browser.selectedItem().path, "/films/500")
+            compare(browser.trailState()[1].sel, 501)
+            verify(browser.select("/films", "/films/3"))
+            compare(browser.trailState()[1].sel, 4)
+            verify(!browser.select("/films", "/films/1000"))
+            // As wide as its longest name.
+            all.splice(700, 0, root.file("a game with a name much longer than any", "/films/long"))
+            root.entries["/films"] = data.rows(all)
+            browser.refresh("/films")
+            compare(browser.fullWidthOf(browser.listings["/films"]),
+                    browser.textWidth("a game with a name much longer than any"))
         }
         function test_onlyTheCursorsFolderInFull() {
             // The folder under the cursor (projects) in full, every other
@@ -116,13 +239,16 @@ StandInRoot {
             compare(spine, 1)
         }
         function test_noOverlappingBlocks() {
+            noOverlap()
+        }
+        function noOverlap() {
             for (var i = 0; i < browser.blocks.length; i++) {
                 var a = browser.blocks[i]
                 for (var j = i + 1; j < browser.blocks.length; j++) {
                     var b = browser.blocks[j]
                     if (a.x !== b.x) continue
-                    verify(a.top + a.rows.length * browser.rowHeight <= b.top ||
-                           b.top + b.rows.length * browser.rowHeight <= a.top)
+                    verify(a.top + a.rows.length * a.pitch <= b.top + 0.5 ||
+                           b.top + b.rows.length * b.pitch <= a.top + 0.5)
                 }
             }
         }
@@ -135,15 +261,14 @@ StandInRoot {
             verify(browser.openFolder())
             compare(browser.selectedItem().path, "/projects/tests")
         }
-        function test_virtualRowsAndHiddenActions() {
+        function test_longFolderAndHiddenActions() {
             var list = [{ name: "USE THIS FOLDER", path: "/action", branchHidden: true }]
             for (var i = 0; i < 1000; i++) list.push(root.file("item" + i, "/projects/" + i))
             root.entries["/projects"] = list
             browser.refresh("/projects")
             laidOut()
             var b = block("/projects")
-            compare(b.rows.length, 1000)
-            verify(browser.visibleRows(b).rows.length <= Math.ceil((browser.bandBottom - browser.bandTop) / browser.rowHeight))
+            verify(b.rows.length <= Math.ceil((browser.bandBottom - browser.bandTop) / browser.tightRow))
             compare(b.rows[0].label, "item0")
         }
         function test_closedFolderShrinksBeforeReopening() {
@@ -272,11 +397,11 @@ StandInRoot {
             laidOut()
             var spine = browser.spine
             var bottom = browser.bandBottom
-            var shown = browser.visibleRows(block("/projects")).rows.length
+            var shown = block("/projects").rows.length
             root.hintBar = false
             compare(browser.spine, spine)
             compare(browser.bandBottom, bottom + root.contentBox.y + root.contentBox.height - browser.treeBottom)
-            verify(browser.visibleRows(block("/projects")).rows.length > shown)
+            verify(block("/projects").rows.length > shown)
         }
         function test_titleBarRoom() {
             // With the title bar off, the area starts at the content box's
@@ -288,16 +413,6 @@ StandInRoot {
             compare(browser.treeTop, root.contentBox.y)
             compare(browser.spine, Math.round((browser.treeBottom - root.contentBox.y) / 2))
             fuzzyCompare(browser.treeTop + browser.spine + browser.bandBottom, foot, 0.01)
-        }
-        function test_compactModePreserved() {
-            browser.expandedFolderPreviews = false
-            browser.relayout()
-            verify(browser.blockFor("/projects", 0).rows.length <= 5)
-            verify(browser.blockFor("/films", -1).rows.length <= 3)
-            // Every tree, compact or not, shows only the cursor's folder in full.
-            verify(browser.blocks.length > 1)
-            for (var i = 0; i < browser.blocks.length; i++)
-                compare(!!browser.blocks[i].faint, browser.blocks[i].path !== "/projects")
         }
         // Select on a folder opens it and on a file is the tree's activated;
         // with nothing under the cursor (an empty folder, an empty tree) it
@@ -391,19 +506,19 @@ StandInRoot {
             fuzzyCompare(slider.x, distance(), 0.5)
             verify(distance() < -10, "the name is too long for its column: " + distance())
         }
-        // A folder's column keeps to a third of the room while the branches
+        // A folder's column keeps to its share of the room while the branches
         // need the rest; beside a folder of files, which draws none, it has
         // the room the files leave it, and a long name shows whole.
         function test_folderColumnBesideFilesHasItsRoom() {
-            var name = "recently watched"
+            var name = "recently watched tv"
             root.entries["/"] = [root.folder(name, "/recent"), root.folder("films", "/films"),
                                  root.folder("projects", "/projects")]
             root.entries["/recent"] = [root.file("one", "/recent/one")]
             browser.refresh("/")
             browser.relayout()
-            var third = (browser.rightEdge - browser.leftEdge - 2 * browser.branchGap) / 3
-            verify(browser.textWidth(name) > third, "a name longer than a third")
-            compare(browser.columnW[0], third)
+            var share = browser.folderColumn
+            verify(browser.textWidth(name) > share, "a name longer than that")
+            compare(browser.columnW[0], share)
             browser.move(1)
             verify(browser.openFolder())
             compare(browser.selectedItem().path, "/films/one")
@@ -411,7 +526,7 @@ StandInRoot {
             verify(browser.columnW[0] + browser.gap + browser.columnW[1] <= browser.rightEdge - browser.leftEdge,
                    "both in the room")
             verify(browser.closeFolder())
-            compare(browser.columnW[0], third)
+            compare(browser.columnW[0], share)
         }
 
         // A drive plugged in: the top read again, on its way at first. The

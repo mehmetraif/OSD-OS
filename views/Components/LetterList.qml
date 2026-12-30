@@ -1,4 +1,5 @@
 import QtQuick
+import "Rows.js" as Rows
 
 // A media server's list with an A–Z panel beside it (Plex's, Jellyfin's and
 // Emby's lists): the rows in the pane, a MenuList's (its cursor round the
@@ -29,11 +30,13 @@ FocusScope {
 
     anchors.fill: parent
 
+    // An array, or a backend's RowList (Rows.js).
     property var rows: []
     // The A–Z panel, for a list in the order of its letters.
     property bool letters: false
-    // The letter a row is under (bucket()). By default the first of the
-    // server's sort title (titleKey()).
+    // The letter a row is under (bucket()), of the row's title and titleSort,
+    // which is all it is given of a row (rowLetters()). By default the first
+    // of the server's sort title (titleKey()).
     property var sortKey: function(row) { return letterListRoot.titleKey(row) }
     // What a row says.
     property var labelOf: function(row) { return (row && row.title) || "" }
@@ -74,19 +77,26 @@ FocusScope {
     // Highlights the letter matching the currently selected item.
     function syncLetterToItem() {
         if (letterIndex.length === 0) return
-        var curLetter = sortKey(rows[itemList.currentIndex])
+        var curLetter = sortKey(Rows.at(rows, itemList.currentIndex))
         for (var i = 0; i < letterIndex.length; i++) {
             if (letterIndex[i].letter === curLetter) { letterList.currentIndex = i; break }
         }
         letterList.positionViewAtIndex(letterList.currentIndex, ListView.Contain)
     }
 
+    // The letter each row of a list is under, in order.
+    function rowLetters(rows) {
+        var titles = Rows.column(rows, "title"), sorts = Rows.column(rows, "titleSort")
+        return titles.map(function(title, i) { return sortKey({ title: title, titleSort: sorts[i] }) })
+    }
+
     // Build [{letter, firstIndex}] over the (already alpha-sorted) item list.
-    function buildLetterIndex(itemArr) {
+    function buildLetterIndex(rows) {
+        var letters = rowLetters(rows)
         var seen = {}
         var result = []
-        for (var i = 0; i < itemArr.length; i++) {
-            var letter = sortKey(itemArr[i])
+        for (var i = 0; i < letters.length; i++) {
+            var letter = letters[i]
             if (!seen[letter]) {
                 seen[letter] = true
                 result.push({ letter: letter, firstIndex: i })
@@ -138,11 +148,7 @@ FocusScope {
     function restore(state) {
         if (rows.length === 0)
             return
-        var at = -1
-        for (var i = 0; state.itemId !== undefined && i < rows.length && at < 0; i++) {
-            if (rows[i].itemId === state.itemId)
-                at = i
-        }
+        var at = state.itemId !== undefined ? Rows.indexOf(rows, "itemId", state.itemId) : -1
         if (at < 0)
             at = Math.min(state.currentIndex !== undefined ? state.currentIndex : 0, rows.length - 1)
         itemList.currentIndex = at
@@ -153,7 +159,8 @@ FocusScope {
     // where the help line would be, a module's list having none.
     MenuList {
         id: itemList
-        model: letterListRoot.rows
+        // Their number: each row reads its own (Rows.js).
+        model: letterListRoot.rows.length
         width: root.paneWidth - (letterListRoot.letters ? root.sw * 0.096875 : 0) //430 or 492
         height: root.tallListHeight //252
         marks: false
@@ -175,6 +182,8 @@ FocusScope {
         }
 
         delegate: Item {
+            id: line
+            readonly property var row: Rows.at(letterListRoot.rows, index)
             width: itemList.width
             height: root.menuRowHeight
 
@@ -196,7 +205,7 @@ FocusScope {
                 height: parent.height
                 on: itemList.currentIndex === index
                 elides: false
-                text: letterListRoot.labelOf(modelData)
+                text: line.row ? letterListRoot.labelOf(line.row) : ""
                 color: (itemList.currentIndex === index && !letterListRoot.letterNavActive)
                    ? root.cursorInk : root.primaryColor
                 font.pixelSize: root.sh * 0.05 //24

@@ -1,7 +1,8 @@
 #!/bin/bash
 # The jobs GitHub found no machine for, started again
 # (scripts/rerun-without-machine.sh), against a stand-in gh that keeps a run
-# of its own: which runs are started again, how often, and which are left.
+# of its own: which runs are started again, how often, and which are left,
+# and a branch's red runs found by its workflows.
 #
 #   rerun_without_machine_test.sh <path to rerun-without-machine.sh>
 set -euo pipefail
@@ -53,6 +54,10 @@ case $path in
         jq -n --argjson try "$try" --arg ended "$ended" --arg home "${HOME_REPO:-me/it}" \
             '{status: "completed", conclusion: $ended, run_attempt: $try, head_sha: "abc", head_branch: "a/branch",
               head_repository: {full_name: $home}}' ;;
+    "repos/me/it/actions/workflows/mac.yml/runs?head_sha=abc&status=completed&per_page=100")
+        jq -n --arg ended "$ended" '{workflow_runs: [{id: 7, conclusion: $ended}, {id: 6, conclusion: "success"}]}' ;;
+    "repos/me/it/actions/workflows/other.yml/runs?head_sha=abc&status=completed&per_page=100")
+        echo '{"workflow_runs": [{"id": 5, "conclusion": "action_required"}]}' ;;
     repos/me/it/commits/a%2Fbranch) jq -n --arg sha "${NEWEST:-abc}" '{sha: $sha}' ;;
     "repos/me/it/actions/runs/7/jobs?per_page=100&page=1")
         jq -n --arg mac "$mac" --arg other "${OTHER:-success}" \
@@ -74,11 +79,12 @@ tries_of() {
     echo 1 > "$work/try"
     echo "${mute:-0}" > "$work/mute"
     env PATH="$work/bin:$PATH" WORK="$work" GITHUB_REPOSITORY=me/it PAUSE=0 "$@" \
-        timeout 30 bash "$script" 7 > "$work/out" 2>&1 || echo "exit $?"
+        timeout 30 bash "$script" "${what[@]}" > "$work/out" 2>&1 || echo "exit $?"
     cat "$work/try"
 }
 
 is() { [ "$1" = "$2" ]; }
+what=(7)
 
 check "a job without a machine is started again until it has one" is "$(tries_of NONE=3 THEN=success)" 4
 check "and no further once it failed of its own" is "$(tries_of NONE=1 THEN=failure)" 2
@@ -92,5 +98,13 @@ check "a run of a commit with a newer one after it is left" is "$(tries_of NONE=
 check "a run of another repository's branch is left" is "$(tries_of NONE=9 THEN=success HOME_REPO=you/it)" 1
 check "an answer GitHub fails to give is asked for again" is "$(mute=5 tries_of NONE=1 THEN=success)" 2
 check "but not for ever" is "$(mute=99 tries_of NONE=1 THEN=success)" $'exit 1\n1'
+
+what=(--branch a/branch mac.yml other.yml)
+check "a branch's red run is started again, its other runs left" is "$(tries_of NONE=2 THEN=success)" 3
+check "a branch with no red run is left" is "$(tries_of NONE=0 THEN=success)" 1
+check "and says so" grep -qx "No run of a/branch's newest commit is red." "$work/out"
+what=(--branch gone/branch mac.yml)
+check "a branch that is gone is left" is "$(tries_of NONE=2 THEN=success)" 1
+check "and says so" grep -qx "There is no branch gone/branch." "$work/out"
 
 [ "$failures" -eq 0 ]

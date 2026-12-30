@@ -8,10 +8,12 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
+#include "../../util/DisplayHandoff.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
 #include "../../util/LegacyNames.h"
 #include "../../util/ProcessOver.h"
+#include "../../util/RowList.h"
 #include "../../util/RecompSdl.h"
 #include "../../util/ZipFiles.h"
 #include "../../wifi/LinkAdvice.h"
@@ -398,6 +400,7 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         if (m_listed && !m_reading)
             tellProblem();
     });
+    m_handoff = handoff;
     m_launcher = new ScriptLauncher(m_appRoot, m_dataRoot, handoff, this);
     m_romCheck = new RomCheck(this);
     connect(m_romCheck, &RomCheck::progressChanged, this, &ArcadeBackend::romCheckChanged);
@@ -481,6 +484,15 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
         // What the system did for the game put back, and said should the Pi
         // have run short of power or slowed down meanwhile.
         notice = GameSystem::joined(notice, m_gameSystem->ended());
+        // A mode of the game's own asked for, and the Raspberry Pi's output
+        // found not to take one: said once, after a game with nothing else
+        // to say. Auto's engine for a game may be another now
+        // (recompDraws()).
+        if (!m_modesIgnoredTold && notice.isEmpty() && m_handoff && m_handoff->modesIgnored()) {
+            m_modesIgnoredTold = true;
+            notice = QStringLiteral("This Raspberry Pi keeps its display output's mode: Game's Own Mode does nothing on it");
+            emit gamesChanged();
+        }
         if (!notice.isEmpty())
             qWarning("[Arcade] %s: %s", qPrintable(m_playing), qPrintable(notice));
         if (!refused && !m_playing.isEmpty())
@@ -1527,7 +1539,7 @@ bool ArcadeBackend::mameMissed() const {
         for (const QString &set : games) {
             const recomp::Game *game = recompCatalog(id).gameOf(set);
             if (game && (recompPlays(id, set) || recompAwaited(set)))
-                parents.insert(game->parent);
+                parents.unite(QSet<QString>(game->parents.cbegin(), game->parents.cend()));
         }
     }
     return std::any_of(games.cbegin(), games.cend(), [this, &parents](const QString &set) {
@@ -2056,14 +2068,22 @@ const ArcadeBackend::Index &ArcadeBackend::index() const {
     }
     std::sort(byName.begin(), byName.end());
     index.games.reserve(byName.size());
+    QList<const mame::Machine *> machines;
+    machines.reserve(byName.size());
     for (const auto &[name, set] : std::as_const(byName)) {
         index.games << set;
-        const mame::Machine *known = machineOf(set);
-        for (const auto &kind : kKinds) {
-            const QString k = QLatin1String(kind.first);
-            const QString place = placeOf(k, set, known);
+        machines << machineOf(set);
+    }
+    // A kind at a time: with a full set's tens of thousands of games, each
+    // kind's folders looked up again for every one of them took longer than
+    // the rest of this together.
+    for (const auto &kind : kKinds) {
+        const QString k = QLatin1String(kind.first);
+        QMap<QString, QStringList> &places = index.places[k];
+        for (qsizetype i = 0; i < index.games.size(); ++i) {
+            const QString place = placeOf(k, index.games.at(i), machines.at(i));
             if (!place.isEmpty())
-                index.places[k][place] << set;
+                places[place] << index.games.at(i);
         }
     }
     index.unknown.sort();
@@ -2744,6 +2764,13 @@ QString ArcadeBackend::unknownDetail(const QString &set) const {
     // FinalBurn Neo has it, but not as a folder of files.
     if (m_fbneoMachines.contains(set))
         return QStringLiteral("MAME has no game called %1\nFinalBurn Neo has it, but plays a zip or a 7z, not a folder").arg(set);
+    // A recomp engine that is here has it, but not of these files: what its
+    // check says of them (a hack's without the set of the game it is made of).
+    for (const auto &engine : m_recomps) {
+        const recomp::Verdict *verdict = recompVerdict(engine->project.id, set);
+        if (const recomp::Game *game = verdict && !verdict->ok ? recompCatalog(engine->project.id).gameOf(set) : nullptr)
+            return QStringLiteral("%1, for %2\n%3").arg(game->name, engine->project.name, verdict->problem);
+    }
     if (!m_fbneoMachines.isEmpty())
         return QStringLiteral("Neither MAME nor FinalBurn Neo has a game called %1\nIts set may be for another version of MAME")
             .arg(set);
@@ -2938,12 +2965,15 @@ QVariantMap ArcadeBackend::gameEntry(const QString &set) const {
              { QStringLiteral("detail"), detail.join(QLatin1Char('\n')) } };
 }
 
-QVariantList ArcadeBackend::gameEntries(const QStringList &sets) const {
-    QVariantList entries;
-    entries.reserve(sets.size());
-    for (const QString &set : sets)
-        entries << gameEntry(set);
-    return entries;
+QVariant ArcadeBackend::gameEntries(const QStringList &sets) const {
+    // Made as the tree reads them: a library's thousands of games, all at
+    // once, held the menus up.
+    return RowList::made(int(sets.size()), [this, sets](int i) { return gameEntry(sets.at(i)); },
+                         { QStringLiteral("name"), QStringLiteral("path") },
+                         [this, sets](int i, const QString &key) -> QVariant {
+        const QString &set = sets.at(i);
+        return key == QLatin1String("name") ? descriptionOf(set) : QStringLiteral("game:") + set;
+    });
 }
 
 QVariantMap ArcadeBackend::unknownEntry(const QString &set) const {
@@ -3462,11 +3492,10 @@ QString ArcadeBackend::keepModeLibrary() const {
 constexpr double kPcLeastClockMHz = 25.0;
 
 QString ArcadeBackend::ownModeUnavailable() const {
-    // Where the output's driver takes any timing at run time: a Pi 5's DPI
-    // output, and a PC's graphics card. A Pi 4's DPI is its firmware's, set
-    // once as it starts.
-    if (m_board != board::Family::Pi5 && m_board != board::Family::Other)
-        return QStringLiteral("not on this Raspberry Pi");
+    // A Pi 5's DPI output and a PC's graphics card take any timing at run
+    // time. A Pi 3's and a Pi 4's DPI is their firmware's: whether it does is
+    // found at the first mode asked for (DisplayHandoff::modesIgnored(),
+    // which ownModeOf() asks).
     if (!onConsole())
         return QStringLiteral("only where OSD/OS draws on the console");
     if (m_monitor.isEmpty())
@@ -3493,7 +3522,9 @@ mame::Machine ArcadeBackend::ownModeFigures(const QString &set) const {
 
 mame::OwnMode ArcadeBackend::ownModeOf(const QString &set, const mame::Machine &figures, int across) const {
     mame::OwnMode own;
-    own.why = ownModeUnavailable();
+    own.why = m_handoff && m_handoff->modesIgnored()
+                  ? QStringLiteral("this Raspberry Pi's firmware keeps the display output's mode")
+                  : ownModeUnavailable();
     if (own.why.isEmpty())
         own = mame::ownModeFor(figures, m_monitor, !monitorFor(set).isEmpty(), across);
     if (own.mode && m_board == board::Family::Other && own.mode->clockMHz < kPcLeastClockMHz) {
@@ -3635,6 +3666,10 @@ ArcadeBackend::RecompPicture ArcadeBackend::recompPicture(const recomp::Game &ga
     // show its middle alone).
     RecompPicture picture;
     picture.figures = ownModeFigures(set);
+    // A hack or translation neither MAME nor FinalBurn Neo knows is turned as
+    // the game it is made of, whose set is beside it.
+    for (qsizetype i = 0; picture.figures.width <= 0 && i < game.parents.size(); ++i)
+        picture.figures = ownModeFigures(game.parents.at(i));
     // (the turn known: the list's, else MAME's or FinalBurn Neo's figures)
     const bool turnKnown = game.rotate || picture.figures.width > 0;
     picture.figures.width = game.width;
@@ -3686,6 +3721,10 @@ QStringList ArcadeBackend::recompCrt(const recomp::Project &project, const recom
 
 ArcadeBackend::ScreenColumns ArcadeBackend::recompColumns(const recomp::Project &project, const recomp::Game &game,
                                                           const RecompPicture &picture) const {
+    // Only where the output is known to take a mode: the menu's list says
+    // what plays in which engine by this, and a Pi 3's or 4's may not.
+    if (m_board == board::Family::Pi3 || m_board == board::Family::Pi4)
+        return {};
     // Its menu squeezed, or its picture, by the screen's own columns, which
     // its programs aren't told are an arcade monitor's.
     const double glass = screenGlass();
@@ -6028,7 +6067,7 @@ QSet<QString> ArcadeBackend::lanGameSets(const libretro::Room &room) const {
         return {};
     QStringList sets;
     const auto ofCatalog = [&sets, &room](const recomp::Game &game) {
-        sets << room.game << game.own.set << game.parent;
+        sets << room.game << game.own.set << game.parents;
         for (const recomp::Variant &other : game.others)
             sets << other.set;
     };

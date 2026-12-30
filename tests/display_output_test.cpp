@@ -14,6 +14,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -21,6 +22,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 namespace {
@@ -70,6 +72,20 @@ class DisplayOutputTest : public QObject {
     QJsonObject state() const {
         QFile f(statePath());
         return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    }
+
+    // The presets with no exit code in display-presets.json.
+    static QStringList uncodedPresets() {
+        QFile json(QStringLiteral(PRESETS_DIR "/display-presets.json"));
+        QStringList out;
+        if (!json.open(QIODevice::ReadOnly))
+            return out;
+        const QJsonArray presets = QJsonDocument::fromJson(json.readAll()).object().value(QStringLiteral("presets")).toArray();
+        for (const QJsonValue &p : presets) {
+            if (!p.toObject().contains(QStringLiteral("exitCode")))
+                out << p.toObject().value(QStringLiteral("id")).toString();
+        }
+        return out;
     }
 
     // osdos-display.socket as the image has it, osdos-stop next-start behind
@@ -205,16 +221,16 @@ private slots:
             QVERIFY2(!m.value("help").toString().isEmpty(), qPrintable(m.value("id").toString()));
             // Each named by what tells it apart first: a 15 kHz mode by its
             // preset's resolution (an i after an interlaced one's), the 25
-            // and 31 kHz ones by their rate.
+            // and 31 kHz ones by their rate, then their resolution.
             const QString id = m.value("id").toString();
             if (!id.startsWith(QLatin1String("jamma-")))
                 continue;
             const QString resolution = resolutionOf(m_boot.filePath(QStringLiteral("osdos-display-%1.txt").arg(id)));
             QVERIFY2(!resolution.isEmpty(), qPrintable(id));
             const bool interlaced = id.contains(QLatin1String("480i")) || id.contains(QLatin1String("576i"));
-            const QString expected = id == "jamma-25k" ? QStringLiteral("JAMMA 25 kHz")
-                                     : id == "jamma-31k" ? QStringLiteral("JAMMA 31 kHz")
-                                     : "JAMMA " + resolution + (interlaced ? "i" : "");
+            const QString expected = (id == "jamma-25k" ? QStringLiteral("JAMMA 25 kHz ")
+                                      : id == "jamma-31k" ? QStringLiteral("JAMMA 31 kHz ") : QStringLiteral("JAMMA "))
+                                     + resolution + (interlaced ? "i" : "");
             QCOMPARE(m.value("label").toString(), expected);
         }
         QVERIFY(warning25.contains(QLatin1String("25 kHz")) && warning25.contains(QLatin1String("15 kHz")));
@@ -225,7 +241,7 @@ private slots:
         inForce(QStringLiteral("jamma-31k"));
         DisplayOutput on31(m_data.path());
         QCOMPARE(on31.current(), QStringLiteral("jamma-31k"));
-        QCOMPARE(on31.currentLabel(), QStringLiteral("JAMMA 31 kHz"));
+        QCOMPARE(on31.currentLabel(), QStringLiteral("JAMMA 31 kHz 640x480"));
         QVERIFY(DisplayOutput::isTube(on31.current(), QSize(640, 480)));
     }
 
@@ -336,6 +352,48 @@ private slots:
         QCOMPARE(nextStart.previousLabel(), QStringLiteral("HDMI"));
     }
 
+    // A preset without an exit code of its own: written through the socket
+    // first, under its name, then the app exits to reboot or power off. A no
+    // leaves the app going on, and says so.
+    void switchedToThroughTheSocket() {
+        qputenv("OSDOS_LAUNCHER_API", "14");
+        inForce(QStringLiteral("hdmi"));
+        StopHelper helper(this);
+        {
+            helper.answer = "the preset isn't on the boot partition";
+            DisplayOutput output(m_data.path());
+            QSignalSpy finished(&output, &DisplayOutput::nextStartFinished);
+            QVERIFY(output.apply(QStringLiteral("hdmi-1024x768")));
+            QVERIFY(output.busy());
+            QVERIFY(finished.wait(5000));
+            QCOMPARE(finished.first().at(0).toBool(), false);
+            QVERIFY(!output.busy());
+            QVERIFY(!QFile::exists(statePath()));
+        }
+        helper.answer.clear();
+        helper.asked.clear();
+        for (const bool off : { false, true }) {
+            inForce(QStringLiteral("hdmi"));
+            DisplayOutput output(m_data.path());
+            // The app's own loop, which exit() ends with the code.
+            QTimer::singleShot(0, &output, [&output, off] {
+                off ? output.applyAndPowerOff(QStringLiteral("jamma-288p-native"))
+                    : output.apply(QStringLiteral("jamma-288p-native"));
+            });
+            QTimer::singleShot(5000, &output, [] { QCoreApplication::exit(-1); });
+            QCOMPARE(QCoreApplication::exec(), off ? exitcode::kPowerOff : exitcode::kReboot);
+            QCOMPARE(state().value(QStringLiteral("from")).toString(), QStringLiteral("HDMI"));
+            QCOMPARE(state().value(QStringLiteral("to")).toString(), QStringLiteral("jamma-288p-native"));
+        }
+        QCOMPARE(helper.asked, (QByteArrayList{ "jamma-288p-native", "jamma-288p-native" }));
+        // The next start: on it, and asked to be kept.
+        QFile::remove(atBootPath());
+        DisplayOutput nextStart(m_data.path());
+        QCOMPARE(nextStart.current(), QStringLiteral("jamma-288p-native"));
+        QVERIFY(nextStart.confirmPending());
+        nextStart.keep();
+    }
+
     void choosingJammaLeavesItsWayBack() {
         inForce(QStringLiteral("scart-rgb-ntsc"));
         qputenv("OSDOS_LAUNCHER_API", "4");
@@ -344,7 +402,7 @@ private slots:
         QFile state(m_data.filePath(QStringLiteral("display-output.json")));
         QVERIFY(state.open(QIODevice::ReadOnly));
         const QJsonObject o = QJsonDocument::fromJson(state.readAll()).object();
-        QCOMPARE(o.value(QStringLiteral("from")).toString(), QStringLiteral("SCART RGB 480i"));
+        QCOMPARE(o.value(QStringLiteral("from")).toString(), QStringLiteral("SCART RGB 720x480i"));
         QCOMPARE(o.value(QStringLiteral("to")).toString(), QStringLiteral("jamma-240p"));
         state.close();
         QFile::remove(state.fileName());
@@ -386,6 +444,11 @@ private slots:
         QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(640, 480)));
         QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(1280, 720)));
         QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi"), QSize(1920, 1080)));
+        // HDMI's 4:3 modes: square pixels, as the monitor has them.
+        QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi-640x480"), QSize(640, 480)));
+        QVERIFY(!DisplayOutput::isTube(QStringLiteral("hdmi-1024x768"), QSize(1024, 768)));
+        QVERIFY(DisplayOutput::isTube(QStringLiteral("jamma-31k-480p"), QSize(720, 480)));
+        QVERIFY(DisplayOutput::isTube(QStringLiteral("scart-rgb-576i-768"), QSize(768, 576)));
         QVERIFY(DisplayOutput::isTube(QString(), QSize(720, 480)));
         QVERIFY(DisplayOutput::isTube(QString(), QSize(720, 576)));
         QVERIFY(DisplayOutput::isTube(QString(), QSize(720, 240)));
@@ -408,7 +471,8 @@ private slots:
         const QStringList arcade{ QStringLiteral("jamma-240p"), QStringLiteral("jamma-240p-native"),
                                   QStringLiteral("jamma-240p-super"), QStringLiteral("jamma-288p"),
                                   QStringLiteral("jamma-288p-super"), QStringLiteral("jamma-480i"),
-                                  QStringLiteral("jamma-480i-640"), QStringLiteral("jamma-576i") };
+                                  QStringLiteral("jamma-480i-640"), QStringLiteral("jamma-576i"),
+                                  QStringLiteral("jamma-288p-native"), QStringLiteral("jamma-576i-768") };
         // A preset's own line rate: its Pi 5 timing (the overlay's clock and
         // its hactive, hfp, hsync and hbp) where it has one, and its
         // firmware's (dpi_timings).
@@ -481,6 +545,9 @@ private slots:
         // The 25 and 31 kHz presets were looked at.
         QVERIFY(lineRates(QStringLiteral("jamma-31k")).value(0) > 31000);
         QVERIFY(lineRates(QStringLiteral("jamma-25k")).value(0) > 24000);
+        QVERIFY(lineRates(QStringLiteral("jamma-31k-480p")).value(0) > 31000);
+        QVERIFY(lineRates(QStringLiteral("jamma-31k-576p")).value(0) > 31000);
+        QVERIFY(lineRates(QStringLiteral("jamma-25k-512")).value(0) > 24000);
         // No preset, and one that isn't.
         QCOMPARE(DisplayOutput::monitorOf(QString()), QString());
         QCOMPARE(DisplayOutput::monitorOf(QStringLiteral("jamma-720p")), QString());
@@ -523,31 +590,51 @@ private slots:
         QCOMPARE(board::gpuPowerOf(board::Family::Other, false), 2);
     }
 
+    // Each by its name, those without an exit code of their own from launcher
+    // API 14, with osdos-display.socket there.
     void presetsOnTheirBoards() {
-        qputenv("OSDOS_LAUNCHER_API", "9");
         inForce(QStringLiteral("hdmi"));
         const QList<QPair<QString, QString>> all{
             { "hdmi", "HDMI" },
+            { "hdmi-640x480", "HDMI 640x480" },
+            { "hdmi-800x600", "HDMI 800x600" },
+            { "hdmi-1024x768", "HDMI 1024x768" },
+            { "hdmi-1152x864", "HDMI 1152x864" },
+            { "hdmi-1280x960", "HDMI 1280x960" },
+            { "hdmi-1400x1050", "HDMI 1400x1050" },
+            { "hdmi-1600x1200", "HDMI 1600x1200" },
             { "crt-ntsc", "Composite NTSC" },
             { "crt-pal", "Composite PAL" },
             { "crt-gpio-ntsc", "GPIO NTSC" },
             { "crt-gpio-pal", "GPIO PAL" },
-            { "scart-rgb-ntsc", "SCART RGB 480i" },
-            { "scart-rgb-pal", "SCART RGB 576i" },
-            { "scart-rgb-240p", "SCART RGB 240p" },
-            { "scart-rgb-288p", "SCART RGB 288p" },
+            { "scart-rgb-ntsc", "SCART RGB 720x480i" },
+            { "scart-rgb-480i-640", "SCART RGB 640x480i" },
+            { "scart-rgb-pal", "SCART RGB 720x576i" },
+            { "scart-rgb-576i-768", "SCART RGB 768x576i" },
+            { "scart-rgb-240p", "SCART RGB 720x240" },
+            { "scart-rgb-240p-320", "SCART RGB 320x240" },
+            { "scart-rgb-288p", "SCART RGB 720x288" },
+            { "scart-rgb-288p-384", "SCART RGB 384x288" },
             { "jamma-240p", "JAMMA 720x240" },
             { "jamma-240p-native", "JAMMA 320x240" },
             { "jamma-240p-super", "JAMMA 1920x240" },
             { "jamma-288p", "JAMMA 720x288" },
+            { "jamma-288p-native", "JAMMA 384x288" },
             { "jamma-288p-super", "JAMMA 1920x288" },
             { "jamma-480i", "JAMMA 720x480i" },
             { "jamma-480i-640", "JAMMA 640x480i" },
             { "jamma-576i", "JAMMA 720x576i" },
-            { "jamma-25k", "JAMMA 25 kHz" },
-            { "jamma-31k", "JAMMA 31 kHz" },
+            { "jamma-576i-768", "JAMMA 768x576i" },
+            { "jamma-25k", "JAMMA 25 kHz 496x384" },
+            { "jamma-25k-512", "JAMMA 25 kHz 512x384" },
+            { "jamma-31k", "JAMMA 31 kHz 640x480" },
+            { "jamma-31k-480p", "JAMMA 31 kHz 720x480" },
+            { "jamma-31k-576p", "JAMMA 31 kHz 720x576" },
         };
-        const QStringList notPi5{ "scart-rgb-240p", "scart-rgb-288p", "jamma-480i", "jamma-480i-640", "jamma-576i" };
+        const QStringList notPi5{ "scart-rgb-240p", "scart-rgb-240p-320", "scart-rgb-288p", "scart-rgb-288p-384",
+                                  "jamma-480i", "jamma-480i-640", "jamma-576i", "jamma-576i-768" };
+        const QStringList uncoded = uncodedPresets();
+        QCOMPARE(int(uncoded.size()), 16);
         QStringList expected;
         for (const auto &[id, label] : all) {
             if (id.startsWith(QLatin1String("crt-gpio-")) ? !pi5() : pi5() && notPi5.contains(id))
@@ -556,18 +643,138 @@ private slots:
                 continue;
             expected << id + QLatin1Char('=') + label;
         }
-        QStringList offered;
+        const auto offered = [this] {
+            QStringList out;
+            for (const QVariant &o : DisplayOutput(m_data.path()).options()) {
+                const QVariantMap m = o.toMap();
+                out << m.value("id").toString() + QLatin1Char('=') + m.value("label").toString();
+            }
+            return out;
+        };
+        QStringList coded;
+        for (const QString &line : std::as_const(expected)) {
+            if (!uncoded.contains(line.section(QLatin1Char('='), 0, 0)))
+                coded << line;
+        }
+        qputenv("OSDOS_LAUNCHER_API", "14");
+        QCOMPARE(offered(), coded);  // no socket
+        StopHelper helper(this);
+        qputenv("OSDOS_LAUNCHER_API", "13");
+        QCOMPARE(offered(), coded);  // an osdos-stop that doesn't know their names
+        qputenv("OSDOS_LAUNCHER_API", "14");
+        QCOMPARE(offered(), expected);
+    }
+
+    // The chooser's first step: every output in a group with a line of its
+    // own, each group's outputs together, and more than one group on a board.
+    void groupedByKind() {
+        inForce(QStringLiteral("hdmi"));
+        qputenv("OSDOS_LAUNCHER_API", "14");
+        StopHelper helper(this);
+        QStringList groups;
         for (const QVariant &o : DisplayOutput(m_data.path()).options()) {
             const QVariantMap m = o.toMap();
-            offered << m.value("id").toString() + QLatin1Char('=') + m.value("label").toString();
+            const QString group = m.value("group").toString();
+            QVERIFY2(!group.isEmpty(), qPrintable(m.value("id").toString()));
+            QVERIFY2(!m.value("groupHelp").toString().isEmpty(), qPrintable(group));
+            if (groups.isEmpty() || groups.last() != group) {
+                QVERIFY2(!groups.contains(group), qPrintable(group));
+                groups << group;
+            }
         }
-        QCOMPARE(offered, expected);
+        QStringList expected{ "HDMI", "Composite", "SCART RGB", "JAMMA 15 kHz", "JAMMA 25 kHz", "JAMMA 31 kHz" };
+        if (board::isKeyboard() && !pi5())
+            expected.removeAll(QStringLiteral("Composite"));
+        QCOMPARE(groups, expected);
+    }
+
+    // The new presets' timings against the standards they are made from: the
+    // clock, the pixels a line and the lines a frame give their line and
+    // refresh rates, in the firmware's figures and the kernel's alike, and a
+    // square-pixel mode's width is 4/3 of its height. HDMI's are VESA's by
+    // their number, the same one for either port of a Pi 4.
+    void timingsOfTheNewPresets() {
+        struct Rate { const char *id; int width, height; double khz, hz; bool interlaced; };
+        const Rate rates[] = {
+            { "scart-rgb-480i-640", 640, 480, 15.734, 29.97, true },
+            { "scart-rgb-576i-768", 768, 576, 15.625, 25, true },
+            { "scart-rgb-240p-320", 320, 240, 15.734, 60.05, false },
+            { "scart-rgb-288p-384", 384, 288, 15.625, 50.08, false },
+            { "jamma-288p-native", 384, 288, 15.625, 50.08, false },
+            { "jamma-576i-768", 768, 576, 15.625, 25, true },
+            { "jamma-25k-512", 512, 384, 24.96, 60, false },
+            { "jamma-31k-480p", 720, 480, 31.469, 59.94, false },
+            { "jamma-31k-576p", 720, 576, 31.25, 50, false },
+        };
+        const auto text = [](const QString &id) {
+            QFile f(QStringLiteral(PRESETS_DIR "/osdos-display-") + id + QStringLiteral(".txt"));
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        const auto near = [](double is, double wanted) { return qAbs(is - wanted) <= wanted * 0.001; };
+        for (const Rate &r : rates) {
+            const QString preset = text(QLatin1String(r.id));
+            QRegularExpressionMatchIterator all = QRegularExpression(QStringLiteral(
+                "^dpi_timings=(\\d+) \\d (\\d+) (\\d+) (\\d+) (\\d+) \\d (\\d+) (\\d+) (\\d+) 0 0 0 (\\d+) (\\d) (\\d+) 1$"),
+                QRegularExpression::MultilineOption).globalMatch(preset);
+            int firmware = 0;
+            while (all.hasNext()) {
+                const QRegularExpressionMatch m = all.next();
+                const auto n = [&m](int i) { return m.captured(i).toInt(); };
+                QCOMPARE(n(1), r.width);
+                QCOMPARE(n(5), r.height);
+                QCOMPARE(n(10), int(r.interlaced));
+                const double line = double(n(11)) / (n(1) + n(2) + n(3) + n(4));
+                // An interlaced frame's odd line is the firmware's own.
+                const int lines = n(5) + n(6) + n(7) + n(8);
+                QVERIFY2(near(line, r.khz * 1000), r.id);
+                QVERIFY2(near(line / lines, r.hz), r.id);
+                QCOMPARE(qRound(r.hz), n(9));
+                ++firmware;
+            }
+            QCOMPARE(firmware, 2);  // the Pi 4's and the Pi 3's
+            const QRegularExpressionMatch clock =
+                QRegularExpression(QStringLiteral("clock-frequency=(\\d+)")).match(preset);
+            const QRegularExpressionMatch h = QRegularExpression(
+                QStringLiteral("dtparam=hactive=(\\d+),hfp=(\\d+),hsync=(\\d+),hbp=(\\d+)")).match(preset);
+            const QRegularExpressionMatch v = QRegularExpression(
+                QStringLiteral("dtparam=vactive=(\\d+),vfp=(\\d+),vsync=(\\d+),vbp=(\\d+)")).match(preset);
+            QCOMPARE(clock.hasMatch(), preset.contains(QLatin1String("[pi5]")));
+            if (clock.hasMatch()) {
+                const auto sum = [](const QRegularExpressionMatch &m) {
+                    return m.captured(1).toInt() + m.captured(2).toInt() + m.captured(3).toInt() + m.captured(4).toInt();
+                };
+                QCOMPARE(h.captured(1).toInt(), r.width);
+                QCOMPARE(v.captured(1).toInt(), r.height);
+                QVERIFY2(near(clock.captured(1).toDouble() / sum(h), r.khz * 1000), r.id);
+                QVERIFY2(near(clock.captured(1).toDouble() / sum(h) / sum(v), r.hz), r.id);
+                QCOMPARE(preset.contains(QLatin1String(",interlaced")), r.interlaced);
+            }
+            // The launcher's mode is the preset's own.
+            if (preset.contains(QLatin1String("# osdos-mode: ")))
+                QVERIFY2(preset.contains(QStringLiteral("# osdos-mode: %1x%2\n").arg(r.width).arg(r.height)), r.id);
+        }
+        const QList<QPair<const char *, int>> vesa{
+            { "640x480@60", 4 }, { "800x600@60", 9 }, { "1024x768@60", 16 }, { "1152x864@75", 21 },
+            { "1280x960@60", 32 }, { "1400x1050@60", 42 }, { "1600x1200@60", 51 },
+        };
+        for (const auto &[mode, number] : vesa) {
+            const QString size = QString::fromLatin1(mode).section(QLatin1Char('@'), 0, 0);
+            QCOMPARE(size.section(QLatin1Char('x'), 0, 0).toInt() * 3, size.section(QLatin1Char('x'), 1).toInt() * 4);
+            const QString preset = text(QStringLiteral("hdmi-") + size);
+            QVERIFY2(preset.contains(QStringLiteral("# osdos-mode: %1\n").arg(QLatin1String(mode))), mode);
+            QVERIFY2(!preset.contains(QLatin1String("# osdos-output:")), mode);
+            const QString set = QStringLiteral("hdmi_group=2\nhdmi_mode=%1\n").arg(number);
+            QVERIFY2(preset.contains(QLatin1String("[pi4]\n") + set
+                                     + QStringLiteral("hdmi_group:1=2\nhdmi_mode:1=%1\n").arg(number)), mode);
+            QVERIFY2(preset.contains(QLatin1String("[pi3]\n") + set), mode);
+        }
     }
 
     // Each preset offered exits with the code osdos-stop (scripts/install.sh)
     // writes it on: its place in DISPLAY_PRESETS, counted from the first of
     // the range util/ExitCodes.h names, none of them the one back, and
-    // kDisplayThenPowerOff more to power off after it.
+    // kDisplayThenPowerOff more to power off after it. Those without a code
+    // are in the list past the range, by name alone.
     void exitCodesAreOsdosStops() {
         QFile script(QStringLiteral(INSTALL_SH));
         QVERIFY(script.open(QIODevice::ReadOnly));
@@ -582,7 +789,12 @@ private slots:
         const QStringList offered = ids(DisplayOutput(m_data.path()).options());
         QVERIFY(offered.contains(QStringLiteral("jamma-31k")));
         QCOMPARE(offered.contains(QStringLiteral("jamma-480i-640")), !pi5());
+        const QStringList uncoded = uncodedPresets();
+        for (const QString &id : uncoded)
+            QVERIFY2(order.indexOf(id) > exitcode::kDisplayPresetLast - exitcode::kDisplayPresetFirst, qPrintable(id));
+        QCOMPARE(int(order.size()), exitcode::kDisplayPresetLast - exitcode::kDisplayPresetFirst + 1 + int(uncoded.size()));
         for (const QString &id : offered) {
+            QVERIFY2(!uncoded.contains(id), qPrintable(id));
             const int code = exitcode::kDisplayPresetFirst + int(order.indexOf(id));
             QVERIFY2(code >= exitcode::kDisplayPresetFirst && code <= exitcode::kDisplayPresetLast
                          && code != exitcode::kDisplayRevert,

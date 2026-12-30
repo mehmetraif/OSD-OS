@@ -25,8 +25,10 @@ constexpr int kReboot = 12;
 
 // Settings → Screen → Display Output (DisplayOutput, whose presets have their
 // codes): osdos-stop writes the preset DISPLAY_PRESETS has at the code less
-// kDisplayPresetFirst, then reboots (launcher API 3). kDisplayRevert is the
-// one before, KEEP's SWITCH BACK.
+// kDisplayPresetFirst, then reboots (launcher API 3). The codes are used up
+// (kStall is in the next range): a preset without one is written through
+// osdos-display.socket, and the app then exits with kReboot or kPowerOff
+// (launcher API 14). kDisplayRevert is the one before, KEEP's SWITCH BACK.
 constexpr int kDisplayPresetFirst = 20;
 constexpr int kDisplayPresetLast = 39;
 constexpr int kDisplayRevert = 29;

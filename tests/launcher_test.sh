@@ -279,6 +279,25 @@ printf '1280x720\n1920x1080i\n720x480\n' > "$T/sys/class/drm/card1-HDMI-A-2/mode
 out=$(env -u XDG_RUNTIME_DIR RUNTIME_DIRECTORY="$T/service-run" DATA_ROOT="$T/data" WAYLAND_DISPLAY= DISPLAY= "$T/osdos" 2> "$T/stderr")
 check "...a display without 1080p left to its own choice" " mode=" "$(cut -d' ' -f2,4 <<< "$out")"
 check "...Qt not given a mode" '{ "device": "'"$T"'/dev/dri/card1" }' "$(cat "$T/service-run/osdos-kms.json")"
+# HDMI's 4:3 modes, which the firmware is told too (hdmi_mode=): asked for on
+# a Pi 4 as well, and there HDMI's own preset still isn't.
+XGA_PRESET="$(dirname "$HDMI_PRESET")/osdos-display-hdmi-1024x768.txt"
+printf '1280x1024\n1024x768\n800x600\n' > "$T/sys/class/drm/card1-HDMI-A-2/modes"
+for model in "Raspberry Pi 5 Model B Rev 1.0" "Raspberry Pi 4 Model B Rev 1.5"; do
+    echo "$model" > "$T/model"
+    cp "$XGA_PRESET" "$T/boot/osdos-display.txt"
+    out=$(env -u XDG_RUNTIME_DIR RUNTIME_DIRECTORY="$T/service-run" DATA_ROOT="$T/data" WAYLAND_DISPLAY= DISPLAY= "$T/osdos" 2> "$T/stderr")
+    check "HDMI 1024x768, ${model% Model*}: mpv in it" "HDMI-A-2 mode=1024x768" "$(cut -d' ' -f2,4 <<< "$out")"
+    check "...Qt at 60 Hz" '{ "device": "'"$T"'/dev/dri/card1", "outputs": [ { "name": "HDMI2", "primary": true, "mode": "1024x768@60" } ] }' \
+          "$(cat "$T/service-run/osdos-kms.json")"
+done
+printf '1920x1080\n1280x720\n' > "$T/sys/class/drm/card1-HDMI-A-2/modes"
+out=$(env -u XDG_RUNTIME_DIR RUNTIME_DIRECTORY="$T/service-run" DATA_ROOT="$T/data" WAYLAND_DISPLAY= DISPLAY= "$T/osdos" 2> "$T/stderr")
+check "...a display that doesn't list it left to its own choice" " mode=" "$(cut -d' ' -f2,4 <<< "$out")"
+cp "$HDMI_PRESET" "$T/boot/osdos-display.txt"
+out=$(env -u XDG_RUNTIME_DIR RUNTIME_DIRECTORY="$T/service-run" DATA_ROOT="$T/data" WAYLAND_DISPLAY= DISPLAY= "$T/osdos" 2> "$T/stderr")
+check "a Pi 4 on HDMI's own preset is left to its firmware's choice" " mode=" "$(cut -d' ' -f2,4 <<< "$out")"
+echo "Raspberry Pi 5 Model B Rev 1.0" > "$T/model"
 check "the HDMI preset asks for 1080p60 of a Pi 5" "# osdos-mode: 1920x1080@60" "$(grep '^# osdos-mode:' "$HDMI_PRESET")"
 check "...and limits a Pi 4's firmware to its pixel clock" "hdmi_pixel_freq_limit=148500000" \
       "$(sed -n '/^\[pi4\]/,/^\[/p' "$HDMI_PRESET" | grep '^hdmi_pixel_freq_limit=')"

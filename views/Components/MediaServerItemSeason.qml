@@ -1,5 +1,6 @@
 import QtQuick
 import "Episodes.js" as Episodes
+import "Rows.js" as Rows
 
 // Season landing — season context + episode list. Reached from ItemShow;
 // selecting an episode opens Item.qml. Jellyfin's and Emby's: a module's
@@ -22,6 +23,7 @@ FocusScope {
     property string showTitle: navParams.showTitle || item.grandparentTitle || ""
     property string libraryName: navParams.libraryName || ""
 
+    // An array, or the backend's RowList (Rows.js).
     property var episodes: []
     property bool isLoading: false
 
@@ -63,7 +65,7 @@ FocusScope {
     focus: true
 
     function playBestEpisode() {
-        var target = Episodes.best(episodes, function(ep) { return ep.played })
+        var target = Episodes.best(episodes, "played")
         if (!target) return
         seasonRoot.navigateTo("Item.qml", { item: target, libraryName: libraryName }, {})
     }
@@ -104,7 +106,7 @@ FocusScope {
         if (focusRow === 0) {
             playBestEpisode()
         } else {
-            var ep = episodes[episodeList.currentIndex]
+            var ep = Rows.at(episodes, episodeList.currentIndex)
             if (!ep) return
             seasonRoot.navigateTo("Item.qml", {
                 item: ep,
@@ -165,12 +167,7 @@ FocusScope {
 
                 Text {
                     anchors.centerIn: parent
-                    text: {
-                        for (var i = 0; i < seasonRoot.episodes.length; i++) {
-                            if (seasonRoot.episodes[i].viewOffset > 0) return "RSUM ►"
-                        }
-                        return "PLAY ►"
-                    }
+                    text: Episodes.anyStarted(seasonRoot.episodes) ? "RSUM ►" : "PLAY ►"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
                     font.pixelSize: root.sh * 0.05 //24
@@ -226,7 +223,8 @@ FocusScope {
 
         ListView {
             id: episodeList
-            model: episodes
+            // Their number: each row reads its own (Rows.js).
+            model: episodes.length
             anchors.top: episodeListLabel.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -235,6 +233,8 @@ FocusScope {
             clip: true
 
             delegate: Item {
+                id: line
+                readonly property var row: Rows.at(episodes, index)
                 width: episodeList.width
                 height: root.menuRowHeight
 
@@ -245,10 +245,12 @@ FocusScope {
                     on: episodeList.currentIndex === index && focusRow === 1
                     elides: false
                     text: {
-                        var s = (modelData.parentIndex != null) ? ("S" + modelData.parentIndex) : ""
-                        var e = modelData.index ? ("E" + modelData.index) : ""
+                        var episode = line.row
+                        if (!episode) return ""
+                        var s = (episode.parentIndex != null) ? ("S" + episode.parentIndex) : ""
+                        var e = episode.index ? ("E" + episode.index) : ""
                         var prefix = (s || e) ? (s + e + ": ") : ""
-                        return prefix + (modelData.title || "")
+                        return prefix + (episode.title || "")
                     }
                     color: (episodeList.currentIndex === index && focusRow === 1)
                            ? root.cursorInk : root.primaryColor

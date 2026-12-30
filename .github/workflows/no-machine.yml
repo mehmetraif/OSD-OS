@@ -8,26 +8,32 @@ name: No machine
 #
 # A release published at such a try has the website built for it from here:
 # what a workflow's own token starts may start no other workflow, but by hand.
+# So the runs of the engine raise's pull request (engines.yml's branch,
+# engines/raise) end without a word to this one: it looks for those itself,
+# every three hours.
 
 on:
   workflow_run:
     workflows: [FinalBurn Neo cores, TAD reComp core, Release]
     types: [completed]
+  schedule:
+    - cron: '23 */3 * * *'
 
 permissions:
   actions: write
   checks: read
   contents: read
 
-# One at a time for a run: its end at a later try may start this again.
+# One at a time for a run: its end at a later try may start this again. The
+# schedule's one at a time too.
 concurrency:
-  group: no-machine-${{ github.event.workflow_run.id }}
+  group: no-machine-${{ github.event.workflow_run.id || 'raise' }}
   cancel-in-progress: false
 
 jobs:
   rerun:
     name: Start again
-    if: github.event.workflow_run.conclusion != 'success'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -44,3 +50,16 @@ jobs:
         run: |
           ended=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .conclusion)
           [ "$ended" != success ] || gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/dispatches" -f ref=main
+
+  raise:
+    name: The engine raise's runs
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the jobs without a machine again
+        run: bash scripts/rerun-without-machine.sh --branch engines/raise fbneo.yml tadrecomp.yml

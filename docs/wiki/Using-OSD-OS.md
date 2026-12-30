@@ -86,7 +86,8 @@ Local Files, YouTube, Netflix, Prime Video, Arcade and High Scores are browsed a
 <tr><td>The tree opens on what you played last, then Favorites, Search and your folders.</td><td>The open folders run along the line through the middle.</td></tr>
 </table>
 
-- The folders you opened run left to right along a line through the middle of the screen. Each branches to its entries, so two levels show ahead.
+- The folders you opened run left to right along a line through the middle of the screen. Every folder on the screen branches to its entries, the one under the cursor two levels ahead. This is the same in every module.
+- Over the cursor a folder shows the end of its list, and under it the beginning. A `…` at the far side says there are more.
 - The title bar names the folder you are in.
 - A folder still being read shows `loading…`. An empty folder under the cursor shows `(empty)`.
 
@@ -266,9 +267,9 @@ Local Files, YouTube and Playlists give a video a menu of its own:
 
 ### A service's own player
 
-<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/netflix-player.png" width="100%" alt="NETFLIX HAS THE SCREEN: HOLD [ESC] FOR 2 SECONDS TO COME BACK TO OSD/OS OR CLOSE NETFLIX WITH CTRL+W" />
+<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/netflix-player.png" width="100%" alt="NETFLIX HAS THE SCREEN: HOLD BACK ([ESC]) FOR 2 SECONDS TO COME BACK TO OSD/OS OR PRESS HOME ON A REMOTE, OR CTRL+W" />
 
-Netflix and Prime Video play in the service's own web player, in Chromium. To come back, **hold back for two seconds**, or close the browser with Ctrl+W ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
+Netflix and Prime Video play in the service's own web player, in Chromium. To come back, **hold Back for two seconds** (Esc on a keyboard, B on a gamepad), press Home on a remote, or close the browser with Ctrl+W ([Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netflix-and-Prime-Video)).
 
 ## Transparent Background
 
@@ -351,6 +352,7 @@ With Settings → TV / Movie → **Transparent Background**, back from a video r
 
 - A mouse or a touchpad shows OSD/OS's own pointer while it moves.
 - Over a menu the selection follows the pointer. A left click is select, a right click back, the wheel ▲ ▼.
+- After the arrow keys the selection stays theirs until the pointer moves a good way.
 - In a file tree the wheel moves the cursor, and a click opens what it is on.
 - A mouse button bound in Settings → Controls → Keyboards & Remotes → All Keyboards & Remotes does that action instead ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#the-mouse)).
 

@@ -2,6 +2,7 @@
 
 #include <QNetworkReply>
 #include <QString>
+#include <QUrl>
 
 // What a media server's page asked for and didn't get, in the log. Plex's,
 // Jellyfin's and Emby's detail, show and season pages show nothing when one
@@ -31,10 +32,13 @@ inline QString why(const QNetworkReply *reply) {
 // server's: neither a token nor the user is in any of them. `reason` says
 // why where the server did answer and the answer is of no use (not the item
 // asked for); without one, why() does.
+inline void loadFailed(const char *tag, const QString &what, const QUrl &from, const QString &reason) {
+    qWarning("[%s] %s could not be loaded from %s: %s", tag, qPrintable(what), qPrintable(from.host()),
+             qPrintable(reason));
+}
 inline void loadFailed(const char *tag, const QString &what, const QNetworkReply *reply,
                        const QString &reason = QString()) {
-    qWarning("[%s] %s could not be loaded from %s: %s", tag, qPrintable(what), qPrintable(reply->url().host()),
-             qPrintable(reason.isEmpty() ? why(reply) : reason));
+    loadFailed(tag, what, reply->url(), reason.isEmpty() ? why(reply) : reason);
 }
 
 } // namespace serverlog

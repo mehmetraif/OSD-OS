@@ -28,6 +28,7 @@
 
 #include <cerrno>
 #include <climits>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -302,6 +303,21 @@ bool findScreen(const std::string &wanted, bool list, Screen *screen) {
     return best > 0;
 }
 
+// The rate the screen runs at on the mode it was just given, for the report:
+// a Raspberry Pi 4's firmware may keep the output's own timing and say the
+// mode was set.
+std::string measured(const Screen &screen, const ModeLine &mode) {
+    const double rate = modetest::measuredRefreshHz(screen.fd, screen.crtcId);
+    char text[128];
+    if (rate <= 0)
+        std::snprintf(text, sizeof text, "its refresh rate could not be measured");
+    else if (std::fabs(rate - mode.refreshHz()) > mode.refreshHz() * 0.005)
+        std::snprintf(text, sizeof text, "but the screen runs at %.2f Hz: the output did not take this mode", rate);
+    else
+        std::snprintf(text, sizeof text, "%.2f Hz measured", rate);
+    return text;
+}
+
 // The mode it found, back: with the frame buffer it had where that can still
 // be named, else with a black one of the test's own, which the console
 // replaces as the test's device is closed.
@@ -346,6 +362,7 @@ int runOn(Screen *screen, const ModeLine &mode, const ModeLine &now, const std::
         dropPicture(screen->fd, &frame);
         return 1;
     }
+    const std::string rate = measured(*screen, mode);
     // The command is the screen's master now.
     drmDropMaster(screen->fd);
     const std::string library = keepModeLibrary();
@@ -402,7 +419,7 @@ int runOn(Screen *screen, const ModeLine &mode, const ModeLine &now, const std::
     dropPicture(screen->fd, &black);
     drmDropMaster(screen->fd);
 
-    std::printf(" 1  %s  set, and the command run on it\n", modetest::describe(mode).c_str());
+    std::printf(" 1  %s  set (%s), and the command run on it\n", modetest::describe(mode).c_str(), rate.c_str());
     if (library.empty())
         std::printf("    osdos_keepmode.so isn't beside osdos-modetest: the command ran without it\n");
     if (child < 0)
@@ -602,6 +619,7 @@ int main(int argc, char **argv) {
             }
             drmModeFreeCrtc(crtc);
         }
+        made += ", " + measured(screen, mode);
         std::snprintf(line, sizeof line, "%2d  %-42s shown %d s%s  (%s)", index, modetest::describe(mode).c_str(),
                       seconds, made.c_str(), mode.what.c_str());
         report.push_back(line);

@@ -128,6 +128,30 @@ private slots:
         QVERIFY2(QString::fromStdString(why).contains(QStringLiteral("pixel clock")), why.c_str());
     }
 
+    // Whether an output took a mode of a few lines more, told by the rate it
+    // was measured at before and after: the JAMMA presets' 262 and 312 lines
+    // and an interlaced frame's 525. A rate that stayed, or couldn't be
+    // measured, is a mode that wasn't taken.
+    void anOutputsRateSaysWhetherItTookAMode() {
+        for (const double rate : { 60.05, 50.08, 59.94 }) {
+            for (const int lines : { 262, 312, 525 }) {
+                const int longer = lines + kProofLines;
+                const double slowed = rate * lines / longer;
+                // What the measuring is out by: a tenth of a frame over all
+                // it counts, and more.
+                for (const double off : { 0.997, 1.0, 1.003 }) {
+                    QVERIFY(followed(rate, slowed * off, lines, longer));
+                    QVERIFY(!followed(rate, rate * off, lines, longer));
+                }
+                // The preset's mode is still one the screen may be given.
+                QVERIFY(slowed > 47 || lines == 525);
+            }
+        }
+        QVERIFY(!followed(0, 58.7, 262, 268));
+        QVERIFY(!followed(60.05, 0, 262, 268));
+        QVERIFY(!followed(60.05, 60.05, 262, 262));
+    }
+
     // A monitor's range as Switchres writes one, and what isn't one.
     void aMonitorsRangeIsRead() {
         MonitorRange range;

@@ -14,6 +14,7 @@ FocusScope {
     property string showTitle: navParams.showTitle || item.grandparentTitle || ""
     property string libraryName: navParams.libraryName || ""
 
+    // An array, or the backend's RowList (Rows.js).
     property var episodes: []
     property bool isLoading: false
 
@@ -23,12 +24,7 @@ FocusScope {
 
     // Drives both the play button's PLAY/RSUM label and the wording of the
     // matching choice in the play prompt — one expression, two consumers.
-    readonly property bool resumeAvailable: {
-        for (var i = 0; i < episodes.length; i++) {
-            if (episodes[i].viewOffset > 0) return true
-        }
-        return false
-    }
+    readonly property bool resumeAvailable: Episodes.anyStarted(episodes)
 
     // Focus rows: 0 = play button, 1 = extras (when hasExtras),
     // 4 = write NFC card (when a reader is present), 2 = episode list.
@@ -165,7 +161,7 @@ FocusScope {
                 libraryName: libraryName
             }, { focusRow: 1 })
         } else {
-            var ep = episodes[episodeList.currentIndex]
+            var ep = Rows.at(episodes, episodeList.currentIndex)
             if (!ep) return
             seasonRoot.navigateTo("Item.qml", {
                 item: ep,
@@ -181,7 +177,7 @@ FocusScope {
     }
 
     function playBestEpisode() {
-        var target = Episodes.best(episodes, function(ep) { return ep.viewCount > 0 })
+        var target = Episodes.best(episodes, "viewCount")
         if (!target) return
         var ep = Object.assign({}, target)
         // One not part-watched starts from the beginning.
@@ -330,7 +326,8 @@ FocusScope {
 
         ListView {
             id: episodeList
-            model: episodes
+            // Their number: each row reads its own (Rows.js).
+            model: episodes.length
             anchors.top: seasonDetails.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -339,6 +336,8 @@ FocusScope {
             clip: true
 
             delegate: Item {
+                id: line
+                readonly property var row: Rows.at(episodes, index)
                 width: episodeList.width
                 height: root.menuRowHeight
 
@@ -349,10 +348,12 @@ FocusScope {
                     on: episodeList.currentIndex === index && focusRow === 2
                     elides: false
                     text: {
-                        var s = (modelData.parentIndex != null) ? ("S" + modelData.parentIndex) : ""
-                        var e = modelData.index ? ("E" + modelData.index) : ""
+                        var episode = line.row
+                        if (!episode) return ""
+                        var s = (episode.parentIndex != null) ? ("S" + episode.parentIndex) : ""
+                        var e = episode.index ? ("E" + episode.index) : ""
                         var prefix = (s || e) ? (s + e + ": ") : ""
-                        return prefix + (modelData.title || "")
+                        return prefix + (episode.title || "")
                     }
                     color: (episodeList.currentIndex === index && focusRow === 2)
                            ? root.cursorInk : root.primaryColor

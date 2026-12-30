@@ -2,7 +2,9 @@
 #include "../../AppCore.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/ServerLog.h"
+#include "../../util/OffThread.h"
 #include "../../util/PlaybackOptions.h"
+#include "../../util/RowList.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -19,9 +21,7 @@
 #include <QVariantMap>
 #include <QDebug>
 #include <QDateTime>
-#include <QFutureWatcher>
 #include <QRandomGenerator>
-#include <QtConcurrent/QtConcurrentRun>
 
 #include <memory>
 #include <utility>
@@ -1137,7 +1137,7 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
         // Told as a reply is: once the view that asked has done asking.
         QTimer::singleShot(0, this, [this, request, answer, rows = *found]() {
             if (request == m_listRequest)
-                emit (this->*answer)(rows);
+                emit (this->*answer)(RowList::of(rows));
         });
         return;
     }
@@ -1158,10 +1158,8 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
             emit errorOccurred(failure + serverlog::why(reply));
             return;
         }
-        auto *watcher = new QFutureWatcher<QVariantList>(this);
-        connect(watcher, &QFutureWatcher<QVariantList>::finished, this,
-                [this, watcher, request, answer, kept, flatten]() {
-            watcher->deleteLater();
+        offThread(this, [read, data = reply->readAll()] { return read(data); },
+                  [this, request, answer, kept, flatten](const QVariantList &read) {
             if (request != m_listRequest)
                 return;
             auto tell = [this, request, answer, kept](const QVariantList &rows, bool complete) {
@@ -1172,14 +1170,13 @@ void PlexBackend::loadList(void (PlexBackend::*answer)(const QVariant &), const 
                 // than showing it short for the next ten minutes.
                 if (complete)
                     m_keptLists.keep(kept, rows);
-                emit (this->*answer)(rows);
+                emit (this->*answer)(RowList::of(rows));
             };
             if (flatten)
-                flattenSeasons(watcher->result(), tell, [this, request] { return request == m_listRequest; });
+                flattenSeasons(read, tell, [this, request] { return request == m_listRequest; });
             else
-                tell(watcher->result(), true);
+                tell(read, true);
         });
-        watcher->setFuture(QtConcurrent::run(read, reply->readAll()));
     });
 }
 
@@ -2335,14 +2332,19 @@ void PlexBackend::load_children(const QString &ratingKey) {
             serverlog::loadFailed("Plex", "the seasons or episodes of item " + ratingKey, reply);
             emit errorOccurred("LOAD CHILDREN FAILED: " + serverlog::why(reply)); return;
         }
-        const QJsonObject answer = QJsonDocument::fromJson(reply->readAll()).object();
-        if (!answer.contains(QLatin1String("MediaContainer")))
-            serverlog::loadFailed("Plex", "the seasons or episodes of item " + ratingKey, reply,
-                                  QStringLiteral("the answer is not a list"));
-        QJsonArray metadata = answer["MediaContainer"].toObject()["Metadata"].toArray();
-        QVariantList items;
-        for (const auto &mv : metadata) items.append(formatItem(mv.toObject()));
-        emit childrenLoaded(items);
+        struct Children { bool isList; QVariantList rows; };
+        auto read = [data = reply->readAll()] {
+            const QJsonObject answer = QJsonDocument::fromJson(data).object();
+            return Children{ answer.contains(QLatin1String("MediaContainer")),
+                             formatItems(answer["MediaContainer"].toObject()["Metadata"].toArray()) };
+        };
+        offThread(this, read, [this, url = reply->url(), ratingKey, request](const Children &children) {
+            if (request != m_childrenRequest) return;
+            if (!children.isList)
+                serverlog::loadFailed("Plex", "the seasons or episodes of item " + ratingKey, url,
+                                      QStringLiteral("the answer is not a list"));
+            emit childrenLoaded(RowList::of(children.rows));
+        });
     });
 }
 
@@ -2527,25 +2529,29 @@ void PlexBackend::load_next_episode(const QString &currentRatingKey) {
                     }
                     nextFailed(request, leavesReply); return;
                 }
-                const QJsonArray leaves = QJsonDocument::fromJson(leavesReply->readAll())
-                                          .object()["MediaContainer"].toObject()["Metadata"].toArray();
-                QString firstKey;
-                int firstSeason = 0, firstIndex = 0;
-                for (const auto &lv : leaves) {
-                    const QJsonObject e = lv.toObject();
-                    const int season = e["parentIndex"].toInt();
-                    const int idx = e["index"].toInt();
-                    if (season <= seasonIndex) continue;
-                    if (!currentFile.isEmpty() && mediaFilePath(e) == currentFile) continue;
-                    if (firstKey.isEmpty() || season < firstSeason
-                        || (season == firstSeason && idx < firstIndex)) {
-                        firstKey = e["ratingKey"].toString();
-                        firstSeason = season;
-                        firstIndex = idx;
+                auto first = [data = leavesReply->readAll(), currentFile, seasonIndex] {
+                    QString firstKey;
+                    int firstSeason = 0, firstIndex = 0;
+                    for (const auto &lv : QJsonDocument::fromJson(data).object()["MediaContainer"]
+                                              .toObject()["Metadata"].toArray()) {
+                        const QJsonObject e = lv.toObject();
+                        const int season = e["parentIndex"].toInt();
+                        const int idx = e["index"].toInt();
+                        if (season <= seasonIndex) continue;
+                        if (!currentFile.isEmpty() && mediaFilePath(e) == currentFile) continue;
+                        if (firstKey.isEmpty() || season < firstSeason
+                            || (season == firstSeason && idx < firstIndex)) {
+                            firstKey = e["ratingKey"].toString();
+                            firstSeason = season;
+                            firstIndex = idx;
+                        }
                     }
-                }
-                if (firstKey.isEmpty()) { answerNext(request, {}); return; }
-                nextEpisodeDetail(request, currentRatingKey, firstKey);
+                    return firstKey;
+                };
+                offThread(this, first, [this, request, currentRatingKey](const QString &firstKey) {
+                    if (firstKey.isEmpty()) answerNext(request, {});
+                    else nextEpisodeDetail(request, currentRatingKey, firstKey);
+                });
             });
         });
     });
@@ -2616,8 +2622,8 @@ void PlexBackend::fetchEpisodePool(const QString &scopeRatingKey,
             handle498([this, scopeRatingKey, callback, wanted] { fetchEpisodePool(scopeRatingKey, callback, wanted); });
             return;
         }
-        callback(reply->error() == QNetworkReply::NoError ? readMetadata(reply->readAll())
-                                                          : QVariantList());
+        if (reply->error() != QNetworkReply::NoError) { callback({}); return; }
+        offThread(this, [data = reply->readAll()] { return readMetadata(data); }, callback);
     }, wanted);
 }
 

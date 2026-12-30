@@ -1,4 +1,5 @@
 import QtQuick
+import "Rows.js" as Rows
 
 // Reusable list browser — handles movies, series, and episodes via navParams.
 // Its rows and A–Z panel are a LetterList, as Plex's Items.qml's are.
@@ -25,6 +26,7 @@ FocusScope {
     property string includeTypes: navParams.includeTypes || "Movie"
     property string mode: navParams.mode || "browse"   // "browse", "folder", "boxset", "static", "resume" or "up_next"
 
+    // An array, or the backend's RowList (Rows.js).
     property var items: []
     property bool isLoading: false
     property string errorMessage: ""
@@ -154,7 +156,7 @@ FocusScope {
     }
 
     function selectItem() {
-        var item = items[itemList.currentIndex]
+        var item = Rows.at(items, itemList.currentIndex)
         if (!item) return
         // Where the cursor was, and on which item, for back to put it again.
         var here = { currentIndex: itemList.currentIndex, itemId: item.itemId }

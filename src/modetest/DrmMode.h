@@ -1,8 +1,10 @@
 #pragma once
 #include "ModeLine.h"
 
+#include <xf86drm.h>
 #include <xf86drmMode.h>
 
+#include <cstdint>
 #include <cstdio>
 
 // A ModeLine as libdrm has a mode (drmModeModeInfo) and back, for what sets
@@ -59,6 +61,40 @@ inline bool sameTimings(const drmModeModeInfo &a, const drmModeModeInfo &b) {
            && a.hsync_end == b.hsync_end && a.htotal == b.htotal && a.vdisplay == b.vdisplay
            && a.vsync_start == b.vsync_start && a.vsync_end == b.vsync_end && a.vtotal == b.vtotal
            && (a.flags & scan) == (b.flags & scan);
+}
+
+// How many pictures a second a CRTC really shows, counted by the kernel's own
+// vertical blanks over `frames` of them, once the first few after a mode set
+// have gone by: what the output does, whatever the driver says its mode is.
+// 0 where none come (the CRTC off, a driver that counts none). It takes those
+// frames' time: a third of a second at 60 Hz.
+inline double measuredRefreshHz(int fd, uint32_t crtcId, int frames = kMeasuredFrames) {
+    int index = -1;
+    if (drmModeRes *resources = drmModeGetResources(fd)) {
+        for (int i = 0; i < resources->count_crtcs; i++) {
+            if (resources->crtcs[i] == crtcId)
+                index = i;
+        }
+        drmModeFreeResources(resources);
+    }
+    if (index < 0)
+        return 0;
+    const auto wait = [&](int blanks, drmVBlankReply *at) {
+        drmVBlank vblank = {};
+        vblank.request.type = drmVBlankSeqType(DRM_VBLANK_RELATIVE
+                                               | ((index << DRM_VBLANK_HIGH_CRTC_SHIFT) & DRM_VBLANK_HIGH_CRTC_MASK));
+        vblank.request.sequence = unsigned(blanks);
+        if (drmWaitVBlank(fd, &vblank) != 0)
+            return false;
+        *at = vblank.reply;
+        return true;
+    };
+    drmVBlankReply first = {}, last = {};
+    if (!wait(3, &first) || !wait(frames, &last))
+        return 0;
+    const double seconds = double(last.tval_sec - first.tval_sec) + double(last.tval_usec - first.tval_usec) / 1e6;
+    const unsigned blanks = last.sequence - first.sequence;
+    return seconds > 0 ? blanks / seconds : 0;
 }
 
 } // namespace modetest

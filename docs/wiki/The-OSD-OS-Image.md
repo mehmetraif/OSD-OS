@@ -540,8 +540,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 11 | `osdos-game.socket`: an arcade game has the CPU at full speed |
 | 12 | `firewall on` and `firewall off` through `osdos-system.socket`: Settings → System offers Firewall |
 | 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
+| 14 | The presets with no exit code of their own, by name through `osdos-display.socket`: HDMI's 4:3 modes, SCART RGB's and the JAMMA board's other sizes. An HDMI one's mode asked for on a Pi 4 and a Pi 3 too |
 
-The image's launcher is level 13, as `install.sh`'s is.
+The image's launcher is level 14, as `install.sh`'s is.
 
 ### At Next Start's socket
 
@@ -668,7 +669,7 @@ cp /media/OSD-OS/config.json /media/OSD-OS/lists.json ~/.local/share/OSD-OS/
 |---|---|
 | `/opt/osdos/bin/osdos` | The app |
 | `/opt/osdos/bin/osdos-jamma` | A JAMMA board's controls, run by `osdos-jamma.service` |
-| `/opt/osdos/bin/osdos-modetest` | Shows a few single games' video modes on the DPI output, then puts back the mode it found. `--game 224@59.185606` shows the mode OSD/OS makes for a game of those lines and that rate (its picture the shape of the one of the mode the screen is on; `--like '<modeline>'` with `--modelines` prints it for another), and `--run '<command>'` runs a command on one mode, as the app starts an emulator with [Game's Own Mode](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-games-own-video-mode) on. Run it from Exit to Terminal (`--help` says how) |
+| `/opt/osdos/bin/osdos-modetest` | Shows a few single games' video modes on the DPI output, then puts back the mode it found, and says the refresh rate it measured on each, which tells whether the output took the mode. `--game 224@59.185606` shows the mode OSD/OS makes for a game of those lines and that rate (its picture the shape of the one of the mode the screen is on; `--like '<modeline>'` with `--modelines` prints it for another), and `--run '<command>'` runs a command on one mode, as the app starts an emulator with [Game's Own Mode](https://github.com/mehmetraif/OSD-OS/wiki/Arcade#a-games-own-video-mode) on. Run it from Exit to Terminal (`--help` says how) |
 | `/opt/osdos/bin/osdos_keepmode.so` | Preloaded into MAME or RetroArch for a game on its own video mode, so that the emulator keeps the mode OSD/OS set |
 | `/opt/osdos/share/osdos/` | QML, modules, assets, mpv scripts and `LICENSE` (the app's `APP_ROOT`) |
 | `/opt/osdos/lib/osdos/fbneo_libretro.so`, `osdos_lan_libretro.so`, `/opt/osdos/share/osdos/fbneo/` | The FinalBurn Neo cores, their list of games and licence |
@@ -757,7 +758,7 @@ You need Docker, on an arm64 Linux host (an x86 host takes hours). First the tar
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install/usr/local"
-cmake --build build --parallel
+cmake --build build --parallel "$(nproc)"
 cmake --install build
 tar -czf OSD-OS-dev-linux-arm64.tar.gz -C install .
 ```
@@ -786,7 +787,7 @@ All of them come through the environment:
 |---|---|---|
 | `FIRST_USER_PASS` | none | The first user's password. Without one the account is locked |
 | `FIRST_USER_NAME` | `pi` | The first user, as which OSD/OS runs |
-| `OSDOS_DISPLAY` | `hdmi` | The display preset the image starts on: `hdmi`, `crt-ntsc`, `crt-pal`, `crt-gpio-ntsc`, `crt-gpio-pal`, `scart-rgb-ntsc`, `scart-rgb-pal`, `scart-rgb-240p`, `scart-rgb-288p`, `jamma-240p`, `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super`, `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-25k`, `jamma-31k` ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)) |
+| `OSDOS_DISPLAY` | `hdmi` | The display preset the image starts on: `hdmi`, `crt-ntsc`, `crt-pal`, `crt-gpio-ntsc`, `crt-gpio-pal`, `scart-rgb-ntsc`, `scart-rgb-pal`, `scart-rgb-240p`, `scart-rgb-288p`, `jamma-240p`, `jamma-240p-native`, `jamma-240p-super`, `jamma-288p`, `jamma-288p-super`, `jamma-480i`, `jamma-480i-640`, `jamma-576i`, `jamma-25k`, `jamma-31k` and the rest of [the presets](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#what-each-pi-offers) ([Display Output](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output)) |
 | `OSDOS_STREAMING` | `1` | `0` leaves out Chromium, Widevine, cage and wtype, about 400 MB |
 | `OSDOS_YOUTUBE` | `1` | `0` leaves out yt-dlp, Deno and ffmpeg, about 90 MB |
 | `OSDOS_ARCADE` | `1` | `0` leaves out MAME (`mame`, `mame-data`), about 450 MB, RetroArch with FinalBurn Neo, about 230 MB, and the Vulkan driver CPS-2 Recomp's games draw with (`mesa-vulkan-drivers`), about 71 MB |

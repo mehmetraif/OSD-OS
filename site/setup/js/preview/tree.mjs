@@ -2,12 +2,13 @@
 // horizontal tree, as modules/arcade/views/Games.qml has them in
 // Components/TreeBrowser. The open folders run left to right along a line
 // through the middle of the tree (the spine), each one's rows above and below
-// the one that leads on; every folder in the open one branches off to the
-// right on a dotted line to a few of its own rows, and the folder under the
-// cursor once more, from each folder in it. ▲ ▼ move, ► or select open a
-// folder, ◄ or back close it. The sizes, the timings and the way the branches
-// are laid out are TreeBrowser's own (placeColumns(), placeStrip(),
-// blockFor(), branchLevel(), layoutBranches()).
+// the one that leads on; every folder in the open one that is on the screen
+// branches off to the right on a dotted line to as many of its own rows as
+// there is room for, and the folder under the cursor once more, from each
+// folder in it. ▲ ▼ move, ► or select open a folder, ◄ or back close it. The
+// sizes, the timings and the way the branches are laid out are TreeBrowser's
+// own (placeColumns(), placeStrip(), blockFor(), placeSide(), fillSide(),
+// growSide(), fitLevel(), branchLevel(), layoutBranches()).
 import { SW, SH, measure, lineHeight, drawText, fillRect, elided, clipped, scrolled, screenMoving, drawAppBar,
          drawHelpLine, drawHintBar, drawSelection } from "./screens.mjs";
 
@@ -17,8 +18,8 @@ export const ROW = SH * 0.05;
 const LINE = Math.max(2, Math.round(SH * 0.0041667));
 const GAP = SW * 0.046875, PAD = SW * 0.009375, MAX_COLUMN = SW * 0.34375;
 const TREE_BOTTOM = SH * 0.8333333;
-const BRANCH_GAP = SW * 0.0625, LANE_STEP = 2 * LINE, MIN_BRANCH = SW * 0.1, BLOCK_GAP = Math.round(ROW / 2);
-const ANCHOR_ROWS = 5, BRANCH_ROWS = 3;
+const BRANCH_GAP = SW * 0.0625, LANE_STEP = 2 * LINE, MIN_BRANCH = SW * 0.1;
+const ANCHOR_ROWS = 5, BRANCH_ROWS = 3, TIGHT_ROW = Math.round(ROW * 0.75);
 const FAINT = 0.45;
 // How long the cursor rests before the branches grow, how long they take to
 // come in, a row to slide and the strip.
@@ -28,8 +29,7 @@ const outCubic = t => 1 - (1 - Math.min(1, t)) ** 3;
 // The tree's folders, as ArcadeBackend::requestEntries() lists them for a
 // folder of these games: what is played online and on the local network while
 // their settings are on, the lists, Search, and the games by players, by
-// decade and by maker. null: not worth listing for a glance (All Games').
-// Nobody hosts a game; a few have been played and a few are favorites, so that
+// decade and by maker. Nobody hosts a game; a few have been played and a few are favorites, so that
 // the tree branches as it does on a device in use.
 const RECENT = ["sf2", "pacman", "tmnt", "outrun"], FAVORITES = ["galaga", "dkong", "sf2"];
 export function gamesTree(games, { online, lan }) {
@@ -44,14 +44,14 @@ export function gamesTree(games, { online, lan }) {
         years: g => [g.year.slice(0, 3) + "0s", g.year.slice(0, 3) + "0s"],
         makers: g => [g.maker, g.maker],
     };
-    return (path, glance = false) => {
+    return path => {
         if (path === "top")
             return [...(online ? [folder("Online Games", "online")] : []), ...(lan ? [folder("LAN Games", "lan")] : []),
                     folder("Recently Played", "recent"), folder("Favorites", "favorites"),
                     { name: "Search", path: "search", kind: "search" }, folder("All Games", "all"),
                     folder("Players", "players"), folder("Years", "years"), folder("Makers", "makers")];
         if (path === "all")
-            return glance ? null : byName.map(game);
+            return byName.map(game);
         if (path === "recent" || path === "favorites")
             return (path === "recent" ? RECENT : FAVORITES).map(set => game(games.find(g => g.set === set)));
         if (path === "online")
@@ -73,7 +73,7 @@ export function gamesTree(games, { online, lan }) {
 }
 
 export class Tree {
-    // fetch(path, glance): a folder's rows. measure(text): a row's width.
+    // fetch(path): a folder's rows. measure(text): a row's width.
     // pane: where it has its place, { left, right, bottom, reserved }: the
     // columns' sides, the foot of its area and the room kept there.
     constructor(fetch, measure, pane) {
@@ -111,28 +111,32 @@ export class Tree {
     items() { return this.listing(this.trail[this.active].path).items; }
     width(text) { return Math.ceil(this.measure(text.toUpperCase())); }
 
-    listing(path, glance = false) {
+    listing(path) {
         const known = this.listings[path];
-        if (known && !(known.glanced && !glance))
+        if (known)
             return known;
-        const items = this.fetch(path, glance);
-        const widest = items === null ? this.width("loading…") : items.length ? Math.max(...items.map(i => this.width(i.name)))
-                                                                              : this.width("(empty)");
-        return this.listings[path] = { items: items || [], glanced: items === null, leaf: !(items || []).some(i => i.isFolder),
-                                       width: Math.min(MAX_COLUMN, widest), full: widest };
+        const items = this.fetch(path);
+        const widest = items.length ? Math.max(...items.map(i => this.width(i.name))) : this.width("(empty)");
+        return this.listings[path] = { items, leaf: !items.some(i => i.isFolder), width: Math.min(MAX_COLUMN, widest), full: widest };
     }
 
-    // The columns side by side: the last, when nothing in it branches, takes
-    // the room up to the right edge for long names.
+    // The columns side by side: a folder's keeps to two fifths of the room,
+    // but the one beside a last one of games has what those leave it; the
+    // last, when nothing in it branches, takes the room up to the right edge
+    // for long names.
     placeColumns() {
         this.xs = [];
         this.ws = [];
+        const whole = this.pane.right - this.pane.left, most = whole * 0.4;
+        const last = this.listing(this.trail[this.active].path);
         let x = 0;
         this.trail.forEach((at, i) => {
             const l = this.listing(at.path);
             let w = l.width;
+            if (!l.leaf)
+                w = Math.min(w, i === this.active - 1 && last.leaf ? Math.max(most, whole - PAD - GAP - Math.min(last.full, whole)) : most);
             if (i === this.active && l.leaf) {
-                const room = this.pane.right - this.pane.left - PAD - (i > 0 ? this.ws[i - 1] + GAP : 0);
+                const room = whole - PAD - (i > 0 ? this.ws[i - 1] + GAP : 0);
                 w = Math.max(w, Math.min(l.full, room));
             }
             this.xs.push(x);
@@ -141,18 +145,17 @@ export class Tree {
         });
     }
 
-    // The strip slid so that the folder before the open one starts at the
-    // left edge, or the open one where that would push the branches off the
-    // right.
+    // The strip slid left as far as the branches need to be on the screen, at
+    // the most until the open folder starts at the left edge. A folder left of
+    // that edge isn't named.
     placeStrip(now) {
         const { left, right } = this.pane, i = this.active;
         const reach = Math.max(this.xs[i] + this.ws[i], this.branchRight);
-        const parentAtEdge = left - (i > 0 ? this.xs[i - 1] : 0);
-        const x = reach + parentAtEdge <= right ? parentAtEdge : left - this.xs[i];
+        const x = Math.min(left, Math.max(left - this.xs[i], right - reach));
         if (this.stripX !== null && x !== this.stripX)
             this.stripMove = { from: this.stripAt(now), since: now };
         this.stripX = x;
-        this.firstShown = i > 0 && x !== parentAtEdge ? i : Math.max(0, i - 1);
+        this.firstShown = this.xs.findIndex((from, k) => k === i || from + x >= left);
     }
     stripAt(now) {
         const move = this.stripMove;
@@ -160,91 +163,170 @@ export class Tree {
                                                 : this.stripX;
     }
 
-    // A block of a folder's rows for a branch: five round the row it was left
-    // on, or with around < 0 its first few, the last of them "…" where there
-    // are more; null for an empty folder off the spine.
-    blockFor(path, around) {
-        const l = this.listing(path, true), items = l.items;
-        let rows, offset = 0;
-        if (!items.length) {
-            if (around < 0)
-                return null;
-            rows = [{ label: l.glanced ? "…" : "(empty)" }];
-        } else if (around >= 0) {
-            const at = Math.min(around, items.length - 1);
-            const first = Math.max(0, Math.min(at - Math.floor(ANCHOR_ROWS / 2), items.length - ANCHOR_ROWS));
-            rows = items.slice(first, first + ANCHOR_ROWS).map(item => ({ label: item.name, item }));
-            offset = at - first;
-        } else {
-            rows = items.slice(0, items.length > BRANCH_ROWS ? BRANCH_ROWS - 1 : items.length).map(item => ({ label: item.name, item }));
-            if (items.length > BRANCH_ROWS)
-                rows.push({ label: "…" });
-        }
-        const widest = Math.max(l.glanced ? MAX_COLUMN : 0, ...rows.map(row => this.width(row.label)));
-        return { rows, offset, width: Math.min(MAX_COLUMN, widest) };
+    // The first of the `most` rows shown round row `at` of `count`.
+    static windowStart(at, count, most) {
+        return Math.max(0, Math.min(at - Math.floor(most / 2), count - most));
+    }
+    rememberedRow(path) {
+        return Math.max(0, Math.min(this.remembered[path] || 0, this.listing(path).items.length - 1));
     }
 
-    // One level of branches from `parents` ({ path, y, end }, top to
-    // bottom): the one on the spine keeps its row there, every other grows
-    // away from it from its folder's row, its line turning in a lane of its
-    // own.
-    branchLevel(parents, laneLeft, x, room) {
-        const level = { blocks: [], wires: [], width: 0, anchor: null, spine: null };
-        let top = -ROW / 2, bottom = ROW / 2;
-        const above = [], below = [];
-        for (const p of parents) {
-            if (Math.abs(p.y) >= 1) {
-                if (p.y < 0) above.unshift(p); else below.push(p);
-                continue;
+    // A block of a folder's rows for a branch, `most` of them: with side 0, on
+    // the spine, those round the row it was left on, at `offset`; above the
+    // spine (-1) its last few, below it (1) its first, the one farthest from
+    // the spine "…" where the list goes on.
+    blockFor(path, side, most) {
+        const { items } = this.listing(path);
+        if (!items.length)
+            return { rows: [{ label: "(empty)" }], offset: 0, width: this.width("(empty)") };
+        const at = side ? 0 : this.rememberedRow(path);
+        const first = side ? (side < 0 ? Math.max(0, items.length - most) : 0) : Tree.windowStart(at, items.length, most);
+        const rows = items.slice(first, first + most).map(item => ({ label: item.name, item }));
+        if (side && most > 2 && items.length > most)
+            rows[side < 0 ? 0 : most - 1] = { label: "…" };
+        return { rows, offset: at - first, width: Math.min(MAX_COLUMN, Math.max(...rows.map(row => this.width(row.label)))) };
+    }
+
+    // Where a side's branches begin, in distances from the spine, nearest
+    // first: each at its folder's row or as near to it as the one before
+    // allows, past `edge` and up to `band`; and how many are off their
+    // folder's row. null where they don't all fit.
+    static placeSide(folders, edge, band, pitch, step) {
+        const from = [];
+        let moved = 0, limit = edge;
+        for (const [i, { y, shown }] of folders.entries()) {
+            const apart = i > 0 && folders[i - 1].shown > 1 ? pitch / 2 : 0;
+            let at = Math.abs(y) - pitch / 2;
+            if (at < limit + apart - 0.5) {
+                ++moved;
+                at = limit + (i === 0 ? pitch / 2 : apart);
+                // A line that would end on another folder's row ends half a
+                // row further out.
+                const phase = (at + pitch / 2) % step;
+                if (pitch === step && (phase < 1 || phase > step - 1))
+                    at += step / 2;
             }
-            const block = this.blockFor(p.path, this.remembered[p.path] || 0);
-            block.top = top = -(block.offset + 0.5) * ROW;
-            bottom = top + block.rows.length * ROW;
+            limit = at + shown * pitch;
+            if (limit > band + 0.5)
+                return null;
+            from.push(at);
+        }
+        return { from, moved };
+    }
+
+    // A side's branches with BRANCH_ROWS rows each where they fit, else one.
+    static fillSide(folders, edge, band, pitch, step) {
+        for (const most of [BRANCH_ROWS, 1]) {
+            for (const folder of folders)
+                folder.shown = Math.min(folder.count, most);
+            const placed = Tree.placeSide(folders, edge, band, pitch, step);
+            if (placed)
+                return placed;
+        }
+        return null;
+    }
+
+    // The room left on a side to more rows of its folders, as long as that
+    // moves none off its folder's row.
+    static growSide(folders, placed, edge, band, pitch, step) {
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const folder of folders) {
+                if (folder.shown >= folder.count)
+                    continue;
+                ++folder.shown;
+                const next = Tree.placeSide(folders, edge, band, pitch, step);
+                if (next && next.moved <= placed.moved) {
+                    placed = next;
+                    grew = true;
+                } else {
+                    --folder.shown;
+                }
+            }
+        }
+        return placed;
+    }
+
+    // How much each branch of a level shows: ANCHOR_ROWS of the folder on the
+    // spine and at least one of every other, with the rows closer together,
+    // and then fewer, where that doesn't fit; the room left filled.
+    fitLevel(onSpine, above, below, step) {
+        const count = onSpine ? Math.max(1, onSpine.count) : 1, at = onSpine ? this.rememberedRow(onSpine.path) : 0;
+        const fitted = (most, pitch) => {
+            const offset = at - Tree.windowStart(at, count, most);
+            const up = (offset + 0.5) * pitch, down = (most - offset - 0.5) * pitch;
+            if (up > 0.5 - this.bandTop || down > this.bandBottom + 0.5)
+                return null;
+            const fit = { most, pitch, up, down, above: Tree.fillSide(above, up, -this.bandTop, pitch, step),
+                          below: Tree.fillSide(below, down, this.bandBottom, pitch, step) };
+            return fit.above && fit.below ? fit : null;
+        };
+        let most = Math.min(count, ANCHOR_ROWS);
+        let fit = fitted(most, ROW);
+        while (!fit && most > 0)
+            fit = fitted(most--, Math.min(TIGHT_ROW, step));
+        const rows = () => [...above, ...below].reduce((sum, folder) => sum + folder.shown, 0);
+        for (const kept = rows(); fit.most < count;) {
+            const next = fitted(fit.most + 1, fit.pitch);
+            if (!next || rows() < kept || next.above.moved + next.below.moved > fit.above.moved + fit.below.moved)
+                break;
+            fit = next;
+        }
+        fit = fitted(fit.most, fit.pitch);
+        fit.above = Tree.growSide(above, fit.above, fit.up, -this.bandTop, fit.pitch, step);
+        fit.below = Tree.growSide(below, fit.below, fit.down, this.bandBottom, fit.pitch, step);
+        return fit;
+    }
+
+    // One level of branches from `parents` ({ path, y, end }, top to bottom,
+    // step apart): the one on the spine keeps its row there, every other grows
+    // away from it from its folder's row, its line turning in a lane of its
+    // own. None for an empty folder off the spine.
+    branchLevel(parents, laneLeft, x, room, step) {
+        const level = { blocks: [], wires: [], width: 0, anchor: null, spine: null };
+        const above = [], below = [];
+        let onSpine = null;
+        for (const p of parents) {
+            p.count = this.listing(p.path).items.length;
+            if (Math.abs(p.y) < 1) onSpine = p;
+            else if (p.count && p.y < 0) above.unshift(p);
+            else if (p.count) below.push(p);
+        }
+        const fit = this.fitLevel(onSpine, above, below, step), { pitch } = fit;
+        if (onSpine) {
+            const block = this.blockFor(onSpine.path, 0, fit.most);
+            block.top = -(block.offset + 0.5) * pitch;
             level.anchor = block;
             level.blocks.push(block);
-            level.spine = { x0: p.end, y0: 0, x1: x - PAD, y1: 0, lane: -1 };
+            level.spine = { x0: onSpine.end, y0: 0, x1: x - PAD, y1: 0, lane: -1 };
             level.wires.push(level.spine);
         }
-        for (const [list, up] of [[above, true], [below, false]]) {
-            let limit = up ? top - BLOCK_GAP : bottom + BLOCK_GAP;
+        for (const [list, { from }, side] of [[above, fit.above, -1], [below, fit.below, 1]]) {
             const turning = [];
-            for (const p of list) {
-                const block = this.blockFor(p.path, -1);
-                if (!block)
-                    continue;
-                const h = block.rows.length * ROW;
-                block.top = up ? Math.min(p.y + ROW / 2, limit) - h : Math.max(p.y - ROW / 2, limit);
-                let target = up ? block.top + h - ROW / 2 : block.top + ROW / 2;
-                // A line that would end on another row's height ends half a
-                // row further out.
-                const phase = ((target % ROW) + ROW) % ROW;
-                if (Math.abs(target - p.y) >= 1 && (phase < 1 || phase > ROW - 1)) {
-                    const shift = up ? -ROW / 2 : ROW / 2;
-                    block.top += shift;
-                    target += shift;
-                }
-                if (block.top < this.bandTop || block.top + h > this.bandBottom)
-                    break;
-                limit = up ? block.top - BLOCK_GAP : block.top + h + BLOCK_GAP;
+            list.forEach((p, i) => {
+                const block = this.blockFor(p.path, side, p.shown);
+                block.top = side < 0 ? -from[i] - block.rows.length * pitch : from[i];
                 level.blocks.push(block);
+                const target = side * (from[i] + pitch / 2);
                 const wire = { x0: p.end, y0: p.y, x1: x - PAD, y1: target, lane: -1 };
                 level.wires.push(wire);
                 if (Math.abs(target - p.y) >= 1)
                     turning.push(wire);
-            }
+            });
             const lastLane = Math.max(0, Math.floor((x - laneLeft - 2 * PAD) / LANE_STEP) - 1);
             turning.forEach((wire, i) => { wire.lane = laneLeft + PAD + Math.min(turning.length - 1 - i, lastLane) * LANE_STEP; });
         }
         for (const block of level.blocks) {
             block.x = x;
+            block.pitch = pitch;
             block.width = Math.min(block.width, room);
             level.width = Math.max(level.width, block.width);
         }
         return level;
     }
 
-    // The branches off the open folder, a level from each folder near enough
-    // to show and a second from the folder under the cursor's. stripFixed:
+    // The branches off the open folder, a level from each folder whose row
+    // shows and a second from the folder under the cursor's. stripFixed:
     // the strip stays where it is.
     layoutBranches(stripFixed) {
         const { left, right } = this.pane;
@@ -254,23 +336,27 @@ export class Tree {
         const reach = Math.ceil(this.pane.spine / ROW) + 1;
         let parents = [];
         for (let i = Math.max(0, sel - reach); i < Math.min(items.length, sel + reach + 1); ++i) {
-            if (items[i].isFolder)
-                parents.push({ path: items[i].path, y: (i - sel) * ROW,
+            const y = (i - sel) * ROW;
+            if (items[i].isFolder && y - ROW / 2 >= this.bandTop && y + ROW / 2 <= this.bandBottom)
+                parents.push({ path: items[i].path, y,
                                end: colX + Math.min(colW, this.width(items[i].name)) + (i === sel ? 2 : 1) * PAD });
         }
         const reachRight = stripFixed ? right - this.stripX : colX + right - left;
         const x1 = colX + colW + BRANCH_GAP;
         if (reachRight - x1 < MIN_BRANCH)
             parents = [];
-        const first = this.branchLevel(parents, colX + colW, x1, reachRight - x1);
+        // The room halved where the folder under the cursor branches on.
+        const twoLevels = items[sel] && items[sel].isFolder && !this.listing(items[sel].path).leaf;
+        const first = this.branchLevel(parents, colX + colW, x1,
+                                       twoLevels ? (reachRight - x1 - BRANCH_GAP) / 2 : reachRight - x1, ROW);
         this.blocks = [...first.blocks];
         this.wires = [...first.wires];
         this.branchRight = first.blocks.length ? x1 + first.width : 0;
         const x2 = x1 + first.width + BRANCH_GAP, a = first.anchor;
         if (a && reachRight - x2 >= MIN_BRANCH) {
             const next = a.rows.flatMap((row, k) => !row.item || !row.item.isFolder ? [] : [{
-                path: row.item.path, y: a.top + (k + 0.5) * ROW, end: x1 + Math.min(a.width, this.width(row.label)) + PAD }]);
-            const second = this.branchLevel(next, x1 + first.width, x2, reachRight - x2);
+                path: row.item.path, y: a.top + (k + 0.5) * a.pitch, end: x1 + Math.min(a.width, this.width(row.label)) + PAD }]);
+            const second = this.branchLevel(next, x1 + first.width, x2, reachRight - x2, a.pitch);
             this.blocks.push(...second.blocks);
             this.wires.push(...second.wires);
             if (second.blocks.length)
@@ -449,9 +535,9 @@ export function drawTree(ctx, look, assets, tree, now, held) {
         for (const block of view.blocks) {
             ctx.globalAlpha = view.grown * (block.faint ? FAINT : 1);
             block.rows.forEach((row, i) => {
-                const y = spine + block.top + i * ROW;
-                if (y >= 0 && y + ROW <= tree.height)
-                    letters(elided(ctx, FONT_SIZE, row.label.toUpperCase(), block.width), view.x + block.x, top + y, look.primary);
+                // Its rows may be closer together than the columns'.
+                const y = spine + block.top + i * block.pitch + (block.pitch - ROW) / 2;
+                letters(elided(ctx, FONT_SIZE, row.label.toUpperCase(), block.width), view.x + block.x, top + y, look.primary);
             });
         }
         ctx.globalAlpha = 1;

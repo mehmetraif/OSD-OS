@@ -194,13 +194,15 @@ cp /Volumes/bootfs/osdos-display-crt-pal.txt /Volumes/bootfs/osdos-display.txt  
 | Preset | Output | Pi 4 | Pi 5 |
 |---|---|---|---|
 | `osdos-display-hdmi.txt` | HDMI, resolution detected (the default) | ✓ | ✓ |
+| `osdos-display-hdmi-640x480.txt`, `-800x600.txt`, `-1024x768.txt`, `-1152x864.txt`, `-1280x960.txt`, `-1400x1050.txt`, `-1600x1200.txt` | HDMI at a 4:3 mode, for a 4:3 monitor or a PC's CRT through an HDMI to VGA adapter, whose horizontal rate it must be within | ✓ | ✓ |
 | `osdos-display-crt-ntsc.txt`, `osdos-display-crt-pal.txt` | Composite NTSC / PAL, 4:3: the AV jack, or a Pi 5's TV pads | ✓ | ✓ |
 | `osdos-display-crt-gpio-ntsc.txt`, `osdos-display-crt-gpio-pal.txt` | Composite from a Pi 5's GPIO pins | | ✓ |
-| `osdos-display-scart-rgb-ntsc.txt`, `osdos-display-scart-rgb-pal.txt` | SCART RGB on the GPIO pins, 480i / 576i | ✓ | ✓ |
-| `osdos-display-scart-rgb-240p.txt`, `osdos-display-scart-rgb-288p.txt` | SCART RGB on the GPIO pins, 240p / 288p | ✓ | |
+| `osdos-display-scart-rgb-ntsc.txt`, `osdos-display-scart-rgb-pal.txt`, `osdos-display-scart-rgb-480i-640.txt`, `osdos-display-scart-rgb-576i-768.txt` | SCART RGB on the GPIO pins, 480i / 576i at 720 across, or with square pixels at 640 / 768 | ✓ | ✓ |
+| `osdos-display-scart-rgb-240p.txt`, `osdos-display-scart-rgb-288p.txt`, `osdos-display-scart-rgb-240p-320.txt`, `osdos-display-scart-rgb-288p-384.txt` | SCART RGB on the GPIO pins, 240p / 288p at 720 across, or at 320 / 384 | ✓ | |
 | `osdos-display-jamma-240p.txt` | A JAMMA arcade cabinet through a Raspberry Pi to JAMMA board in RGB-Pi's layout, 240p: its picture, sound and controls | ✓ | ✓ |
-| `osdos-display-jamma-240p-native.txt`, `-240p-super.txt`, `-288p.txt`, `-288p-super.txt`, `-25k.txt`, `-31k.txt` | The same board in its other modes: 320×240, 1920×240, 720×288, 1920×288, and a 25 kHz or 31 kHz monitor's (only for such a monitor) | ✓ | ✓ |
-| `osdos-display-jamma-480i.txt`, `osdos-display-jamma-480i-640.txt`, `osdos-display-jamma-576i.txt` | The same board interlaced, 480i at 720 or 640 across / 576i | ✓ | |
+| `osdos-display-jamma-240p-native.txt`, `-240p-super.txt`, `-288p.txt`, `-288p-native.txt`, `-288p-super.txt` | The same board in its other modes: 320×240, 1920×240, 720×288, 384×288, 1920×288 | ✓ | ✓ |
+| `osdos-display-jamma-25k.txt`, `-25k-512.txt`, `-31k.txt`, `-31k-480p.txt`, `-31k-576p.txt` | The same board for a 25 kHz monitor (496×384, 512×384) or a 31 kHz one (640×480, 720×480, 720×576), only for such a monitor | ✓ | ✓ |
+| `osdos-display-jamma-480i.txt`, `-480i-640.txt`, `-576i.txt`, `-576i-768.txt` | The same board interlaced: 480i at 720 or 640 across, 576i at 720 or 768 | ✓ | |
 
 - A Pi 3 has the outputs of a Pi 4.
 - A Pi 5's SCART RGB also needs `options drm_rp1_dpi force_csync=1` in `/etc/modprobe.d/osdos-display.conf`, on the system partition. OSD/OS Setup and Settings → Screen → Display Output both write it.
@@ -443,6 +445,7 @@ On the OSD/OS image it asks neither, and keeps the image's own service. The inst
 | The `bluetooth` group | Adds the user OSD/OS runs as |
 | A polkit rule | With a service: `/etc/polkit-1/rules.d/50-osdos-networkmanager.rules`, for Settings → Network → Wi-Fi |
 | The network, as the image has it | The image's own files, from the release's tarball (`share/osdos/system`, checked against GitHub's SHA-256 with the rest of it; nothing of them is downloaded apart): `/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf` (Wi-Fi without power saving, from the next connection), and `osdos-netplay-priority.service` with `/usr/lib/osdos/netplay-priority.nft` and `nftables` (a network game's packets marked CS4 for Wi-Fi's video queue), and the firewall, `osdos-firewall.service` with `/usr/lib/osdos/firewall.nft`, installed but left off: only the home network's addresses may connect once Settings → System → Firewall turns it on, and one turned on stays on. A release whose tarball has none of them (one from before) leaves the system as it is, and says so |
+| New display outputs | Where the boot partition has Display Output's presets (`osdos-display-*.txt`): those of this release it doesn't have, from the same tarball. The ones it has and the output in force stay as they are |
 | The app | `OSD-OS-<version>-linux-arm64.tar.gz`, checked against its SHA-256, into `/opt/osdos` (`bin`, `lib`, `share`), owned by the user OSD/OS runs as. It needs five times the file's size free, some 410 MB, asked for before the download, which goes to `/var/tmp` where `/tmp` is in memory. A download the network cuts short goes on from where it was, four tries in all |
 | 240-MP | A 240-MP install (`/opt/240mp`, `240mp.service`) is removed. OSD/OS moves its data folder over on its first start |
 | The launcher | `/usr/local/bin/osdos`: applies a downloaded update, then starts OSD/OS on Wayland, X11, or straight on the screen (Qt's EGLFS) |
@@ -677,6 +680,7 @@ bash <(curl -fsSL https://github.com/mehmetraif/OSD-OS/releases/latest/download/
 - With the service installed, answer **y**: the service and its helpers are written afresh.
 - **N** keeps the service as it is and brings its helpers up to date.
 - On the OSD/OS image there is no question.
+- A card with Display Output's presets gets the ones added since it was made ([Display Output → An older card](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#an-older-card)).
 
 Then `sudo reboot`.
 
@@ -734,8 +738,8 @@ OSD/OS reads the board's model (`/proc/device-tree/model`) and sets its mpv flag
 
 | Board | With OSD/OS | Display driver | mpv's video flags | Settings → Screen → Display Output offers (on the image) |
 |---|---|---|---|---|
-| Raspberry Pi 4 | Tested | Fake KMS (`vc4-fkms-v3d`) | `--vo=drm --hwdec=drm-copy,v4l2m2m-copy` | HDMI, composite (AV jack), SCART RGB 480i/576i/240p/288p, JAMMA 240p/288p/480i/576i/25 kHz/31 kHz |
-| Raspberry Pi 5 | Tested (8 GB) | Full KMS (`vc4-kms-v3d`) | `--vo=drm --hwdec=auto-safe` | HDMI, composite (TV pads, or GPIO), SCART RGB 480i/576i, JAMMA 240p/288p/25 kHz/31 kHz |
+| Raspberry Pi 4 | Tested | Fake KMS (`vc4-fkms-v3d`) | `--vo=drm --hwdec=drm-copy,v4l2m2m-copy` | HDMI (also at a 4:3 mode), composite (AV jack), SCART RGB 480i/576i/240p/288p, JAMMA 240p/288p/480i/576i/25 kHz/31 kHz |
+| Raspberry Pi 5 | Tested (8 GB) | Full KMS (`vc4-kms-v3d`) | `--vo=drm --hwdec=auto-safe` | HDMI (also at a 4:3 mode), composite (TV pads, or GPIO), SCART RGB 480i/576i, JAMMA 240p/288p/25 kHz/31 kHz |
 | Raspberry Pi 3B / 3B+ | Not tested | Fake KMS (`vc4-fkms-v3d`) | `--vo=gpu --gpu-context=drm --hwdec=v4l2m2m` | As a Pi 4 |
 | Raspberry Pi 400 / 500 | Not tested | As a Pi 4 / Pi 5 | As a Pi 4 / Pi 5 | As a Pi 4 / Pi 5, without the AV jack's or the TV pads' composite |
 | Any other board | Not tested | | `--vo=drm --hwdec=auto-safe` | Not offered |
