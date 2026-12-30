@@ -83,7 +83,7 @@ Right on a game opens its options; on the Arcade screen, hold select. Back from 
 | **Game Details** | The game's page ([Game Details](#game-details)) |
 | **Vertical Games** | For a vertical game, while Settings → Screen → Rotation isn't turned: **Turned Right**, **Turned Left** or **Default**, as Settings → Arcade → Emulator Video → Vertical Games is ([A monitor on its side](#a-monitor-on-its-side-tate)) |
 | **Difficulty** | For a game MAME plays whose board has a difficulty DIP switch ([Difficulty](#difficulty)) |
-| **Add to Favorites** / **Remove from Favorites** | Puts it on Favorites, or takes it off; 100 at most |
+| **Add to Favorites** / **Remove from Favorites** | Puts it on Favorites, or takes it off. 100 at most: with that many, OSD/OS says **Favorites are full** and adds none until one is taken off |
 | **Engine** | For a game both MAME and FinalBurn Neo have: **Auto**, **MAME** or **FinalBurn Neo** ([FinalBurn Neo](#finalburn-neo)) |
 | **Host Online Game**, **Host LAN Game** | With **Online Play** or **LAN Play** on, for a game FinalBurn Neo or a recomp engine plays ([Playing together](#playing-together)) |
 | **Play at Startup** / **Don't Play at Startup** | Starts the game every time OSD/OS starts, ahead of Settings → Startup → Start On. There is one for the whole app: choosing another replaces it |

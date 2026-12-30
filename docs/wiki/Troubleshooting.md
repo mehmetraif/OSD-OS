@@ -26,6 +26,7 @@ OSD/OS writes one line per event. Where the lines go depends on how it was start
 
 - Tokens in addresses and in headers (`X-Plex-Token: …`, `Token="…"`, an API key) are blanked, as in OSD/OS's own log, and so is the sign-in in an address: `https://user:password@host/…` reads `https://HIDDEN@host/…`, and `?username=…&password=…` reads `?username=HIDDEN&password=HIDDEN`, the host and the rest kept. mpv's own log is left out. The newest ten folders are kept.
 - After a problem: Quit → Save Logs, then Power Off, and put the card in a computer.
+- **The OSD-OS partition is full or can't be written**: nothing was saved. Delete or move something off it, then save them again.
 - When the Pi is stuck: wait a minute, switch it off and on, then Save Logs. The stuck run is in `app-previous-run.log`.
 
 **When OSD/OS crashes.** Under the autostart service a crash leaves the Pi on, and systemd starts OSD/OS again five seconds later. After three failures in two minutes a login prompt comes instead.
@@ -471,7 +472,7 @@ The menu music plays only in the menus, never under a video, the boot screen, th
 | `[MenuMusic] mpv couldn't play <file>, and openmpt123 is not installed` | A tracker's module (XM, MOD, S3M, IT) this mpv can't play | `sudo apt install openmpt123`; `brew install libopenmpt` on a Mac |
 | `[MenuMusic] mpv couldn't play <file> (exit N)` | The file is damaged, or of a kind mpv can't play | Pick another file: this one isn't tried again until the music or the sound card changes |
 | `[MenuMusic] no sound card to play <file> through: waiting for one` | No sound card can play now: a USB sound card unplugged, or not up yet | Plug it in: the music starts by itself |
-| `[MenuMusic] <file>: no such file` | The file moved | Pick it again in Settings → Sound → Music File |
+| `[MenuMusic] <file>: no such file: looking for it every 3 s` | The file moved, or its drive isn't plugged in or ready yet | Nothing on a drive: the music starts once it is there. Moved: pick it again in Settings → Sound → Music File |
 | `[MenuMusic] mpv not found: no menu music` | No mpv | Install mpv |
 
 Nothing in `mpv.conf` reaches the menu music's mpv. More in [Menu music](https://github.com/mehmetraif/OSD-OS/wiki/Menu-Music).
@@ -547,7 +548,7 @@ mv config.json config.json.old
 ```
 
 - Under the autostart service, quit with **Exit to Terminal**, move the file in that shell, then `sudo systemctl start osdos` or switch the Pi off and on.
-- A `config.json` that isn't JSON reads as none, and the first change writes the defaults over it. Keep a copy before editing it by hand.
+- With a `config.json` that isn't valid JSON (a comma too many after editing it by hand), OSD/OS runs on its defaults and says so on the screen: **The settings can't be read**. The file is left as it is, and nothing you change is saved until it is put right or moved aside.
 - To take back one setting, copy its key from `config.json.old`.
 
 Other files stay when only `config.json` goes: the lists (`lists.json`), resume points, playlists, sign-ins, browser profiles, the Arcade's data and your own files ([What is in it](https://github.com/mehmetraif/OSD-OS/wiki/Configuration-Files#what-is-in-it)). Moving the whole data folder aside starts OSD/OS as new. On the image, keep `bin/yt-dlp` from it.
