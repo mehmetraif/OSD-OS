@@ -323,6 +323,9 @@ signals:
     // Up, Down, Left or Right pressed, or repeated while held, on a keyboard,
     // a remote or a pad; not a notch of the wheel, which a mouse has too.
     void arrowPressed();
+    // A pad's button or axis with no action, pressed: no key comes of it,
+    // and it wakes the screen saver as any key does (Main.qml).
+    void pressedForNothing();
     void controllersChanged();
     void activeControllerChanged();
     void playersChanged();
@@ -419,6 +422,8 @@ private:
     bool canLoseKey(const QString &key, int id, Action a) const;
     Action keyActionOn(const QString &key, int id) const;
     Action defaultKeyAction(int id) const;
+    Action standingAction(int id) const;
+    Action keyDoes(const QString &key, int id) const;
     static QVariantMap captureOutcome(const QString &outcome, Action does);
     bool saveProfiles();
     void loadPlayers();
@@ -588,6 +593,7 @@ private:
     // A property of the item with the focus, or of the nearest item round
     // it that has one: false where none has.
     bool focusSays(const char *property) const;
+    bool typedThere(const QKeyEvent *ke) const;
     // While a web player's browser has the screen (WebPlayerLaunch.qml, which
     // says so with a browserKeys property): it reads the keyboards and the
     // remotes itself, but not the pads, nor what Settings → Controls has bound

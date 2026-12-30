@@ -187,14 +187,16 @@ bool isRightShift(const QKeyEvent *ke) {
 }
 
 // A key event's id, as the remaps and the waits for a press take it: Qt's
-// key, but for a remote's OK and Select keys, which libinput's keymap has no
-// symbol for (a key of 0, its scan code the evdev code plus 8), the id of a
-// remote's button of that code, as a Consumer Control node's is.
+// key, but for one libinput's keymap has no symbol for (a key of 0, its scan
+// code the evdev code plus 8: a remote's OK and Select, its colour keys), the
+// id of a remote's button of that code, as a Consumer Control node's is. By
+// the key alone every such key of a remote was one key, with no name, and
+// the one bound to an action stood for them all.
 int keyId(const QKeyEvent *ke) {
 #ifdef Q_OS_LINUX
     if (ke->key() == 0) {
         const int code = int(ke->nativeScanCode()) - 8;
-        if (code == KEY_OK || code == KEY_SELECT)
+        if (code > 0)
             return kEvdevKeyBase + code;
     }
 #endif
@@ -968,14 +970,46 @@ InputManager::Action InputManager::defaultKeyAction(int id) const {
     }
 }
 
+// What a key does when nothing is bound to it, as defaultKeyAction() says,
+// and for a Consumer Control node's button what Qt's copy of it does in the
+// views, which readNode() leaves it to: a remote's Back, its arrows and its
+// Enter where they come from that node.
+InputManager::Action InputManager::standingAction(int id) const {
+    const Action a = defaultKeyAction(id);
+#ifdef Q_OS_LINUX
+    if (a == Action::None && id > kEvdevKeyBase && id < kMouseButtonBase) {
+        switch (id - kEvdevKeyBase) {
+        case KEY_UP:        return Action::Up;
+        case KEY_DOWN:      return Action::Down;
+        case KEY_LEFT:      return Action::Left;
+        case KEY_RIGHT:     return Action::Right;
+        case KEY_ENTER:
+        case KEY_KPENTER:   return Action::Select;
+        case KEY_ESC:
+        case KEY_BACKSPACE:
+        case KEY_BACK:      return Action::Back;
+        case KEY_SPACE:     return Action::PlayPause;
+        default:            break;
+        }
+    }
+#endif
+    return a;
+}
+
 // What a keyboard's or a remote's key does on it, as eventFilter() and
 // readNode() go: its own extra key's action, then the shared remap's, then
-// the views' own.
+// the views' own (none for a button readNode() leaves to Qt's copy of it).
 InputManager::Action InputManager::keyActionOn(const QString &key, int id) const {
     Action a = key.isEmpty() ? Action::None : profileAction(key, QString::number(id));
     if (a == Action::None)
         a = m_keyRemap.value(id, Action::None);
     return a != Action::None ? a : defaultKeyAction(id);
+}
+
+// The same as the pages say it, a button left to Qt's copy of it included.
+InputManager::Action InputManager::keyDoes(const QString &key, int id) const {
+    const Action a = keyActionOn(key, id);
+    return a != Action::None ? a : standingAction(id);
 }
 
 QVariantMap InputManager::captureOutcome(const QString &outcome, Action does) {
@@ -1022,10 +1056,10 @@ QVariantMap InputManager::keyCapture(const QString &key, int id, const QString &
     const bool all = key.isEmpty() || key == allKeys();
     // All Keyboards & Remotes' wait: what the key does on the controller that
     // pressed it, the one used last (readNode() and eventFilter() note it).
-    const Action does = keyActionOn(all ? m_activeController : key, id);
+    const Action does = keyDoes(all ? m_activeController : key, id);
     if (does == Action::Back)
         return captureOutcome(QStringLiteral("cancel"), does);
-    if (defaultKeyAction(id) != Action::None || (does != Action::None && controllers::actionName(does) == action))
+    if (standingAction(id) != Action::None || (does != Action::None && controllers::actionName(does) == action))
         return captureOutcome(QStringLiteral("already"), does);
     const bool own = all ? m_keyRemap.contains(id) : m_profiles.value(key).bindings.contains(QString::number(id));
     if (action == QLatin1String("none") && !own)
@@ -2259,7 +2293,7 @@ QVariantMap InputManager::inputRoles(const QString &key, const QString &input) c
         else if (theirs)
             game = QStringLiteral("Engine's");
     } else {
-        does = keyActionOn(key == allKeys() ? m_activeController : key, token.toInt());
+        does = keyDoes(key == allKeys() ? m_activeController : key, token.toInt());
     }
     if (does != Action::None)
         action = controllers::actionLabel(controllers::actionName(does));
@@ -3088,8 +3122,12 @@ void InputManager::actOnPadPress(SDL_JoystickID which, const HeldInput &input, c
         postKey(kCoinKey, QEvent::KeyPress, false);
         return;
     }
-    if (a == Action::None)
+    if (a == Action::None) {
+        // No key comes of it, for the idle tracker and the screen saver to
+        // see: a hand on the pad all the same.
+        emit pressedForNothing();
         return;
+    }
     noteActiveController(which);
     m_heldInputs.insert(input, a);
     m_lastActionBy.insert(int(a), -1);
@@ -3377,6 +3415,17 @@ bool InputManager::typesNothing(const QKeyEvent *ke) {
     }
 }
 
+// A keyboard's key typed where the focus is: into a text field, or into the
+// on-screen keyboard's line, which takes a keyboard's letters and holds no
+// text field (its typesShift, focusSays()). There only what it types is as
+// typed: a remote's keys, F keys and Enter go on doing what they are bound to.
+bool InputManager::typedThere(const QKeyEvent *ke) const {
+    if (textInputHasFocus())
+        return true;
+    const QString text = ke->text();
+    return !text.isEmpty() && text.at(0).isPrint() && focusSays("typesShift");
+}
+
 bool InputManager::windowActive() const {
     return m_window && m_window->isActive();
 }
@@ -3497,8 +3546,8 @@ std::optional<bool> InputManager::unlockKey(const QKeyEvent *ke, int id, const Q
         unlockPress(input, keyDisplayName(id), { keySource(), ke->key() }, false, {});
         return true;
     }
-    // Typed into a text field, it is as typed.
-    if (!watchingUnlock() || (m_unlockInputs.contains(input) && textInputHasFocus()))
+    // Typed into a text field or the on-screen keyboard, it is as typed.
+    if (!watchingUnlock() || (m_unlockInputs.contains(input) && typedThere(ke)))
         return std::nullopt;
     const std::shared_ptr<QKeyEvent> copy(ke->clone());
     if (unlockPress(input, QString(), { keySource(), ke->key() }, isDirectional(keyActionOn(device, id)),
@@ -3765,7 +3814,8 @@ std::optional<bool> InputManager::keyForWait(const KeyIn &key) {
 // additive), so remapping can't remove the app's own keyboard controls.
 // Skipped for our own synthesized events (nativeScanCode check) so two
 // remapped keys can never feed into each other, and skipped while a text
-// field has focus so typing a remapped character still works normally
+// field has focus, or a letter is typed on the on-screen keyboard
+// (typedThere()), so typing a remapped character still works normally
 // (the hash miss is checked first — it's cheap, while textInputHasFocus
 // is a synchronous input-method query and shouldn't run per keystroke).
 // A keyboard's or a remote's own extra keys (its page in Settings →
@@ -3793,7 +3843,7 @@ std::optional<bool> InputManager::extraKey(const KeyIn &key) {
     if (remapped == Action::None)
         return std::nullopt;
     const bool toBrowser = browserActions();
-    if (toBrowser ? !typesNothing(ke) || browserReads(remapped, int(ke->nativeScanCode()) - 8) : textInputHasFocus())
+    if (toBrowser ? !typesNothing(ke) || browserReads(remapped, int(ke->nativeScanCode()) - 8) : typedThere(ke))
         return std::nullopt;
     // Once per press, as the keys that stand for these by default
     // (isOneShotKey): a held key, or a remote's release that comes

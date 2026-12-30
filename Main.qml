@@ -1220,6 +1220,12 @@ Window {
         target: inputManager
         ignoreUnknownSignals: true
         function onArrowPressed() { pointer.arrowPressed() }
+        // A pad's button with nothing to do here, which sends no key: a hand
+        // on the pad, and the screen saver goes as at any key.
+        function onPressedForNothing() {
+            idleTracker.resetActivity()
+            root.dismissScreenSaver()
+        }
         function onUnlockRequested() {
             // Not while a game or a video has the screen (an mpv process
             // holding the hand-off, or a video played inside the window and
