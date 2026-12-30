@@ -892,6 +892,8 @@ QDBusMessage FakeNetworkManager::answer(const QDBusMessage &message) {
     } else if (interface == kSaved) {
         if (method == QLatin1String("GetSettings"))
             return getSettings(message);
+        if (method == QLatin1String("GetSecrets"))
+            return getSecrets(message);
         if (method == QLatin1String("Delete"))
             return deleteSaved(message);
     }
@@ -1065,6 +1067,18 @@ QDBusMessage FakeNetworkManager::getSettings(const QDBusMessage &message) {
             it->remove(secret);
     }
     return message.createReply(QVariant::fromValue(settings));
+}
+
+QDBusMessage FakeNetworkManager::getSecrets(const QDBusMessage &message) {
+    if (message.signature() != QLatin1String("s"))
+        return invalidArgs(message, QString());
+    // The setting asked for, of its secrets alone the WPA password.
+    const QString setting = message.arguments().constFirst().toString();
+    QVariantMap secrets;
+    const QVariantMap saved = m_settings.value(message.path()).value(setting);
+    if (saved.contains(QStringLiteral("psk")))
+        secrets.insert(QStringLiteral("psk"), saved.value(QStringLiteral("psk")));
+    return message.createReply(QVariant::fromValue(Settings{ { setting, secrets } }));
 }
 
 QDBusMessage FakeNetworkManager::deleteSaved(const QDBusMessage &message) {

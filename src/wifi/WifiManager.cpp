@@ -1071,6 +1071,10 @@ void WifiManager::readJoined(std::function<void(const QVariantMap &)> done) {
     if (security != QLatin1String("wpa-psk") && security != QLatin1String("sae")) {
         QVariantMap unread = joined;
         unread.insert(QStringLiteral("read"), false);
+        unread.insert(QStringLiteral("why"), security == QLatin1String("owe")
+                          ? QStringLiteral("encrypted without a password (Enhanced Open)")
+                          : security == QLatin1String("none") ? QStringLiteral("a WEP network")
+                                                               : QStringLiteral("signed in to with a user name"));
         done(unread);
         return;
     }

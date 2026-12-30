@@ -167,6 +167,7 @@ private:
     QDBusMessage deactivateConnection(const QDBusMessage &message);
     QDBusMessage requestScan(const QDBusMessage &message);
     QDBusMessage getSettings(const QDBusMessage &message);
+    QDBusMessage getSecrets(const QDBusMessage &message);
     QDBusMessage deleteSaved(const QDBusMessage &message);
     QString deviceProblem(const QString &device) const;
 
