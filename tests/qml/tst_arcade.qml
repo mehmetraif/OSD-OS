@@ -646,7 +646,9 @@ StandInRoot {
         function add_to_list(module, list, entry, limit) {
             added = added.concat([[module, list, entry.path]])
             lastAdded = entry
+            return true
         }
+        function get_list(module, list) { return [] }
         function list_contains(module, list, path) { return false }
         function get_setting(module, key) { return saved[key] }
         // The module's settings as its manifest has them, the rows the

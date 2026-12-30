@@ -45,8 +45,14 @@ StandInRoot {
             var l = lists
             l[list] = (l[list] || []).concat([entry])
             lists = l
+            return true
         }
-        function remove_from_list(moduleId, list, path) {}
+        function remove_from_list(moduleId, list, path) {
+            var l = lists
+            l[list] = (l[list] || []).filter(function(e) { return e.path !== path })
+            lists = l
+            return true
+        }
     }
 
     // What the views ask of the backends, in order.
@@ -386,6 +392,52 @@ StandInRoot {
             verify(hintOf(view).text.indexOf("SETTINGS") < 0)
             keyClick(Qt.Key_Return)
             compare(moduleRoot.settingsOpened, ["tmdb_api_key"])
+        }
+
+        // An entry's options with FAVORITES full: Add to Favorites and Play
+        // at Startup say so over them, with nothing pushed off, and back
+        // from that is the options again; with room they do it, closing the
+        // options, and the FAVORITES folder is read again.
+        function test_optionsSayFavoritesAreFull_data() {
+            return [{ tag: "youtube", module: "youtube", entry: "A Talk" },
+                    { tag: "netflix", module: "netflix", entry: "A Film" }]
+        }
+        function test_optionsSayFavoritesAreFull(data) {
+            var full = []
+            for (var i = 0; i < 100; i++)
+                full.push({ name: "F" + i, path: "f/" + i, isFolder: false })
+            appCore.lists = { favorites: full }
+            appCore.settings = { info_screen: "off" }
+            var view = open(data.module)
+            cursorTo(treeOf(view), data.entry)
+            keyClick(Qt.Key_Right)
+            var options = optionsOf(view)
+            verify(options.visible)
+            var refusal = findChild(options, "favoritesRefusal")
+            for (var line = 0; line < 2; line++) {
+                verify(!refusal.visible)
+                compare(options.choices[options.choiceIndex].action, line === 0 ? "favorite" : "startup")
+                keyClick(Qt.Key_Return)
+                verify(refusal.visible)
+                compare(refusal.promptText, "Favorites are full")
+                compare(appCore.lists.favorites, full)
+                keyClick(line === 0 ? Qt.Key_Return : Qt.Key_Escape)
+                verify(!refusal.visible)
+                verify(options.visible)
+                keyClick(Qt.Key_Down)
+            }
+            appCore.lists = { favorites: full.slice(1) }
+            options.choiceIndex = 0
+            var edits = 0
+            var counted = function() { edits++ }
+            options.favoritesEdited.connect(counted)
+            keyClick(Qt.Key_Return)
+            verify(!options.visible)
+            verify(!refusal.visible)
+            compare(edits, 1)
+            compare(appCore.lists.favorites.length, 100)
+            compare(appCore.lists.favorites[99].name, data.entry)
+            options.favoritesEdited.disconnect(counted)
         }
 
         // The startup favourite plays at once, as if chosen in FAVORITES.
