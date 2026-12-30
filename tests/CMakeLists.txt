@@ -223,7 +223,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # other audio mpvs beside it, Weather's music and Ambient Mode's audio.
     osdos_cpp_test(menu_music
         SOURCES ../src/modules/ambient_mode/AmbientModeBackend.cpp ../src/modules/weather/WeatherBackend.cpp
-        DEFINITIONS APP_VERSION="test" LIBRARIES osdos_test_audio Qt6::Network Qt6::Qml)
+        DEFINITIONS APP_VERSION="test" LIBRARIES osdos_test_audio Qt6::Network Qt6::Qml TIMEOUT 120)
 
     # The crash and stall reports (util/Diagnostics), from child processes
     # that crash or freeze on purpose. Linux only, as the reports are.

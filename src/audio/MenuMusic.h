@@ -27,7 +27,11 @@
 // tried again until the source changes, or the sound card does (restart()).
 // With no sound card to play through (AudioOutput::hasPlaybackCard(): a USB
 // card unplugged, or not up yet), mpv ends just as fast: the file isn't
-// blamed then, and plays once a card is there.
+// blamed then, and plays once a card is there. A file that isn't there (a USB
+// drive not mounted yet as the Pi starts, or pulled out) is looked for now and
+// again, off the screen's thread, and plays once it is.
+//
+// An app that crashes takes its mpv with it (util/TiedProcess.h).
 class MenuMusic : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourceChanged)
@@ -70,6 +74,7 @@ signals:
     void playingChanged();
 
 private:
+    friend class MenuMusicTest;
     // What a file is: a recording or a module mpv plays as it is, or a MIDI
     // file FluidSynth plays into a recording first.
     enum class Kind { Recording, Module, Midi };
@@ -78,7 +83,12 @@ private:
     // Plays or stops as things now are, after a moment for a start, so that a
     // hold and release in quick turns doesn't start it between them.
     void reconsider();
+    // Looks for the source's file, then plays it (begin()).
     void start();
+    void begin(const QString &file);
+    // Ends the mpvs of runs that crashed, reached by the control sockets they
+    // left: where nothing ends them with the app (macOS, OpenBSD).
+    static void endLeftOver();
     bool wantedNow() const;
     // The volume to mpv, once its socket is there.
     void sendVolume();
@@ -113,4 +123,9 @@ private:
     QTimer m_startDelay;
     // Runs while the music waits for a sound card to play through.
     QTimer m_cardWait;
+    // Runs until a file that wasn't there is looked for again.
+    QTimer m_fileWait;
+    bool m_looking = false;
+    // The source said to be missing in the log, once for each time it goes.
+    QString m_missing;
 };

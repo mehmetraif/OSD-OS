@@ -6,6 +6,7 @@
 #include "../util/MpvLocator.h"
 #include "../util/MpvSocket.h"
 #include "../util/RuntimeFiles.h"
+#include "../util/TiedProcess.h"
 
 #include <QDebug>
 #include <QProcessEnvironment>
@@ -58,6 +59,7 @@ bool BackgroundMpv::start(const QStringList &files, const QStringList &options, 
     QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     m_process->setProcessEnvironment(env);
+    tied::tieToApp(m_process);
     // mpv ending on its own, or never starting: the menu music has the card
     // back, and no stale process is kept for the next start() to end.
     connect(m_process, &QProcess::finished, this, [this]() {

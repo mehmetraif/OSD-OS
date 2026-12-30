@@ -2,8 +2,10 @@
 #include "AudioOutput.h"
 #include "../util/ChildEnvironment.h"
 #include "../util/MpvLocator.h"
+#include "../util/OffThread.h"
 #include "../util/ProcessOver.h"
 #include "../util/RuntimeFiles.h"
+#include "../util/TiedProcess.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -12,8 +14,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
+#ifdef Q_OS_UNIX
+#include <cerrno>
+#include <csignal>
+#endif
 
 MenuMusic *MenuMusic::s_instance = nullptr;
 
@@ -24,6 +31,8 @@ constexpr int kStartDelayMs = 700;
 constexpr qint64 kFailedWithinMs = 3000;
 // How often a sound card is looked for, once mpv has ended for want of one.
 constexpr int kCardWaitMs = 2000;
+// How often a file that isn't there is looked for again.
+constexpr int kFileWaitMs = 3000;
 // Where a system keeps its General MIDI SoundFont: Debian's and Raspberry Pi
 // OS's (fluid-soundfont-gm, timgm6mb-soundfont), others', Homebrew's, and
 // the BSDs' ports (FreeBSD's fluid-soundfont, under /usr/local).
@@ -62,6 +71,35 @@ MenuMusic::MenuMusic(const QString &dataRoot, QObject *parent) : QObject(parent)
         m_cardWait.stop();
         reconsider();
     });
+    m_fileWait.setSingleShot(true);
+    m_fileWait.setInterval(kFileWaitMs);
+    connect(&m_fileWait, &QTimer::timeout, this, &MenuMusic::start);
+    endLeftOver();
+}
+
+void MenuMusic::endLeftOver() {
+#ifdef Q_OS_UNIX
+    const QString folder = runtimefiles::dir();
+    if (folder.isEmpty())
+        return;
+    static const QRegularExpression named(QStringLiteral("^osdos-menu-music-(\\d+)\\.sock$"));
+    const QStringList sockets = QDir(folder).entryList({ QStringLiteral("osdos-menu-music-*.sock") },
+                                                       QDir::Files | QDir::System);
+    for (const QString &name : sockets) {
+        const pid_t app = pid_t(named.match(name).captured(1).toInt());
+        // Another OSD/OS that runs, or this one.
+        if (app <= 0 || ::kill(app, 0) == 0 || errno == EPERM)
+            continue;
+        const QString path = folder + QLatin1Char('/') + name;
+        MpvSocket mpv;
+        mpv.connectToServer(path);
+        if (mpv.waitForConnected(200) && mpv.command({ QStringLiteral("quit") })) {
+            mpv.waitForBytesWritten(200);
+            qInfo("[MenuMusic] ended the mpv that a run of OSD/OS left playing (%d)", int(app));
+        }
+        QFile::remove(path);
+    }
+#endif
 }
 
 void MenuMusic::sendVolume() {
@@ -84,6 +122,7 @@ void MenuMusic::setSource(const QString &source) {
         return;
     m_source = source;
     m_failed.clear();
+    m_missing.clear();
     m_renderModule = false;
     stopNow();
     reconsider();
@@ -150,20 +189,39 @@ void MenuMusic::reconsider() {
         m_startDelay.stop();
         // At once: whatever holds it is about to open the sound card.
         stopNow();
-    } else if (!playing() && !rendering() && !m_startDelay.isActive()) {
+    } else if (!playing() && !rendering() && !m_startDelay.isActive() && !m_fileWait.isActive() && !m_looking) {
         m_startDelay.start();
     }
 }
 
 void MenuMusic::start() {
-    if (playing() || rendering() || !wantedNow())
+    if (playing() || rendering() || m_looking || !wantedNow())
         return;
-    const QString file = path();
-    if (!QFileInfo(file).isFile()) {
-        qWarning("[MenuMusic] %s: no such file", qPrintable(file));
-        m_failed = m_source;
+    // Off the screen's thread: on a share whose server is gone the answer
+    // takes minutes, or never comes.
+    m_looking = true;
+    offThread(this, [file = path()] { return QFileInfo(file).isFile(); }, [this, source = m_source](bool there) {
+        m_looking = false;
+        // Stopped, or another tune chosen, meanwhile: as things now are.
+        if (source != m_source || !wantedNow()) {
+            reconsider();
+            return;
+        }
+        if (there) {
+            m_missing.clear();
+            begin(path());
+            return;
+        }
+        if (m_missing != m_source)
+            qWarning("[MenuMusic] %s: no such file: looking for it every %d s", qPrintable(path()), kFileWaitMs / 1000);
+        m_missing = m_source;
+        m_fileWait.start();
+    }, driveReaders());
+}
+
+void MenuMusic::begin(const QString &file) {
+    if (playing() || rendering())
         return;
-    }
     const Kind kind = kindOf(file);
     if (kind == Kind::Midi || (kind == Kind::Module && m_renderModule))
         render(file);
@@ -329,6 +387,7 @@ void MenuMusic::play(const QString &file) {
     QProcessEnvironment env = childenv::forProgram(bin);
     sound.applyTo(env);
     process->setProcessEnvironment(env);
+    tied::tieToApp(process);
     QElapsedTimer clock;
     clock.start();
     // Whether there is a card to play through, asked now and again as mpv
@@ -391,6 +450,7 @@ void MenuMusic::stopNow() {
         render->waitForFinished(300);
     }
     m_cardWait.stop();
+    m_fileWait.stop();
     m_ipc.stopConnecting();
     m_ipc.abort();
     QProcess *process = m_process;
