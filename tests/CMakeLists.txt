@@ -278,7 +278,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # the system says, Linux's files from a stand-in root, the name a network
     # takes of what is typed, and the device renamed through a stand-in for
     # osdos-name.socket.
-    osdos_cpp_test(system_info SOURCES ../src/system/SystemInfo.cpp LIBRARIES osdos_test_system Qt6::Network)
+    osdos_cpp_test(system_info SOURCES ../src/system/SystemInfo.cpp LIBRARIES osdos_test_system Qt6::Concurrent Qt6::Network)
 
     # The system around an arcade game (GameSystem) against a stand-in for
     # osdos-game.socket: what a game's start sends and its end, the
