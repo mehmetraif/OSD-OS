@@ -397,6 +397,7 @@ if ! sudo -u "${OWNER_USER}" test -w "${INSTALL_DIR}"; then
     echo "Warning: ${OWNER_USER} can't write ${INSTALL_DIR}, so in-app updates won't apply." >&2
 fi
 
+# LEGACY_BEGIN
 # ── An install from 240-MP's days ─────────────────────────────────────────────
 # OSD/OS was 240-MP. An install of that (240-MP's own installer) ran
 # /opt/240mp through 240mp.service: its service and what it put around the
@@ -405,14 +406,24 @@ fi
 # data folder (~/.local/share/240-MP) over to its own on its first start.
 if [ -e /etc/systemd/system/240mp.service ] || [ -d /opt/240mp ] || [ -e /usr/local/bin/240mp ]; then
     echo "Removing the 240-MP install this replaces..."
+    # What its service ran as it stopped goes first: stopped from here, it
+    # took that for the menu's Shut Down and switched the Pi off, halfway
+    # through this.
+    sudo rm -f /usr/local/bin/240mp-stop
     if [ -e /etc/systemd/system/240mp.service ]; then
         sudo systemctl disable --now 240mp.service 2> /dev/null || true
         sudo rm -f /etc/systemd/system/240mp.service /etc/systemd/system/240mp-terminal.service
         sudo systemctl daemon-reload
+        # Its service had the console to itself, the login on it masked: back
+        # from the next start, unless OSD/OS's own service has it (below).
+        if [ ! -e "${SYSTEMD_SERVICE}" ]; then
+            sudo systemctl unmask getty@tty1.service autovt@.service 2> /dev/null || true
+        fi
     fi
-    sudo rm -f /usr/local/bin/240mp /usr/local/bin/240mp-stop /etc/udev/rules.d/99-240mp-tty.rules
+    sudo rm -f /usr/local/bin/240mp /etc/udev/rules.d/99-240mp-tty.rules
     sudo rm -rf /opt/240mp
 fi
+# LEGACY_END
 
 # ── Create launcher ────────────────────────────────────────────────────────────
 echo "Creating launcher at ${LAUNCHER}..."

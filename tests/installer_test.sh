@@ -5,8 +5,9 @@
 # standard input: no service yet (run as the user, or under sudo), one
 # installed before (its user offered, and kept when it isn't installed again),
 # and the OSD/OS image's own, which asks nothing. Then the helpers it writes
-# around the service: the request sockets for the service user's group; and
-# the image's network settings, from the image's own files in the release's
+# around the service: the request sockets for the service user's group; a
+# 240-MP install replaced, without the Pi switched off by its service's stop
+# and with the console's login back; and the image's network settings, from the image's own files in the release's
 # tarball.
 #   installer_test.sh <scripts/install.sh>
 set -u
@@ -101,6 +102,40 @@ check "the request sockets are made for the service user's group" "5" \
       "$(grep -c "^sed -i s/@OSDOS_GROUP@/$(id -gn)/ /etc/systemd/system/osdos-.*\.socket$" "$T/sudo")"
 check "...and restarted after they are enabled, to take it" "enable $sockets|restart $sockets" \
       "$(grep -E "^systemctl (enable|restart) .*socket" "$T/sudo" | sed 's/^systemctl //' | paste -sd'|')"
+
+# An install from 240-MP's days, replaced: what its service ran as it stopped,
+# which switched the Pi off, gone before the service is stopped, and the login
+# on the console, which it had masked, back; left to OSD/OS's own service
+# where there is one. Without such an install, nothing touched.
+{
+    echo 'set -euo pipefail'
+    printf 'SYSTEMD_SERVICE=%q\n' "$T/etc/systemd/system/osdos.service"
+    printf 'sudo() { echo "$*" >> %q; }\n' "$T/sudo"
+    awk '/^# LEGACY_BEGIN$/ { on = 1; next }
+         /^# LEGACY_END$/   { exit }
+         on                 { print }' "$INSTALL_SH" | sed "s# /\(etc\|usr\|opt\)/# $T/\1/#g"
+} > "$T/legacy.sh"
+grep -q 'disable --now 240mp.service' "$T/legacy.sh" \
+    || { echo "FAIL: the 240-MP install's removal not found in $INSTALL_SH"; exit 1; }
+replaced() {  # what sudo was asked, a line each, without the paths' $T
+    : > "$T/sudo"
+    bash "$T/legacy.sh" > /dev/null 2>&1 || echo failed
+    sed "s#$T##g" "$T/sudo"
+}
+mkdir -p "$T/etc/systemd/system" "$T/usr/local/bin" "$T/opt"
+check "no 240-MP install: nothing removed" "" "$(replaced)"
+touch "$T/etc/systemd/system/240mp.service"
+check "a 240-MP install: its stop helper first, then the service, and the console's login back" \
+      "rm -f /usr/local/bin/240mp-stop
+systemctl disable --now 240mp.service
+rm -f /etc/systemd/system/240mp.service /etc/systemd/system/240mp-terminal.service
+systemctl daemon-reload
+systemctl unmask getty@tty1.service autovt@.service
+rm -f /usr/local/bin/240mp /etc/udev/rules.d/99-240mp-tty.rules
+rm -rf /opt/240mp" "$(replaced)"
+touch "$T/etc/systemd/system/osdos.service"
+check "...the console left to OSD/OS's service where there is one" 0 "$(replaced | grep -c unmask)"
+rm -rf "$T/etc" "$T/usr" "$T/opt"
 
 # The image's network settings (its "network settings for games and streams"
 # block): the image's own files taken from the release's tarball, a stand-in
