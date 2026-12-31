@@ -123,13 +123,13 @@ check "SF3comp: the CPS-3's picture and rate, its display" \
 
 # Spelunkomp's games (tests/data/recomp/cave): the CV1000, Cave's 68000
 # board, the PGM, Toaplan's second board, Psikyo's SH-2 and 68EC020 boards,
-# Taito's F2, Seta's SSV, Seibu's V30 boards and SPI and Kaneko's Super Nova, files at
-# offsets, turned screens, the 68000 board's EEPROM left out and the others'
-# kept.
+# Taito's F2, Seta's 68000 boards and SSV, Seibu's V30 boards and SPI,
+# Kaneko's Super Nova and Face's LINDA, files at offsets, turned screens, the
+# 68000 board's EEPROM left out and the others' kept.
 said=$(python3 -I "$script" "$data/cave" 0.7.0-beta.1 "$work/out.json")
-check "Spelunkomp: the run says what it made" "$work/out.json: 12 games, 0 left out (none)" "$said"
+check "Spelunkomp: the run says what it made" "$work/out.json: 15 games, 0 left out (none)" "$said"
 check "Spelunkomp: its list says so" "The sets Spelunkomp 0.7.0-beta.1 plays" "$(say 'd["about"].split(",")[0]')"
-check "Spelunkomp: each game's board" "ace psikyo, bee cave68k, cop seibucop, front taitof2, nova skns, pgmgame pgm, raider toaplan2, shooter cv1000, spi seibuspi, strato ssv, vthirty seibuv30, wing psikyosh" \
+check "Spelunkomp: each game's board" "ace psikyo, bee cave68k, cop seibucop, face linda, front taitof2, nova skns, pgmgame pgm, raider toaplan2, region seibuspi, shark seta, shooter cv1000, spi seibuspi, strato ssv, vthirty seibuv30, wing psikyosh" \
       "$(say "', '.join(g['id'] + ' ' + g['board'] for g in d['games'])")"
 shooter='[g for g in d["games"] if g["id"] == "shooter"][0]'
 bee='[g for g in d["games"] if g["id"] == "bee"][0]'
@@ -198,6 +198,24 @@ check "Spelunkomp: a Seibu SPI's program, its text, tiles and sprites, its sampl
 check "Spelunkomp: a Seibu SPI's frame, turned" \
       "{'width': 320, 'height': 240, 'refresh': 53.98985, 'rotate': 270} traid" \
       "$(say "str($spi['screen']) + ' ' + $spi['parent']")"
+region='[g for g in d["games"] if g["id"] == "region"][0]'
+check "Spelunkomp: a Seibu SPI's text of its region's own with its parent's" \
+      "[['r_5.413', 'aa000010'], ['r_5r.u0413', 'aa000011'], ['r_bg-11.415', 'aa000012'], ['r_obj-1.322', 'aa000013']] tregiono tregion" \
+      "$(say "' '.join(str(v) for v in ($region['files']['graphics'], $region['set'], $region['parent']))")"
+shark='[g for g in d["games"] if g["id"] == "shark"][0]'
+face='[g for g in d["games"] if g["id"] == "face"][0]'
+check "Spelunkomp: a Seta 68000 board's program, its sprites and both kinds of tiles, its samples, no Z80" \
+      "[['fq1.201', 'a8000001'], ['fq2.200', 'a8000002']] [['fq4.202', 'a8000010'], ['fq6.152', 'a8000011'], ['fq5.205', 'a8000012']] [] [['fq7.26', 'a8000020']]" \
+      "$(say "' '.join(str($shark['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a Seta 68000 board's frame, as tall as its game's picture, turned" \
+      "{'width': 384, 'height': 224, 'refresh': 57.444853, 'rotate': 270} tshark" \
+      "$(say "str($shark['screen']) + ' ' + $shark['parent']")"
+check "Spelunkomp: a LINDA's program, both layers' tiles and its sprites, its Z80's and samples" \
+      "[['tf-pe-u.bin', 'a9000001'], ['tf-po-u.bin', 'a9000002']] [['tf-b0-0.u58', 'a9000010'], ['tf-b1-0.u60', 'a9000011'], ['tf-se-0.u82', 'a9000012'], ['tf-so-0.u83', 'a9000013']] [['tf-ps.u9', 'a9000003']] [['tfsn-00.u53', 'a9000020']]" \
+      "$(say "' '.join(str($face['files'][k]) for k in ('program', 'graphics', 'sound_program', 'samples'))")"
+check "Spelunkomp: a LINDA's frame, turned" \
+      "{'width': 320, 'height': 224, 'refresh': 59.999999, 'rotate': 270} tface" \
+      "$(say "str($face['screen']) + ' ' + $face['parent']")"
 vthirty='[g for g in d["games"] if g["id"] == "vthirty"][0]'
 cop='[g for g in d["games"] if g["id"] == "cop"][0]'
 check "Spelunkomp: a Seibu V30 board's two programs, its text, tiles and sprites, its Z80's and samples" \

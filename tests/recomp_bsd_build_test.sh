@@ -3,10 +3,11 @@
 # game programs with no game code, on a stand-in of a project's source (two
 # games, the files whose licences the script gathers) with stand-ins for
 # git, curl, CMake and strip: Neogecomp's in full, then what Spelunkomp's
-# (no video recording, no soundtrack of a CD and no pictures of the player's
-# own, so no FAAC, libchdr, libogg, libvorbis and stb) and SF3comp's (its kit in cps3recomp/, a folder per game, no
-# folder of translations to give, no words in its programs, its launcher's
-# parts downloaded once) do otherwise. The list of
+# (no video recording and no soundtrack of a CD, so no FAAC, libchdr, libogg
+# and libvorbis; the version its patch says its releases go by online) and
+# SF3comp's (its kit in cps3recomp/, a folder per game, no folder of
+# translations to give, no words in its programs, its launcher's parts
+# downloaded once) do otherwise. The list of
 # engines it builds. The download: the tag fetched and refused when its commit isn't
 # engines.env's, FAAC's archive from the address the source's CMakeLists.txt
 # names and held to its SHA-256, libarchive's from the address
@@ -65,6 +66,9 @@ EOF
 for engine in neogecomp spelunkomp sf3comp; do
     cp "$work/scripts/test-bsd.patch" "$work/scripts/$engine-bsd.patch"
 done
+# Spelunkomp's gives the version its releases go by online too.
+printf -- '--- a/VERSION\n+++ b/VERSION\n@@ -1 +1,2 @@\n %s\n+0.0.9-beta.1\n' "$SPELUNKOMP_VERSION" \
+    >> "$work/scripts/spelunkomp-bsd.patch"
 
 check "the engines it builds" "neogecomp
 spelunkomp
@@ -111,9 +115,10 @@ stb_url=https://github.com/nothings/stb/archive/2186693.tar.gz
 # `features`, which the test's patch changes, `kind`, the words in the
 # program, and `configure`, what its configure says, GAME for the game's id.
 # standin_source <folder> [<engine>]: Spelunkomp's has no FAAC, no encoders,
-# no decoders and no port/; SF3comp's has its kit in cps3recomp/, other words, and
-# `launcher-parts`, what its configure downloads for the launcher; both have
-# the licence of the font their in-game menu's Korean letters are from.
+# no decoders and no port/, and a font's licence in third_party/; SF3comp's
+# has its kit in cps3recomp/, other words, no stb, and `launcher-parts`, what
+# its configure downloads for the launcher; both have the licence of the font
+# their in-game menu's Korean letters are from.
 standin_source() {
     local s=$1 engine=${2:-neogecomp} kit=
     [ "$engine" != sf3comp ] || kit=cps3recomp/
@@ -135,11 +140,16 @@ standin_source() {
             "$libchdr_url" "$libchdr_sum" > "$s/port/libchdr.cmake"
         printf 'FetchContent_Declare(libogg\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\nFetchContent_Declare(libvorbis\n    URL %s\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)\n' \
             "$libogg_url" "$libogg_sum" "$libvorbis_url" "$libvorbis_sum" > "$s/port/vorbis.cmake"
-        printf 'FetchContent_Declare(stb\n    URL %s\n        https://codeload.github.com/nothings/stb/tar.gz/2186693\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP ON)\n' \
-            "$stb_url" "$stb_sum" > "$s/recomp-common/own_pictures.cmake"
         for font in Inter Jersey10; do
             echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/recomp-common/$font-OFL.txt"
         done
+    fi
+    if [ "$engine" != sf3comp ]; then
+        printf 'FetchContent_Declare(stb\n    URL %s\n        https://codeload.github.com/nothings/stb/tar.gz/2186693\n    URL_HASH SHA256=%s\n    DOWNLOAD_EXTRACT_TIMESTAMP ON)\n' \
+            "$stb_url" "$stb_sum" > "$s/recomp-common/own_pictures.cmake"
+    fi
+    if [ "$engine" = spelunkomp ]; then
+        echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/third_party/Anybody-OFL.txt"
     fi
     echo "SIL OPEN FONT LICENSE Version 1.1" > "$s/${kit}recomp-common/Galmuri-OFL.txt"
     echo 'find_package(ZLIB REQUIRED)' > "$s/CMakeLists.txt"
@@ -424,6 +434,7 @@ else
 fi
 check "the archives and the work folders removed" "" \
     "$(ls -d neogecomp-* 2> /dev/null || true)"
+cp out/share/osdos/neogecomp/SOURCE.txt "$work/neogecomp-source.txt"
 
 # CMake finding translated code, and a program without the words: refused,
 # the game's program not kept.
@@ -453,24 +464,32 @@ grep -q "scripts/neogecomp-bsd.patch does not apply to Neogecomp v$NEOGECOMP_VER
 engine=spelunkomp
 standin_source "$work/spelunkomp" spelunkomp
 STANDIN_SOURCE="$work/spelunkomp" download "$SPELUNKOMP_COMMIT"
-check "Spelunkomp's tag fetched and libarchive, nothing else" \
+check "Spelunkomp's tag fetched, libarchive and stb, nothing else" \
     "git clone -q --depth 1 --branch v$SPELUNKOMP_VERSION https://github.com/tmcleroy/spelunkomp.git
-curl -fsSL --retry 3 -o spelunkomp-libarchive.tar.xz $libarchive_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
+curl -fsSL --retry 3 -o spelunkomp-libarchive.tar.xz $libarchive_url
+curl -fsSL --retry 3 -o spelunkomp-stb.tar.gz $stb_url" "$(sed 's| /[^ ]*$||' "$CALLS")"
 build || { echo "FAIL: Spelunkomp's build"; cat "$work/run/build.log"; exit 1; }
 src=./spelunkomp-src/spelunkomp build_dir=./spelunkomp-build libarchive=./spelunkomp-libarchive/libarchive-3.8.9
-check "Spelunkomp's games configured with libarchive's source alone" \
-    "cmake -S $src -B $build_dir/games -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES=aaa bbb -DGAMES_OUT=$build_dir/programs -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive
+check "Spelunkomp's games configured with both, as the version its patch gives" \
+    "cmake -S $src -B $build_dir/games -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES=aaa bbb -DGAMES_OUT=$build_dir/programs -DWORK_DIR=$build_dir/no-game-code -DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive -DFETCHCONTENT_SOURCE_DIR_STB=./spelunkomp-stb/stb-2186693 -DONLINE_VERSION=0.0.9-beta.1
 strip ./out/lib/osdos/spelunkomp/aaa
 strip ./out/lib/osdos/spelunkomp/bbb" "$(cat "$CALLS")"
-check "Spelunkomp's licences: its own, its font's, libarchive's, the patch and SOURCE.txt" "LICENSE.txt
+check "Spelunkomp's licences: its own, its fonts', libarchive's, stb's, the patch and SOURCE.txt" "LICENSE.txt
 SOURCE.txt
 THIRD_PARTY_NOTICES.md
+licenses/Anybody-OFL.txt
 licenses/Galmuri-OFL.txt
 licenses/libarchive-BSD-2-Clause.txt
+licenses/stb-MIT.txt
 spelunkomp-bsd.patch" "$(cd out/share/osdos/spelunkomp && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
-check "Spelunkomp's SOURCE.txt ends with libarchive's archive" "with the licences its release carries in licenses/. libarchive's .rar readers
+check "Spelunkomp's SOURCE.txt ends with libarchive's and stb's archives" "with the licences its release carries in licenses/. libarchive's .rar readers
 (BSD-2-Clause) are built in unchanged from
-$libarchive_url." "$(tail -n 3 out/share/osdos/spelunkomp/SOURCE.txt)"
+$libarchive_url.
+stb (MIT) is built in unchanged from
+$stb_url." "$(tail -n 5 out/share/osdos/spelunkomp/SOURCE.txt)"
+check "Spelunkomp's SOURCE.txt says the version they go by online, Neogecomp's none" \
+    "known online as 0.0.9-beta.1: https://github.com/tmcleroy/spelunkomp/tree/v0.0.9-beta.1 none" \
+    "$(grep '^known online as' out/share/osdos/spelunkomp/SOURCE.txt) $(grep '^known online as' "$work/neogecomp-source.txt" || echo none)"
 rm -rf "$work/spelunkomp"
 
 # SF3comp's: its kit's archive.cmake and third_party, each game in a folder

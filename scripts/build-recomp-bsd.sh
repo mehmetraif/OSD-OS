@@ -40,7 +40,9 @@
 # apply), and builds each game's program with the system's compiler, CMake,
 # Ninja, zlib and SDL 3 (the system's package; CMAKE_PREFIX_PATH where it is
 # elsewhere), and Python 3 for SF3comp, whose build writes each game's
-# settings with it. Neogecomp's and Spelunkomp's games are built in one
+# settings with it. Where the project's releases go by another version online
+# than the tag's, the patch gives it on VERSION's second line, and the
+# programs go by it too. Neogecomp's and Spelunkomp's games are built in one
 # folder, as their releases are (GAMES), what they share compiled once;
 # SF3comp's each in a folder of its own, ccache sharing what they compile
 # alike. The source must hold no translated code (no work folder), and CMake must say it found none; a program must carry the words
@@ -118,7 +120,7 @@ case "$id" in
         program_says="interpreted build: no translated code"
         together=yes launcher_parts= ;;
     spelunkomp)
-        name=Spelunkomp pins=SPELUNKOMP kit= records=no discs=no pictures=no
+        name=Spelunkomp pins=SPELUNKOMP kit= records=no discs=no pictures=yes
         configure_says="interpreted build: no translated code"
         program_says="interpreted build: no translated code"
         together=yes launcher_parts= ;;
@@ -297,6 +299,14 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             (cd "$src" && patch -p1 --batch --forward --fuzz=0 -i "$patch_file")
         fi
 
+        # The version its programs say to the lobby, where OSD/OS's patch gives
+        # one on VERSION's second line: a tag whose releases built only some
+        # of the games says the version before's, whose programs the others'
+        # are, as the project's tools/release/lib.sh has it.
+        online=$(sed -n 2p "$src/VERSION")
+        online_parts=()
+        [ -z "$online" ] || online_parts=(-DONLINE_VERSION="$online")
+
         # For Linux, SDL 3 as a static library the programs link in, and the
         # compiler's C++ and support libraries linked in too, as the
         # project's tools/release/linux.sh builds its programs.
@@ -348,7 +358,7 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             # as it gives with NO_GAME_CODE=1.
             cmake -S "$src" -B "$build/games" -G Ninja -DCMAKE_BUILD_TYPE=Release -DGAMES="${games[*]}" \
                 -DGAMES_OUT="$build/programs" -DWORK_DIR="$build/no-game-code" \
-                "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} \
+                "${fetched_parts[@]}" ${system_parts[@]+"${system_parts[@]}"} ${online_parts[@]+"${online_parts[@]}"} \
                 > "$build/configure.log" || { cat "$build/configure.log" >&2; exit 1; }
             for game in "${games[@]}"; do
                 configured "$build/configure.log" "$game"
@@ -409,12 +419,13 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
             cp "$src/third_party/neogeo-launcher/LICENSE" "$licenses/licenses/neogeo-launcher-MIT.txt"
         fi
         # (the fonts the programs have letters of: the in-game menu's Korean
-        # ones, Galmuri's, and those of Neogecomp's text over the game, Inter's
-        # and Jersey 10's)
-        for font in "$src/${kit}recomp-common"/*-OFL.txt; do
+        # ones, Galmuri's, those of Neogecomp's and Spelunkomp's text over the
+        # game, Inter's and Jersey 10's, and those of Spelunkomp's touch
+        # controls, Anybody's)
+        third_party=${kit}third_party
+        for font in "$src/${kit}recomp-common"/*-OFL.txt "$src/$third_party"/*-OFL.txt; do
             [ ! -f "$font" ] || cp "$font" "$licenses/licenses/"
         done
-        third_party=${kit}third_party
         if [ "$records" = yes ]; then
             cp "$faac/COPYING" "$licenses/licenses/FAAC-LGPL-2.1.txt"
             {
@@ -460,6 +471,12 @@ $RECOMP_SDL_SHA256" "SDL 3" 'https://github.com/libsdl-org/SDL/releases/download
                 echo "changes the source before the build so that it builds and runs on FreeBSD"
                 echo "and OpenBSD. Its header lists each change. The source of these programs is"
                 echo "that tag with that patch applied."
+            fi
+            if [ -n "$online" ]; then
+                echo
+                echo "The project's releases of this version keep the version before's programs of"
+                echo "some games, and all of them go by that version online. So do these programs,"
+                echo "known online as $online: $repo/tree/v$online"
             fi
             echo
             echo "$name is under the GNU General Public License, version 3 (LICENSE.txt)."

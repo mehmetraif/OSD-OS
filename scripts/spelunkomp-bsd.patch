@@ -1,5 +1,5 @@
-# OSD/OS's changes to Spelunkomp 0.15.0-beta.1 (tag v0.15.0-beta.1, commit
-# 47e58f5473be78725c09f63531cb2e2a4205a053), which scripts/build-recomp-bsd.sh
+# OSD/OS's changes to Spelunkomp 0.16.1-beta.1 (tag v0.16.1-beta.1, commit
+# d74b09d89e4356dcd2ba6e55743a03a43903ab9e), which scripts/build-recomp-bsd.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. They are CPS-2 Recomp's
 # (scripts/cps2recomp-bsd.patch), whose kit Spelunkomp shares: the link on
@@ -33,11 +33,21 @@
 #    address the game looks up. As it was, a packet from the relay, a STUN
 #    server or a player never compared equal to the address resolved for
 #    them, and was dropped.
+# 5. VERSION and CMakeLists.txt, for this tag alone: its releases built the
+#    eleven games of Toaplan's boards and took the others' programs from
+#    0.16.0-beta.1's (their SOURCE.txt, docs/RELEASING.md). Every program of
+#    theirs says 0.16.0-beta.1 to the lobby, and two players' programs
+#    compare the version each was built as. VERSION's second line is that
+#    version, which scripts/build-recomp-bsd.sh gives CMake as
+#    ONLINE_VERSION, as the project's own script does, and the games on the
+#    other boards are built as it, so that a BSD's programs play with the
+#    releases'. A tag whose releases built every game needs none of this.
 #
-# None of it changes the version the programs say, their online protocol
-# or what two programs send each other. Made on 2026-12-24 for
-# 0.14.0-beta.1 and again on 2026-12-27 for 0.15.0-beta.1, with diff -u
-# against the tag; applied with patch -p1 --fuzz=0.
+# Nothing else changes the version the programs say, and none of it their
+# online protocol or what two programs send each other. Made on 2026-12-24
+# for 0.14.0-beta.1, on 2026-12-27 for 0.15.0-beta.1 and on 2026-12-31 for
+# 0.16.1-beta.1, with diff -u against the tag; applied with patch -p1
+# --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -51,7 +61,25 @@
  # (the ROM sets' .zip and .7z: recomp-common/archive.h)
  include(recomp-common/archive.cmake)
  
-@@ -384,7 +387,7 @@
+@@ -314,10 +317,16 @@
+     if(ANDROID)
+       list(APPEND sources port/android.cpp)
+     endif()
++    # (this tag's releases built the games of Toaplan's boards alone: the others' programs are the release before's own,
++    # and the version two players' programs compare is that one)
++    set(plays_as ${RECOMP_VERSION})
++    if(ONLINE_VERSION AND NOT hardware STREQUAL toaplan2)
++      set(plays_as ${ONLINE_VERSION})
++    endif()
+     foreach(port spelunk_port_${board} spelunk_port_${board}_interpreted)
+       add_library(${port} OBJECT ${sources})
+       target_link_libraries(${port} PRIVATE spelunk_machine_${board} SDL3::SDL3)
+-      target_compile_definitions(${port} PRIVATE RECOMP_VERSION="${RECOMP_VERSION}"
++      target_compile_definitions(${port} PRIVATE RECOMP_VERSION="${plays_as}"
+                                  RECOMP_MENU_BUTTON_DEFAULT="${LAUNCHER_MENU_BUTTON}")
+       # (a small release: the version the lobby matches by, tools/release/lib.sh's reuse_programs)
+       if(ONLINE_VERSION)
+@@ -459,7 +468,7 @@
      set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${GAMES_OUT}/${id} LIBRARY_OUTPUT_DIRECTORY ${GAMES_OUT}/${id})
    endif()
    recomp_icon(${program})
@@ -60,9 +88,14 @@
    if(ANDROID)
      # (the system's log; and the library's calls of its own functions kept inside it, not through the PLT: as
      # Soulcalibur II's Android build found, that is several per cent of a frame)
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1,2 @@
+ 0.16.1-beta.1
++0.16.0-beta.1
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -262,12 +262,14 @@
+@@ -267,12 +267,14 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -79,7 +112,7 @@
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
          }
-@@ -310,6 +312,9 @@
+@@ -315,6 +317,9 @@
      if (use->ai_family == AF_INET) {
          sockaddr_in6 mapped{};
          mapped.sin6_family = AF_INET6;
@@ -89,7 +122,7 @@
          mapped.sin6_port = reinterpret_cast<const sockaddr_in *>(use->ai_addr)->sin_port;
          mapped.sin6_addr.s6_addr[10] = 0xFF;
          mapped.sin6_addr.s6_addr[11] = 0xFF;
-@@ -367,6 +372,24 @@
+@@ -372,6 +377,24 @@
          return -1;
      }
      from = NetAddress{};
