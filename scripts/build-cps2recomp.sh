@@ -17,29 +17,29 @@
 #
 # download fetches the tag with git into cps2recomp-src.tar.gz in the current
 # folder, once its commit is the one engines.env names (CPS2RECOMP_COMMIT), and
-# FAAC's release archive, which every game's program compiles in for its
-# video recording's sound, into faac-src.tar.gz, checked against the SHA-256
-# the source's CMakeLists.txt pins (an archive already there with that SHA-256
-# is kept), and, where recomp-common/archive.cmake downloads it (2.6.0 on),
-# libarchive's, whose .rar readers every program compiles in, into
-# libarchive-src.tar.xz, checked the same way against the SHA-256 it pins and
-# kept as libarchive-src.tar.gz too (OpenBSD's tar reads no xz). Once here,
-# not once a game as each game's configure would, which GitHub refuses after
-# a few dozen (403). build unpacks them and removes the archives, applies
+# the archives of what every game's program compiles in from others, each from
+# the address and held to the SHA-256 the source's CMake pins (one already
+# there with that SHA-256 is kept): FAAC's, for its video recording's sound,
+# into faac-src.tar.gz; libarchive's, for its .rar readers, into
+# libarchive-src.tar.xz, kept as libarchive-src.tar.gz too (OpenBSD's tar
+# reads no xz); and stb's, for its readers of the player's own pictures, into
+# stb-src.tar.gz. build unpacks them and removes the archives, applies
 # scripts/cps2recomp-bsd.patch (with patch --fuzz=0, a dry run first: the
-# build stops if it does not apply), and builds each game's program with the
-# system's compiler, CMake, Ninja, Python 3, zlib and SDL 3 (the system's
-# package; CMAKE_PREFIX_PATH where it is elsewhere). Each program must carry
-# the words the build with no translated code gives it, is stripped, and is
-# started with no display as upstream's CI starts it (--list-features). The
-# two are apart because a BSD's virtual machine builds from the archives its
-# host downloaded, as FinalBurn Neo's cores are (scripts/build-fbneo-cores.sh).
+# build stops if it does not apply), and builds the games' programs in one
+# folder, as CPS-2 Recomp's own releases are (GAMES), so that what they share
+# is compiled once, with the system's compiler, CMake, Ninja, Python 3, zlib
+# and SDL 3 (the system's package; CMAKE_PREFIX_PATH where it is elsewhere).
+# Each program must carry the words the build with no translated code gives
+# it, is stripped, and is started with no display as upstream's CI starts it
+# (--list-features). The two are apart because a BSD's virtual machine builds
+# from the archives its host downloaded, as FinalBurn Neo's cores are
+# (scripts/build-fbneo-cores.sh).
 #
 # The licences' folder gets CPS-2 Recomp's licence (LICENSE.txt, GPL-3.0),
 # its THIRD_PARTY_NOTICES.md, the licences of the code built in from others
-# (licenses/: FAAC's LGPL-2.1, libarchive's BSD-2-Clause, the sound
-# decoders' and video encoders' statements, as its release archives carry
-# them), OSD/OS's patch, and
+# (licenses/: FAAC's LGPL-2.1, libarchive's BSD-2-Clause, stb's MIT, the
+# sound decoders' and video encoders' statements, and the SIL Open Font
+# License of the fonts whose letters the programs draw), OSD/OS's patch, and
 # SOURCE.txt, which names the source: the tag, the commit and the patch.
 set -euo pipefail
 
@@ -50,10 +50,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 version=$CPS2RECOMP_VERSION
 commit=$CPS2RECOMP_COMMIT
 source_archive="cps2recomp-src.tar.gz"
-faac_archive="faac-src.tar.gz"
-libarchive_xz="libarchive-src.tar.xz"
-libarchive_archive="libarchive-src.tar.gz"
 patch_file=$here/cps2recomp-bsd.patch
+
+# What the source downloads and builds into every game's program, a line
+# each: the library, the file of the source that names its archive, its
+# licence's name, that licence's file in the archive, and the address the
+# archive's has to look like. Kept as <library>-src.tar.gz.
+libraries() {
+    printf '%s\n' "faac CMakeLists.txt LGPL-2.1 COPYING https://*/faac/*.tar.gz" \
+        "libarchive recomp-common/archive.cmake BSD-2-Clause COPYING https://*/libarchive/*.tar.xz" \
+        "stb recomp-common/own_pictures.cmake MIT LICENSE https://*/stb/*.tar.gz"
+}
 
 sha256_of() {
     if command -v sha256sum > /dev/null; then
@@ -65,16 +72,13 @@ sha256_of() {
     fi
 }
 
-# The archive recomp-common/archive.cmake in the source folder $1 downloads
-# libarchive from, and its SHA-256, on a line each; nothing where it
-# downloads none (before 2.6.0).
-libarchive_of() {
-    local cmake=$1/recomp-common/archive.cmake
-    [ -f "$cmake" ] || return 0
-    sed -n '/FetchContent_Declare(libarchive/,/)/{
-        s/^ *URL \(https:[^ ]*\)$/\1/p
-        s/^ *URL_HASH SHA256=\([0-9a-f]*\)$/\1/p
-    }' "$cmake"
+# The archive a CMake file downloads with FetchContent_Declare(<name> ...),
+# and its SHA-256, on a line each.
+fetched() {
+    sed -n "/FetchContent_Declare($2\$/,/)/{
+        s/^ *URL \(https:[^ ]*\)\$/\1/p
+        s/^ *URL_HASH SHA256=\([0-9a-f]*\)\$/\1/p
+    }" "$1"
 }
 
 # The one folder an archive holds, unpacked into the empty folder $2.
@@ -101,49 +105,37 @@ case "${1:-}" in
             exit 1
         fi
         git -C "$work/src" archive --format=tar --prefix=cps2recomp/ HEAD | gzip -n > "$source_archive"
-        # FAAC as the source's CMake downloads it (FetchContent), from the
-        # same address and held to the same SHA-256.
-        url=$(sed -n 's/^ *URL \(https:[^ ]*\)$/\1/p' "$work/src/CMakeLists.txt")
-        sum=$(sed -n 's/^ *URL_HASH SHA256=\([0-9a-f]*\)$/\1/p' "$work/src/CMakeLists.txt")
-        case "$url" in
-            *$'\n'* | "") echo "CMakeLists.txt names no one archive to download: $url" >&2; exit 1 ;;
-            https://*/faac/*) ;;
-            *) echo "CMakeLists.txt's archive is not FAAC's: $url" >&2; exit 1 ;;
-        esac
-        [ "${#sum}" -eq 64 ] || { echo "CMakeLists.txt names no one SHA-256 for FAAC" >&2; exit 1; }
-        if [ ! -f "$faac_archive" ] || [ "$(sha256_of "$faac_archive")" != "$sum" ]; then
-            curl -fsSL --retry 3 -o "$faac_archive" "$url"
-        fi
-        if [ "$(sha256_of "$faac_archive")" != "$sum" ]; then
-            echo "$url is not the archive CMakeLists.txt pins (SHA-256 $sum)" >&2
-            rm -f "$faac_archive"
-            exit 1
-        fi
-        # libarchive as recomp-common/archive.cmake downloads it, the same
-        # way, where it does.
-        rm -f "$libarchive_archive"
-        pinned=$(libarchive_of "$work/src")
-        if [ -n "$pinned" ]; then
+        # Each library as the source's CMake downloads it, from the same
+        # address and held to the same SHA-256.
+        archives=$source_archive
+        while read -r library file _ _ pattern; do
+            pinned=$(fetched "$work/src/$file" "$library")
             url=$(sed -n 1p <<< "$pinned")
             sum=$(sed -n 2p <<< "$pinned")
+            # shellcheck disable=SC2254 # (the pattern is one)
             case "$url" in
-                https://*/libarchive/*.tar.xz) ;;
-                *) echo "archive.cmake's archive is not libarchive's: $url" >&2; exit 1 ;;
+                $pattern) ;;
+                *) echo "$file's archive for $library is not $library's: $url" >&2; exit 1 ;;
             esac
             [ "$(wc -l <<< "$pinned")" -eq 2 ] && [ "${#sum}" -eq 64 ] ||
-                { echo "archive.cmake names no one archive and SHA-256 for libarchive" >&2; exit 1; }
-            if [ ! -f "$libarchive_xz" ] || [ "$(sha256_of "$libarchive_xz")" != "$sum" ]; then
-                curl -fsSL --retry 3 -o "$libarchive_xz" "$url"
+                { echo "$file names no one archive and SHA-256 for $library" >&2; exit 1; }
+            archive=$library-src.tar.${pattern##*.}
+            # (the gzip'd one is made again from the .xz below)
+            [ "${archive##*.}" = gz ] || rm -f "$library-src.tar.gz"
+            if [ ! -f "$archive" ] || [ "$(sha256_of "$archive")" != "$sum" ]; then
+                curl -fsSL --retry 3 -o "$archive" "$url"
             fi
-            if [ "$(sha256_of "$libarchive_xz")" != "$sum" ]; then
-                echo "$url is not the archive archive.cmake pins (SHA-256 $sum)" >&2
-                rm -f "$libarchive_xz"
+            if [ "$(sha256_of "$archive")" != "$sum" ]; then
+                echo "$url is not the archive $file pins (SHA-256 $sum)" >&2
+                rm -f "$archive"
                 exit 1
             fi
-            xz -dc "$libarchive_xz" | gzip -n > "$libarchive_archive"
-        fi
-        echo "CPS-2 Recomp v$version (${commit:0:8}), FAAC and libarchive: $source_archive, $faac_archive" \
-             "${pinned:+$libarchive_archive}" ;;
+            if [ "${archive##*.}" = xz ]; then
+                xz -dc "$archive" | gzip -n > "$library-src.tar.gz"
+            fi
+            archives+=", $library-src.tar.gz"
+        done < <(libraries)
+        echo "CPS-2 Recomp v$version (${commit:0:8}): $archives" ;;
     build)
         out=${2:?$usage}
         licenses=${3:?$usage}
@@ -153,21 +145,20 @@ case "${1:-}" in
         build=$PWD/cps2recomp-build
         rm -rf "$build"
         mkdir -p "$build"
+        while read -r library _; do
+            [ -f "$library-src.tar.gz" ] ||
+                { echo "$library-src.tar.gz is not here: build-cps2recomp.sh download first" >&2; exit 1; }
+        done < <(libraries)
         src=$(unpack "$source_archive" cps2recomp-src)
-        faac=$(unpack "$faac_archive" cps2recomp-faac)
         src=$(cd "$src" && pwd)
-        faac=$(cd "$faac" && pwd)
-        # libarchive's source for every game's configure, where the source
-        # downloads it (FETCHCONTENT_SOURCE_DIR_LIBARCHIVE).
-        libarchive=
-        libarchive_url=$(libarchive_of "$src" | sed -n 1p)
-        if [ -n "$libarchive_url" ]; then
-            [ -f "$libarchive_archive" ] ||
-                { echo "CPS-2 Recomp v$version builds libarchive in, and $libarchive_archive is not here: download first" >&2; exit 1; }
-            libarchive=$(unpack "$libarchive_archive" cps2recomp-libarchive)
-            libarchive=$(cd "$libarchive" && pwd)
-        fi
-        rm -f "$source_archive" "$faac_archive" "$libarchive_archive" "$libarchive_xz"
+        # The libraries' source, given to CMake so that it downloads none.
+        fetched_parts=()
+        while read -r library _; do
+            folder=$(unpack "$library-src.tar.gz" "cps2recomp-$library")
+            fetched_parts+=("-DFETCHCONTENT_SOURCE_DIR_$(tr '[:lower:]' '[:upper:]' <<< "$library")=$(cd "$folder" && pwd)")
+            rm -f "$library-src.tar.gz" "$library-src.tar.xz"
+        done < <(libraries)
+        rm -f "$source_archive"
         [ "$(cat "$src/VERSION")" = "$version" ] || { echo "the source is not CPS-2 Recomp $version" >&2; exit 1; }
 
         # OSD/OS's changes, made against this tag: all of them or none.
@@ -177,8 +168,8 @@ case "${1:-}" in
         fi
         (cd "$src" && patch -p1 --batch --forward --fuzz=0 -i "$patch_file")
 
-        # What the programs are built with: ccache, where there is one, shares
-        # what every game's program compiles alike between them.
+        # ccache, where there is one, shares what is compiled alike for the
+        # games made from one game's sources.
         launcher=()
         if command -v ccache > /dev/null; then
             export CCACHE_DIR=$build/ccache
@@ -190,53 +181,66 @@ case "${1:-}" in
             cfg=${cfg%/game.cfg}
             games+=("${cfg##*/}")
         done
+        count=${#games[@]}
         start=$(date +%s)
+        # The build with no translated code: each game's header alone, as
+        # tools/release/lib.sh writes it with NO_GAME_CODE=1.
         for game in "${games[@]}"; do
-            # The build with no translated code: the game's header alone, as
-            # tools/release/lib.sh writes it with NO_GAME_CODE=1.
-            generated=$build/no-game-code-$game
-            mkdir -p "$generated/gen"
-            (cd "$src" && "$python" tools/gamecfg.py --header "$generated/gen/game_info.h" "$game")
-            # (the commit for the program's log, marked as OSD/OS's build)
-            RECOMP_COMMIT="${commit:0:8}-osdos" cmake -S "$src" -B "$build/game-$game" -G Ninja \
-                -DCMAKE_BUILD_TYPE=Release -DGAME="$game" -DGAME_DIR="$src/games/$game" -DWORK_DIR="$generated" \
-                -DFETCHCONTENT_SOURCE_DIR_FAAC="$faac" ${libarchive:+"-DFETCHCONTENT_SOURCE_DIR_LIBARCHIVE=$libarchive"} \
-                ${launcher[@]+"${launcher[@]}"} > "$build/$game-configure.log" ||
-                { cat "$build/$game-configure.log" >&2; exit 1; }
-            grep -q "cps2recomp: $game: no translated code yet (interpreter only)" "$build/$game-configure.log" ||
-                { echo "$game: CMake found translated code" >&2; exit 1; }
-            cmake --build "$build/game-$game" --target "$game"
-            if ! LC_ALL=C grep -qa "cps2recomp: built with no translated code" "$build/game-$game/$game"; then
+            mkdir -p "$build/no-game-code/$game/gen"
+            (cd "$src" && "$python" tools/gamecfg.py --header "$build/no-game-code/$game/gen/game_info.h" "$game")
+        done
+        # (the commit for the programs' log, marked as OSD/OS's build)
+        RECOMP_COMMIT="${commit:0:8}-osdos" cmake -S "$src" -B "$build/games" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DGAMES="$(IFS=';'; echo "${games[*]}")" -DGAMES_ROOT="$src/games" \
+            -DWORK_ROOT="$build/no-game-code" "${fetched_parts[@]}" \
+            ${launcher[@]+"${launcher[@]}"} > "$build/configure.log" ||
+            { cat "$build/configure.log" >&2; exit 1; }
+        for game in "${games[@]}"; do
+            if ! grep -q "cps2recomp: $game: no translated code yet (interpreter only)" "$build/configure.log" ||
+                grep -q "cps2recomp: $game: translated code found" "$build/configure.log"; then
+                echo "$game: CMake found translated code" >&2
+                exit 1
+            fi
+        done
+        cmake --build "$build/games" --target "${games[@]}"
+        for game in "${games[@]}"; do
+            if ! LC_ALL=C grep -qa "cps2recomp: built with no translated code" "$build/games/$game"; then
                 echo "$game's program holds translated code: refused" >&2
                 exit 1
             fi
-            cp "$build/game-$game/$game" "$out/$game"
+            cp "$build/games/$game" "$out/$game"
             strip "$out/$game"
-            rm -rf "$build/game-$game"
         done
-        count=${#games[@]}
-        echo "built $count programs in $(( $(date +%s) - start )) s"
+        echo "built $count programs in $(( $(date +%s) - start )) s, in $(( $(du -sk "$build" | cut -f1) / 1024 )) MB"
 
         # Each starts with no display and lists its features, as upstream's CI
-        # starts the programs it builds. The list is read to the end: it runs
-        # to tens of kilobytes, and grep -q would stop reading at the line it
-        # looks for, the program's next write then failing the pipe.
+        # starts the programs it builds: a list, whatever is on it, as no one
+        # feature is every game's (a home cartridge's has no free play). All
+        # of them, so that the log names every one that does not start.
+        failed=()
         for game in "${games[@]}"; do
-            if ! "$out/$game" --list-features | grep free_play > /dev/null; then
-                echo "$game's program does not start" >&2
-                exit 1
+            if ! "$out/$game" --list-features > "$build/features" || [ ! -s "$build/features" ]; then
+                failed+=("$game")
             fi
         done
+        if [ ${#failed[@]} -gt 0 ]; then
+            echo "programs that do not start: ${failed[*]}" >&2
+            exit 1
+        fi
 
         # The licences, as CPS-2 Recomp's release archives carry them
         # (tools/release/lib.sh's add_notices), but for the launcher's and
         # SDL's, neither of which is here (the system's SDL 3 is used).
         cp "$src/LICENSE" "$licenses/LICENSE.txt"
         cp "$src/THIRD_PARTY_NOTICES.md" "$licenses/"
-        cp "$faac/COPYING" "$licenses/licenses/FAAC-LGPL-2.1.txt"
-        if [ -n "$libarchive" ]; then
-            cp "$libarchive/COPYING" "$licenses/licenses/libarchive-BSD-2-Clause.txt"
-        fi
+        while read -r library _ licence file _; do
+            case "$library" in faac) name=FAAC ;; *) name=$library ;; esac
+            cp "cps2recomp-$library"/*/"$file" "$licenses/licenses/$name-$licence.txt"
+        done < <(libraries)
+        # (the fonts the programs have letters of: the in-game menu's Korean
+        # ones, Galmuri's, and those of the text over the game, Inter's and
+        # Jersey 10's)
+        find "$src/recomp-common" "$src/port" -maxdepth 1 -name '*-OFL.txt' -exec cp {} "$licenses/licenses/" \;
         {
             for f in minih264e minimp4; do
                 echo "$f (third_party/$f.h):"
@@ -254,7 +258,6 @@ case "${1:-}" in
             done
         } > "$licenses/licenses/sound-decoders.txt"
         cp "$patch_file" "$licenses/"
-        faac_url=$(sed -n 's/^ *URL \(https:[^ ]*\)$/\1/p' "$src/CMakeLists.txt")
         {
             echo "CPS-2 Recomp $version's game programs, built by OSD/OS (scripts/build-cps2recomp.sh)"
             echo "from https://github.com/tmcleroy/cps2recomp at tag v$version, commit $commit,"
@@ -269,14 +272,16 @@ case "${1:-}" in
             echo
             echo "CPS-2 Recomp is under the GNU General Public License, version 3 (LICENSE.txt)."
             echo "The code built into it from other projects is listed in THIRD_PARTY_NOTICES.md,"
-            echo "with the licences its release carries in licenses/. FAAC 2.2 (LGPL-2.1) is built"
-            echo "in unchanged from $faac_url."
-            if [ -n "$libarchive" ]; then
-                echo "libarchive's .rar readers (BSD-2-Clause) are built in unchanged from"
-                echo "$libarchive_url."
-            fi
+            echo "with the licences its release carries in licenses/."
+            while read -r library file licence _; do
+                echo "$library ($licence) is built in unchanged from"
+                echo "$(fetched "$src/$file" "$library" | sed -n 1p)."
+            done < <(libraries)
         } > "$licenses/SOURCE.txt"
-        rm -rf "$build" cps2recomp-src cps2recomp-faac cps2recomp-libarchive
+        rm -rf "$build" cps2recomp-src
+        while read -r library _; do
+            rm -rf "cps2recomp-$library"
+        done < <(libraries)
         echo "CPS-2 Recomp v$version (${commit:0:8}), no game code: $count programs in $out," \
              "$(( $(du -sk "$out" | cut -f1) / 1024 )) MB" ;;
     *)
