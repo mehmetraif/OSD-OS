@@ -255,6 +255,13 @@ QString archiveProgram(const Project &project, const QString &system);
 // The version installed, as its SOURCE.txt names its source's tag
 // (".../tree/v2.1.0", ".../tree/v0.2.0-beta.2"); "" where it doesn't say.
 QString installedVersion(const Project &project, const QString &installFolder, const QString &system);
+// The version those programs go by online, in their service's list of
+// matches, where the SOURCE.txt names another than its own: a release that
+// built only some of its games keeps the release before's programs of the
+// others, and all of them say that one's version ("The programs of the games
+// other than ... are those of 0.16.0-beta.1: .../tree/v0.16.0-beta.1",
+// Spelunkomp 0.16.1's). "" where they go by the version installed.
+QString installedOnlineVersion(const Project &project, const QString &installFolder, const QString &system);
 // Whether the version have ("0.9.0-beta.1") comes before want
 // ("0.10.4-beta.1"), as a release's tags are ordered: by their numbers, and
 // a pre-release ("2.4.0-beta.2") before its release ("2.4.0"). False where
@@ -277,6 +284,9 @@ QString packagedNotices(const Project &project, const QString &shareFolder);
 // The version those programs are built from, as their SOURCE.txt names
 // its tag ("at tag v2.1.0"); "" where it doesn't say.
 QString packagedVersion(const Project &project, const QString &shareFolder);
+// The version they go by online, where that SOURCE.txt says another ("known
+// online as 0.16.0-beta.1: .../tree/v0.16.0-beta.1").
+QString packagedOnlineVersion(const Project &project, const QString &shareFolder);
 
 struct Game;
 // A player's folder's name for a game named so, as the project's launcher

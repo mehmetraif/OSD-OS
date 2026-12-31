@@ -1082,6 +1082,9 @@ private:
         // Their versions, by id, as read (recompSourceVersion()): each
         // lobby's room asks, row by row, and each would read the file.
         QHash<QString, QString> recompVersions;
+        // Those their programs go by online, read with them, "" where they
+        // are the same (recompOnlineVersion()).
+        QHash<QString, QString> recompOnlineVersions;
         // Whether a game's program is there, by its path, as asked
         // (recompHas()).
         mutable QHash<QString, bool> recompHas;
@@ -1591,6 +1594,10 @@ private:
     // Its SOURCE.txt's tag alone, "" for none or an engine not installed:
     // read once while programs() holds (Programs::recompVersions).
     QString recompSourceVersion(const RecompEngine &engine) const;
+    // The version its programs go by online, which a match in its service's
+    // list has where they made it: recompVersion()'s, or the one its
+    // SOURCE.txt gives (recomp::installedOnlineVersion()).
+    QString recompOnlineVersion(const RecompEngine &engine) const;
     // What the engine's installed programs read a set as: the row's kinds
     // (recomp::Project::romFormats) for the version this OSD/OS pins; for any
     // other download, which its page offers to update, the same without

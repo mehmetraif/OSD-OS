@@ -1150,6 +1150,7 @@ const ArcadeBackend::Programs &ArcadeBackend::programs() const {
         m_programs.recomp.clear();
         m_programs.recompPackaged.clear();
         m_programs.recompVersions.clear();
+        m_programs.recompOnlineVersions.clear();
         m_programs.recompHas.clear();
         for (const auto &engine : m_recomps) {
             // The package's own build of its programs where it brings them
@@ -5499,11 +5500,21 @@ QString ArcadeBackend::recompSourceVersion(const RecompEngine &engine) const {
         return QString();
     if (const auto known = m_programs.recompVersions.constFind(id); known != m_programs.recompVersions.cend())
         return *known;
-    const QString version = m_programs.recompPackaged.contains(id)
-                                ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
-                                : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
+    const bool packaged = m_programs.recompPackaged.contains(id);
+    const QString version = packaged ? recomp::packagedVersion(engine.project, libretro::packageShareFolder())
+                                     : recomp::installedVersion(engine.project, recompFolder(engine), recompSystem());
     m_programs.recompVersions.insert(id, version);
+    m_programs.recompOnlineVersions.insert(
+        id, packaged ? recomp::packagedOnlineVersion(engine.project, libretro::packageShareFolder())
+                     : recomp::installedOnlineVersion(engine.project, recompFolder(engine), recompSystem()));
     return version;
+}
+
+QString ArcadeBackend::recompOnlineVersion(const RecompEngine &engine) const {
+    // (which reads both)
+    const QString version = recompVersion(engine);
+    const QString online = m_programs.recompOnlineVersions.value(engine.project.id);
+    return online.isEmpty() ? version : online;
 }
 
 QStringList ArcadeBackend::recompFormats(const RecompEngine &engine) const {
@@ -5814,7 +5825,7 @@ std::optional<QVariantMap> ArcadeBackend::recompMatchRow(const RecompEngine &eng
     // installed here, as a program joins none of another; and a match under
     // way only where the project lets viewers in.
     const QString set = recompSetOf(engine, match.game);
-    const QString yours = recompVersion(engine);
+    const QString yours = recompOnlineVersion(engine);
     if (set.isEmpty() || bareVersion(match.version) != bareVersion(yours)
         || (match.watching && !recompnet::canWatch(project, false)))
         return std::nullopt;
@@ -6830,7 +6841,7 @@ void ArcadeBackend::takeCodeAnswer(const QString &id, QNetworkReply *reply) {
         // installed speaks and its version, as a listed match's
         // (recompMatchRow()); a game of the folder whose set passed the
         // engine's check.
-        const QString yours = recompVersion(*engine);
+        const QString yours = recompOnlineVersion(*engine);
         const QString set = recompSetOf(*engine, match->game);
         const recomp::Project &project = engine->project;
         if (match->protocol != project.onlineProtocol || bareVersion(match->version) != bareVersion(yours)) {

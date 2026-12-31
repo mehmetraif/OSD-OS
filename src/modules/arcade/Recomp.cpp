@@ -489,13 +489,32 @@ QString versionIn(const QString &source) {
     return match.hasMatch() ? match.captured(1) : QString();
 }
 
+// The version it says the programs go by online, where it says one: a
+// release's "... are those of 0.16.0-beta.1: .../tree/v0.16.0-beta.1",
+// OSD/OS's own build's "known online as 0.16.0-beta.1: ...".
+QString onlineVersionIn(const QString &source) {
+    static const QRegularExpression online(
+        QStringLiteral(R"(\b(?:are those of|online as) \S+: \S+/tree/v([0-9]+(?:\.[0-9]+)+(?:-[0-9A-Za-z.]+)?))"));
+    const QRegularExpressionMatch match = online.match(QString::fromUtf8(filetext::readText(source, 4096)));
+    return match.hasMatch() ? match.captured(1) : QString();
+}
+
+// A release's SOURCE.txt: beside the programs; in a Mac's app, with its
+// other notices.
+QString installedSource(const Project &project, const QString &installFolder, const QString &system) {
+    return system == kMacos ? installFolder + QLatin1Char('/') + project.app
+                                  + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
+                            : installFolder + QStringLiteral("/SOURCE.txt");
+}
+
 } // namespace
 
 QString installedVersion(const Project &project, const QString &installFolder, const QString &system) {
-    // Beside the programs; in a Mac's app, with its other notices.
-    return versionIn(system == kMacos ? installFolder + QLatin1Char('/') + project.app
-                                            + QStringLiteral(".app/Contents/Resources/SOURCE.txt")
-                                      : installFolder + QStringLiteral("/SOURCE.txt"));
+    return versionIn(installedSource(project, installFolder, system));
+}
+
+QString installedOnlineVersion(const Project &project, const QString &installFolder, const QString &system) {
+    return onlineVersionIn(installedSource(project, installFolder, system));
 }
 
 bool olderVersion(const QString &have, const QString &want) {
@@ -860,6 +879,10 @@ QString packagedNotices(const Project &project, const QString &shareFolder) {
 
 QString packagedVersion(const Project &project, const QString &shareFolder) {
     return versionIn(packagedNotices(project, shareFolder) + QStringLiteral("/SOURCE.txt"));
+}
+
+QString packagedOnlineVersion(const Project &project, const QString &shareFolder) {
+    return onlineVersionIn(packagedNotices(project, shareFolder) + QStringLiteral("/SOURCE.txt"));
 }
 
 QString lastError(const QString &output, const QString &gameName) {
