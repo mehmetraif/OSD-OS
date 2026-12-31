@@ -135,7 +135,7 @@ function megabytes(bytes) {
     var mb = (bytes || 0) / 1000000
     return (mb > 0 && mb < 1 ? Math.max(0.1, Math.round(mb * 10) / 10) : Math.round(mb)) + " MB"
 }
-// "mslug.zip and neogeo.zip, 12 MB", "CPS-2 Recomp (some 700 MB)", "CPS-2
+// "mslug.zip and neogeo.zip, 12 MB", "CPS-2 Recomp (some 850 MB)", "CPS-2
 // Recomp turned on", or an engine and files.
 function getSays(get) {
     var names = (get && get.files) || []

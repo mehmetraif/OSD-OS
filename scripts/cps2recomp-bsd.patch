@@ -1,5 +1,5 @@
-# OSD/OS's changes to CPS-2 Recomp 2.8.0 (tag v2.8.0, commit
-# a67f02f51f8dba37ea9a3b27478c567b2a293418), which scripts/build-cps2recomp.sh
+# OSD/OS's changes to CPS-2 Recomp 2.9.0 (tag v2.9.0, commit
+# 39001969b5a8ab20e9959183faccd98f0a3ab22b), which scripts/build-cps2recomp.sh
 # applies before it builds the game programs, with no translated code, for
 # OSD/OS's FreeBSD and OpenBSD packages. Its source builds on both systems as
 # it is, but for one header, the link and one name on OpenBSD; the rest is
@@ -49,9 +49,9 @@
 # None of it changes the version the programs say, their online protocol
 # or what two programs send each other. Made on 2026-12-03 for 2.1.0, and
 # again on 2026-12-05 for 2.2.0, on 2026-12-06 for 2.3.1, on 2026-12-09
-# for 2.4.0, on 2026-12-13 for 2.6.0, on 2026-12-20 for 2.7.0 and on
-# 2026-12-27 for 2.8.0, with diff -u against the tag; applied with
-# patch -p1 --fuzz=0.
+# for 2.4.0, on 2026-12-13 for 2.6.0, on 2026-12-20 for 2.7.0, on
+# 2026-12-27 for 2.8.0 and on 2026-12-31 for 2.9.0, with diff -u against
+# the tag; applied with patch -p1 --fuzz=0.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
@@ -65,7 +65,7 @@
  
  set(MACHINE_SOURCES
      video/video.cpp video/native.cpp video/native_render.cpp
-@@ -100,8 +103,10 @@
+@@ -102,8 +105,10 @@
  
  # What every target here is built with: the toolkit's folders, the libraries, the warnings and the char's sign
  function(cps2recomp_setup target)
@@ -101,7 +101,7 @@
          SetRam16(kBossCount4, count);
 --- a/port/netplay.cpp
 +++ b/port/netplay.cpp
-@@ -376,16 +376,18 @@
+@@ -379,16 +379,18 @@
      six = true;
      if (s != static_cast<SocketHandle>(-1)) {
          int off = 0;
@@ -124,7 +124,7 @@
  #endif
              closesocket(s);
              s = static_cast<SocketHandle>(-1);
-@@ -552,6 +554,24 @@
+@@ -555,6 +557,24 @@
          return -1;
      }
      from = NetAddress{};
