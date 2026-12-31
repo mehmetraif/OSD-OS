@@ -7,8 +7,8 @@
 # them there), TAD reComp's core built into tadrecomp/ from
 # tadrecomp-src.tar.gz (scripts/build-tadrecomp.sh, unless a run before kept
 # it there), CPS-2 Recomp's game programs, with no game code, built into
-# cps2recomp/ from cps2recomp-src.tar.gz, faac-src.tar.gz and
-# libarchive-src.tar.gz (scripts/build-cps2recomp.sh, unless a run before
+# cps2recomp/ from cps2recomp-src.tar.gz, faac-src.tar.gz,
+# libarchive-src.tar.gz and stb-src.tar.gz (scripts/build-cps2recomp.sh, unless a run before
 # kept them there), the other recomp engines' programs put in from
 # recomp-<id>.tar.gz (scripts/build-recomp-bsd.sh, built by the workflow's
 # job for each), the system's package made (scripts/bsd-package.sh), then

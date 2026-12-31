@@ -567,7 +567,7 @@ The recomp engines, each a program per game, are the Arcade's modules: **Setting
 
 ## CPS-2 Recomp
 
-[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 90 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
+[CPS-2 Recomp](https://github.com/tmcleroy/cps2recomp), by Tommy McLeroy and its contributors, plays Capcom's CPS-2 and CPS-1 games as native programs, not emulated: each of its 103 games (Street Fighter Alpha 2, Darkstalkers, Marvel vs. Capcom...) is a program of its own, made from one exact ROM set, with a training mode, widescreen and its own menu. It is the Arcade's third engine, beside MAME and FinalBurn Neo.
 
 **Installing it**
 
@@ -665,7 +665,7 @@ A recomp engine is a program per game, some 20 MB each, and every new version br
 
 | Engine | Download | On the disk | Kept packed |
 |---|---|---|---|
-| CPS-2 Recomp | 700 MB | 2 GB | 0.7 GB |
+| CPS-2 Recomp (103 games) | 850 MB | 2.4 GB | 0.9 GB |
 | SF3comp (on a Raspberry Pi it comes with OSD/OS) | 360 MB | 1.1 GB | 0.4 GB |
 | Spelunkomp | 360 MB | 1.1 GB | 0.4 GB |
 | Neogecomp (180 games) | 1.3 GB | 4.1 GB | 1.4 GB |

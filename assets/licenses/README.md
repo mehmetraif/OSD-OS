@@ -106,10 +106,12 @@ so that it builds and runs on the two systems, and its header lists the
 changes. Beside them, in `share/osdos/cps2recomp/`, are its licence
 (`LICENSE.txt`), its `THIRD_PARTY_NOTICES.md`, the licences of the code built
 into them (`licenses/`: FAAC's LGPL v2.1, from
-https://github.com/knik0/faac's 2.2 release; minih264's and minimp4's CC0;
-stb_vorbis' and dr_libs' public domain or MIT; MAME's CPS-2 cipher and ymfm
-under the BSD-3-Clause licence, in the notices), the patch, and `SOURCE.txt`,
-which names the tag, the commit and the patch.
+https://github.com/knik0/faac's 2.2 release; libarchive's BSD-2-Clause; stb's
+MIT; minih264's and minimp4's CC0; stb_vorbis' and dr_libs' public domain or
+MIT; MAME's CPS-2 cipher and ymfm under the BSD-3-Clause licence, in the
+notices; and the SIL Open Font License of Galmuri, Inter and Jersey 10, whose
+letters they draw), the patch, and `SOURCE.txt`, which names the tag, the
+commit, the libraries' archives and the patch.
 
 The same packages carry Neogecomp's game programs (GPL v3, OSD/OS's own
 `LICENSE`), built the same way by `scripts/build-recomp-bsd.sh` from
