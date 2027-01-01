@@ -42,6 +42,7 @@ StandInRoot {
         function init() {
             root.backs = 0
             root.sh = Qt.binding(function() { return root.height })
+            root.sw = Qt.binding(function() { return root.width })
             idleTracker.viewActive = false
             idleTracker.resets = 0
         }
@@ -165,23 +166,31 @@ StandInRoot {
             }
         }
 
-        // Every pattern's help, in the app's font at 640x480, in Standard
-        // and in Camcorder: four lines at most, and the name, the help and
-        // the keys all inside the box, the box on the screen.
+        // Every pattern's help, in the app's font on 480 and on 240 lines, in
+        // Standard and in Camcorder: four lines at most, and the name, the
+        // help and the keys all inside the box, the box on the screen. On
+        // whole pixels, and in letters that can be read: on 240 lines one
+        // between two lines, or of seven pixels, loses its thin strokes.
         function test_helpFitsItsBox_data() {
-            return [{ tag: "Standard", layout: "Standard" }, { tag: "Camcorder", layout: "Camcorder" }]
+            return [{ tag: "Standard", layout: "Standard", lines: 480 }, { tag: "Camcorder", layout: "Camcorder", lines: 480 },
+                    { tag: "Standard, 240 lines", layout: "Standard", lines: 240 },
+                    { tag: "Camcorder, 240 lines", layout: "Camcorder", lines: 240 },
+                    { tag: "Standard, 288 lines", layout: "Standard", lines: 288 }]
         }
         function test_helpFitsItsBox(data) {
             tryVerify(function() { return vcrFont.status === FontLoader.Ready })
             root.globalFont = vcrFont.name
             root.menuLayout = data.layout
-            root.sh = 480
+            root.sh = data.lines
+            root.sw = data.lines * 4 / 3
             var page = open()
             var box = child(page, "patternInfo")
             var help = child(page, "patternHelp")
             verify(box !== null && help !== null)
             var column = help.parent
-            var tooLong = []
+            var tooLong = [], between = []
+            compare(help.font.pixelSize, Math.round(root.helpText))
+            verify(help.font.pixelSize >= 11, help.font.pixelSize)
             for (var p = 0; p < page.patterns.length; p++) {
                 page.patternIndex = p
                 page.infoShown = true
@@ -190,10 +199,16 @@ StandInRoot {
                 var onScreen = box.mapToItem(page, 0, box.height).y <= page.height
                 if (help.lineCount > 4 || !inside || !onScreen)
                     tooLong.push(page.patterns[p].name + ": " + help.lineCount + " lines")
+                for (var t = 0; t < column.children.length; t++) {
+                    var at = column.children[t].mapToItem(page, 0, 0)
+                    if (at.x !== Math.round(at.x) || at.y !== Math.round(at.y))
+                        between.push(page.patterns[p].name + ": " + at.x + ", " + at.y)
+                }
             }
             root.globalFont = "monospace"
             root.menuLayout = "Standard"
             compare(tooLong, [])
+            compare(between, [])
         }
 
         // What the patterns say reads plainly: an apostrophe only inside a
@@ -259,7 +274,16 @@ StandInRoot {
             verify(info.visible)
             verify(findText(page, "[◄►]:PATTERN [ENTER]:HIDE [ESC]:BACK") !== null)
             verify(findText(page, "red squares just show") !== null)
+            // As long as a help not read yet takes to read, and a few seconds
+            // for another kind of a pattern.
+            var timer = page.infoTime
+            verify(timer > 7000 && timer < 12000, timer)
+            page.msPerLetter = 0
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Return)
+            compare(page.infoTime, 4000)
             tryCompare(info, "visible", false, 6000)
+            page.msPerLetter = 60
             keyClick(Qt.Key_Right)
             verify(info.visible)
             keyClick(Qt.Key_Return)
@@ -268,6 +292,10 @@ StandInRoot {
             verify(info.visible)
             keyClick(Qt.Key_Right)
             verify(findText(page, "[◄►]:PATTERN [▲▼]:KIND [ENTER]:HIDE [ESC]:BACK") !== null)
+            verify(page.infoTime > 7000, page.infoTime)
+            keyClick(Qt.Key_Down)
+            verify(info.visible)
+            compare(page.infoTime, 4000)
         }
     }
 }

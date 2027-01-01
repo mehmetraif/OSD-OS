@@ -7,9 +7,9 @@ import QtQuick
 //
 // ◄ ► go through the patterns and ▲ ▼ through a pattern's kinds
 // (Convergence's lines, crosses, dots and colours; Solid Color's colours).
-// The name, what the pattern is for and the keys show over it for a few
-// seconds as it opens and changes, and select shows or hides them; back
-// leaves. A pattern is the suite's picture of 320 × 240 (640 × 480 on a
+// The name, what the pattern is for and the keys show over it as it opens and
+// changes, for as long as they take to read, and select shows or hides them;
+// back leaves. A pattern is the suite's picture of 320 × 240 (640 × 480 on a
 // screen of 400 lines or more, where the suite has one), drawn pixel for
 // pixel, scaled whole to the screen's height in the 4:3 middle of it: on a
 // tube that is the whole picture, which the Grid's red squares should just
@@ -47,12 +47,12 @@ FocusScope {
     readonly property var patterns: [
         { name: "Grid",
           help: "The whole 4:3 picture. Set the screen's size and position until the red squares just show at every"
-                + " edge, every square whole and square, with no bend or slant anywhere",
+                + " edge, each one square, with no bend or slant",
           kinds: [ drawnGrid ? { draw: "grid", w: gridColumns * 16, h: lines }
                    : tall ? { image: "grid-480.png", w: 640, h: 480 } : { image: "grid-240.png", w: 320, h: 240 } ] },
         { name: "Monoscope",
-          help: "A tube's setup: the center cross for static convergence, the sides and corners for convergence"
-                + " at the edges, purity and geometry. Set height and width so the red square is square",
+          help: "Static convergence at the center cross, then convergence, purity and geometry at the sides and"
+                + " corners. Set height and width so the red square is square",
           kinds: [ tall ? { image: "monoscope-480.png", w: 640, h: 480 } : { image: "monoscope-240.png", w: 320, h: 240 } ] },
         { name: "Convergence",
           help: "Red, green and blue land on one another: no colored fringe on the white lines, crosses or dots,"
@@ -67,24 +67,23 @@ FocusScope {
                 + " then back one step, where they blend with the black",
           kinds: [ { image: "pluge.png", w: 320, h: 240 } ] },
         { name: "Color Bars",
-          help: "White level, then each color's: raise Contrast until the brightest steps at the right of a bar run"
-                + " together, then lower it until they can be told apart. The darkest steps at the left just show"
-                + " once the black level is set",
+          help: "White level, then each color's: raise Contrast until a bar's brightest steps, at the right, run"
+                + " together, then lower it until they can be told apart",
           kinds: [ { image: "colorbars.png", w: 320, h: 240 } ] },
         { name: "SMPTE Color Bars",
           help: "Color and tint for video: with a blue filter or the set's blue-only mode, the bars and the blocks"
-                + " under them should match",
+                + " under them match",
           kinds: [ { image: "smpte.png", w: 320, h: 240 } ] },
         { name: "Gray Ramp",
-          help: "Color balance: every bar gray, with no red or blue in it. White level with Contrast: the two"
-                + " whitest bars just told apart",
+          help: "Color balance: every bar gray, no red or blue in it. White level with Contrast: the two"
+                + " whitest just told apart",
           kinds: [ { image: "grayramp.png", w: 320, h: 240 } ] },
         { name: "Sharpness",
           help: "Set Sharpness (aperture on a monitor) so black and gray meet cleanly, without a white ghost between"
                 + " them: on most sets at zero or the middle",
           kinds: [ { image: "sharpness.png", w: 320, h: 240 } ] },
         { name: "Solid Color",
-          help: "Purity and white balance: one color, even from corner to corner, with no patch of another",
+          help: "Purity and white balance: one color, even from corner to corner, no patch of another",
           kinds: [ { name: "White", color: "#ffffff" }, { name: "Black", color: "#000000" },
                    { name: "Red", color: "#ff0000" }, { name: "Green", color: "#00ff00" },
                    { name: "Blue", color: "#0000ff" } ] }
@@ -103,24 +102,27 @@ FocusScope {
     function showPattern(index) {
         kindIndex = 0
         patternIndex = (index + patterns.length) % patterns.length
-        showInfo()
+        showInfo(true)
     }
     function showKind(index) {
         var count = pattern.kinds.length
         if (count < 2)
             return
         kindIndex = (index + count) % count
-        showInfo()
+        showInfo(false)
     }
-    // The name and the keys for a few seconds, then the pattern alone.
-    function showInfo() {
+    // The name and the keys for a few seconds, then the pattern alone: with
+    // a help not read yet, for as long as it takes to read.
+    property int msPerLetter: 60
+    property alias infoTime: infoTimer.interval
+    function showInfo(unread) {
         infoShown = true
+        infoTimer.interval = Math.max(4000, unread ? pattern.help.length * msPerLetter : 0)
         infoTimer.restart()
     }
 
     Timer {
         id: infoTimer
-        interval: 4000
         onTriggered: patternsRoot.infoShown = false
     }
 
@@ -131,7 +133,7 @@ FocusScope {
         if (typeof idleTracker !== "undefined" && idleTracker)
             idleTracker.viewActive = true
         forceActiveFocus()
-        infoTimer.start()
+        showInfo(true)
     }
     Component.onDestruction: {
         root.restFor(patternsRoot, false)
@@ -155,7 +157,7 @@ FocusScope {
                 infoTimer.stop()
                 patternsRoot.infoShown = false
             } else {
-                patternsRoot.showInfo()
+                patternsRoot.showInfo(true)
             }
             break
         default:
@@ -244,31 +246,34 @@ FocusScope {
         }
     }
 
-    // What the pattern is and the keys, over its foot, for a few seconds.
+    // What the pattern is and the keys, over its foot. All of it on whole
+    // pixels, and the help in the help line's letters: on 240 lines a letter
+    // between two lines, or one of seven, loses its thin strokes.
     Rectangle {
         id: info
         objectName: "patternInfo"
         visible: patternsRoot.infoShown
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: parent.height * 0.06
-        width: parent.width * 0.86
-        height: infoColumn.implicitHeight + parent.height * 0.04
+        readonly property int pad: Math.round(root.sh * 0.02)
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round(parent.height * 0.94) - height
+        width: Math.round(parent.width * 0.86)
+        height: Math.ceil(infoColumn.implicitHeight) + 2 * pad
         color: "#d8000000"
         border.color: "#ffffff"
         border.width: Math.max(1, root.px)
 
         Column {
             id: infoColumn
-            anchors.centerIn: parent
-            width: parent.width - root.sw * 0.04
-            spacing: root.sh * 0.01
+            x: info.pad
+            y: info.pad
+            width: info.width - 2 * info.pad
+            spacing: Math.round(root.sh * 0.0125)
             Text {
                 width: parent.width
                 text: patternsRoot.title
                 color: "#ffffff"
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.045
+                font.pixelSize: root.sh * 0.05 //24
                 font.capitalization: Font.AllUppercase
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
@@ -279,7 +284,9 @@ FocusScope {
                 text: patternsRoot.pattern.help
                 color: "#ffffff"
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.03
+                font.pixelSize: root.helpText //18
+                lineHeightMode: Text.FixedHeight
+                lineHeight: Math.round(font.pixelSize * 1.2)
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
             }
@@ -289,7 +296,7 @@ FocusScope {
                                      "select:HIDE", "back:BACK"])
                 color: "#ffffff"
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.03
+                font.pixelSize: root.noteText //16
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
             }
