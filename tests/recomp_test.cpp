@@ -719,6 +719,7 @@ private slots:
         QCOMPARE(recomp::packagedNotices(cps2(), QStringLiteral("/usr/local/share/osdos")),
                  QStringLiteral("/usr/local/share/osdos/cps2recomp"));
         QCOMPARE(recomp::packagedVersion(cps2(), QStringLiteral("/nonexistent")), QString());
+        QCOMPARE(recomp::packagedOnlineVersion(cps2(), QStringLiteral("/nonexistent")), QString());
 
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-arm64")), QStringLiteral("CPS2Recomp-linux-arm64.tar.gz"));
         QCOMPARE(recomp::archiveName(cps2(), QStringLiteral("linux-x86_64")), QStringLiteral("CPS2Recomp-linux-x86_64.tar.gz"));
@@ -5132,6 +5133,105 @@ private slots:
         QCOMPARE(arcade.lastError(), QStringLiteral("CPS-2 Recomp can't take a password: set Host Password to None to host it"));
         QVERIFY(!arcade.running());
         QVERIFY(!QFileInfo::exists(log));
+    }
+
+    // A version that kept the version before's programs of some games
+    // (Spelunkomp 0.16.1): all of them go by that one's name online, as the
+    // SOURCE.txt says, the release's in its own words and OSD/OS's own build
+    // of them in its. A match of theirs is listed and joined by its code,
+    // one named after the version installed isn't; that is the version
+    // installed all the same, for the local network and its page. A
+    // SOURCE.txt that says nothing of it: the version installed online too.
+    void onlineVersionOfReusedPrograms() {
+#ifndef OSDOS_MINIZIP
+        QSKIP("the check reads a zip's table with minizip");
+#endif
+        const QByteArray release = "Source for this version (GPL-3.0): https://github.com/example/recomp/tree/v0.16.1-beta.1\n"
+                                   "The programs of the games other than one two are those of 0.16.0-beta.1: "
+                                   "https://github.com/example/recomp/tree/v0.16.0-beta.1\n";
+        const QByteArray own = "Built by OSD/OS from the project's own source at tag v0.16.1-beta.1\n"
+                               "The project's releases of this version keep the version before's programs of\n"
+                               "some games, and all of them go by that version online. So do these programs,\n"
+                               "known online as 0.16.0-beta.1: https://github.com/example/recomp/tree/v0.16.0-beta.1\n";
+        const QByteArray plain = "Source for this version (GPL-3.0): https://github.com/example/recomp/tree/v0.16.1-beta.1\n";
+        const QTemporaryDir share;
+        for (const auto &[source, online] : { std::pair{ release, "0.16.0-beta.1" }, { own, "0.16.0-beta.1" }, { plain, "" } }) {
+            const QString text = recomp::packagedNotices(cps2(), share.path()) + QStringLiteral("/SOURCE.txt");
+            QFile::remove(text);
+            writeFile(text, source);
+            QCOMPARE(recomp::packagedVersion(cps2(), share.path()), QStringLiteral("0.16.1-beta.1"));
+            QCOMPARE(recomp::packagedOnlineVersion(cps2(), share.path()), QLatin1String(online));
+        }
+
+        Setup setup(true);
+        const QString data = setup.data.path();
+        writeSetZip(setup.games + QStringLiteral("/tfightu.zip"), fighterFiles());
+        const QString program = recomp::programPath(cps2(), setup.folder, QStringLiteral("linux-x86_64"), QStringLiteral("fighter"));
+        writeFile(program, kFakeProgram);
+        QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString source = setup.folder + QStringLiteral("/SOURCE.txt");
+        writeFile(source, release);
+        QCOMPARE(recomp::installedVersion(cps2(), setup.folder, QStringLiteral("linux-x86_64")), QStringLiteral("0.16.1-beta.1"));
+        QCOMPARE(recomp::installedOnlineVersion(cps2(), setup.folder, QStringLiteral("linux-x86_64")),
+                 QStringLiteral("0.16.0-beta.1"));
+        m_served.insert("/list", "[]");
+        m_served.insert("/cps2/v1/lobby", R"({"matches":[
+            {"game":"fighter","title":"Test Fighter","version":"0.16.0-beta.1","code":"K7QM2X","name":"Ann","waiting":125},
+            {"game":"fighter","title":"Test Fighter","version":"0.16.1-beta.1","code":"MNPQRS","name":"Bo","waiting":60}]})");
+        const auto said = [](const char *version) {
+            return std::pair<int, QByteArray>{ 200, QJsonDocument(QJsonObject{ { "game", "fighter" }, { "title", "Its Title" },
+                                                                               { "version", version },
+                                                                               { "protocol", cps2Protocol() }, { "players", 2 } })
+                                                         .toJson() };
+        };
+        m_answered.insert("/cps2/v1/code/K7QM2X", said("0.16.0-beta.1"));
+        m_answered.insert("/cps2/v1/code/MNPQRS", said("0.16.1-beta.1"));
+        const auto unserve = qScopeGuard([this] {
+            m_served.remove("/list");
+            m_served.remove("/cps2/v1/lobby");
+            m_answered.clear();
+        });
+        const QString module = QStringLiteral("com.osdos.arcade");
+        // The matches listed, by their hosts, and what a code answers.
+        const auto look = [&](QStringList *hosts, QStringList *codes, QVariantMap *page) {
+            AppCore core(data, data);
+            ArcadeBackend arcade(data, data, &core, nullptr);
+            arcade.setLobbyUrl(QUrl(base() + QStringLiteral("/list")));
+            arcade.setRecompService(kCps2, QUrl(base() + QStringLiteral("/cps2")));
+            readAll(arcade);
+            arcade.onSettingChanged(module, QStringLiteral("online_play"), QStringLiteral("On"));
+            arcade.refreshRooms();
+            QTRY_VERIFY_WITH_TIMEOUT(!arcade.rooms().isEmpty(), 10000);
+            *hosts = ids(arcade.rooms(), "host");
+            *page = arcade.recompRoom(arcade.rooms().at(0).toMap().value(QStringLiteral("id")).toInt(), false);
+            QSignalSpy looked(&arcade, &ArcadeBackend::codeLookedUp);
+            for (const QString &code : { QStringLiteral("K7QM2X"), QStringLiteral("MNPQRS") }) {
+                looked.clear();
+                arcade.lookUpCode(code);
+                QTRY_VERIFY_WITH_TIMEOUT(!looked.isEmpty(), 10000);
+                const QVariantMap answer = looked.first().at(0).toMap();
+                *codes << answer.value(QStringLiteral("state")).toString()
+                              + answer.value(QStringLiteral("message")).toString().prepend(QLatin1Char(' '));
+            }
+        };
+        QStringList hosts, codes;
+        QVariantMap page;
+        look(&hosts, &codes, &page);
+        QCOMPARE(hosts, QStringList({ "Ann" }));
+        QCOMPARE(page.value(QStringLiteral("version")).toString(), QStringLiteral("0.16.0-beta.1"));
+        QCOMPARE(page.value(QStringLiteral("yourVersion")).toString(), QStringLiteral("0.16.0-beta.1"));
+        QVERIFY(page.value(QStringLiteral("joinable")).toBool());
+        QCOMPARE(codes, QStringList({ "found ", "error The match is on CPS-2 Recomp 0.16.1-beta.1, and you have 0.16.0-beta.1: "
+                                                "the two can't play together" }));
+
+        QFile::remove(source);
+        writeFile(source, plain);
+        codes.clear();
+        look(&hosts, &codes, &page);
+        QCOMPARE(hosts, QStringList({ "Bo" }));
+        QCOMPARE(codes, QStringList({ "error The match is on CPS-2 Recomp 0.16.0-beta.1, and you have 0.16.1-beta.1: "
+                                      "the two can't play together",
+                                      "found " }));
     }
 
     // Join by Code against stand-ins for the engines' services, CPS-2 Recomp

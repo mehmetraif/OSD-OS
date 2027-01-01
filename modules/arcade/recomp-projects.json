@@ -103,7 +103,7 @@
       "name": "Spelunkomp",
       "about": "Native ports of arcade shooting games by Cave, Toaplan, Psikyo, Taito and others, a program per game, with the boards' slowdown, training tools and its own menu",
       "license": "GPL-3.0",
-      "size": "some 360 MB",
+      "size": "some 640 MB",
       "repo": "tmcleroy/spelunkomp",
       "pins": "SPELUNKOMP",
       "archive": "Spelunkomp",

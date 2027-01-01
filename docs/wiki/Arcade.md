@@ -619,7 +619,7 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Spelunkomp
 
-[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's SSV (Storm Blade, Twin Eagle II), Seibu's boards (Raiden, Raiden II, Raiden DX and Raiden Fighters) and Kaneko's Super Nova (Cyvern, Sengeki Striker). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
+[Spelunkomp](https://github.com/tmcleroy/spelunkomp), by Tommy McLeroy, plays arcade shooting games as native programs, with the boards' own slowdown, training tools and its own menu: games on Cave's CV1000 (Mushihimesama, Espgaluda II, Deathsmiles, DoDonPachi Dai-Fukkatsu...), Cave's 68000 board (DonPachi, DoDonPachi, ESP Ra.De., Guwange...), IGS's PGM (Ketsui, DoDonPachi Dai-Ou-Jou, Espgaluda...), Toaplan's second board (Batsugun, Truxton II, Battle Garegga, Armed Police Batrider...), Psikyo's boards (Samurai Aces, Gunbird and its sequel, the Strikers 1945 games, Tengai, Dragon Blaze...), Taito's F2 (Gun Frontier), Seta's boards (Daioh, Mad Shark, Storm Blade, Twin Eagle II), Seibu's boards (Raiden, Raiden II, Raiden DX, the three Raiden Fighters games and Viper Phase 1), Kaneko's Super Nova (Cyvern, Sengeki Striker) and Face's LINDA (Nostradamus). It is a recomp engine as [CPS-2 Recomp](#cps-2-recomp) is, except for the following.
 
 - It has releases for Linux (arm64 and x86_64, the OSD/OS image too), 64-bit Windows and macOS: **Spelunkomp** on in **Settings → Arcade** downloads it into `arcade/spelunkomp`. On a Raspberry Pi's console it draws through the SDL 3 that comes with OSD/OS, as CPS-2 Recomp does.
 - On FreeBSD and OpenBSD, OSD/OS's package brings its own build of the game programs (in `/usr/local/lib/osdos/spelunkomp/`), as it does CPS-2 Recomp's ([On FreeBSD and OpenBSD](#on-freebsd-and-openbsd)): made from its source with none of a game's code in them, it counts as installed, with no Download or Remove, and runs the games on the project's interpreters. Their licences are in `/usr/local/share/osdos/spelunkomp/`.
@@ -661,13 +661,13 @@ CPS-2 Recomp publishes no release for FreeBSD or OpenBSD, so OSD/OS's package br
 
 ## Engines and disk space
 
-A recomp engine is a program per game, some 20 MB each, and every new version brings more of them. What an engine takes, without the games' own ROM sets (Linux, with the versions of December 2026; macOS's downloads are nearly twice as big):
+A recomp engine is a program per game, some 20 to 30 MB each, and every new version brings more of them. What an engine takes, without the games' own ROM sets (Linux, with the versions of December 2026; macOS's downloads are nearly twice as big):
 
 | Engine | Download | On the disk | Kept packed |
 |---|---|---|---|
 | CPS-2 Recomp (103 games) | 850 MB | 2.4 GB | 0.9 GB |
 | SF3comp (on a Raspberry Pi it comes with OSD/OS) | 360 MB | 1.1 GB | 0.4 GB |
-| Spelunkomp | 360 MB | 1.1 GB | 0.4 GB |
+| Spelunkomp (74 games) | 640 MB | 2.4 GB | 0.7 GB |
 | Neogecomp (180 games) | 1.3 GB | 4.1 GB | 1.4 GB |
 | TAD reComp Programs | 60 MB | 140 MB | 60 MB |
 

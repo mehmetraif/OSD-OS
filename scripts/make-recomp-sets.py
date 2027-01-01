@@ -36,10 +36,9 @@ game.cfg in their own boards' terms, read here as the same lists:
   starts without them.
 - Spelunkomp (github.com/tmcleroy/spelunkomp: Cave's games on the CV1000,
   on Cave's 68000 board and on IGS's PGM, and those of Toaplan's second
-  board, Psikyo's 68EC020 and SH-2 boards, Taito's F2, Seta's SSV, Seibu's
-  V30 boards and SPI and Kaneko's Super Nova), its files as "name:crc" or
-  "name:crc@offset": a
-  CV1000's program, NAND flash (nand) and sound ROMs; a 68000 board's
+  board, Psikyo's 68EC020 and SH-2 boards, Taito's F2, Seta's 68000 boards
+  and SSV, Seibu's V30 boards and SPI, Kaneko's Super Nova and Face's
+  LINDA), its files as "name:crc" or "name:crc@offset": a CV1000's program, NAND flash (nand) and sound ROMs; a 68000 board's
   (hardware = cave68k) program halves, second program, sprites and tile
   layers, Z80 program and samples; a PGM's (hardware = pgm) program, ARM
   program, factory RAM (nvram), tiles, sprites and samples; a Toaplan 2's
@@ -49,12 +48,16 @@ game.cfg in their own boards' terms, read here as the same lists:
   board's (hardware = psikyo) program halves, Z80 program, sprites, tiles
   and the sprites' table, and its samples (sound, sound_b); a Taito F2's
   (hardware = taitof2) program halves, Z80 program, tiles, sprites and
-  samples; a Seta SSV's (hardware = ssv) programs, the ST010's program and
-  data (data), sprites and samples; a Seibu V30 board's (hardware =
+  samples; a Seta 68000 board's (hardware = seta) program halves, sprites,
+  tiles (tiles, tiles_low) and samples; a Seta SSV's (hardware = ssv)
+  programs, the ST010's program and data (data), sprites and samples; a
+  LINDA's (hardware = linda) program halves, Z80 program, both layers'
+  tiles (layer1, layer2), sprites and samples; a Seibu V30 board's (hardware =
   seibuv30, Raiden's; seibucop, Raiden II's) programs, text layer (chars),
-  tiles and sprites, Z80 program and samples; a Seibu SPI's (hardware = seibuspi)
-  program, text layer (chars), tiles and sprites, samples and the sound
-  flash as the board comes (flash); a Super Nova's (hardware = skns) BIOS,
+  tiles and sprites, Z80 program and samples; a Seibu SPI's (hardware =
+  seibuspi) program, text layer (chars, and those its region's set has of
+  its own, chars_region), tiles and sprites, samples and the sound flash as
+  the board comes (flash); a Super Nova's (hardware = skns) BIOS,
   the parent set's, program, sprites, both layers' tiles and samples. A
   68000 board's
   EEPROM file (eeprom) is left out: without it the game writes its own. A
@@ -116,7 +119,9 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "modules", "arcade", "recomp-set
 # Psikyo's SH-2 board (machine/psikyosh.h: the SH-2's clock / 60, on its
 # 320 x 224) and 68EC020 boards (machine/psikyo.h: 16,688,154 ns, on its
 # 320 x 224); Taito's F2 (machine/taitof2.h: 16,651,127 ns, on its
-# 320 x 224); Seta's SSV (port/hw_ssv.h: 16,614,924 ns, on machine/ssv.h's
+# 320 x 224); Seta's 68000 boards (machine/seta.h: 17,408,000 ns, on its
+# 384 x 240, or the game's screen_height); Face's LINDA (machine/linda.h:
+# 16,666,667 ns, on its 320 x 224); Seta's SSV (port/hw_ssv.h: 16,614,924 ns, on machine/ssv.h's
 # 352 x 240, or the game's screen_width); Seibu's V30 boards (Raiden's,
 # machine/seibuv30.h: 16,768,000 ns, on its 256 x 224; Raiden II's,
 # machine/seibucop.h: 18,022,125 ns, on its 320 x 240); Seibu's SPI (port/hw_seibuspi.h:
@@ -135,6 +140,8 @@ SCREENS = {
     "psikyosh": (320, 224, 60.0),
     "psikyo": (320, 224, round(1e9 / 16688154, 6)),
     "taitof2": (320, 224, round(1e9 / 16651127, 6)),
+    "seta": (384, 240, round(1e9 / 17408000, 6)),
+    "linda": (320, 224, round(1e9 / 16666667, 6)),
     "ssv": (352, 240, round(1e9 / 16614924, 6)),
     "seibuv30": (256, 224, round(1e9 / 16768000, 6)),
     "seibucop": (320, 240, round(1e9 / 18022125, 6)),
@@ -143,8 +150,8 @@ SCREENS = {
     "neogeo": (320, 224, round(1e9 / 16896000, 6)),
 }
 # Spelunkomp's boards its game.cfg names (hardware); the CV1000 it doesn't.
-SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh", "psikyo", "taitof2", "ssv", "seibuv30",
-                     "seibucop", "seibuspi", "skns")
+SPELUNKOMP_BOARDS = ("cave68k", "pgm", "toaplan2", "psikyosh", "psikyo", "taitof2", "seta", "linda", "ssv",
+                     "seibuv30", "seibucop", "seibuspi", "skns")
 # TAD reComp's boards, by its game.cfg's hardware.
 TAD_BOARDS = ("bloodbro", "cabal", "exzisus", "toki")
 # The project whose games each board's are: the name the list's about gives.
@@ -354,6 +361,12 @@ def board_files(keys, board, path, folder):
     if board == "taitof2":
         return {"program": of("program"), "graphics": of("tiles", "sprites"), "sound_program": of("z80"),
                 "samples": of("sound"), "key": []}
+    if board == "seta":
+        return {"program": of("program"), "graphics": of("sprites", "tiles", "tiles_low"), "sound_program": [],
+                "samples": of("sound"), "key": []}
+    if board == "linda":
+        return {"program": of("program"), "graphics": of("layer1", "layer2", "sprites"),
+                "sound_program": of("z80"), "samples": of("sound"), "key": []}
     if board == "ssv":
         return {"program": of("program", "program2", "data"), "graphics": of("sprites"), "sound_program": [],
                 "samples": of("sound", "sound2"), "key": []}
@@ -361,8 +374,8 @@ def board_files(keys, board, path, folder):
         return {"program": of("program", "program2"), "graphics": of("chars", "tiles", "sprites"),
                 "sound_program": of("z80"), "samples": of("sound"), "key": []}
     if board == "seibuspi":
-        return {"program": of("program"), "graphics": of("chars", "tiles", "sprites"), "sound_program": [],
-                "samples": of("sound", "sound2", "flash"), "key": []}
+        return {"program": of("program"), "graphics": of("chars", "chars_region", "tiles", "sprites"),
+                "sound_program": [], "samples": of("sound", "sound2", "flash"), "key": []}
     if board == "skns":
         return {"program": of("bios", "program"), "graphics": of("sprites", "tiles0", "tiles1"), "sound_program": [],
                 "samples": of("sound"), "key": []}
@@ -394,7 +407,8 @@ def game(folder, game_id):
             raise SystemExit("%s: no screen_width, screen_height or refresh" % path)
     else:
         width, height, refresh = SCREENS[board]
-        screen = {"width": int(one(keys, "screen_width", str(width))), "height": height, "refresh": refresh}
+        screen = {"width": int(one(keys, "screen_width", str(width))),
+                  "height": int(one(keys, "screen_height", str(height))), "refresh": refresh}
     # A screen turned on its side (Spelunkomp's games), said only where it is.
     rotate = int(one(keys, "rotate", "0"))
     if rotate not in (0, 90, 180, 270):
