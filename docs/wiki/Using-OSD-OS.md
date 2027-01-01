@@ -82,11 +82,12 @@ Local Files, YouTube, Netflix, Prime Video, Arcade and High Scores are browsed a
 
 <table>
 <tr><th width="50%">Recently Watched</th><th width="50%">Folders</th></tr>
-<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/local-files.png" width="100%" alt="Local Files' tree at the top: RECENTLY WATCHED under the cursor, a dotted line to its entries, then FAVORITES, SEARCH, ACTION, ADVENTURE, ANIMATION, their lines faint" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/tree.png" width="100%" alt="Local Files, ACTION open: RAMBO MOVIES under the cursor, branching to its four films, then CLIFFHANGER, COBRA, KILL BILL VOL 1, KILL BILL VOL 2 and TANGO AND CASH" /></td></tr>
+<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/local-files.png" width="100%" alt="Local Files' tree at the top: RECENTLY WATCHED under the cursor, a dotted line to its entries, then FAVORITES, SEARCH, ACTION, ADVENTURE, ANIMATION, their lines faint" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/tree.png" width="100%" alt="Local Files, ACTION open: RAMBO MOVIES under the cursor, branching to its four films, then CLIFFHANGER, COBRA, KILL BILL VOL 1, KILL BILL VOL 2 and TANGO AND CASH; over them, faint, the films of RECENTLY WATCHED and FAVORITES" /></td></tr>
 <tr><td>The tree opens on what you played last, then Favorites, Search and your folders.</td><td>The open folders run along the line through the middle.</td></tr>
 </table>
 
 - The folders you opened run left to right along a line through the middle of the screen. Every folder on the screen branches to its entries, the one under the cursor two levels ahead. This is the same in every module.
+- Opening a folder leaves the others' entries over and under its own, where there is room for them.
 - Over the cursor a folder shows the end of its list, and under it the beginning. A `…` at the far side says there are more.
 - The title bar names the folder you are in.
 - A folder still being read shows `loading…`. An empty folder under the cursor shows `(empty)`.

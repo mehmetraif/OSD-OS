@@ -6426,9 +6426,10 @@ private slots:
             QTcpSocket *socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [socket, &body] {
                 const QByteArray path = socket->readAll().split(' ').value(1);
-                if (path == "/file")
-                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size())
-                                  + "\r\nConnection: close\r\n\r\n" + body);
+                // (the big one: the file twelve times)
+                if (path == "/file" || path == "/big")
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size() * (path == "/big" ? 12 : 1))
+                                  + "\r\nConnection: close\r\n\r\n" + (path == "/big" ? body.repeated(12) : body));
                 else
                     socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 socket->disconnectFromHost();
@@ -6459,6 +6460,10 @@ private slots:
         QCOMPARE(download(QStringLiteral("/file"), file, 4 * 1024 * 1024, &received), QString());
         QCOMPARE(contents(file), body);
         QCOMPARE(received, body.size());
+        // One of more than is read ahead of the disk, a piece after another.
+        QCOMPARE(download(QStringLiteral("/big"), file, 16 * 1024 * 1024, &received), QString());
+        QVERIFY(contents(file) == body.repeated(12));
+        QCOMPARE(received, body.size() * 12);
         QCOMPARE(download(QStringLiteral("/none"), file, 4 * 1024 * 1024, nullptr),
                  QStringLiteral("127.0.0.1 answered 404"));
         QCOMPARE(download(QStringLiteral("/file"), file, 1024, nullptr),
@@ -6476,6 +6481,112 @@ private slots:
         const QString diskFull = full.errorString();
         full.close();
         QCOMPARE(download(QStringLiteral("/file"), QStringLiteral("/dev/full"), 4 * 1024 * 1024, nullptr), diskFull);
+    }
+
+    // How work behind the menus goes on (background::Pace): without a stop, at
+    // rest for as long as its last piece took, or not at all until it may,
+    // and no more once it has ended.
+    void paceOfBackgroundWork() {
+        background::Pace pace;
+        QElapsedTimer clock;
+        QVERIFY(pace.go());
+        QThread::msleep(120);
+        clock.start();
+        QVERIFY(pace.go());
+        QVERIFY2(clock.elapsed() < 60, qPrintable(QString::number(clock.elapsed())));
+        pace.setResting(true);
+        QThread::msleep(120);
+        clock.start();
+        QVERIFY(pace.go());
+        QVERIFY2(clock.elapsed() >= 100, qPrintable(QString::number(clock.elapsed())));
+        // A piece of no time: no rest.
+        clock.start();
+        QVERIFY(pace.go());
+        QVERIFY2(clock.elapsed() < 50, qPrintable(QString::number(clock.elapsed())));
+        pace.setHalted(true);
+        QFuture<bool> going = QtConcurrent::run(background::pool(), [&pace] {
+            background::quiet();
+            return pace.go();
+        });
+        QTest::qWait(150);
+        QVERIFY(!going.isFinished());
+        pace.setHalted(false);
+        QVERIFY(going.result());
+        pace.setHalted(true);
+        going = QtConcurrent::run(background::pool(), [&pace] { return pace.go(); });
+        QTest::qWait(50);
+        pace.end();
+        QVERIFY(!going.result());
+        QVERIFY(!pace.go());
+    }
+
+    // An engine's raise nobody asked for waits while a video or a game has
+    // the screen: its archive's download stops where it is and goes on from
+    // there after, and one that starts meanwhile asks for nothing yet. One
+    // asked for goes on.
+    void raiseWaitsForTheScreen() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        RangeServer server;
+        server.body = fixture("retroarch.7z");
+        const qint64 half = server.body.size() / 2;
+        QVERIFY(half > 0);
+        const auto source = [&](bool unasked) {
+            ProgramInstaller::Source s = ProgramInstaller::retroarch(data.path());
+            s.available = true;
+            s.archive = server.url(QStringLiteral("/RetroArch.7z"));
+            s.sha256 = QString::fromLatin1(QCryptographicHash::hash(server.body, QCryptographicHash::Sha256).toHex());
+            s.unasked = unasked;
+            return s;
+        };
+        const QString part = source(true).target + QStringLiteral(".7z.part");
+        const QString program = libretro::downloadedRetroArch(data.path());
+        ProgramInstaller installer;
+        QSignalSpy finished(&installer, &ProgramInstaller::finished);
+
+        server.breaksOff = half;
+        server.stalls = true;
+        installer.start(source(true));
+        QTRY_COMPARE(QFileInfo(part).size(), half);
+        QVERIFY(!installer.paused());
+        installer.setScreenTaken(true);
+        QVERIFY(installer.running() && installer.paused());
+        QTest::qWait(200);
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+        QVERIFY(finished.isEmpty());
+        QCOMPARE(QFileInfo(part).size(), half);
+        server.breaksOff = -1;
+        server.stalls = false;
+        installer.setScreenTaken(false);
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(finished.last().at(1).toString(), QString());
+        QCOMPARE(server.asked, (QList<QByteArray>{ "", "bytes=" + QByteArray::number(half) + '-' }));
+        QVERIFY(contents(program).startsWith("MZ a stand-in for RetroArch for Windows"));
+
+        // Started under it: asked for after it, or never where it is
+        // stopped first.
+        server.asked.clear();
+        installer.setScreenTaken(true);
+        installer.start(source(true));
+        QVERIFY(installer.paused());
+        QTest::qWait(200);
+        QCOMPARE(server.asked, QList<QByteArray>());
+        QVERIFY(installer.cancel());
+        QVERIFY(!installer.running());
+        QCOMPARE(finished.count(), 2);
+        installer.start(source(true));
+        installer.setScreenTaken(false);
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(finished.last().at(1).toString(), QString());
+        QCOMPARE(server.asked, QList<QByteArray>{ "" });
+
+        // Asked for: under it too.
+        installer.setScreenTaken(true);
+        installer.start(source(false));
+        QVERIFY(!installer.paused());
+        QVERIFY(finished.wait(10000));
+        QCOMPARE(finished.last().at(1).toString(), QString());
+        QCOMPARE(server.asked, (QList<QByteArray>{ "", "" }));
     }
 
     // A download the network cut short: what came stays, noted for what it is

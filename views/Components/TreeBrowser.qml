@@ -8,7 +8,8 @@ import "Rows.js" as Rows
 // the item that leads on. Every folder in the current one that is on the screen
 // branches off to the right, on a dotted line to as many of its own entries as
 // there is room for, and the folder under the cursor branches once more, from
-// each folder in it.
+// each folder in it. Opening one leaves the others' branches where there is
+// room for them: over and under the entries of the folder opened.
 //
 // Up/down move within the current folder (the mouse's wheel too; the cursor's
 // row stays on the spine, so the pointer over a row doesn't move it, as it
@@ -125,7 +126,7 @@ FocusScope {
         }
         // Its branch is laid out again once for every folder that came in in
         // this turn of the event loop (several load at once), not once each.
-        if (branched)
+        if (branched || active > 0)
             branchesLater()
     }
 
@@ -145,6 +146,8 @@ FocusScope {
         // cursor at rest, the latest entries in them.
         if (ready && branched)
             layoutBranches(true)
+        if (ready)
+            layoutBeside(0, false)
     }
 
     // Every folder still on its way asked for again: for a host whose source
@@ -211,7 +214,9 @@ FocusScope {
     readonly property real rowHeight: root.sh * 0.05 //24
     // Never a single line: on an interlaced CRT that sits on one field and flickers.
     readonly property int lineWidth: Math.max(2, Math.round(root.sh * 0.0041667)) //2
-    readonly property real gap: root.sw * 0.046875 //30
+    // From an open folder's column to the next: as far as to its branches, so
+    // a folder's entries stay where its branch showed them as it opens.
+    readonly property real gap: branchGap //40
     readonly property real pad: root.sw * 0.009375 //6
     readonly property real maxColumnWidth: root.sw * 0.34375 //220
     // The most of the tree's room a folder's column takes while its branches
@@ -255,7 +260,11 @@ FocusScope {
     // inside it are drawn, so none is cut in half by its edge.
     readonly property real bandTop: -spine
     readonly property real bandBottom: areaBottom - treeTop - reserved - spine
-    onBandBottomChanged: if (ready && branched) layoutBranches(true)
+    onBandBottomChanged: {
+        if (!ready) return
+        if (branched) layoutBranches(true)
+        layoutBeside(0, false)
+    }
     // Branches: the gap before each level leaves room for the lanes their
     // lines turn in, one a line's width apart from the next.
     readonly property real branchGap: root.sw * 0.0625 //40
@@ -293,6 +302,15 @@ FocusScope {
     property var wires: []
     property real branchLeft: 0
     property real branchRight: 0
+    // The same of the folders beside the open ones, over and under what the
+    // open one's column shows (layoutBeside()): by level as they were laid
+    // out, and together as they are drawn.
+    property var besideLevels: []
+    property var besideBlocks: []
+    property var besideWires: []
+    // 1 to 0 as the cursor moves a row: how much of a block's `shift`, from
+    // where it was before, is still to go, along with the column's own rows.
+    property real besideSlide: 0
     // Where placeStrip() put the strip (it may still be sliding there).
     property real stripTarget: 0
     property bool branched: false
@@ -456,8 +474,8 @@ FocusScope {
     // `offset`; above the spine (-1) its last few and below it (1) its first,
     // so that the ones nearest the spine are the list's own end. Of three or
     // more there, the one farthest from the spine is "\u2026" where the list
-    // goes on.
-    function blockFor(path, side, most) {
+    // goes on. No wider than `widest`.
+    function blockFor(path, side, most, widest) {
         var l = listing(path, true)
         var items = branchItems(path)
         var rows = []
@@ -483,7 +501,7 @@ FocusScope {
         var w = l.pending ? maxColumnWidth : 0
         for (var k = 0; k < rows.length; ++k)
             w = Math.max(w, textWidth(rows[k].label))
-        return { path: path, rows: rows, offset: offset, width: Math.min(maxColumnWidth, w) }
+        return { path: path, rows: rows, offset: offset, width: Math.min(widest, w), full: w }
     }
 
     // Where a side's branches go, for folders on that side of the spine,
@@ -623,7 +641,7 @@ FocusScope {
         }
         var fit = fitLevel(onSpine, above, below, step)
         if (onSpine) {
-            var a = blockFor(onSpine.path, 0, fit.most)
+            var a = blockFor(onSpine.path, 0, fit.most, maxColumnWidth)
             a.pitch = fit.pitch
             a.top = -(a.offset + 0.5) * a.pitch
             level.anchor = a
@@ -631,12 +649,24 @@ FocusScope {
             level.spine = { x0: onSpine.end, y0: 0, x1: x - pad, y1: 0, lane: -1 }
             level.wires.push(level.spine)
         }
+        addSides(level, above, below, fit, laneLeft, x, maxColumnWidth)
+        for (var m = 0; m < level.blocks.length; ++m) {
+            level.blocks[m].x = x
+            level.blocks[m].width = Math.min(level.blocks[m].width, room)
+            level.width = Math.max(level.width, level.blocks[m].width)
+        }
+        return level
+    }
+
+    // A level's blocks over and under the spine, and the lines to them, as
+    // fitLevel() placed them.
+    function addSides(level, above, below, fit, laneLeft, x, widest) {
         var sides = [{ list: above, from: fit.above.from, up: true }, { list: below, from: fit.below.from, up: false }]
         for (var s = 0; s < sides.length; ++s) {
             var turning = []
             for (var j = 0; j < sides[s].list.length; ++j) {
                 var q = sides[s].list[j]
-                var b = blockFor(q.path, sides[s].up ? -1 : 1, q.shown)
+                var b = blockFor(q.path, sides[s].up ? -1 : 1, q.shown, widest)
                 var from = sides[s].from[j]
                 b.pitch = fit.pitch
                 b.top = sides[s].up ? -from - b.rows.length * b.pitch : from
@@ -654,40 +684,188 @@ FocusScope {
             for (var t = 0; t < turning.length; ++t)
                 turning[t].lane = laneLeft + pad + Math.min(turning.length - 1 - t, lastLane) * laneStep
         }
-        for (var m = 0; m < level.blocks.length; ++m) {
-            level.blocks[m].x = x
-            level.blocks[m].width = Math.min(level.blocks[m].width, room)
-            level.width = Math.max(level.width, level.blocks[m].width)
+    }
+
+    // The folders of an open folder's column whose rows show, top to bottom,
+    // as branchLevel() takes them.
+    function foldersShown(index) {
+        var col = trail.get(index)
+        var items = listing(col.path).items
+        var reach = Math.ceil(spine / rowHeight) + 1
+        var folders = []
+        for (var i = Math.max(0, col.sel - reach); i < Math.min(items.length, col.sel + reach + 1); ++i) {
+            var y = (i - col.sel) * rowHeight
+            if (y - rowHeight / 2 < bandTop || y + rowHeight / 2 > bandBottom) continue
+            var row = Rows.at(items, i)
+            if (!row.isFolder) continue
+            var name = Math.min(columnW[index], textWidth(displayName(row)))
+            folders.push({
+                path: row.path,
+                y: y,
+                // The cursor's box reaches a pad further than a name does.
+                end: columnX[index] + name + (i === col.sel ? 2 : 1) * pad
+            })
+        }
+        return folders
+    }
+
+    // The branches off the folders beside the open one of a column, in the
+    // next column's place, over and under the rows it shows: as they were
+    // before the one was opened, pushed out by its entries as its branch's
+    // were, but only those there is room for, nearest first. In a column off
+    // to the left (firstShown) their lines run in from there, as the spine
+    // does.
+    function besideLevel(index) {
+        var level = { blocks: [], wires: [] }
+        var next = trail.get(index + 1)
+        var l = listing(next.path)
+        // From the spine to where the next column's rows end on each side.
+        var up = (next.sel + 0.5) * rowHeight
+        var down = (Math.max(1, l.items.length) - next.sel - 0.5) * rowHeight
+        var least = tightRow * 1.5
+        if (up + least > -bandTop + 0.5 && down + least > bandBottom + 0.5)
+            return level
+        var above = []
+        var below = []
+        var folders = foldersShown(index)
+        for (var i = 0; i < folders.length; ++i) {
+            var f = folders[i]
+            f.count = listing(f.path, true).pending ? 1 : branchItems(f.path).length
+            if (Math.abs(f.y) >= 1 && f.count > 0)
+                f.y < 0 ? above.unshift(f) : below.push(f)
+        }
+        function fitted(pitch) {
+            var a = fillSide(above, up, -bandTop, pitch, rowHeight)
+            var b = fillSide(below, down, bandBottom, pitch, rowHeight)
+            return a && b ? { pitch: pitch, above: a, below: b } : null
+        }
+        var tight = Math.min(tightRow, rowHeight)
+        var fit = fitted(rowHeight) || fitted(tight)
+        while (!fit) {
+            if (!fillSide(above, up, -bandTop, tight, rowHeight)) above.pop()
+            if (!fillSide(below, down, bandBottom, tight, rowHeight)) below.pop()
+            fit = fitted(tight)
+        }
+        fit.above = growSide(above, fit.above, up, -bandTop, fit.pitch, rowHeight)
+        fit.below = growSide(below, fit.below, down, bandBottom, fit.pitch, rowHeight)
+        var x = columnX[index + 1]
+        addSides(level, above, below, fit, columnX[index] + columnW[index], x, columnW[index + 1])
+        for (var b = 0; b < level.blocks.length; ++b) {
+            level.blocks[b].x = x
+            level.blocks[b].faint = true
+        }
+        for (var w = 0; w < level.wires.length; ++w) {
+            var wire = level.wires[w]
+            wire.faint = true
+            if (index < firstShown) {
+                wire.x0 = Math.min(columnX[index], -stripTarget)
+                wire.y0 = wire.y1
+                wire.lane = -1
+            }
         }
         return level
+    }
+
+    // besideLevel() for the open folders but the last, from `first` on (the
+    // levels before it are as they were): of those on the screen, and of the
+    // one the first of these is in. moved: the cursor moved, and a block that
+    // only makes way for the column's rows goes with them.
+    function layoutBeside(first, moved) {
+        var levels = besideLevels.slice(0, first)
+        for (var i = first; i < active; ++i)
+            levels.push(i >= firstShown - 1 ? besideLevel(i) : { blocks: [], wires: [] })
+        var all = []
+        var lines = []
+        for (var j = 0; j < levels.length; ++j) {
+            all = all.concat(levels[j].blocks)
+            lines = lines.concat(levels[j].wires)
+        }
+        besideLevels = levels
+        if (all.length === 0 && besideBlocks.length === 0)
+            return
+        besideAnim.stop()
+        besideSlide = 0
+        for (var b = 0; b < all.length; ++b) {
+            var was = moved ? besideBlocks.find(function(o) { return o.path === all[b].path && o.x === all[b].x }) : undefined
+            var shift = was ? nearEdge(was) - nearEdge(all[b]) : 0
+            all[b].shift = Math.abs(shift) < 2 * rowHeight ? shift : 0
+        }
+        besideWires = lines
+        widenBeside(all, moved ? besideBlocks : null)
+        if (moved)
+            besideAnim.start()
+    }
+
+    // The branches beside the open folders in the room there is for each: as
+    // wide as the column they are in, and on past it where nothing is to the
+    // right of them. were: those before the cursor moved, whose widths hold
+    // until the branches of its new place are there, or a name would grow and
+    // be cut again with each row.
+    function widenBeside(all, were) {
+        var growing = were && !listing(trail.get(active).path).leaf
+        for (var i = 0; i < all.length; ++i) {
+            var b = all[i]
+            var least = columnW[columnX.indexOf(b.x)]
+            var most = Math.max(least, freeRight(b, growing ? all : all.concat(blocks),
+                                                 growing ? besideWires : besideWires.concat(wires)) - b.x)
+            if (growing) {
+                var was = were.find(function(o) { return o.path === b.path && o.x === b.x })
+                most = Math.min(most, was ? Math.max(least, was.width) : least)
+            }
+            b.width = Math.min(b.full, most)
+        }
+        besideBlocks = all
+    }
+    // How far right a block's rows can go: to the first row, block or line
+    // there is at their height.
+    function freeRight(block, others, lines) {
+        var top = block.top
+        var foot = block.top + block.rows.length * block.pitch
+        var right = rightEdge - stripTarget
+        function within(a, b, by) { return Math.max(a, b) > top - by && Math.min(a, b) < foot + by }
+        for (var k = 0; k < trail.count; ++k) {
+            var col = trail.get(k)
+            if (columnX[k] > block.x && within(-(col.sel + 0.5) * rowHeight, (listing(col.path).items.length - col.sel - 0.5) * rowHeight, -1))
+                right = Math.min(right, columnX[k] - 2 * pad)
+        }
+        for (var i = 0; i < others.length; ++i) {
+            var o = others[i]
+            if (o.x > block.x && within(o.top, o.top + o.rows.length * o.pitch, -1))
+                right = Math.min(right, o.x - 2 * pad)
+        }
+        for (var j = 0; j < lines.length; ++j) {
+            var w = lines[j]
+            if (w.x1 > block.x && within(w.y0, w.y1, lineWidth))
+                right = Math.min(right, (w.lane >= 0 && !within(w.y0, w.y0, lineWidth) ? w.lane : w.x0) - pad)
+        }
+        return right
+    }
+    // Where a block begins, from the spine: its entry nearest it.
+    function nearEdge(block) {
+        return block.top < 0 ? block.top + block.rows.length * block.pitch : block.top
+    }
+    NumberAnimation {
+        id: besideAnim
+        target: tree
+        property: "besideSlide"
+        from: 1
+        to: 0
+        duration: 140
+        easing.type: Easing.OutCubic
     }
 
     // Lays out the branches off the folder with the cursor: one level from
     // every folder in it whose row shows, and a second from each folder in the
     // block under the cursor. stripFixed: the strip stays where it is (the
     // cursor moved, or a branch's entries came in), rather than being placed
-    // again for these branches.
+    // again for these branches (placeStrip()).
     function layoutBranches(stripFixed) {
         branchesDue = false
         var col = trail.get(active)
         var items = listing(col.path).items
         var colX = columnX[active]
         var colW = columnW[active]
-        var reach = Math.ceil(spine / rowHeight) + 1
-        var parents = []
-        for (var i = Math.max(0, col.sel - reach); i < Math.min(items.length, col.sel + reach + 1); ++i) {
-            var y = (i - col.sel) * rowHeight
-            if (y - rowHeight / 2 < bandTop || y + rowHeight / 2 > bandBottom) continue
-            var row = Rows.at(items, i)
-            if (!row.isFolder) continue
-            var name = Math.min(colW, textWidth(displayName(row)))
-            parents.push({
-                path: row.path,
-                y: y,
-                // The cursor's box reaches a pad further than a name does.
-                end: colX + name + (i === col.sel ? 2 : 1) * pad
-            })
-        }
+        var parents = foldersShown(active)
         // Nothing may reach past the right edge: where it is now, if the strip
         // stays put, or else where it is once the strip has slid as far as it
         // goes, which puts this column at the left edge.
@@ -730,6 +908,15 @@ FocusScope {
             lines[g].faint = lines[g] !== first.spine
         branchLeft = colX
         branchRight = right
+        if (!stripFixed)
+            placeStrip()
+        // One whose right is free goes on there: a second level takes half
+        // the room only where it is.
+        for (var n = 0; n < first.blocks.length; ++n) {
+            var b = first.blocks[n]
+            if (b !== a)
+                b.width = Math.min(b.full, Math.max(b.width, freeRight(b, all, lines) - b.x))
+        }
         blocks = all
         wires = lines
         branched = true
@@ -754,6 +941,9 @@ FocusScope {
         // The branches are wrong now; new ones grow once the cursor rests.
         clearBranches()
         branchTimer.restart()
+        // Those beside the folder open stay, over and under its rows.
+        if (active > 0)
+            layoutBeside(active - 1, true)
     }
 
     // After opening or closing a folder: the columns, its branches, and the
@@ -762,7 +952,7 @@ FocusScope {
         branchTimer.stop()
         placeColumns()
         layoutBranches(false)
-        placeStrip()
+        layoutBeside(0, false)
         currentEntry = selectedItem()
         armPreview()
     }
@@ -820,7 +1010,10 @@ FocusScope {
     Timer {
         id: branchTimer
         interval: 180
-        onTriggered: tree.layoutBranches(true)
+        onTriggered: {
+            tree.layoutBranches(true)
+            tree.widenBeside(tree.besideBlocks.slice(), null)
+        }
     }
 
     // Once per resting place: the info comes up after the cursor stops on an
@@ -1023,6 +1216,115 @@ FocusScope {
         }
     }
 
+    // Dotted lines, on a checkerboard of the line's width so every
+    // segment and corner falls on the same dots.
+    component BranchLines: Canvas {
+        id: wiresCanvas
+        property var lines: []
+        // How far left and right they reach.
+        property real from: 0
+        property real to: 0
+        readonly property real cell: tree.lineWidth
+        x: Math.floor(from / cell) * cell
+        width: Math.max(1, to - x)
+        height: parent.height
+        onLinesChanged: requestPaint()
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.reset()
+            ctx.fillStyle = root.primaryColor
+            var c = cell
+            var ox = x
+            // Cell row 0 is the spine's own line.
+            var oy = tree.spine - c / 2
+            function dots(gx0, gx1, gy0, gy1, every) {
+                for (var gx = Math.min(gx0, gx1); gx <= Math.max(gx0, gx1); ++gx)
+                    for (var gy = Math.max(Math.min(gy0, gy1), Math.floor(-oy / c));
+                         gy <= Math.min(Math.max(gy0, gy1), Math.ceil((height - oy) / c)); ++gy)
+                        if ((gx + gy) % every === 0)
+                            ctx.fillRect(gx * c - ox, gy * c + oy, c, c)
+            }
+            var ws = lines
+            for (var i = 0; i < ws.length; ++i) {
+                var w = ws[i]
+                var gy0 = Math.round(w.y0 / c)
+                var gy1 = Math.round(w.y1 / c)
+                var gx0 = Math.ceil(w.x0 / c)
+                var gx1 = Math.floor(w.x1 / c) - 1
+                // A faint branch's line: half its dots.
+                var every = w.faint ? 4 : 2
+                if (w.lane < 0) {
+                    dots(gx0, gx1, gy0, gy0, every)
+                } else {
+                    // On a dot where it leaves the folder's row.
+                    var gl = Math.round(w.lane / c)
+                    if ((gl + gy0) % 2 !== 0) gl += 1
+                    dots(gx0, gl, gy0, gy0, every)
+                    dots(gl, gl, gy0, gy1, every)
+                    dots(gl, gx1, gy1, gy1, every)
+                }
+            }
+        }
+        // In the colour in force, as a layout's frame takes the
+        // view in or lets it go.
+        Connections {
+            target: root
+            function onPrimaryColorChanged() { wiresCanvas.requestPaint() }
+        }
+    }
+
+    // Branches' entries, a block for each folder's. `slide`: how much of a
+    // block's way from where it was (shift) is still to go. The items are
+    // kept for the next blocks, more made only as there are more to show:
+    // those beside an open folder change with every row the cursor moves.
+    component BranchBlocks: Repeater {
+        property var blocks: []
+        property real slide: 0
+        property int most: 0
+        id: blocksRepeater
+        onBlocksChanged: most = Math.max(most, blocks.length)
+        model: most
+        Item {
+            id: block
+            required property int index
+            readonly property var shown: blocksRepeater.blocks[index] || null
+            readonly property var rows: shown ? shown.rows : []
+            property int mostRows: 0
+            onRowsChanged: mostRows = Math.max(mostRows, rows.length)
+            visible: shown !== null
+            x: shown ? shown.x : 0
+            y: shown ? tree.spine + shown.top + (shown.shift || 0) * blocksRepeater.slide : 0
+            width: rowsColumn.width
+            height: rowsColumn.height
+            // Another folder's entries than the one under the
+            // cursor: faint. Not dithered as other dimmed things
+            // are: over a video behind the menus a dither's dots
+            // would lie on the picture between the letters.
+            opacity: shown && shown.faint ? tree.faintOpacity : 1
+            Column {
+                id: rowsColumn
+                Repeater {
+                    model: block.mostRows
+                    Text {
+                        required property int index
+                        readonly property var row: block.rows[index]
+                        visible: row !== undefined
+                        width: block.shown ? Math.min(implicitWidth, block.shown.width) : 0
+                        height: block.shown ? block.shown.pitch : 0
+                        verticalAlignment: Text.AlignVCenter
+                        text: row ? row.label : ""
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: root.primaryColor
+                        font.family: root.globalFont
+                        font.capitalization: Font.AllUppercase
+                        font.pixelSize: tree.fontSize
+                    }
+                }
+            }
+        }
+    }
+
     // The tree: the pane is a window onto it. Opening a folder moves the
     // strip, never the tree's own layout. In a layout's frame the window is
     // cut at the pane's side, where the frame's column stands (Studio
@@ -1063,6 +1365,18 @@ FocusScope {
                 }
             }
 
+            // The branches off the folders beside the open ones: there as
+            // long as there is room for them, the cursor moving or not.
+            BranchLines {
+                lines: tree.besideWires
+                from: Math.min(0, -tree.stripTarget)
+                to: tree.columnX.length > 0 ? tree.columnX[tree.columnX.length - 1] : 0
+            }
+            BranchBlocks {
+                blocks: tree.besideBlocks
+                slide: tree.besideSlide
+            }
+
             // The branches off the current folder, grown in once the cursor rests.
             Item {
                 id: branches
@@ -1074,97 +1388,12 @@ FocusScope {
                     NumberAnimation { duration: 120 }
                 }
 
-                // Dotted lines, on a checkerboard of the line's width so every
-                // segment and corner falls on the same dots.
-                Canvas {
-                    id: wiresCanvas
-                    readonly property real cell: tree.lineWidth
-                    x: Math.floor(tree.branchLeft / cell) * cell
-                    width: Math.max(1, tree.branchRight - x)
-                    height: parent.height
-                    onPaint: {
-                        var ctx = getContext("2d")
-                        ctx.reset()
-                        ctx.fillStyle = root.primaryColor
-                        var c = cell
-                        var ox = x
-                        // Cell row 0 is the spine's own line.
-                        var oy = tree.spine - c / 2
-                        function dots(gx0, gx1, gy0, gy1, every) {
-                            for (var gx = Math.min(gx0, gx1); gx <= Math.max(gx0, gx1); ++gx)
-                                for (var gy = Math.max(Math.min(gy0, gy1), Math.floor(-oy / c));
-                                     gy <= Math.min(Math.max(gy0, gy1), Math.ceil((height - oy) / c)); ++gy)
-                                    if ((gx + gy) % every === 0)
-                                        ctx.fillRect(gx * c - ox, gy * c + oy, c, c)
-                        }
-                        var ws = tree.wires
-                        for (var i = 0; i < ws.length; ++i) {
-                            var w = ws[i]
-                            var gy0 = Math.round(w.y0 / c)
-                            var gy1 = Math.round(w.y1 / c)
-                            var gx0 = Math.ceil(w.x0 / c)
-                            var gx1 = Math.floor(w.x1 / c) - 1
-                            // A faint branch's line: half its dots.
-                            var every = w.faint ? 4 : 2
-                            if (w.lane < 0) {
-                                dots(gx0, gx1, gy0, gy0, every)
-                            } else {
-                                // On a dot where it leaves the folder's row.
-                                var gl = Math.round(w.lane / c)
-                                if ((gl + gy0) % 2 !== 0) gl += 1
-                                dots(gx0, gl, gy0, gy0, every)
-                                dots(gl, gl, gy0, gy1, every)
-                                dots(gl, gx1, gy1, gy1, every)
-                            }
-                        }
-                    }
-                    Connections {
-                        target: tree
-                        function onWiresChanged() { wiresCanvas.requestPaint() }
-                    }
-                    // In the colour in force, as a layout's frame takes the
-                    // view in or lets it go.
-                    Connections {
-                        target: root
-                        function onPrimaryColorChanged() { wiresCanvas.requestPaint() }
-                    }
+                BranchLines {
+                    lines: tree.wires
+                    from: tree.branchLeft
+                    to: tree.branchRight
                 }
-
-                Repeater {
-                    model: tree.blocks
-                    Item {
-                        id: block
-                        required property var modelData
-                        x: modelData.x
-                        y: tree.spine + modelData.top
-                        width: rowsColumn.width
-                        height: rowsColumn.height
-                        // Another folder's entries than the one under the
-                        // cursor: faint. Not dithered as other dimmed things
-                        // are: over a video behind the menus a dither's dots
-                        // would lie on the picture between the letters.
-                        opacity: block.modelData.faint ? tree.faintOpacity : 1
-                        Column {
-                            id: rowsColumn
-                            Repeater {
-                                model: block.modelData.rows
-                                Text {
-                                    required property var modelData
-                                    width: Math.min(implicitWidth, block.modelData.width)
-                                    height: block.modelData.pitch
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: modelData.label
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    color: root.primaryColor
-                                    font.family: root.globalFont
-                                    font.capitalization: Font.AllUppercase
-                                    font.pixelSize: tree.fontSize
-                                }
-                            }
-                        }
-                    }
-                }
+                BranchBlocks { blocks: tree.blocks }
             }
         }
     }

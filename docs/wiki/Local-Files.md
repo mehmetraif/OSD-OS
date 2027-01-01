@@ -135,7 +135,7 @@ With an empty media folder and no drive, the screen reads **No items found — A
 
 <table>
 <tr><th width="50%">Search</th><th width="50%">Search results</th></tr>
-<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/keyboard.png" width="100%" alt="The on-screen keyboard: letters, digits, SPACE, DEL and OK" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/search-results.png" width="100%" alt="Search results for TERMINATOR: the Terminator films in the Sci-Fi folder" /></td></tr>
+<tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/keyboard.png" width="100%" alt="The on-screen keyboard: letters, digits, SPACE, DEL and OK" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/search-results.png" width="100%" alt="Search results for TERMINATOR: the Terminator films in the Science Fiction folder" /></td></tr>
 <tr><td>An on-screen keyboard: the arrows move, select types.</td><td>Names that match anywhere under the media folder.</td></tr>
 </table>
 

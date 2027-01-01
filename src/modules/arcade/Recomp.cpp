@@ -455,9 +455,9 @@ QStringList unpackedPrograms(const QString &folder, const QString &launcher) {
     return found;
 }
 
-QString packProgram(const QString &program) {
+QString packProgram(const QString &program, const std::function<bool()> &go) {
     const QDateTime was = QFileInfo(program).lastModified();
-    if (const QString why = gzfile::pack(program, packedPath(program)); !why.isEmpty())
+    if (const QString why = gzfile::pack(program, packedPath(program), go); !why.isEmpty())
         return why;
     if (QFileInfo(program).lastModified() == was)
         QFile::remove(program);

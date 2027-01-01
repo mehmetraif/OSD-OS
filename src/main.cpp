@@ -414,6 +414,13 @@ int main(int argc, char *argv[]) {
     QObject::connect(&arcadeBackend, &ArcadeBackend::runningChanged, &playlistsBackend,
                      [&arcadeBackend, &playlistsBackend] { playlistsBackend.setHeld(arcadeBackend.running()); });
     MpvController       mpvController(appRoot, dataRoot, &appCore, &displayHandoff);
+    // Nor the engines an update raises beside anything that has the screen: a
+    // film is read from the same card on a Raspberry Pi.
+    const auto screenTaken = [&arcadeBackend, &displayHandoff, &mpvController] {
+        arcadeBackend.setScreenTaken(displayHandoff.held() || mpvController.videoActive());
+    };
+    QObject::connect(&displayHandoff, &DisplayHandoff::heldChanged, &arcadeBackend, screenTaken);
+    QObject::connect(&mpvController, &MpvController::videoActiveChanged, &arcadeBackend, screenTaken);
     InputManager        inputManager(dataRoot, &appCore);
     IdleTracker         idleTracker(60);   // disabled until Main.qml applies the saved setting
     UpdateManager       updateManager(appRoot, dataRoot);

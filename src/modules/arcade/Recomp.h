@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <functional>
 
 #include <optional>
 
@@ -244,8 +245,9 @@ QString readyProgram(const QString &program);
 // packed and aren't.
 QStringList unpackedPrograms(const QString &folder, const QString &launcher);
 // One of them packed, and the whole one taken away unless it has been
-// started since. "" or why not, the whole one then as it was.
-QString packProgram(const QString &program);
+// started since. "" or why not, the whole one then as it was. go: asked on
+// the way, false stops it (gzfile::pack()).
+QString packProgram(const QString &program, const std::function<bool()> &go = {});
 // The copies readyProgram() left, gone: made again as their games start, so
 // that one a power cut left short is never started.
 void removeUnpacked(const QString &folder);

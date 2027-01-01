@@ -14,7 +14,6 @@
 #include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
-#include <atomic>
 #include <functional>
 #include <memory>
 #include <map>
@@ -33,6 +32,9 @@
 
 class AppCore;
 class ArcadeDb;
+namespace background {
+class Pace;
+}
 class DisplayHandoff;
 class FbneoInstaller;
 class LanRooms;
@@ -198,6 +200,13 @@ public:
     // Emulator Video → Game's Own Mode makes each game's mode within them,
     // and is offered only where there are some (ownModeUnavailable()).
     void setMonitor(const QString &range) { m_monitor = range; }
+    // A video, a game, a browser or a script has the screen (main.cpp), or
+    // no longer does: what the module downloads and unpacks by itself (the
+    // engines an update raises: gigabytes on the card the video may be read
+    // from) waits meanwhile, and for kScreenFreeMs after.
+    void setScreenTaken(bool taken);
+    // (a test's moment after)
+    void setScreenFreeDelay(int ms);
     // osdos_keepmode.so, which an emulator started on a game's own mode is
     // preloaded with so that it keeps it: beside the app; a test's.
     void setKeepModeLibrary(const QString &path) { m_keepModeLibrary = path; }
@@ -1699,7 +1708,12 @@ private:
     // while they are, and what waited (a download, a raise) goes on once
     // they have been.
     bool makeRecompRoom();
-    std::shared_ptr<std::atomic_bool> m_packing;   // while they are: false stops it
+    // setScreenTaken(), the moment after the screen is free over.
+    void followScreen(bool taken);
+    bool    m_screenTaken = false;
+    QTimer *m_screenFree = nullptr;
+    static constexpr int kScreenFreeMs = 15000;
+    std::shared_ptr<background::Pace> m_packing;   // while they are: its end() stops it
     QFuture<QString> m_packed;
     bool m_packFailed = false;                     // not tried again this run
     // How many times a run an engine's download may be cut short as it is

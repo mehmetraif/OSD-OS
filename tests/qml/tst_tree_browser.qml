@@ -252,6 +252,212 @@ StandInRoot {
                 }
             }
         }
+        // What the folders beside an open one show: where there is room over
+        // and under its entries, and only there.
+        function besides() {
+            return browser.besideBlocks.map(function(b) { return b.path })
+        }
+        function besideFits() {
+            var bs = browser.besideBlocks
+            for (var i = 0; i < bs.length; i++) {
+                var foot = bs[i].top + bs[i].rows.length * bs[i].pitch
+                verify(bs[i].faint)
+                verify(bs[i].rows.length > 0)
+                verify(bs[i].top >= browser.bandTop - 1, bs[i].path)
+                verify(foot <= browser.bandBottom + 1, bs[i].path)
+                // On the screen, and clear of what is to the right of them.
+                var end = bs[i].x + bs[i].width
+                verify(end <= browser.rightEdge - browser.stripTarget + 0.5, bs[i].path)
+                var others = bs.concat(browser.branched ? browser.blocks : [])
+                for (var o = 0; o < others.length; o++)
+                    verify(others[o].x <= bs[i].x || end < others[o].x || foot <= others[o].top + 1
+                           || others[o].top + others[o].rows.length * others[o].pitch <= bs[i].top + 1, bs[i].path)
+                for (var j = i + 1; j < bs.length; j++)
+                    verify(bs[i].x !== bs[j].x || foot <= bs[j].top + 0.5
+                           || bs[j].top + bs[j].rows.length * bs[j].pitch <= bs[i].top + 0.5)
+                // Clear of the entries of the column it is in.
+                var trail = browser.trailState()
+                for (var k = 1; k < trail.length; k++) {
+                    if (browser.columnX[k] !== bs[i].x) continue
+                    var count = browser.listing(trail[k].path).items.length
+                    var first = -(trail[k].sel + 0.5) * browser.rowHeight
+                    verify(foot <= first + 0.5 || bs[i].top >= first + count * browser.rowHeight - 0.5, bs[i].path)
+                }
+            }
+        }
+        function genres(count, films) {
+            var top = []
+            for (var i = 0; i < count; i++) {
+                top.push(root.folder("genre " + i, "/g" + i))
+                var list = []
+                for (var k = 0; k < films; k++)
+                    list.push(root.file("film " + i + "-" + k, "/g" + i + "/" + k))
+                root.entries["/g" + i] = list
+            }
+            root.entries["/"] = top
+            browser.listings = ({})
+            browser.refresh("/")
+            browser.relayout()
+        }
+        function test_foldersBesideAnOpenOneStay() {
+            genres(7, 3)
+            browser.move(3)
+            browser.relayout()
+            compare(besides().length, 0)
+            verify(browser.openFolder())
+            // Every other folder on the screen, over the entries and under
+            // them, on both sides, with a line from its name.
+            compare(besides().sort(), ["/g0", "/g1", "/g2", "/g4", "/g5", "/g6"])
+            compare(browser.besideWires.length, 6)
+            besideFits()
+            for (var i = 0; i < browser.besideBlocks.length; i++) {
+                var b = browser.besideBlocks[i]
+                compare(b.top < 0, Number(b.path.slice(2)) < 3)
+            }
+            // They make way for the entries as the cursor moves.
+            for (var m = 0; m < 4; m++) {
+                browser.move(1)
+                compare(besides().length, 6)
+                besideFits()
+            }
+            // Gone with the folder closed: its branches show them then.
+            verify(browser.closeFolder())
+            compare(besides().length, 0)
+            compare(browser.besideWires.length, 0)
+            verify(block("/g2") && block("/g4"))
+        }
+        // A list with entries past both ends of the screen leaves room for
+        // none; near its beginning there is some over it.
+        function test_foldersBesideALongListHaveWhatItLeaves() {
+            genres(7, 200)
+            browser.move(3)
+            verify(browser.openFolder())
+            verify(besides().length > 0)
+            besideFits()
+            verify(besides().every(function(path) { return Number(path.slice(2)) < 3 }))
+            browser.move(100)
+            compare(besides().length, 0)
+            browser.move(-101)
+            verify(besides().length > 0)
+            besideFits()
+            verify(besides().every(function(path) { return Number(path.slice(2)) > 3 }))
+        }
+        // Where there is less room than folders, those nearest the open one.
+        function test_foldersBesideHaveLessRoom() {
+            genres(40, 7)
+            browser.move(20)
+            verify(browser.openFolder())
+            browser.move(3)
+            besideFits()
+            // (some of the twelve whose names show)
+            var near = besides()
+            verify(near.length >= 4 && near.length < 12)
+            verify(near.indexOf("/g19") >= 0 && near.indexOf("/g21") >= 0)
+            var least = 20
+            var most = 20
+            near.forEach(function(path) {
+                least = Math.min(least, Number(path.slice(2)))
+                most = Math.max(most, Number(path.slice(2)))
+            })
+            // No folder left out between them.
+            compare(near.length, most - least)
+        }
+        // Each open folder keeps those beside it, and one off to the left has
+        // them still, their lines running in from the edge.
+        function test_foldersBesideEveryOpenOne() {
+            genres(5, 0)
+            for (var g = 0; g < 5; g++) {
+                var shows = []
+                for (var i = 0; i < 3; i++) {
+                    var show = "/g" + g + "/s" + i
+                    shows.push(root.folder("show " + i, show))
+                    var seasons = []
+                    for (var k = 0; k < 3; k++) {
+                        seasons.push(root.folder("season " + k, show + "/" + k))
+                        root.entries[show + "/" + k] = [root.file("an episode of it", show + "/" + k + "/e")]
+                    }
+                    root.entries[show] = seasons
+                }
+                root.entries["/g" + g] = shows
+            }
+            browser.listings = ({})
+            browser.refresh("/")
+            browser.relayout()
+            browser.move(2)
+            verify(browser.openFolder())
+            browser.move(1)
+            verify(browser.openFolder())
+            browser.move(1)
+            besideFits()
+            verify(besides().indexOf("/g1") >= 0 && besides().indexOf("/g3") >= 0)
+            verify(besides().indexOf("/g2/s0") >= 0 && besides().indexOf("/g2/s2") >= 0)
+            verify(browser.openFolder())
+            besideFits()
+            verify(besides().indexOf("/g2/s1/0") >= 0 && besides().indexOf("/g2/s1/2") >= 0)
+            verify(browser.firstShown > 0)
+            for (var w = 0; w < browser.besideWires.length; w++)
+                verify(browser.besideWires[w].x0 + browser.stripTarget >= Math.min(0, browser.leftEdge) - 1)
+            while (browser.closeFolder()) {}
+            compare(besides().length, 0)
+        }
+        // A narrow column's neighbours go on past it where nothing is to the
+        // right of them: not as the cursor moves, but once it rests.
+        function test_foldersBesideANarrowOne() {
+            var film = "a film of quite a long name"
+            root.entries = {
+                "/": [root.folder("films", "/films"), root.folder("years", "/years"), root.folder("makers", "/makers")],
+                "/films": [root.file(film, "/films/a")],
+                "/years": [root.folder("80s", "/years/80"), root.folder("90s", "/years/90")],
+                "/years/80": [root.file(film, "/years/80/a")],
+                "/years/90": [root.file(film, "/years/90/a")],
+                "/makers": [root.file(film, "/makers/a")]
+            }
+            browser.listings = ({})
+            browser.refresh("/")
+            browser.relayout()
+            // As branches too, over and under the one that branches on.
+            browser.move(1)
+            browser.relayout()
+            verify(block("/years/80"))
+            var at = block("/films")
+            compare(at.width, browser.textWidth(film))
+            verify(at.x + at.width <= browser.rightEdge - browser.stripTarget)
+            for (var i = 0; i < browser.blocks.length; i++) {
+                var o = browser.blocks[i]
+                verify(o.x <= at.x || at.x + at.width < o.x || at.top + at.rows.length * at.pitch <= o.top + 1
+                       || o.top + o.rows.length * o.pitch <= at.top + 1, o.path)
+            }
+            verify(browser.openFolder())
+            function wide(path) {
+                return browser.besideBlocks.find(function(b) { return b.path === path }).width
+            }
+            besideFits()
+            compare(wide("/films"), browser.textWidth(film))
+            compare(wide("/makers"), browser.textWidth(film))
+            verify(browser.columnW[1] < browser.textWidth(film))
+            browser.move(1)
+            compare(wide("/films"), browser.textWidth(film))
+            tryVerify(function() { return browser.branched })
+            besideFits()
+        }
+        // A folder beside the open one whose entries come in later gets them;
+        // one that is empty shows nothing.
+        function test_foldersBesideComeIn() {
+            var films = root.entries["/films"]
+            root.entries["/films"] = null
+            browser.refresh("/films")
+            browser.relayout()
+            verify(browser.openFolder())
+            browser.move(4)
+            compare(besides(), ["/films"])
+            compare(browser.besideBlocks[0].rows.length, 1)
+            root.entries["/films"] = films
+            browser.refresh("/films")
+            laidOut()
+            compare(besides(), ["/films"])
+            compare(browser.besideBlocks[0].rows[0].label, "one")
+            besideFits()
+        }
         function test_navigationAndRememberedSelection() {
             verify(browser.openFolder())
             compare(browser.trailState()[1].path, "/projects")

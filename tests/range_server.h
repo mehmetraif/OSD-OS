@@ -24,6 +24,7 @@ public:
     int status = 200;              // another than 200 for every request: a server's error
     Ranges ranges = Ranges::Known;
     qint64 breaksOff = -1;         // the connection closed after this much of an answer's body
+    bool stalls = false;           // or left open there, with nothing more sent
     QList<QByteArray> asked;       // each request's Range past the redirect, "" for the whole
 
     RangeServer() {
@@ -33,8 +34,10 @@ public:
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 if (!socket->peek(16384).contains("\r\n\r\n"))
                     return;
-                answer(socket, socket->readAll());
-                socket->disconnectFromHost();
+                const QByteArray request = socket->readAll();
+                answer(socket, request);
+                if (!stalls || !request.split(' ').value(1).startsWith("/store/"))
+                    socket->disconnectFromHost();
             });
         });
     }

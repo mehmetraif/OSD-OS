@@ -478,6 +478,53 @@ test("the tree's branches keep within its area and out of each other's way", () 
     }
 });
 
+test("a folder opened leaves the others' branches over and under its rows, where there is room", () => {
+    const look = lookOf(looks, settings({ hint_bar: "On", help_line: "On" }, arcadeWith({ screen: "Original" })));
+    const { ctx, texts } = paper();
+    const tree = new Tree(gamesTree(GAMES, look.arcade), rowWidth(ctx), treePane(look), 0);
+    const pane = treePane(look);
+    const check = now => {
+        const view = tree.at(now, true);
+        const open = tree.items().length, first = -(tree.trail.at(-1).sel + 0.5) * ROW;
+        for (const block of view.beside) {
+            const foot = block.top + block.rows.length * block.pitch;
+            assert.ok(block.faint && pane.spine + block.top >= -0.5 && pane.spine + foot <= tree.height + 0.5, block.rows[0].label);
+            assert.ok(view.x + block.x + block.width <= pane.right + 0.5, `${block.rows[0].label} on the screen`);
+            for (const other of [...view.beside, ...view.blocks])
+                assert.ok(other.x <= block.x || block.x + block.width < other.x || foot <= other.top + 1
+                          || other.top + other.rows.length * other.pitch <= block.top + 1, `${block.rows[0].label} clear of ${other.rows[0].label}`);
+            assert.ok(block.x !== tree.xs.at(-1) || foot <= first + 0.5 || block.top >= first + open * ROW - 0.5,
+                      `${block.rows[0].label} clear of the folder's own rows`);
+            for (const other of view.beside)
+                assert.ok(other === block || other.x !== block.x || other.top + other.rows.length * other.pitch <= block.top + 0.5
+                          || foot <= other.top + 0.5, "no two on one another");
+        }
+        return view.beside.map(block => block.path);
+    };
+    assert.deepEqual(check(0), []);
+    while (tree.current.name !== "Favorites")
+        tree.key("ArrowDown", 0);
+    tree.key("Enter", 1000);
+    const beside = check(2000);
+    assert.ok(beside.includes("recent") && beside.includes("all"), `${beside}`);
+    texts.length = 0;
+    drawTree(ctx, look, noAssets, tree, 2000, true);
+    assert.ok(texts.some(t => t.s === "PAC-MAN (MIDWAY)"), "Recently Played's, over Favorites' own");
+    // Pushed along as the cursor moves, and there as it goes.
+    tree.key("ArrowDown", 3000);
+    assert.ok(tree.at(3050).moving);
+    assert.ok(check(4000).includes("recent"));
+    tree.key("ArrowLeft", 5000);
+    assert.deepEqual(check(6000), []);
+    // A narrow folder's: whole where nothing is to the right of them.
+    while (tree.current.name !== "Years")
+        tree.key("ArrowDown", 7000);
+    tree.key("Enter", 8000);
+    assert.ok(check(9000).includes("players"));
+    const wide = tree.at(9000, true).beside.find(block => block.path === "players");
+    assert.ok(wide.width > tree.ws.at(-1) && wide.width === wide.full, `${wide.width} of ${wide.full}`);
+});
+
 test("the screen saver: the app's logo, as large and as fast as there, never off the screen", () => {
     const qml = readFileSync(join(root, "views/Components/ScreenSaver.qml"), "utf8");
     assert.ok(qml.includes("sourceSize.height: Math.round(saver.height * 0.07)") && qml.includes("speed: height / 8")

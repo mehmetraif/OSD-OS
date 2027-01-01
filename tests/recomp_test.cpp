@@ -2228,6 +2228,63 @@ private slots:
         QVERIFY(QFileInfo::exists(marker));
     }
 
+    // While a video has the screen nothing is raised, nor for a moment after
+    // it; then the engine's download starts, and a video that starts under
+    // it finds it waiting where it is.
+    void raiseWaitsForTheScreen() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        writeCatalog(data.path());
+        writeFile(data.path() + QStringLiteral("/modules/arcade/manifest.json"),
+                  R"({"id": "com.osdos.arcade", "name": "Arcade", "entry_point_qml": "views/Root.qml",
+                      "settings": [{"key": "enabled", "type": "toggle", "default": "ON"}]})");
+        const QString system = QStringLiteral("linux-x86_64");
+        const QString folder = recomp::installFolder(cps2(), data.path());
+        for (const Item &item : release(QStringLiteral("CPS2Recomp"), QString(), "2.1.0")) {
+            if (!item.path.endsWith(QLatin1Char('/')))
+                writeFile(folder + item.path.mid(QStringLiteral("CPS2Recomp").size()), item.data);
+        }
+        RangeServer server;
+        server.body = gzip(tar(release(QStringLiteral("CPS2Recomp"), QString(), cps2().version.toLatin1())));
+        server.breaksOff = server.body.size() / 2;
+        server.stalls = true;
+        AppCore core(data.path(), data.path());
+        core.save_setting(QStringLiteral("com.osdos.arcade"), QStringLiteral("enabled"), true);
+        ArcadeBackend arcade(data.path(), data.path(), &core, nullptr);
+        arcade.setRecompSystem(QStringLiteral("linux"), QStringLiteral("x86_64"));
+        arcade.setRecompArchive(kCps2, server.url(QStringLiteral("/a.tar.gz")), sha256(server.body));
+        arcade.setScreenFreeDelay(300);
+        arcade.setScreenTaken(true);
+        QTest::qWait(200);
+        arcade.refresh();
+        QVERIFY(!downloading(arcade));
+        QCOMPARE(server.asked.size(), 0);
+        // Two videos of a list, one after another.
+        arcade.setScreenTaken(false);
+        QTest::qWait(100);
+        arcade.setScreenTaken(true);
+        QTest::qWait(400);
+        QVERIFY(!downloading(arcade));
+        arcade.setScreenTaken(false);
+        QTRY_COMPARE(server.asked.size(), 1);
+        const QString part = folder + QStringLiteral(".tar.gz.part");
+        QTRY_COMPARE(QFileInfo(part).size(), server.breaksOff);
+        QVERIFY(!arcade.recompInfo(kCps2).value(QStringLiteral("paused")).toBool());
+        arcade.setScreenTaken(true);
+        QVERIFY(downloading(arcade));
+        QVERIFY(arcade.recompInfo(kCps2).value(QStringLiteral("paused")).toBool());
+        QCOMPARE(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), QStringLiteral("2.1.0"));
+        server.breaksOff = -1;
+        server.stalls = false;
+        arcade.setScreenTaken(false);
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.recompInfo(kCps2).value(QStringLiteral("version")).toString(), cps2().version, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+        QCOMPARE(message(arcade), QString());
+        QCOMPARE(server.asked.size(), 2);
+        QVERIFY(server.asked.last().startsWith("bytes="));
+        QCOMPARE(leftovers(data.path()), QStringList());
+    }
+
     // A raise whose server never answers (a cold boot's network not up yet)
     // is tried again by itself, however often.
     void raiseWaitsForNetwork() {
