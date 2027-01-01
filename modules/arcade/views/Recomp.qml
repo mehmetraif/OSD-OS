@@ -41,6 +41,8 @@ KeyedPage {
     readonly property bool removing: !!info.removing
     // Its download waiting for another engine's to end: one at a time.
     readonly property bool waiting: !!info.waiting
+    // Its download, which an update started, waits for the screen to be free.
+    readonly property bool paused: !!info.paused
     readonly property bool busy: downloading || removing || waiting
     readonly property string name: info.name || ""
     readonly property bool on: !!info.on
@@ -78,7 +80,7 @@ KeyedPage {
     function valueOf(key) {
         switch (key) {
         case "recomp": return removing ? "Removing" : !info.installed ? "Not Installed" : info.version || "Installed"
-        case "download": return waiting ? "Waiting" : downloading ? progress + "%"
+        case "download": return waiting || paused ? "Waiting" : downloading ? progress + "%"
                                 : failure !== "" && !removeFailed ? (info.notice ? "Note" : "Failed") : ""
         case "remove": return removeFailed ? "Failed" : ""
         case "games": return info.checking ? "Checking" : String(info.games || 0)
@@ -114,6 +116,7 @@ KeyedPage {
                              + " being packed to a third of their size"
                  : waiting ? "Starts once " + (info.waitingFor || "the other engine") + "'s download has ended: one"
                              + " engine downloads at a time"
+                 : paused ? "Goes on a moment after the video or the game on the screen"
                  : failure !== "" && !removeFailed ? failure
                  : name + " " + info.pinned + "'s programs, from its project's releases on GitHub, which hold the"
                    + " games' translated code: " + info.archive + (info.size ? ", " + info.size : "")
@@ -136,7 +139,7 @@ KeyedPage {
         if (key === "menu")
             return on ? "" : "Only while it is on"
         return busy && (key === "download" || key === "remove")
-               ? (waiting ? "Waiting" : downloading ? "Downloading" : "Removing") : ""
+               ? (waiting || paused ? "Waiting" : downloading ? "Downloading" : "Removing") : ""
     }
 
     Connections {

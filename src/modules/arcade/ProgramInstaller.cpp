@@ -3,6 +3,7 @@
 #include "Libretro.h"
 #include "Mame.h"
 #include "Recomp.h"
+#include "../../util/BackgroundWork.h"
 #include "../../util/SevenZip.h"
 #include "../../util/TarGz.h"
 #include "../../util/DurableFile.h"
@@ -30,8 +31,8 @@ namespace {
 // itself: "" once they are, else which one couldn't be and why. Before an
 // unpacked program goes over the one before, which a power cut after the
 // rename would otherwise leave short with nothing to go back to. Nothing to
-// do where syncPath() is none (Windows).
-QString syncTree(const QString &path) {
+// do where syncPath() is none (Windows). pace: asked between two files.
+QString syncTree(const QString &path, background::Pace &pace) {
 #ifdef Q_OS_UNIX
     QDirIterator it(path, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
                     QDirIterator::Subdirectories);
@@ -40,6 +41,8 @@ QString syncTree(const QString &path) {
         const QFileInfo info = it.fileInfo();
         if (info.isSymLink())
             continue;
+        if (!pace.go())
+            return QStringLiteral("Stopped");
         if (const QString why = syncPath(info.filePath(), info.isDir()); !why.isEmpty())
             return info.filePath() + QStringLiteral(": ") + why;
     }
@@ -47,6 +50,7 @@ QString syncTree(const QString &path) {
         return path + QStringLiteral(": ") + why;
 #else
     Q_UNUSED(path)
+    Q_UNUSED(pace)
 #endif
     return QString();
 }
@@ -156,13 +160,21 @@ bool windows64() {
 #endif
 }
 
-// The file's SHA-256 in lower-case hexadecimal, or "" when it can't be read.
-QString sha256Of(const QString &path) {
+// The file's SHA-256 in lower-case hexadecimal, or "" when it can't be read
+// (or pace, asked between two pieces of it, has ended).
+QString sha256Of(const QString &path, background::Pace &pace) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return QString();
     QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&file))
+    QByteArray piece(4 << 20, '\0');
+    qint64 read = 0;
+    while ((read = file.read(piece.data(), piece.size())) > 0) {
+        hash.addData(QByteArrayView(piece.constData(), read));
+        if (!pace.go())
+            return QString();
+    }
+    if (read < 0)
         return QString();
     return QString::fromLatin1(hash.result().toHex());
 }
@@ -313,13 +325,14 @@ struct ProgramInstaller::Place {
 };
 
 ProgramInstaller::ProgramInstaller(QObject *parent)
-    : Installer(parent), m_place(std::make_shared<Place>())
+    : Installer(parent), m_place(std::make_shared<Place>()), m_pace(std::make_shared<background::Pace>())
 {
     connect(m_watcher, &QFutureWatcherBase::progressValueChanged, this, &ProgramInstaller::setProgress);
 }
 
 ProgramInstaller::~ProgramInstaller() {
-    // One that waits for a game to end: no longer.
+    // One being unpacked, or that waits for a game to end: no longer.
+    m_pace->end();
     QMutexLocker lock(&m_place->mutex);
     m_place->closed = true;
     m_place->changed.wakeAll();
@@ -335,6 +348,42 @@ void ProgramInstaller::release() {
     QMutexLocker lock(&m_place->mutex);
     m_place->held = false;
     m_place->changed.wakeAll();
+}
+
+void ProgramInstaller::keepPace() {
+    m_pace->setResting(m_source.unasked || m_screenTaken);
+    m_pace->setHalted(m_source.unasked && m_screenTaken);
+}
+
+void ProgramInstaller::setScreenTaken(bool taken) {
+    if (taken == m_screenTaken)
+        return;
+    m_screenTaken = taken;
+    keepPace();
+    if (!running() || !m_source.unasked)
+        return;
+    if (!taken) {
+        if (std::exchange(m_fetchLater, false))
+            fetchArchive(m_source.archive);
+        return;
+    }
+    if (!fetching())
+        return;
+    // What came of it stays, for the rest to be asked for after
+    // (util/PartialDownload.h).
+    qInfo("[Arcade] %s's download waits: a video or a game has the screen", qPrintable(what()));
+    m_fetchLater = true;
+    while (QNetworkReply *reply = fetching())
+        reply->abort();
+}
+
+QNetworkReply *ProgramInstaller::fetching() const {
+    const QList<QNetworkReply *> replies = m_nam->findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply->isRunning())
+            return reply;
+    }
+    return nullptr;
 }
 
 QString ProgramInstaller::archivePart() const {
@@ -371,20 +420,16 @@ void ProgramInstaller::start(const Source &source) {
     m_failure = Failure::Unreached;
     begin();
     QDir().mkpath(QFileInfo(archivePart()).absolutePath());
-    fetchArchive(m_source.archive);
+    keepPace();
+    m_fetchLater = paused();
+    if (!m_fetchLater)
+        fetchArchive(m_source.archive);
 }
 
 bool ProgramInstaller::cancel() {
-    const auto fetching = [this]() -> QNetworkReply * {
-        const QList<QNetworkReply *> replies = m_nam->findChildren<QNetworkReply *>();
-        for (QNetworkReply *reply : replies) {
-            if (reply->isRunning())
-                return reply;
-        }
-        return nullptr;
-    };
-    if (!running() || !fetching())
+    if (!running() || !(fetching() || m_fetchLater))
         return false;
+    m_fetchLater = false;
     qInfo("[Arcade] %s's download stopped, as asked", qPrintable(what()));
     stopped();
     // Its request, and the one that takes its place where it asked for an
@@ -415,7 +460,7 @@ void ProgramInstaller::fetchArchive(const QUrl &url) {
                 setProgress(int(kDownloadDone * qMin(received, total) / total));
         },
         [this](const QString &error) {
-            if (!running())
+            if (!running() || m_fetchLater)
                 return;
             if (!error.isEmpty()) {
                 fail(error);
@@ -463,8 +508,10 @@ void ProgramInstaller::unpack() {
     if (expected.isEmpty())
         qWarning("[Arcade] %s's download is not checked: no SHA-256 is known for %s",
                  qPrintable(m_source.name), qPrintable(m_source.archive.fileName()));
-    m_watcher->setFuture(QtConcurrent::run([part, staging, target, program, expected, format, keep, touch,
-                                            packs, most, place = m_place](QPromise<QString> &promise) {
+    m_watcher->setFuture(QtConcurrent::run(background::pool(),
+                                           [part, staging, target, program, expected, format, keep, touch, packs, most,
+                                            place = m_place, pace = m_pace](QPromise<QString> &promise) {
+        background::quiet();
         promise.setProgressRange(0, 100);
         const auto cleanUp = [&] {
             QDir(staging).removeRecursively();
@@ -482,7 +529,7 @@ void ProgramInstaller::unpack() {
         // The file that was meant, before anything of it is read as an
         // archive: HTTPS alone says only where it came from.
         if (!expected.isEmpty()) {
-            const QString actual = sha256Of(part);
+            const QString actual = sha256Of(part, *pace);
             if (actual.isEmpty()) {
                 done(QStringLiteral("The download could not be read to check it"));
                 return;
@@ -527,10 +574,10 @@ void ProgramInstaller::unpack() {
             return;
         }
         QDir(staging).removeRecursively();
-        const auto step = [&promise](qint64 written, qint64 total) {
+        const auto step = [&promise, &pace](qint64 written, qint64 total) {
             if (total > 0)
                 promise.setProgressValue(kDownloadDone + int((100 - kDownloadDone) * written / total));
-            return true;
+            return pace->go();
         };
         // The archive isn't read again. The games' programs packed as they
         // come out, where the disk would be short with them whole: their
@@ -559,7 +606,7 @@ void ProgramInstaller::unpack() {
             return;
         }
         // On the disk before it goes over the one before.
-        if (const QString why = syncTree(staging); !why.isEmpty()) {
+        if (const QString why = syncTree(staging, *pace); !why.isEmpty()) {
             done(QStringLiteral("The download could not be written: ") + why);
             return;
         }

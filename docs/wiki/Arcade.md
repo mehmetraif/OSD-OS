@@ -561,7 +561,7 @@ The recomp engines, each a program per game, are the Arcade's modules: **Setting
 - **Off**, its list is gone and its games play in the other engines. Its programs, settings and saves stay, so it is on again at once. A download under way is stopped.
 - **Select** opens its page: **Enabled**, **Show on Main Menu**, its version, **Download Again**, the games it plays and **Remove**, which is what frees its room.
 - **Show on Main Menu**, off unless you turn it on, gives the engine a row of its own on the main menu, after the modules'. It opens the Arcade on that engine's list, whatever Start Filter says.
-- **After an OSD/OS update**, the engines that are here go up to the new version by themselves, on or off. An engine that comes new with the update is turned on and downloaded by itself too, where one you downloaded before is on; turn it off, and it stays off. With none of those on, nothing is downloaded.
+- **After an OSD/OS update**, the engines that are here go up to the new version by themselves, on or off. An engine that comes new with the update is turned on and downloaded by itself too, where one you downloaded before is on; turn it off, and it stays off. With none of those on, nothing is downloaded. It happens quietly, a bit at a time: nothing is downloaded or unpacked while a video, a game or the browser is on the screen, and the engine's page says **Waiting** until a moment after it.
 - An engine OSD/OS's package brings (SF3comp on a Raspberry Pi, four of them on FreeBSD and OpenBSD) is on from the start.
 - A LAN game played in an engine that is off here turns it on as you join.
 

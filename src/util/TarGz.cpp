@@ -1,4 +1,5 @@
 #include "TarGz.h"
+#include "BackgroundWork.h"
 #include "GzFile.h"
 #include "SevenZip.h"
 #include <QDir>
@@ -399,11 +400,12 @@ QString extract(const QString &archive, const QString &folder, qint64 mostTotalB
         QFile out(path);
         if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
             return QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
+        background::SteadyWrites steady(out, true);
         for (qint64 left = entry.size; left > 0;) {
             const qint64 n = std::min<qint64>(left, buffer.size());
             if (!reader.body(buffer.data(), n))
                 return endsEarly();
-            if (out.write(buffer.constData(), n) != n)
+            if (out.write(buffer.constData(), n) != n || !steady.wrote())
                 return QStringLiteral("%1 could not be written: %2").arg(path, out.errorString());
             if (!readOn(&left, n))
                 return QStringLiteral("Stopped");

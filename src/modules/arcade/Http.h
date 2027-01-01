@@ -1,8 +1,10 @@
 #pragma once
+#include "../../util/BackgroundWork.h"
 #include "../../util/PartialDownload.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QList>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -11,6 +13,7 @@
 #include <QString>
 #include <QTimer>
 #include <QUrl>
+#include <QtConcurrentRun>
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -72,10 +75,13 @@ inline int pauseAsked(QNetworkReply *reply, int fallbackSeconds) {
 }
 
 // A file downloaded as the installers download theirs, written into path as
-// it comes, and given up on once nothing has come for timeoutMs (a Wi-Fi that
-// dropped: TCP alone takes a quarter of an hour to say so) or once it is
-// bigger than maxBytes (what it can be, for the message: "FinalBurn Neo's
-// files"). onProgress as it comes, then onDone("") once it is whole on the
+// it comes, off the GUI thread and no faster than the disk takes it (the
+// server held back meanwhile, in place of gigabytes in the system's memory
+// that everything else would wait for: util/BackgroundWork.h), and given up
+// on once nothing has come for timeoutMs (a Wi-Fi that dropped: TCP alone
+// takes a quarter of an hour to say so) or once it is bigger than maxBytes
+// (what it can be, for the message: "FinalBurn Neo's files"). onProgress as
+// it comes, then onDone("") once it is whole on the
 // disk, else onDone(why not), the server's answer first (Qt takes a 404 for
 // an error too), then the file's (a disk full). What came of one the network
 // cut short stays in path, with a note of what it is of, and the next
@@ -93,6 +99,10 @@ inline QNetworkReply *downloadToFile(QNetworkAccessManager *nam, const QUrl &url
                                      const std::function<void(const QString &error)> &onDone,
                                      const std::function<QString(qint64 size, qint64 here)> &onAnswer = {}) {
     struct State {
+        std::shared_ptr<QFile> file;
+        std::unique_ptr<background::SteadyWrites> steady;
+        bool writing = false;   // a piece of it
+        bool over = false;      // the reply is, and what is left is dealt with
         qint64 here = 0;    // of the file, before what this request brings
         qint64 size = 0;
         bool asked = false;
@@ -103,19 +113,26 @@ inline QNetworkReply *downloadToFile(QNetworkAccessManager *nam, const QUrl &url
     };
     auto state = std::make_shared<State>();
     QNetworkRequest request = requestFor(url, timeoutMs);
+    // HTTP/1.1, where a reply no one reads holds its server back: Qt's HTTP/2
+    // keeps all of it in memory.
+    request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     state->here = partial::ask(&request, path);
     QNetworkReply *reply = nam->get(request);
-    auto *file = new QFile(path, reply);
+    constexpr qint64 kAhead = 4 * 1024 * 1024;
+    reply->setReadBufferSize(kAhead);
+    // A piece on its way to the disk outlives the reply (the app closing).
+    state->file = std::make_shared<QFile>(path);
+    QFile *file = state->file.get();
     if (!file->open(state->here > 0 ? QIODevice::OpenMode(QIODevice::ReadWrite) : QIODevice::WriteOnly | QIODevice::Truncate)) {
         const QString error = QStringLiteral("%1 could not be written: %2").arg(file->fileName(), file->errorString());
-        // Nothing listens to it yet: it goes here, the file with it.
+        // Nothing listens to it yet: it goes here.
         reply->abort();
         reply->deleteLater();
         onDone(error);
         return nullptr;
     }
     // Before limitReply()'s, which may end it.
-    QObject::connect(reply, &QNetworkReply::metaDataChanged, file, [reply, file, url, state, onAnswer] {
+    QObject::connect(reply, &QNetworkReply::metaDataChanged, reply, [reply, file, url, state, onAnswer] {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (state->asked || (status >= 300 && status < 400))
             return;
@@ -134,15 +151,36 @@ inline QNetworkReply *downloadToFile(QNetworkAccessManager *nam, const QUrl &url
             reply->abort();
     });
     limitReply(reply, maxBytes);
-    // A write that fails (the disk full) stops the download, and is why it
-    // failed: what was written last is checked too, as what came before.
-    QObject::connect(reply, &QNetworkReply::readyRead, file, [reply, file, state] {
-        const QByteArray data = reply->readAll();
-        if (state->writes() && file->write(data) != data.size()) {
-            state->writeFailed = true;
+    // What came is written a piece after another, each once the one before is
+    // on the disk. A write that fails (the disk full) stops the download, and
+    // is why it failed: what was written last is checked too, as what came
+    // before.
+    auto *writer = new QFutureWatcher<bool>(reply);
+    const auto writeOn = [reply, writer, state] {
+        if (state->writing || state->over)
+            return;
+        const QByteArray data = reply->read(background::SteadyWrites::kPiece);
+        if (data.isEmpty() || !state->writes())
+            return;
+        if (!state->steady)
+            state->steady = std::make_unique<background::SteadyWrites>(*state->file);
+        state->writing = true;
+        writer->setFuture(QtConcurrent::run(background::pool(), [state, data] {
+            background::quiet();
+            return state->file->write(data) == data.size() && state->file->flush() && state->steady->wrote();
+        }));
+    };
+    QObject::connect(writer, &QFutureWatcherBase::finished, reply, [reply, writer, state, writeOn] {
+        if (state->over)
+            return;
+        state->writing = false;
+        state->writeFailed = !writer->result();
+        if (state->writeFailed)
             reply->abort();
-        }
+        else
+            writeOn();
     });
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, writeOn);
     QObject::connect(reply, &QNetworkReply::downloadProgress, context, [state, onProgress](qint64 received, qint64 total) {
         if (state->writes())
             onProgress(state->here + received, total > 0 ? state->here + total : total);
@@ -150,7 +188,12 @@ inline QNetworkReply *downloadToFile(QNetworkAccessManager *nam, const QUrl &url
     QObject::connect(reply, &QNetworkReply::finished, context, [=] {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // (closed once it has been given up on)
+        // The piece on its way, a moment's: nothing touches the file after.
+        state->over = true;
+        if (state->writing && !writer->result())
+            state->writeFailed = true;
+        // What is left of it, some megabytes at most. (Closed once it has
+        // been given up on.)
         const QByteArray rest = reply->isOpen() ? reply->readAll() : QByteArray();
         const bool written = !state->writeFailed
                              && (!state->writes() || (file->write(rest) == rest.size() && file->flush()));

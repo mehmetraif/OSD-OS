@@ -1,7 +1,9 @@
 #pragma once
 #include <QByteArray>
 #include <QFile>
+#include "BackgroundWork.h"
 #include <QString>
+#include <functional>
 #include <memory>
 
 struct z_stream_s;
@@ -29,14 +31,16 @@ public:
 private:
     bool put(const char *data, qint64 size, int flush);
     QFile m_file;
+    background::SteadyWrites m_steady;
     std::unique_ptr<z_stream_s> m_stream;
     QByteArray m_out;
     QString m_error;
 };
 
 // from gzipped into to, written as <to>.part, on the disk before it takes
-// its name; from stays. "" once it is there, else why not, nothing left.
-QString pack(const QString &from, const QString &to);
+// its name; from stays. "" once it is there, else why not, nothing left. go,
+// where given, is asked between two pieces of it: false stops it ("Stopped").
+QString pack(const QString &from, const QString &to, const std::function<bool()> &go = {});
 // A gzip file unpacked into to, through <to>.part too, but not waited for on
 // the disk, as it can be made again: a power cut may leave it short, so it is
 // for this run alone. With the executable bits where `executable`. A file cut

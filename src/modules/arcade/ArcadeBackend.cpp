@@ -6,6 +6,7 @@
 #include "../../input/ControllerProfile.h"
 #include "../../util/AppImage.h"
 #include "../../util/AtomicFile.h"
+#include "../../util/BackgroundWork.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
 #include "../../util/DisplayHandoff.h"
@@ -608,6 +609,10 @@ ArcadeBackend::ArcadeBackend(const QString &appRoot, const QString &dataRoot, Ap
     m_genresAgain = new QTimer(this);
     m_genresAgain->setSingleShot(true);
     connect(m_genresAgain, &QTimer::timeout, this, &ArcadeBackend::downloadGenres);
+    m_screenFree = new QTimer(this);
+    m_screenFree->setSingleShot(true);
+    m_screenFree->setInterval(kScreenFreeMs);
+    connect(m_screenFree, &QTimer::timeout, this, [this] { followScreen(false); });
     m_raiseRetry = new QTimer(this);
     m_raiseRetry->setSingleShot(true);
     connect(m_raiseRetry, &QTimer::timeout, this, &ArcadeBackend::raiseRecomps);
@@ -834,9 +839,9 @@ ArcadeBackend::~ArcadeBackend() {
     // would keep them from the next machine until its own game ended: both
     // datagrams at once, as no event loop runs on for the second.
     m_lan->releaseClaimed(true);
-    // The engines' programs being packed: the one under way finished, no more.
+    // The engines' programs being packed: the one under way left whole.
     if (m_packing)
-        m_packing->store(false);
+        m_packing->end();
     // The pictures' records as they stand (m_pictureSaves waits for them).
     m_pictures->flushRecords();
     // The read keeps nothing of this object's: it may finish on its own.
@@ -1785,7 +1790,7 @@ void ArcadeBackend::pauseScan() {
     // The engines' programs being packed too (makeRecompRoom()): what isn't
     // yet, once the game has ended.
     if (m_packing)
-        m_packing->store(false);
+        m_packing->end();
     if (!m_scan)
         return;
     // Not a failure: what it listed in full is kept, nothing is taken for a
@@ -4470,7 +4475,7 @@ bool ArcadeBackend::startRecomp(const QString &name, const RecompEngine &engine,
     // Nor is its program packed and taken away as it starts: the packing
     // stops, the one under way (a few seconds at most) finished first.
     if (m_packing) {
-        m_packing->store(false);
+        m_packing->end();
         m_packed.waitForFinished();
     }
     // Its program unpacked first, where the disk is short and it is kept
@@ -7024,8 +7029,9 @@ void ArcadeBackend::raiseOwnDownloads() {
     // The floor rose with an update, and OSD/OS's own downloads rise with it;
     // a program installed otherwise is the system's or the user's. Not beside
     // a game, which may be playing in one, or about to (running(): a LAN
-    // join waiting for its ports, a recomp game for its set's copy).
-    if (running())
+    // join waiting for its ports, a recomp game for its set's copy), nor
+    // under a video (setScreenTaken()).
+    if (running() || m_screenTaken)
         return;
     const auto older = [](const QString &have, const QString &want) {
         const QVersionNumber version = QVersionNumber::fromString(have.section(QLatin1Char(' '), 0, 0));
@@ -7105,17 +7111,19 @@ bool ArcadeBackend::makeRecompRoom() {
         return false;
     qInfo("[Arcade] The disk is short (%lld MB free): the recomp engines' %d programs are packed",
           static_cast<long long>(free / 1000000), int(whole.size()));
-    m_packing = std::make_shared<std::atomic_bool>(true);
-    m_packed = QtConcurrent::run([whole, go = m_packing] {
-        QThread::currentThread()->setPriority(QThread::LowPriority);
+    m_packing = std::make_shared<background::Pace>();
+    m_packing->setResting(true);
+    m_packing->setHalted(m_screenTaken);
+    m_packed = QtConcurrent::run(background::pool(), [whole, pace = m_packing] {
+        background::quiet();
         QString why;
         for (const QString &program : whole) {
-            if (!go->load() || !why.isEmpty())
+            if (!pace->go() || !why.isEmpty())
                 break;
-            why = recomp::packProgram(program);
+            why = recomp::packProgram(program, [&pace] { return pace->go(); });
         }
-        QThread::currentThread()->setPriority(QThread::NormalPriority);
-        return why;
+        // (one stopped is no failure)
+        return pace->go() ? why : QString();
     });
     whenDone(m_packed, [this](const QString &why) {
         m_packing.reset();
@@ -7140,7 +7148,8 @@ void ArcadeBackend::raiseRecomps() {
     // failed, or couldn't start (a game of its own playing), at the next
     // chance: the image starts the network only once the app is up, so a
     // cold boot's first try fails.
-    if (running() || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
+    // Nor under a video (setScreenTaken()).
+    if (running() || m_screenTaken || !m_appCore || !m_appCore->is_module_enabled(kModuleId))
         return;
     // Those this OSD/OS brings, turned on beside the user's own.
     takeNewRecomps();
@@ -7168,6 +7177,37 @@ void ArcadeBackend::raiseRecomps() {
         if (!engine->installer->running() && !engine->waiting)
             engine->raising = false;
     }
+}
+
+void ArcadeBackend::setScreenTaken(bool taken) {
+    if (!taken) {
+        // After a moment: the next video of a list, or the menus drawn.
+        if (m_screenTaken && !m_screenFree->isActive())
+            m_screenFree->start();
+        return;
+    }
+    m_screenFree->stop();
+    if (!m_screenTaken)
+        followScreen(true);
+}
+
+void ArcadeBackend::setScreenFreeDelay(int ms) {
+    m_screenFree->setInterval(ms);
+}
+
+void ArcadeBackend::followScreen(bool taken) {
+    m_screenTaken = taken;
+    m_retroarchInstaller->setScreenTaken(taken);
+    m_mameInstaller->setScreenTaken(taken);
+    for (const auto &engine : m_recomps)
+        engine->installer->setScreenTaken(taken);
+    if (m_packing)
+        m_packing->setHalted(taken);
+    if (!taken) {
+        raiseRecomps();
+        raiseOwnDownloads();
+    }
+    emit recompChanged();
 }
 
 void ArcadeBackend::takeNewRecomps() {
@@ -7856,7 +7896,9 @@ void ArcadeBackend::downloadRetroArch() {
     if (m_retroarchInstaller->running() || running())
         return;
     m_retroarchMessage.clear();
-    m_retroarchInstaller->start(ProgramInstaller::retroarch(m_dataRoot));
+    ProgramInstaller::Source source = ProgramInstaller::retroarch(m_dataRoot);
+    source.unasked = m_retroarchRaise.raising;
+    m_retroarchInstaller->start(source);
     emit fbneoChanged();
 }
 
@@ -7885,7 +7927,8 @@ void ArcadeBackend::downloadMame() {
     if (m_mameInstaller->running() || m_launcher->isBusy())
         return;
     m_mameMessage.clear();
-    const ProgramInstaller::Source source = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
+    ProgramInstaller::Source source = mameSource(m_dataRoot, m_mameArchive, m_mameArchiveSha256);
+    source.unasked = m_mameRaise.raising;
     // Nor beside a batch MAME is asked about, which would be running from
     // the folder the download puts its MAME in: stopped, as for a game
     // starting, and asked again should the download fail. A download that
@@ -8067,6 +8110,9 @@ QVariantMap ArcadeBackend::recompRow(const RecompEngine &engine) const {
         label = QStringLiteral("Removing");
     } else if (!on) {
         label = QStringLiteral("Off");
+    } else if (engine.installer->paused()) {
+        label = QStringLiteral("Waiting");
+        note = QStringLiteral("Its download goes on a moment after the video or the game on the screen");
     } else if (engine.installer->running()) {
         label = QStringLiteral("%1%").arg(engine.installer->progress());
     } else if (engine.waiting) {
@@ -8170,6 +8216,7 @@ QVariantMap ArcadeBackend::recompInfo(const QString &id) const {
              { QStringLiteral("checking"), engine->checking },
              { QStringLiteral("downloading"), engine->installer->running() },
              { QStringLiteral("waiting"), engine->waiting },
+             { QStringLiteral("paused"), engine->installer->paused() },
              { QStringLiteral("makingRoom"), engine->waiting && m_packing },
              { QStringLiteral("waitingFor"), engine->waiting && recompDownloading()
                                                  ? recompDownloading()->project.name : QString() },
@@ -8230,6 +8277,7 @@ void ArcadeBackend::downloadRecomp(const QString &id) {
         source.archive = engine->archive;
         source.sha256 = engine->sha256;
     }
+    source.unasked = engine->raising;
     engine->installer->start(source);
     emit recompChanged();
 }
@@ -8248,7 +8296,7 @@ void ArcadeBackend::removeRecomp(const QString &id) {
     // Hundreds of megabytes of files: off the app's thread. None of them
     // being packed meanwhile.
     if (m_packing)
-        m_packing->store(false);
+        m_packing->end();
     const QString folder = recompFolder(*engine);
     // What came of a download of it cut short goes too.
     ProgramInstaller::removeLeftovers(recomp::installFolder(engine->project, m_dataRoot));

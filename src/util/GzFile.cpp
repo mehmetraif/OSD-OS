@@ -38,7 +38,8 @@ QString inPlace(QFile &part, const QString &to, bool sync) {
 
 } // namespace
 
-Writer::Writer(const QString &path) : m_file(path), m_stream(std::make_unique<z_stream>()), m_out(1 << 18, '\0') {
+Writer::Writer(const QString &path)
+    : m_file(path), m_steady(m_file, true), m_stream(std::make_unique<z_stream>()), m_out(1 << 18, '\0') {
     *m_stream = z_stream{};
     if (deflateInit2(m_stream.get(), Z_BEST_SPEED, Z_DEFLATED, kGzip, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         m_stream.reset();
@@ -68,7 +69,7 @@ bool Writer::put(const char *data, qint64 size, int flush) {
             m_error = QStringLiteral("zlib could not go on");
             return false;
         }
-        if (made > 0 && m_file.write(m_out.constData(), made) != made) {
+        if (made > 0 && (m_file.write(m_out.constData(), made) != made || !m_steady.wrote())) {
             m_error = m_file.errorString();
             return false;
         }
@@ -93,7 +94,7 @@ bool Writer::finish() {
     return m_error.isEmpty();
 }
 
-QString pack(const QString &from, const QString &to) {
+QString pack(const QString &from, const QString &to, const std::function<bool()> &go) {
     QFile in(from);
     if (!in.open(QIODevice::ReadOnly))
         return QStringLiteral("%1 could not be read: %2").arg(from, in.errorString());
@@ -102,11 +103,14 @@ QString pack(const QString &from, const QString &to) {
     {
         Writer out(part);
         QByteArray piece;
-        while (out.error().isEmpty() && !(piece = in.read(kPiece)).isEmpty())
+        while (out.error().isEmpty() && why.isEmpty() && !(piece = in.read(kPiece)).isEmpty()) {
             out.write(piece.constData(), piece.size());
-        if (in.error() != QFileDevice::NoError)
+            if (go && !go())
+                why = QStringLiteral("Stopped");
+        }
+        if (why.isEmpty() && in.error() != QFileDevice::NoError)
             why = in.errorString();
-        else if (!out.finish())
+        if (why.isEmpty() && !out.finish())
             why = out.error();
     }
     if (!why.isEmpty()) {
@@ -168,12 +172,12 @@ QString unpack(const QString &from, const QString &to, bool executable) {
 
 #else
 
-Writer::Writer(const QString &path) : m_file(path), m_error(QStringLiteral("This build of OSD/OS has no zlib")) {}
+Writer::Writer(const QString &path) : m_file(path), m_steady(m_file), m_error(QStringLiteral("This build of OSD/OS has no zlib")) {}
 Writer::~Writer() = default;
 bool Writer::put(const char *, qint64, int) { return false; }
 bool Writer::write(const char *, qint64) { return false; }
 bool Writer::finish() { return false; }
-QString pack(const QString &, const QString &) { return QStringLiteral("This build of OSD/OS has no zlib"); }
+QString pack(const QString &, const QString &, const std::function<bool()> &) { return QStringLiteral("This build of OSD/OS has no zlib"); }
 QString unpack(const QString &, const QString &, bool) { return QStringLiteral("This build of OSD/OS has no zlib"); }
 
 #endif

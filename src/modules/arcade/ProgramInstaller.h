@@ -7,6 +7,10 @@
 #include <memory>
 
 class QNetworkAccessManager;
+class QNetworkReply;
+namespace background {
+class Pace;
+}
 namespace recomp {
 struct Project;
 }
@@ -112,6 +116,10 @@ public:
         // whole: the archive, and what comes out of it where some of that
         // is known (a recomp engine's).
         double room = 1.0;
+        // A raise nobody asked for (an OSD/OS update's): it rests between
+        // the pieces it writes, and waits while a video or a game has the
+        // screen (setScreenTaken()).
+        bool unasked = false;
     };
     // How the last download failed: the server never answered (no network);
     // it did, and the download was cut short or refused; or in a way that
@@ -161,11 +169,20 @@ public:
     // moment: the game is not to start.
     bool hold();
     void release();
+    // A video or a game has the screen, or no longer does: a download nobody
+    // asked for stops where it is and goes on after it, what was unpacked
+    // and the part of its archive kept meanwhile; one asked for goes on,
+    // resting between the pieces it writes.
+    void setScreenTaken(bool taken);
+    // Whether the one under way waits for the screen so.
+    bool paused() const { return running() && m_source.unasked && m_screenTaken; }
 
 private:
     // Asked by the thread that unpacks, as it is about to go into place.
     struct Place;
     void fetchArchive(const QUrl &url);
+    QNetworkReply *fetching() const;    // the archive's request, while it is under way
+    void keepPace();
     void unpack();
     QString what() const override { return m_source.name; }
     // Hundreds of megabytes on the disk, but for what the next download can
@@ -180,4 +197,7 @@ private:
     Source m_source;
     Failure m_failure = Failure::Unreached;
     const std::shared_ptr<Place> m_place;
+    const std::shared_ptr<background::Pace> m_pace;
+    bool m_screenTaken = false;
+    bool m_fetchLater = false;          // the archive's download, once the screen is free
 };
