@@ -544,6 +544,23 @@ def boot_entry(device):
         "--loader", LOADERS[os.uname().machine], check=False)
 
 
+def leave_the_key():
+    """The stick's half of the key NVIDIA's driver is signed with, which this
+    PC may trust (gpu): the disk has its own copy now, and a stick left in a
+    drawer shouldn't have what signs a driver for the PC. Its driver, signed
+    already, goes on working; approved from it again, it makes another."""
+    key = path("/var/lib/dkms/mok.key")
+    try:
+        with open(key, "r+b", buffering=0) as f:
+            f.write(bytes(os.fstat(f.fileno()).st_size))
+            os.fsync(f.fileno())
+        os.unlink(key)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        say(f"the stick keeps its driver's key: {error}")
+
+
 def install():
     asked = read_json(path("/run/osdos-disk/request"))
     status = Status(asked.get("disk", ""))
@@ -625,6 +642,8 @@ def install():
         run("sync")
         unmount()
         boot_entry(device)
+        if not iso:
+            leave_the_key()
         run("sync")
         status.write(state="done", step="", percent=100)
         say(f"OSD/OS installed on {device}")

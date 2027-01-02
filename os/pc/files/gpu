@@ -53,6 +53,11 @@ ENV_FILE = "/run/osdos-gpu/env"
 APP_READY = "/run/osdos/ready"
 MOK_KEY = "/var/lib/dkms/mok.key"
 MOK_CERT = "/var/lib/dkms/mok.pub"
+# What the key may sign: the kernel's modules, and nothing that starts the PC
+# ("module signing only", an extended key usage shim refuses a boot loader's
+# or a kernel's signer with). The id, and its bytes in a certificate.
+MODULES_ONLY = "1.3.6.1.4.1.2312.16.1.2"
+MODULES_ONLY_DER = b"\x06\x0a\x2b\x06\x01\x04\x01\x92\x08\x10\x01\x02"
 SECURE_BOOT = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 NVIDIA = "0x10de"
 # What the firmware's own screen is drawn by (simpledrm among them): NVIDIA's
@@ -283,15 +288,27 @@ def sign(kernel):
     return True
 
 
+def has_key():
+    """A key of this PC's own for its modules alone. One without that limit
+    (DKMS makes such a one by itself as it builds) could sign a boot loader
+    too, once the PC trusts it: it isn't the one the PC is asked to."""
+    try:
+        with open(path(MOK_CERT), "rb") as f:
+            return MODULES_ONLY_DER in f.read() and os.path.exists(path(MOK_KEY))
+    except OSError:
+        return False
+
+
 def approve():
     kernels = [k for k in sorted(os.listdir(path("/lib/modules"))) if modules(k)]
     if not kernels:
         return "NVIDIA's driver isn't built for this kernel"
-    if not (os.path.exists(path(MOK_KEY)) and os.path.exists(path(MOK_CERT))):
+    if not has_key():
         os.makedirs(path("/var/lib/dkms"), exist_ok=True)
         before = os.umask(0o077)
         made = run("openssl", "req", "-new", "-x509", "-nodes", "-days", "36500", "-subj", "/CN=OSD-OS NVIDIA driver",
-                   "-newkey", "rsa:2048", "-keyout", path(MOK_KEY), "-addext", "extendedKeyUsage=codeSigning",
+                   "-newkey", "rsa:2048", "-keyout", path(MOK_KEY), "-addext",
+                   "extendedKeyUsage=codeSigning," + MODULES_ONLY,
                    "-outform", "DER", "-out", path(MOK_CERT))
         os.umask(before)
         if not made:

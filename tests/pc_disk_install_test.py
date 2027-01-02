@@ -193,6 +193,8 @@ class DiskInstallTest(unittest.TestCase):
             "/etc/systemd/system/osdos-media-check.service": CHECK.format(device=FILMS.replace("-", "\\x2d"), id=FILMS),
             "/home/pi/.local/share/OSD-OS/config.json": '{"app": {}}\n',
             "/var/log/journal/0123/system.journal": "the stick's\n",
+            "/var/lib/dkms/mok.key": "what signs the driver",
+            "/var/lib/dkms/mok.pub": "its certificate",
             "/tmp/left": "x",
             "/media/OSD-OS/Films/A Film.mkv": "film",
             "/boot/firmware/README.txt": "bootfs\n",
@@ -393,6 +395,10 @@ class DiskInstallTest(unittest.TestCase):
         create = self.asked("efibootmgr --quiet --create")
         self.assertEqual(len(create), 1)
         self.assertIn("--disk /dev/nvme0n1 --part 1 --label OSD/OS --loader \\EFI\\BOOT\\BOOT", create[0])
+
+        # What signs NVIDIA's driver is the disk's now, and the stick's no more.
+        self.assertEqual(self.read("/var/lib/dkms/mok.key", system), "what signs the driver")
+        self.assertEqual(os.listdir(self.root + "/var/lib/dkms"), ["mok.pub"])
 
         # The stick as it was, and nothing left mounted.
         self.assertEqual((self.read("/etc/fstab"), self.read("/boot/efi/grub/grub.cfg")), (fstab, grub))

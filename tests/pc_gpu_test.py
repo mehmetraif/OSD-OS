@@ -24,6 +24,7 @@ import lzma
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -53,12 +54,18 @@ sys.exit(1 if os.path.exists(T + "/refuses") else 0)
 '''
 OPENSSL = r'''
 args = sys.argv[1:]
-open(args[args.index("-keyout") + 1], "w").write("key")
-open(args[args.index("-out") + 1], "w").write("cert")
+for name, what in (("-keyout", "key"), ("-out", "cert")):
+    with open(args[args.index(name) + 1], "wb") as f:
+        f.write(what.encode())
+        # The id of a key for modules alone, in DER, where it was asked for.
+        if what == "cert" and "1.3.6.1.4.1.2312.16.1.2" in args[args.index("-addext") + 1].split(","):
+            f.write(bytes.fromhex("060a2b060104019208100102"))
 '''
 SIGN_FILE = r'''
 import struct
-assert open(sys.argv[2]).read() == "key" and open(sys.argv[3]).read() == "cert"
+import subprocess
+assert open(sys.argv[2]).read() == "key"
+assert open(sys.argv[3], "rb").read() == b"cert" + bytes.fromhex("060a2b060104019208100102")
 with open(sys.argv[4], "ab") as f:
     f.write(b"SIG" + bytes(8) + struct.pack(">I", 3) + b"~Module signature appended~\n")
 '''
@@ -236,6 +243,42 @@ class GpuTest(unittest.TestCase):
         self.assertEqual(self.boot(), ("nouveau", "approval"))
         self.touch("enrolled")
         self.assertEqual(self.boot(), ("nvidia", "nvidia"))
+
+    def test_key_for_modules_alone(self):
+        """A key that could sign a boot loader too (DKMS's own) isn't the one
+        the PC is asked to trust."""
+        os.makedirs(self.root + "/var/lib/dkms")
+        for name in ("key", "pub"):
+            with open(self.root + "/var/lib/dkms/mok." + name, "w") as f:
+                f.write("DKMS's")
+        self.assertRegex(self.call("request", "approve\n"), r"^ok \d{8}\n$")
+        self.assertEqual(len(self.asked("openssl")), 1)
+        self.assertEqual(self.call("request", "approve\n")[:3], "ok ")
+        self.assertEqual(len(self.asked("openssl")), 1)
+        # Its key gone (OSD/OS moved to the disk): another.
+        os.unlink(self.root + "/var/lib/dkms/mok.key")
+        self.assertEqual(self.call("request", "approve\n")[:3], "ok ")
+        self.assertEqual(len(self.asked("openssl")), 2)
+
+    @unittest.skipUnless(shutil.which("openssl"), "no openssl")
+    def test_certificate(self):
+        """What the real openssl makes of it, which the helper looks for."""
+        os.unlink(self.t + "/bin/openssl")
+        tool = f"{self.modules}/build/scripts/sign-file"
+        with open(tool) as f:
+            signs = "".join(line for line in f if not line.startswith("assert"))
+        with open(tool, "w") as f:
+            f.write(signs)
+        self.assertEqual(self.call("request", "approve\n")[:3], "ok ")
+        cert = self.root + "/var/lib/dkms/mok.pub"
+        said = subprocess.run(["openssl", "x509", "-inform", "DER", "-in", cert, "-noout", "-ext", "extendedKeyUsage"],
+                              capture_output=True, text=True, check=True).stdout
+        self.assertIn("Code Signing, 1.3.6.1.4.1.2312.16.1.2", said)
+        with open(cert, "rb") as f:
+            first = f.read()
+        self.assertEqual(self.call("request", "approve\n")[:3], "ok ")
+        with open(cert, "rb") as f:
+            self.assertEqual(f.read(), first)
 
     def test_approval_refused(self):
         self.touch("refuses")
