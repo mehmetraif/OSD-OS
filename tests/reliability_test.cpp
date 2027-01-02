@@ -948,6 +948,41 @@ private slots:
 #endif
     }
 
+    // A release's name becomes part of a file's name and of an address: one
+    // that isn't a version's is no release, a package with a path in its name
+    // isn't taken, nor one the website's record has no SHA-256 for.
+    void updateTakesAReleaseByItsName() {
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+        const QString running = QCoreApplication::applicationVersion();
+        const auto restore = qScopeGuard([&running] { QCoreApplication::setApplicationVersion(running); });
+        QCoreApplication::setApplicationVersion("v0.0.9");
+        const auto state = [](const QString &tag, const QString &prefix, const QString &digest, bool copy) {
+            QTemporaryDir tmp;
+            UpdateManager manager(tmp.path(), tmp.path());
+            QJsonArray assets;
+            for (const QString name : { "-linux-arm64.tar.gz", "-linux-x86_64.tar.gz", "-macOS-arm64.dmg" })
+                assets.append(QJsonObject{ { "name", prefix + name }, { "size", 20 }, { "digest", digest },
+                                           { "browser_download_url",
+                                             "https://github.com/mehmetraif/OSD-OS/releases/download/" + tag + '/' + prefix + name } });
+            manager.handleReleaseInfo(
+                QJsonDocument(QJsonObject{ { "tag_name", tag }, { "assets", assets } }).toJson(), copy);
+            return manager.state();
+        };
+        const QString available = "updateAvailable", error = "error", digest = "sha256:" + QString(64, 'b');
+        for (const char *tag : { "v0.1.0", "0.1.0", "v1.2", "v0.1.0-rc.1", "v0.1.0-beta-2" })
+            QCOMPARE(state(tag, "OSD-OS", digest, true), available);
+        for (const char *tag : { "", "latest", "v0.1.0/../../../../evil/OSD-OS/releases/download/v9", "v0.1.0/x", "../v0.1.0",
+                                 "v0.1.0 ", "v0.1.0?x", "v0.1.0#x", "v0.1.0%2f..", "v0.1.0-", "v0.1.0\n" })
+            QCOMPARE(state(tag, "OSD-OS", digest, true), error);
+        for (const char *prefix : { "../OSD-OS", "a/OSD-OS", "a\\OSD-OS", ".OSD-OS", "OSD OS" })
+            QCOMPARE(state("v0.1.0", prefix, digest, false), error);
+        QCOMPARE(state("v0.1.0", "OSD-OS", QString(), false), available);
+        QCOMPARE(state("v0.1.0", "OSD-OS", QString(), true), error);
+#else
+        QSKIP("This system's packages are named rather than downloaded");
+#endif
+    }
+
     // The package for this platform is picked by its name's ending, with
     // the SHA-256 GitHub keeps for it; a release without one is checked by
     // its size alone.

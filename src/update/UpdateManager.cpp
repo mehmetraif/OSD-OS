@@ -453,7 +453,12 @@ void UpdateManager::askFeed(int index, const QString &firstError) {
 void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     const QJsonObject release = QJsonDocument::fromJson(json).object();
     const QString tag = release.value(QStringLiteral("tag_name")).toString();
-    if (tag.isEmpty()) {
+    // A release's name as they go (v1.2.3, v1.2.3-rc.1) and nothing else: it
+    // becomes part of a file's name and of an address, where "../" in one
+    // would lead to another repository's.
+    static const QRegularExpression kTag(
+        QRegularExpression::anchoredPattern(QStringLiteral("v?[0-9]+(\\.[0-9]+)*(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?")));
+    if (!kTag.match(tag).hasMatch()) {
         setState(QStringLiteral("error"), QStringLiteral("Unexpected response from GitHub."));
         return;
     }
@@ -504,18 +509,22 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     for (const QJsonValue &v : assets) {
         const QJsonObject asset = v.toObject();
         const QString name = asset.value(QStringLiteral("name")).toString();
-        if (!isAsset(name, suffix))
+        static const QRegularExpression kPlainName(
+            QRegularExpression::anchoredPattern(QStringLiteral("[0-9A-Za-z_+-][0-9A-Za-z._+-]*")));
+        if (!isAsset(name, suffix) || !kPlainName.match(name).hasMatch())
             continue;
         const QString url = asset.value(QStringLiteral("browser_download_url")).toString();
-        // The website's record names GitHub's own file of that release, or none.
-        if (copy && url != kReleaseFilesUrl + tag + QLatin1Char('/') + name)
+        const QString sha256 = assetDigest(asset.value(QStringLiteral("digest")).toString());
+        // The website's record names GitHub's own file of that release, with
+        // its SHA-256, or none.
+        if (copy && (sha256.isEmpty() || url != kReleaseFilesUrl + tag + QLatin1Char('/') + name))
             continue;
         m_assetName = name;
         m_assetUrl = url;
         m_assetSize = asset.value(QStringLiteral("size")).toVariant().toLongLong();
         // The file's SHA-256 as GitHub keeps it with the release
         // ("sha256:<hex>"); a release without one is checked by size alone.
-        m_expectedSha256 = assetDigest(asset.value(QStringLiteral("digest")).toString());
+        m_expectedSha256 = sha256;
     }
     if (m_assetUrl.isEmpty()) {
         setState(QStringLiteral("error"),
