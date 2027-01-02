@@ -728,6 +728,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Its questions wait for an answer in real time.
     set_tests_properties(pc_disk_install PROPERTIES TIMEOUT 180)
 
+    # The image's security updates (security-updates), on a made-up system with
+    # stand-ins for apt-get and dpkg: what is taken and what is left, one
+    # package at a time, only while the device is idle; a stop and a power cut;
+    # its units and where the stage has it take them from. Needs Python 3.
+    add_test(NAME security_updates COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/security_updates_test.py
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os)
+
     # The driver of a PC's NVIDIA card (os/pc/files/gpu), on a system of its
     # own with stand-ins for modprobe, mokutil, openssl and sign-file: which
     # driver each PC gets, the way back from one that shows nothing, and the

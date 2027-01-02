@@ -187,6 +187,7 @@ The `[boot]` lines give the first frame's time and when each service settled, in
 | `osdos-cloud-init-once.service` | After the first boot, takes `NOPASSWD` out of cloud-init's sudoers rule, then writes `/etc/cloud/cloud-init.disabled`. Delete that file to run cloud-init again |
 | `osdos-setup-app.service`, `osdos-setup.service` | Run only with an `osdos-setup.json` on the boot partition |
 | `osdos-yt-dlp-update.timer` | Updates yt-dlp two minutes after each boot and once a day, unless an arcade game plays |
+| `osdos-security-updates.timer` | Security updates for the image's packages, five minutes after each boot and daily, put in while the device is idle ([The system's packages](#the-systems-packages)) |
 | `osdos-usb-mount@<device>.service` | One per USB drive plugged in |
 | `osdos-media-check.service` | Checks the film partition before it is mounted, only when it was left untidy ([How it is mounted](#how-it-is-mounted)) |
 | `osdos-media-folders.service` | Makes **Movies** on the film partition as it is mounted |
@@ -654,7 +655,20 @@ The image carries yt-dlp's latest nightly build in `~/.local/share/OSD-OS/bin/yt
 
 ### The system's packages
 
-Nothing updates the system's packages by itself. A newer image brings newer packages. To update by hand, with `sudo`:
+The image takes security updates by itself (`osdos-security-updates.timer`, `/usr/lib/osdos/security-updates`), so that what meets the network, such as OpenSSL, FFmpeg, NetworkManager and BlueZ, gets its holes mended.
+
+- **What it takes**: updates of packages the image has, from Debian's security archive. On a Raspberry Pi, OpenSSL, the C library, FFmpeg, NetworkManager, `wpa_supplicant`, BlueZ and Chromium are Raspberry Pi's own builds, and come from Raspberry Pi's archive; nothing else is taken from there. Chromium is updated only while Netflix, Prime Video or YouTube is on, as each new one is a large download. No package is added and none is removed.
+- **What it leaves for the next image**: the kernel, firmware, GRUB and every package whose installation makes the initramfs anew (`udev` and `e2fsprogs` among them), as a power cut half-way could leave the card unable to start; NVIDIA's driver; and every other package of Raspberry Pi's own build (`+rpt` or `rpi` in its version), among them Mesa and libcamera.
+- **When**: five minutes after a boot and daily, at most one run in 20 hours, with a connection. It waits until the device has been idle for two looks a minute apart: no game, no film, no browser or script. The menus' music doesn't count. It looks again before each package, so a film started meanwhile waits for one package at most.
+- **Turning the device off** is safe: the package under way is finished first, and one a power cut left half-way is finished at the next run.
+- A package's settings changed on the device stay as they are. What already runs has the old version until the next start.
+- It needs 1 GB free on the system's partition, and stops below that.
+- `journalctl -u osdos-security-updates` shows what was updated, what was left and why. `sudo /usr/lib/osdos/security-updates --user pi --now` runs it at once (`--user osdos` on a PC), whatever plays.
+- To turn it off: `sudo systemctl disable --now osdos-security-updates.timer`.
+
+It came with a newer image: an in-app update doesn't add it to a card written before. A system installed by `install.sh` keeps its own way of updating.
+
+To bring every package up to date by hand, with `sudo`:
 
 ```sh
 sudo apt update && sudo apt full-upgrade
@@ -694,6 +708,8 @@ cp /media/OSD-OS/config.json /media/OSD-OS/lists.json ~/.local/share/OSD-OS/
 | `/etc/systemd/system/osdos-firewall-networks.service`, `/usr/lib/osdos/firewall-networks` | Which network that is, told to its rules; `/etc/osdos-firewall-networks` has the others let in, where there are any |
 | `/etc/avahi/avahi-daemon.conf` | `osdos.local` by IPv4 alone (`use-ipv6=no`, `publish-aaaa-on-ipv4=no`), wide-area DNS-SD off (`enable-wide-area=no`) |
 | `/usr/lib/osdos/wait-for-app`, `wait-for-display`, `usb-mount`, `media-check`, `yt-dlp-wanted`, `yt-dlp-compile` | The image's helpers |
+| `/usr/lib/osdos/security-updates`, `security.sources`, `raspberrypi.sources` | The system's security updates, and the archives they come from |
+| `/var/lib/osdos-updates/` | Their lists of packages, and when the last run finished |
 | `/usr/lib/osdos/yt-dlp.asc` | The key yt-dlp signs its releases with, which each of its updates is checked against |
 | `/etc/osdos/boot-units` | What the boot screen follows |
 | `/etc/polkit-1/rules.d/50-osdos-networkmanager.rules` | Lets OSD/OS's user use NetworkManager for Wi-Fi |
@@ -734,6 +750,7 @@ journalctl -u osdos -b | grep '\[boot\]'   # the boot screen's timings
 journalctl -u 'osdos-usb-mount@*'         # USB drives
 journalctl -b -u osdos-media-check        # the film partition's check
 journalctl -u osdos-yt-dlp-update         # yt-dlp's updates
+journalctl -u osdos-security-updates      # the system's security updates
 journalctl -u osdos-jamma                 # a JAMMA board's controls
 journalctl -u 'osdos-display@*'           # Display Output's At Next Start
 journalctl -u 'osdos-wifi@*'              # Settings → Network → Wi-Fi's country

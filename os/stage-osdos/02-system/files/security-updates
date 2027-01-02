@@ -1,0 +1,358 @@
+#!/usr/bin/python3 -I
+"""Security updates for the image's packages, put in by themselves.
+
+What plays films and games from the network (OpenSSL, FFmpeg, Chromium,
+NetworkManager, BlueZ) gets its holes mended by Debian's security team, and a
+card nobody updates by hand never gets the mended ones. This takes them, with
+no new packages and none removed.
+
+  - From Debian's security archive (security.sources, which the image build
+    writes from the image's own list of archives), with lists and downloads of
+    its own, so that the system's apt is as it was.
+  - On a Raspberry Pi those named above, the C library and the Wi-Fi's
+    wpa_supplicant are Raspberry Pi's own builds, which Debian's must not
+    replace: they come from Raspberry Pi's archive, which has no part of its
+    own for security (raspberrypi.sources). Nothing else of that archive.
+  - Left for the next image: what the card starts with (the kernel, firmware,
+    GRUB, and every package whose installation makes the initramfs anew), which
+    a power cut half-way could leave unable to start; NVIDIA's driver, which
+    belongs to its kernel; and every other package of Raspberry Pi's own build
+    (+rpt, rpi in its version), Mesa and libcamera among them. Chromium too
+    while no module uses it (Netflix, Prime Video, YouTube), since each new one
+    is a download of some 100 MB.
+  - Only while the device has nothing better to do: no game, no film, no
+    browser, nothing else the app started, for two minutes on end. The menus'
+    music doesn't count. Looked at again before each package, so a film
+    started meanwhile waits for one at most.
+  - One package at a time, with those of its own it needs: downloaded whole
+    first, then installed. apt checks each against its archive's signature. A
+    package's settings changed on the device stay as they are.
+  - Stopped (the device powers off): the package under way is finished, no
+    more is begun. One a power cut left half-way is finished first thing at the
+    next run (dpkg --configure -a).
+
+Once a day: a run that finished less than 20 hours ago is enough, whatever the
+restarts since. The journal says what was updated and what was left, and why:
+
+    journalctl -u osdos-security-updates
+
+    security-updates --user NAME [--now]
+
+--user is the user OSD/OS runs as, whose settings say whether Chromium is
+used. --now: without waiting for the 20 hours or for the device to be idle.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+LIB = "/usr/lib/osdos"
+STATE = "/var/lib/osdos-updates"
+# A list of archives, its name in STATE, and what may come from it: the
+# packages it is for (all: None), and whether Raspberry Pi's own builds are
+# among them.
+ARCHIVES = (
+    ("security.sources", "security", None, False),
+    ("raspberrypi.sources", "raspberrypi", re.compile(
+        r"(chromium(-.*)?|rpi-chromium-mods|libwidevinecdm\d*"
+        r"|openssl(-.*)?|libssl\d.*|libc6|libc-(bin|l10n|dev-bin)|locales"
+        r"|ffmpeg|lib(avcodec|avdevice|avfilter|avformat|avutil|postproc|swresample|swscale)\d+"
+        r"|network-manager(-.*)?|libnm0|wpasupplicant|bluez|bluetooth|libbluetooth3)$"), True),
+)
+# What the card starts with, and what belongs to its kernel.
+LEFT = re.compile(r"(linux-|grub|shim|raspi-firmware|raspberrypi-|rpi-eeprom|firmware-|nvidia|libnvidia|dkms)|.*-microcode$")
+CHROMIUM = re.compile(r"(chromium|rpi-chromium|libwidevinecdm)")
+CHROMIUM_MODULES = ("com.osdos.netflix", "com.osdos.prime_video", "com.osdos.youtube")
+AGAIN_AFTER = 20 * 3600
+LOOK_EVERY = 60
+# Left free on the system's partition, whatever an update takes.
+ROOM = 1 << 30
+PROC = "/proc"
+PACKAGES = "/var/lib/dpkg/info"
+GAME = "/run/osdos-game/playing"
+APP = "/sys/fs/cgroup/system.slice/osdos.service"
+
+stopping = False
+machine = None
+
+
+class Stop(Exception):
+    """The device is powering off."""
+
+
+class Failed(Exception):
+    pass
+
+
+def log(message):
+    print(message, flush=True)
+
+
+def read(path, most=1 << 20):
+    try:
+        with open(path, "rb") as f:
+            return f.read(most).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+# ── Idle ──────────────────────────────────────────────────────────────────────
+
+def busy():
+    """What the device is doing that an update would disturb, or None."""
+    if os.path.exists(GAME):
+        return "a game plays"
+    members = {}
+    for folder, _, files in os.walk(APP):
+        if "cgroup.procs" in files:
+            for pid in read(os.path.join(folder, "cgroup.procs")).split():
+                members[pid] = read(f"{PROC}/{pid}/cmdline").split("\0")
+    for pid, command in members.items():
+        name = os.path.basename(command[0])
+        # The app, a JAMMA board's pins as it reads them (osdos-jamma), and its
+        # music: mpv without a picture. An empty line is a process that has
+        # ended.
+        if name in ("", "osdos", "osdos-jamma") or "--no-video" in command:
+            continue
+        return f"{name} runs"
+    # A film inside the app's own window has no process of its own; its sound
+    # has: the sound card's, held by the app.
+    for output in glob.glob(f"{PROC}/asound/card*/pcm*p/sub*/status"):
+        text = read(output)
+        owner = re.search(r"^owner_pid\s*:\s*(\d+)", text, re.MULTILINE)
+        if owner and re.search(r"^state: RUNNING", text, re.MULTILINE):
+            group = re.search(r"^Tgid:\s*(\d+)", read(f"{PROC}/{owner[1]}/status"), re.MULTILINE)
+            command = members.get(group[1] if group else owner[1])
+            if command is not None and "--no-video" not in command:
+                return "the app plays a film"
+    return None
+
+
+def wait_idle(now):
+    """Returns once the device has been idle at two looks in a row."""
+    said = None
+    idle = 0
+    while not now:
+        if stopping:
+            raise Stop()
+        why = busy()
+        if why is None:
+            idle += 1
+            if idle == 2:
+                break
+        else:
+            idle = 0
+            if said is None:
+                log(f"Waiting for the device to be idle: {why}")
+                said = why
+        time.sleep(LOOK_EVERY)
+    if stopping:
+        raise Stop()
+
+
+# ── apt ───────────────────────────────────────────────────────────────────────
+
+def apt(archive, *args):
+    """apt-get's output for one archive's packages."""
+    name = archive[1]
+    command = ["apt-get", "-q", "-y",
+               "-o", f"Dir::Etc::SourceList={LIB}/{archive[0]}", "-o", "Dir::Etc::SourceParts=-",
+               "-o", f"Dir::State::Lists={STATE}/{name}/lists",
+               "-o", f"Dir::Cache::Archives={STATE}/{name}/archives",
+               "-o", f"Dir::Cache::pkgcache={STATE}/{name}/pkgcache.bin",
+               "-o", f"Dir::Cache::srcpkgcache={STATE}/{name}/srcpkgcache.bin",
+               "-o", "Acquire::Languages=none", "-o", "Acquire::Retries=3",
+               "-o", "APT::Get::Always-Include-Phased-Updates=true",
+               "-o", "DPkg::Lock::Timeout=60",
+               "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",
+               *args]
+    return run(command)
+
+
+def run(command, stoppable=False):
+    """A command's output. One that may be stopped is, as the device powers
+    off; any other is waited for."""
+    env = dict(os.environ, LC_ALL="C", DEBIAN_FRONTEND="noninteractive", APT_LISTCHANGES_FRONTEND="none")
+    # In a session of its own, so that nothing meant for this program reaches
+    # a dpkg at work.
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    while True:
+        try:
+            out = process.communicate(timeout=1)[0].decode("utf-8", "replace")
+            break
+        except subprocess.TimeoutExpired:
+            if stopping and ("--download-only" in command or "update" in command):
+                process.terminate()
+                process.communicate()
+                raise Stop()
+    if process.returncode != 0:
+        said = [line for line in out.splitlines() if line.strip()]
+        errors = [line for line in said if line.startswith("E:")] or said[-3:]
+        raise Failed(f"{' '.join(command[:1] + command[-1:])} failed ({process.returncode}): {' | '.join(errors)}")
+    return out
+
+
+def planned(out):
+    """What a simulation would do: {package: (its version now, the new one)},
+    a new package's version now being None, a removed one's new one None."""
+    plan = {}
+    for line in out.splitlines():
+        put = re.match(r"Inst (\S+) (?:\[([^\]]+)\] )?\((\S+) ", line)
+        gone = re.match(r"(?:Remv|Purg) (\S+) (?:\[([^\]]+)\])?", line)
+        if put:
+            plan[put[1]] = (put[2], put[3])
+        elif gone:
+            plan[gone[1]] = (gone[2], None)
+    return plan
+
+
+def starts_the_card(package):
+    """Whether installing it makes the initramfs anew."""
+    names = [package] + ([package + ":" + architecture()] if ":" not in package else [])
+    return any("update-initramfs" in read(f"{PACKAGES}/{name}.{part}")
+               for name in names for part in ("postinst", "triggers"))
+
+
+def architecture():
+    global machine
+    if machine is None:
+        machine = run(["dpkg", "--print-architecture"]).strip()
+    return machine
+
+
+def of_archive(archive, package):
+    return archive[2] is None or archive[2].match(package.partition(":")[0]) is not None
+
+
+def left(archive, package, now, new, chromium):
+    """Why a package is left as it is, or None."""
+    name = package.partition(":")[0]
+    if new is None:
+        return f"{name} would go"
+    if now is None:
+        return f"{name} would be new"
+    if not of_archive(archive, package):
+        return f"{name} isn't asked of that archive"
+    if LEFT.match(name) or starts_the_card(package):
+        return "the card starts with them, or the kernel needs them: the next image's"
+    if not archive[3] and re.search(r"rpt|rpi", now):
+        return "Raspberry Pi's own build"
+    if CHROMIUM.match(name) and not chromium:
+        return "no module uses it"
+    return None
+
+
+def chromium_used(user):
+    """Whether a module that opens Chromium is on, by the app's settings (off
+    by default, each of them); yes when they can't be read."""
+    try:
+        import pwd
+        home = pwd.getpwnam(user).pw_dir
+        with open(os.path.join(home, ".local/share/OSD-OS/config.json"), "rb") as f:
+            modules = json.loads(f.read(1 << 24).decode("utf-8-sig")).get("modules", {})
+        return any(modules.get(module, {}).get("enabled", False) is not False for module in CHROMIUM_MODULES)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, AttributeError, KeyError):
+        return True
+
+
+def update(archive, chromium, now):
+    """One archive's updates, each on its own."""
+    for folder in ("lists/partial", "archives/partial"):
+        os.makedirs(f"{STATE}/{archive[1]}/{folder}", mode=0o755, exist_ok=True)
+    apt(archive, "update")
+    # Of Raspberry Pi's archive only what it is asked for is said a word of.
+    waiting = {package: versions for package, versions in planned(apt(archive, "-s", "upgrade")).items()
+               if of_archive(archive, package)}
+    done, kept = [], {}
+    while waiting:
+        package = min(waiting)
+        old, new = waiting.pop(package)
+        why = left(archive, package, old, new, chromium)
+        if why is None:
+            # What it can't be updated without comes along, if that may.
+            # One that can't be, needing what neither the image nor the archive
+            # has or another removed, holds up none of the rest.
+            try:
+                step = planned(apt(archive, "-s", "--only-upgrade", "--no-remove", "install", package))
+                whys = [left(archive, other, *versions, chromium) for other, versions in step.items()]
+                why = next((f"needs another: {reason}" for reason in whys if reason), None)
+                if why is None and not step:
+                    why = "apt keeps it back"
+            except Failed as e:
+                why = str(e)
+        if why is not None:
+            kept.setdefault(why, []).append(package)
+            continue
+        names = sorted(step)
+        install = ("--only-upgrade", "--no-remove", "install", *names)
+        room = shutil.disk_usage("/").free
+        if room < ROOM:
+            raise Failed(f"only {room >> 20} MB free on the system's partition: nothing more is updated")
+        apt(archive, "--download-only", *install)
+        wait_idle(now)
+        apt(archive, *install)
+        apt(archive, "clean")
+        for name in names:
+            waiting.pop(name, None)
+            done.append(name)
+            log(f"Updated {name}: {step[name][0]} to {step[name][1]}")
+    for why, packages in sorted(kept.items()):
+        log(f"Left as they are ({why}): {' '.join(sorted(packages))}")
+    return done
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--user", required=True)
+    parser.add_argument("--now", action="store_true")
+    args = parser.parse_args()
+
+    def stop(*_):
+        global stopping
+        stopping = True
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    stamp = f"{STATE}/finished"
+    try:
+        since = time.time() - os.stat(stamp).st_mtime
+    except OSError:
+        since = AGAIN_AFTER
+    # A clock set back since (no network at the last start) doesn't count.
+    if not args.now and 0 <= since < AGAIN_AFTER:
+        log("The last run was less than 20 hours ago")
+        return 0
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    try:
+        wait_idle(args.now)
+        run(["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"])
+        chromium = chromium_used(args.user)
+        done = []
+        for archive in ARCHIVES:
+            if os.path.exists(f"{LIB}/{archive[0]}"):
+                done += update(archive, chromium, args.now)
+    except Stop:
+        log("Stopped: the rest is for the next run")
+        return 0
+    except Failed as e:
+        log(f"Not finished: {e}")
+        return 1
+    with open(stamp, "w"):
+        pass
+    log(f"{len(done)} packages updated" if done else "Nothing to update")
+    if done:
+        log("What runs already has the old ones until the next start")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
