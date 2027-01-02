@@ -13,7 +13,7 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
 <tr><td>How to come back, in player 1's own buttons.</td><td>What the set lacked: here the Neo-Geo BIOS, neogeo.zip.</td></tr>
 <tr><th>The Arcade screen</th><th>A game started from it</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen.png" width="100%" alt="The Arcade screen: ◄ Beat 'em Up ► 1/2 over seven games on an arc, Final Fight selected and marked a favorite; on the right its picture with Credit 2, and in a framed box under it Hi-Score 1ST 116,370 ACD, 2ND 89,760 .Z, 3RD 20,000 NIN, Maker Capcom and Play Time 1H 31M; under the list Final Fight (World, set 1) • 1989 • 2 Players, scrolling through" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-play.png" width="100%" alt="Play ▶ Final Fight (World, set 1): press COIN + START together to come back to OSD/OS, or Esc on a keyboard; 2 credits go in as the game starts" /></td></tr>
-<tr><td>One filter's games, with the selected game's picture, high scores and details. The pictures here are stand-ins.</td><td>How to come back, and the credits going in.</td></tr>
+<tr><td>One filter's games, with the selected game's picture, high scores and details. The pictures here are the games' own title screens, from progetto-SNAPS through ArcadeDB, and belong to the games' makers.</td><td>How to come back, and the credits going in.</td></tr>
 <tr><th>The Arcade screen in the Orb look</th><th>A game starting in it</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-orb.png" width="100%" alt="The Arcade screen in the Orb look: the games on a glass panel at the right, the game's picture in a glass orb at the left, its high scores on a panel under it, BACK and PLAY buttons at the foot" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-orb-start.png" width="100%" alt="The Orb look as a game starts: the panels swung out and the screen going into the orb" /></td></tr>
 <tr><td>The same screen in 3D: Settings → Look → Theme → Orb (<a href="#the-orb-look">The Orb look</a>).</td><td>The screen goes into the orb as the game starts.</td></tr>
@@ -151,7 +151,7 @@ For a game without achievements, the list and the box hold:
 
 ### Screen Adjustment
 
-<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-adjustment.png" width="100%" alt="Screen Adjustment: the Arcade screen inside a frame with an arrow beyond each side, ▲ above, ▼ below, ◄ and ► at the sides; the bar reads SCREEN ADJUSTMENT, the help line The frame's sides go to the screen's edges, and the hint bar [2]:DONE [▲▼◄►]:EXPAND [1]:SHRINK HOLD:RESET" />
+<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-adjustment.png" width="100%" alt="Screen Adjustment: the Arcade screen inside a frame with an arrow beyond each side, ▲ above, ▼ below, ◄ and ► at the sides; the bar reads SCREEN ADJUSTMENT, the help line The frame's sides go to the screen's edges, and the hint bar [ESC]:DONE [▲▼◄►]:EXPAND [ENTER]:SHRINK HOLD:RESET" />
 
 **Settings → Arcade → Screen Adjustment** opens the Arcade screen inside a frame, to fit it to your screen.
 
