@@ -137,12 +137,56 @@ touch "$T/etc/systemd/system/osdos.service"
 check "...the console left to OSD/OS's service where there is one" 0 "$(replaced | grep -c unmask)"
 rm -rf "$T/etc" "$T/usr" "$T/opt"
 
+# The firewall's question: asked but on the image and where it is on already,
+# yes unless said otherwise, with the ports the owner's own programs answer at
+# found (what the firewall lets in, DHCP's client, this machine's own alone and
+# a port a program asks from left out); no the answer offered to someone here
+# over SSH from another network, and the answer of a script with nobody to ask.
+{
+    echo 'set -euo pipefail'
+    printf 'ss() { cat %q; }\n' "$T/listening"
+    printf 'systemctl() { [ -n "${FIREWALL_ON:-}" ]; }\n'
+    printf 'ip() { case "$3" in 10.*) echo "$3 dev eth0 src 10.0.0.2" ;; *) echo "$3 via 10.0.0.1 dev eth0" ;; esac; }\n'
+    awk '/^# FIREWALL_QUESTION_BEGIN$/ { on = 1; next }
+         /^# FIREWALL_QUESTION_END$/   { exit }
+         on                            { print }' "$INSTALL_SH"
+    echo 'echo "${FIREWALL_REPLY}|$(paste -sd, <<< "${OWN_PORTS}")"'
+} > "$T/firewall.sh"
+grep -q 'Turn it on' "$T/firewall.sh" || { echo "FAIL: the firewall's question not found in $INSTALL_SH"; exit 1; }
+cat > "$T/listening" << 'EOF'
+udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:*
+udp UNCONN 0 0 0.0.0.0:41234 0.0.0.0:*
+udp UNCONN 0 0 192.168.1.20%wlan0:68 0.0.0.0:*
+udp UNCONN 0 0 0.0.0.0:137 0.0.0.0:*
+udp UNCONN 0 0 [fe80::1]%eth0:546 [::]:*
+tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
+tcp LISTEN 0 128 [::]:22 [::]:*
+tcp LISTEN 0 50 0.0.0.0:445 0.0.0.0:*
+tcp LISTEN 0 50 [::]:445 [::]:*
+tcp LISTEN 0 50 *:139 *:*
+tcp LISTEN 0 50 127.0.0.1:631 0.0.0.0:*
+tcp LISTEN 0 50 [::1]:631 [::]:*
+tcp LISTEN 0 50 127.0.0.53%lo:53 0.0.0.0:*
+EOF
+firewall_asked() {  # answers, then VAR=value ...
+    local answers="$1"
+    shift
+    printf '%b' "$answers" | env -u SSH_CONNECTION IMAGE_SERVICE= "$@" bash "$T/firewall.sh" 2> /dev/null | tail -n 1
+}
+check "the firewall: yes unless said otherwise, the owner's own programs found" "y|tcp 139,tcp 445,udp 137" "$(firewall_asked '\n')"
+check "...no" "n|tcp 139,tcp 445,udp 137" "$(firewall_asked 'n\n')"
+check "...nobody to ask: no" "n|tcp 139,tcp 445,udp 137" "$(firewall_asked '')"
+check "...over SSH from this network: yes" "y" "$(firewall_asked '\n' SSH_CONNECTION='10.0.0.9 5 10.0.0.2 22' | cut -d'|' -f1)"
+check "...over SSH from another: no" "n" "$(firewall_asked '\n' SSH_CONNECTION='192.0.2.9 5 10.0.0.2 22' | cut -d'|' -f1)"
+check "...on already, not asked" "n|" "$(firewall_asked 'y\n' FIREWALL_ON=1)"
+check "...on the image, not asked" "n|" "$(firewall_asked 'y\n' IMAGE_SERVICE=1)"
+
 # The image's network settings (its "network settings for games and streams"
 # block): the image's own files taken from the release's tarball, a stand-in
 # made of this repository's files as CMakeLists.txt installs them
 # (./usr/local/share/osdos/system), never from the network, and put where the
-# image has them, the marking's unit enabled and the firewall's installed but left
-# off; and a tarball from a release
+# image has them, the marking's unit enabled and the firewall's installed, on
+# or off as answered; and a tarball from a release
 # before them leaves the system as it is.
 IMAGE_FILES_DIR="$(cd "$(dirname "$INSTALL_SH")/../os/stage-osdos/02-system/files" && pwd)"
 NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netplay-priority.service osdos-firewall.nft osdos-firewall.service osdos-firewall-networks osdos-firewall-networks.service"
@@ -150,13 +194,13 @@ NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netpla
     echo 'set -euo pipefail'
     printf 'REPO=owner/repo VERSION=v9.9.9 TARBALL=OSD-OS-v9.9.9-linux-arm64.tar.gz TMP_DIR=%q\n' "$T/tmp"
     # In the folder of its own the script writes as root, as the download's is.
-    printf 'sudo() { case "$1" in mkdir|tar) "$@"; return ;; esac; echo "$*" >> %q; }\n' "$T/sudo"
+    printf 'sudo() { case "$1" in mkdir|tar|tee) "$@"; return ;; esac; echo "$*" >> %q; [[ ! "$2 ${3:-}" =~ ^(${REFUSED:-none})$ ]]; }\n' "$T/sudo"
     # Nothing is downloaded: a curl or a wget asked for is a failure.
     printf 'curl() { echo "curl $*" >> %q; return 22; }\n' "$T/sudo"
     printf 'wget() { echo "wget $*" >> %q; return 1; }\n' "$T/sudo"
     awk '/# NETWORK_FILES_BEGIN$/ { on = 1; next }
          /# NETWORK_FILES_END$/   { exit }
-         on                       { print }' "$INSTALL_SH"
+         on                       { print }' "$INSTALL_SH" | sed "s#/etc/osdos-firewall-networks#$T/firewall-networks#g"
 } > "$T/network.sh"
 grep -q 'osdos-netplay-priority.nft' "$T/network.sh" \
     || { echo "FAIL: the network settings' block not found in $INSTALL_SH"; exit 1; }
@@ -173,6 +217,7 @@ tarball() {  # with the image's files or not (yes|no)
 }
 tarball yes
 : > "$T/sudo"
+export FIREWALL_REPLY=n OWN_PORTS=""
 bash "$T/network.sh" > /dev/null 2>&1
 for f in $NETWORK_FILES; do
     check "network: $f is the image's own, from the tarball" same \
@@ -196,10 +241,26 @@ systemctl daemon-reload
 systemctl try-reload-or-restart osdos-firewall.service
 systemctl is-enabled --quiet osdos-firewall.service
 systemctl start osdos-firewall-networks.service" "$(cat "$T/sudo")"
-# The firewall installed, never enabled: this system is its owner's. (What
-# tells it the network is started only where the firewall is on, as here.)
-check "network: the firewall is never enabled here" "" \
+# The firewall installed and, one on already, as it was. (What tells it the
+# network is started only where the firewall is on, as here.) One that is off is
+# turned on only when its owner said so, the ports of the owner's own programs
+# named first, each once; and not left on where its rules can't be loaded.
+check "network: a firewall on already isn't turned on again" "" \
       "$(grep -e '^systemctl enable osdos-firewall' -e '^systemctl start osdos-firewall\.service' "$T/sudo")"
+turned_on() { grep -E '^systemctl (enable|start|disable) osdos-firewall' "$T/sudo" | sed 's/^systemctl //; s/ osdos-firewall.service//' | paste -sd' '; }
+printf 'home\ntcp 445\n' > "$T/firewall-networks"
+: > "$T/sudo"
+REFUSED="is-enabled .*" bash "$T/network.sh" > /dev/null 2>&1
+check "network: the firewall left off where its owner said no" "|home,tcp 445" "$(turned_on)|$(paste -sd, "$T/firewall-networks")"
+: > "$T/sudo"
+REFUSED="is-enabled .*" FIREWALL_REPLY=y OWN_PORTS=$'tcp 139\ntcp 445' bash "$T/network.sh" > /dev/null 2>&1
+check "network: ...turned on where yes, the owner's own programs' ports named" "enable start|home,tcp 445,tcp 139" \
+      "$(turned_on)|$(paste -sd, "$T/firewall-networks")"
+rm "$T/firewall-networks"
+: > "$T/sudo"
+REFUSED="is-enabled .*|start osdos-firewall.service" FIREWALL_REPLY=y bash "$T/network.sh" > /dev/null 2>&1
+check "network: ...and off again where its rules can't be loaded" "enable start disable" "$(turned_on)"
+check "network: ...no port named where there is none" no "$([ -e "$T/firewall-networks" ] && echo yes || echo no)"
 check "network: the firewall's unit reads the rules where they are put" \
       "ExecStart=/usr/sbin/nft -f /usr/lib/osdos/firewall.nft" \
       "$(grep '^ExecStart=' "$IMAGE_FILES_DIR/osdos-firewall.service")"

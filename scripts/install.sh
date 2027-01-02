@@ -215,6 +215,44 @@ if [[ "${AUTOSTART_REPLY}" =~ ^[Yy]$ ]] && [ -z "${IMAGE_SERVICE}" ] \
     fi
 fi
 
+# ── The firewall ──────────────────────────────────────────────────────────────
+# The image's inbound filter (osdos-firewall.service, installed below), asked
+# about here with the other questions: on the image it is on from the start,
+# while this system is its owner's, who may run programs on it that others
+# connect to. Those that answer the network now are found and kept reachable
+# from it (their ports named in /etc/osdos-firewall-networks), so that saying
+# yes stops nothing that works. An owner here over SSH from another network,
+# whom it would shut out, is told so and offered no. Not asked where it is on.
+# FIREWALL_QUESTION_BEGIN
+FIREWALL_REPLY=n
+OWN_PORTS=""
+if [ -z "${IMAGE_SERVICE}" ] && ! systemctl is-enabled --quiet osdos-firewall.service 2> /dev/null; then
+    # What listens beyond this machine itself, but for what the firewall lets
+    # in already, DHCP's own and the ports a program asks from: "tcp 445".
+    OWN_PORTS=$(ss -Hltun 2> /dev/null | awk '
+        { port = $5; sub(/.*:/, "", port); from = $5; sub(/:[^:]*$/, "", from) }
+        from ~ /^(127\.|\[::1\])/ || from ~ /%lo$/ || port !~ /^[0-9]+$/ { next }
+        $1 == "tcp" && port !~ /^(22|55435|55436)$/ { print "tcp " port }
+        $1 == "udp" && port !~ /^(68|546|5353|7845|55435|55436)$/ && port < 32768 { print "udp " port }' \
+        | sort -u -k1,1 -k2,2n) || true
+    SSH_FROM="${SSH_CONNECTION:-}"
+    SSH_FROM="${SSH_FROM%% *}"
+    echo ""
+    echo "OSD/OS's firewall lets only devices on this network connect to this one, for SSH, LAN Play and its name."
+    if [ -n "${OWN_PORTS}" ]; then
+        echo "Your own programs that answer the network now stay reachable from it: $(echo "${OWN_PORTS}" | paste -sd, | sed 's/,/, /g')."
+    fi
+    if [ -n "${SSH_FROM}" ] && [[ "$(ip route get "${SSH_FROM}" 2> /dev/null)" == *" via "* ]]; then
+        echo "You are here from another network (${SSH_FROM}), which it would shut out."
+        read -r -p "Turn it on? Settings → System → Firewall changes it later. [y/N] " FIREWALL_REPLY || true
+        FIREWALL_REPLY="${FIREWALL_REPLY:-n}"
+    else
+        read -r -p "Turn it on? Settings → System → Firewall changes it later. [Y/n] " FIREWALL_REPLY || FIREWALL_REPLY=n
+        FIREWALL_REPLY="${FIREWALL_REPLY:-y}"
+    fi
+fi
+# FIREWALL_QUESTION_END
+
 # Settings → Network → Bluetooth talks to BlueZ as the user the app runs as, which
 # BlueZ's D-Bus policy lets in through the bluetooth group.
 if getent group bluetooth > /dev/null; then
@@ -768,7 +806,7 @@ sudo chmod +x "${LAUNCHER}"
 # Wi-Fi without power saving (NetworkManager's osdos-wifi-powersave.conf), and
 # a network game's packets marked CS4 for Wi-Fi's video queue
 # (osdos-netplay-priority.service, with the rules nft reads), as the OSD/OS
-# image has them, and the image's inbound filter, installed but off (below):
+# image has them, and the image's inbound filter, on or off as answered above:
 # the image's own files (os/stage-osdos/02-system/files),
 # never a copy of their text here, taken from the release's tarball
 # (share/osdos/system, CMakeLists.txt), which was checked against GitHub's
@@ -808,9 +846,10 @@ else
     echo "Warning: ${TARBALL} has no network game's marking (a release from before it): its packets go unmarked." >&2
 fi
 # The image's inbound filter (osdos-firewall.service: only the network this
-# device is connected to may connect to it), installed but left off: this system is its owner's,
-# who may run services for other networks on it. Settings → System → Firewall
-# turns it on. One turned on before is kept on, its rules read again in place.
+# device is connected to may connect to it, and only to what OSD/OS answers
+# there), turned on or left off as its owner said above; Settings → System →
+# Firewall changes it. One turned on before is kept on, its rules read again
+# in place.
 if network_file osdos-firewall.nft && network_file osdos-firewall.service \
     && network_file osdos-firewall-networks && network_file osdos-firewall-networks.service; then
     sudo install -D -m 755 "${NETWORK_DIR}/osdos-firewall-networks" /usr/lib/osdos/firewall-networks
@@ -825,6 +864,18 @@ if network_file osdos-firewall.nft && network_file osdos-firewall.service \
         sudo systemctl start osdos-firewall-networks.service \
             || echo "Warning: osdos-firewall-networks.service didn't start: nothing on the network can connect to this device (journalctl -u osdos-firewall-networks)." >&2
         echo "The firewall stays on: only the network this device is connected to can connect to it."
+    elif [[ "${FIREWALL_REPLY}" =~ ^[Yy]$ ]]; then
+        while read -r port; do
+            [ -n "${port}" ] && ! grep -qxF "${port}" /etc/osdos-firewall-networks 2> /dev/null || continue
+            echo "${port}" | sudo tee -a /etc/osdos-firewall-networks > /dev/null
+        done <<< "${OWN_PORTS}"
+        # Not left enabled for the next start when its rules can't be loaded now.
+        if sudo systemctl enable osdos-firewall.service && sudo systemctl start osdos-firewall.service; then
+            echo "The firewall is on: only the network this device is connected to can connect to it."
+        else
+            sudo systemctl disable osdos-firewall.service || true
+            echo "Warning: the firewall's rules couldn't be loaded: it is left off (journalctl -u osdos-firewall)." >&2
+        fi
     else
         echo "The firewall is installed and off: Settings → System → Firewall turns it on."
     fi
