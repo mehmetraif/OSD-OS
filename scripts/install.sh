@@ -28,6 +28,12 @@ if [ "$(id -u)" -eq 0 ] && ! command -v sudo > /dev/null; then
         fi
     }
 fi
+# What is done in ${INSTALL_DIR} is done as the user the app runs as, who owns
+# it, never as root: that user can put a link there under any name, and root
+# would move, give away or delete what it leads to.
+as_owner() {
+    sudo -u "${OWNER_USER}" "$@"
+}
 
 # ── Verify architecture ────────────────────────────────────────────────────────
 # Each has a tarball of its own: arm64's (a Raspberry Pi, an arm64 PC) and
@@ -250,7 +256,8 @@ fi
 # The room first. The release takes some three and a half times the tarball
 # unpacked, beside the one there. The tarball goes to a disk rather than to a
 # /tmp kept in memory, as Debian 13's is, where that has room for it: a small
-# machine's memory is needed for the rest.
+# machine's memory is needed for the rest. A temporary folder of the user's own
+# ($TMPDIR) isn't taken: what root installs below is read from there.
 disk_of() {  # the MB free on the disk a folder is on, or would be, and where it is mounted
     local place="$1"
     while [ ! -d "$place" ]; do place=$(dirname "$place"); done
@@ -263,7 +270,9 @@ enough_in() {  # a folder and the MB it needs; so where df can't say
     [ "${disk:-$2}" -ge "$2" ]
 }
 DOWNLOAD_TO=""
-for dir in "${TMPDIR:-/tmp}" /var/tmp; do
+TEMP="${TMPDIR:-/tmp}"
+[ "$(stat -c %u "${TEMP}" 2> /dev/null)" = 0 ] || TEMP=/tmp
+for dir in "${TEMP}" /var/tmp; do
     if [ -w "$dir" ] && enough_in "$dir" "${TARBALL_MB}"; then
         DOWNLOAD_TO="$dir"
         [ "$(stat -f -c %T "$dir" 2> /dev/null)" = tmpfs ] || break
@@ -288,18 +297,28 @@ echo "Downloading ${TARBALL}..."
 # The release's folders unpacked for the swap go too, should the script end
 # before the swap begins: the launcher, which runs as the app's user, finds
 # none left in its way.
-TMP_DIR=$(mktemp -d -p "${DOWNLOAD_TO}")
+#
+# The download's folder is root's, which only root writes: the system's own
+# files below are installed from this tarball once it is checked, and the user
+# running this may be the one the app runs as. curl runs as that user, root
+# only keeps what it reads.
+TMP_DIR=$(sudo mktemp -d -p "${DOWNLOAD_TO}")
 APP_WAS_RUNNING=""
 UNPACKED=""
-trap 'rm -rf "$TMP_DIR"
-      if [ -n "$UNPACKED" ]; then sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" || true; fi
+trap 'sudo rm -rf "$TMP_DIR"
+      if [ -n "$UNPACKED" ]; then as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" || true; fi
       if [ -n "$APP_WAS_RUNNING" ]; then sudo systemctl start osdos.service; fi' EXIT
 
 # Each try goes on from where the one before was cut short, or from the start
 # where the server can't (curl's 33).
+sudo chmod 755 "${TMP_DIR}"
 for try in 1 2 3 4; do
-    fetch -C - -o "${TMP_DIR}/${TARBALL}" "${DOWNLOAD_URL}" && break
-    if [ $? = 33 ]; then rm -f "${TMP_DIR}/${TARBALL}"; fi
+    have=$(stat -c %s "${TMP_DIR}/${TARBALL}" 2> /dev/null || echo 0)
+    came=(0)
+    fetch -C "${have}" "${DOWNLOAD_URL}" | sudo tee -a "${TMP_DIR}/${TARBALL}" > /dev/null || came=("${PIPESTATUS[@]}")
+    sudo chmod 644 "${TMP_DIR}/${TARBALL}"
+    if [ "${came[*]}" = 0 ]; then break; fi
+    if [ "${came[0]}" = 33 ]; then sudo rm -f "${TMP_DIR}/${TARBALL}"; fi
     if [ "$try" = 4 ]; then
         echo "Error: ${TARBALL} couldn't be downloaded; nothing was installed. Check the network, then run this again." >&2
         exit 1
@@ -328,10 +347,12 @@ esac
 # from .old, never on half of each; and a file a release dropped (a module's
 # folder) doesn't live on under the new one. The app, if it runs, stops for the
 # swap rather than run on as half of each.
-# It is a copy of the launcher's, apart from it where root is needed: the
-# leftovers of a swap cut short are cleared whoever owns them (the launcher
-# can only say it can't); the folders are made, and the whole of
-# $INSTALL_DIR given, to the app's user, who may not own it yet; a tarball
+# It is a copy of the launcher's, and as the app's user throughout, as that is
+# (as_owner, above). Root only makes $INSTALL_DIR and gives the whole of it to
+# that user first, who may not own it yet: an install for another user, or the
+# leftovers of a swap an older installer was cut short in, which the launcher
+# can only say it can't clear. Nothing a link there leads to changes hands
+# (-h). What else differs: a tarball
 # without bin/osdos ends the script rather than being noted in
 # staged.sha256.failed; the tarball is the download checked against GitHub's
 # digest, not a stage; and the service is stopped and started around it.
@@ -345,34 +366,29 @@ if [ -f "${SYSTEMD_SERVICE}" ]; then
     sudo systemctl stop osdos.service
 fi
 sudo mkdir -p "${INSTALL_DIR}"
+sudo chown -R -h "${OWNER_USER}:" "${INSTALL_DIR}"
 # A swap cut short before and not put right since: the release before back
 # whole from .old first, as the launcher does.
-if [ -d "${INSTALL_DIR}/.old" ]; then
+if [ -d "${INSTALL_DIR}/.old" ] && [ ! -L "${INSTALL_DIR}/.old" ]; then
     for d in "${INSTALL_DIR}"/.old/*; do
         [ -e "$d" ] || continue
         name=$(basename "$d")
-        sudo rm -rf "${INSTALL_DIR:?}/${name}"
-        sudo mv "$d" "${INSTALL_DIR}/${name}"
+        as_owner rm -rf "${INSTALL_DIR:?}/${name}"
+        as_owner mv "$d" "${INSTALL_DIR}/${name}"
     done
 fi
-sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
-# The swap's folders the user's the app runs as from the start, and the
-# release unpacked into them as that user: an install cut short as it
-# unpacks (a power cut) leaves nothing the launcher, which applies in-app
-# updates as that user, can't clear. The tarball is read by this script, in
-# a folder of its own.
+as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
+# Unpacked by that user from what this script reads: an install cut short as
+# it unpacks (a power cut) leaves nothing the launcher, which applies in-app
+# updates as that user, can't clear.
 UNPACKED=1
-sudo install -d -o "${OWNER_USER}" -g "$(id -gn "${OWNER_USER}")" "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old"
-sudo -u "${OWNER_USER}" tar -xzf - --strip-components=3 --no-same-owner -C "${INSTALL_DIR}/.new" \
+as_owner mkdir "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old"
+as_owner tar -xzf - --strip-components=3 --no-same-owner -C "${INSTALL_DIR}/.new" \
     < "${TMP_DIR}/${TARBALL}"
 if [ ! -x "${INSTALL_DIR}/.new/bin/osdos" ]; then
     echo "Error: ${TARBALL} has no bin/osdos; nothing was installed." >&2
     exit 1
 fi
-# All of it the user's the app runs as, the release there too: the launcher
-# swaps in staged in-app updates without root, and puts the release before
-# back should the swap below be cut short.
-sudo chown -R "${OWNER_USER}:" "${INSTALL_DIR}"
 sync -f "${INSTALL_DIR}" 2> /dev/null || sync
 # From here .old holds the release before, which the launcher puts back
 # should the swap be cut short: kept.
@@ -380,20 +396,20 @@ UNPACKED=""
 for d in "${INSTALL_DIR}"/.new/*; do
     name=$(basename "$d")
     if [ -e "${INSTALL_DIR}/${name}" ]; then
-        sudo mv "${INSTALL_DIR}/${name}" "${INSTALL_DIR}/.old/${name}"
+        as_owner mv "${INSTALL_DIR}/${name}" "${INSTALL_DIR}/.old/${name}"
     fi
-    sudo mv "$d" "${INSTALL_DIR}/${name}"
+    as_owner mv "$d" "${INSTALL_DIR}/${name}"
 done
-sudo mv "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
+as_owner mv "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
 sync -f "${INSTALL_DIR}" 2> /dev/null || sync
-sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.discard"
+as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.discard"
 # An in-app update the app had staged and armed goes, with what the launcher
 # said of one before: the launcher would otherwise put it in place over this
 # release at the next start. The app sweeps its download.
 OWNER_UPDATES="$(getent passwd "${OWNER_USER}" | cut -d: -f6)/.local/share/OSD-OS/updates"
-sudo -u "${OWNER_USER}" rm -f "${OWNER_UPDATES}/staged.sha256" "${OWNER_UPDATES}/staged.json" \
+as_owner rm -f "${OWNER_UPDATES}/staged.sha256" "${OWNER_UPDATES}/staged.json" \
     "${OWNER_UPDATES}/staged.sha256.failed"
-if ! sudo -u "${OWNER_USER}" test -w "${INSTALL_DIR}"; then
+if ! as_owner test -w "${INSTALL_DIR}"; then
     echo "Warning: ${OWNER_USER} can't write ${INSTALL_DIR}, so in-app updates won't apply." >&2
 fi
 
@@ -762,11 +778,12 @@ sudo chmod +x "${LAUNCHER}"
 # as it is, and says so.
 # NETWORK_FILES_BEGIN
 NETWORK_DIR="${TMP_DIR}/image-files"
-mkdir -p "${NETWORK_DIR}"
+sudo mkdir -p -m 755 "${NETWORK_DIR}"
 # The tarball's own members, ./usr/local/share/osdos/system/<file>, read
 # from the checked download, not from what was unpacked into INSTALL_DIR,
-# which the app's user can write.
-tar -xzf "${TMP_DIR}/${TARBALL}" -C "${NETWORK_DIR}" --no-same-owner --strip-components=6 \
+# which the app's user can write; into a folder that is root's, as the
+# download's is.
+sudo tar -xzf "${TMP_DIR}/${TARBALL}" -C "${NETWORK_DIR}" --no-same-owner --strip-components=6 \
     --wildcards './usr/local/share/osdos/system/*' 2> /dev/null || true
 network_file() {
     [ -f "${NETWORK_DIR}/$1" ] && [ ! -L "${NETWORK_DIR}/$1" ] && [ -s "${NETWORK_DIR}/$1" ]

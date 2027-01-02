@@ -169,6 +169,8 @@ grep -q -- '--strip-components=3' "$T/put.sh" \
 awk "/^trap '/ { on = 1 } on { print } on && /' EXIT\$/ { exit }" "$INSTALL_SH" > "$T/trap.sh"
 grep -q '^trap ' "$T/trap.sh" && grep -q 'EXIT$' "$T/trap.sh" \
     || { echo "FAIL: the installer's trap not found in $INSTALL_SH"; exit 1; }
+awk '/^as_owner\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$INSTALL_SH" > "$T/as-owner.sh"
+grep -q 'sudo -u' "$T/as-owner.sh" || { echo "FAIL: as_owner not found in $INSTALL_SH"; exit 1; }
 touch "$T/osdos.service"
 # The release put in place, the script ended (a power cut) as it would move
 # the path given, or as tar unpacks with TAR_CUT set: how it exited. Every
@@ -190,6 +192,7 @@ put_release() {  # version [path]
         printf 'sudo() { echo "$*" >> %q; if [ "$1" = -u ]; then shift 2; fi; "$@"; }\n' "$T/sudo"
         echo 'mv() { if [ "$1" = "$CUT" ]; then exit 3; fi; command mv "$@"; }'
         echo 'tar() { command tar "$@"; if [ -n "$TAR_CUT" ]; then exit 3; fi; }'
+        cat "$T/as-owner.sh"
         cat "$T/trap.sh"
         cat "$T/put.sh"
     } > "$T/put-run.sh"
@@ -219,7 +222,29 @@ check "...and the release before runs" "1/1" "$(run | cut -d' ' -f1)"
 check "the installer unpacks the release as the app's user" "1" \
       "$(grep -c "^-u $(id -un) tar -xzf - " "$T/sudo")"
 check "...into folders that are that user's from the start" "1" \
-      "$(grep -c "^install -d -o $(id -un) -g $(id -gn) .*/\.new .*/\.old$" "$T/sudo")"
+      "$(grep -c "^-u $(id -un) mkdir .*/\.new .*/\.old$" "$T/sudo")"
+# In $INSTALL_DIR, whose every name the app's user can make a link of, root
+# only makes the folder and gives it away, without following a link: all else
+# is done as that user.
+install_release 1
+put_release 2 > /dev/null
+check "root does nothing in the app's folder but make it and give it away" \
+      "mkdir -p $APP|chown -R -h $(id -un): $APP" \
+      "$(grep -v '^-u ' "$T/sudo" | grep -F "$APP" | paste -sd'|')"
+# A link planted there by something running as that user: to a folder in .old's
+# place, and to a file in a release's name. What they lead to stays.
+install_release 1
+mkdir -p "$T/others/bin"
+echo theirs > "$T/others/bin/passwd"
+ln -s "$T/others" "$APP/.old"
+ln -s "$T/others/bin" "$APP/.discard"
+rm -rf "$APP/share"
+ln -s "$T/others" "$APP/share"
+check "the installer over links planted in the app's folder puts its release in place" "0" "$(put_release 2)"
+check "...whole" "2/2" "$(run | cut -d' ' -f1)"
+check "...leaving no swap folders" "0" "$(leftovers)"
+check "...and what the links led to alone" "theirs" "$(cat "$T/others/bin/passwd"; ls -A "$T/others" | grep -vx bin)"
+rm -rf "$T/others"
 # A stage the app had armed (the user's data folder is the launcher's here)
 # goes as the installer puts a release in place: the launcher would otherwise
 # put it in place over that one at the next start.

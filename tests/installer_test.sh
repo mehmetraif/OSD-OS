@@ -149,7 +149,8 @@ NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netpla
 {
     echo 'set -euo pipefail'
     printf 'REPO=owner/repo VERSION=v9.9.9 TARBALL=OSD-OS-v9.9.9-linux-arm64.tar.gz TMP_DIR=%q\n' "$T/tmp"
-    printf 'sudo() { echo "$*" >> %q; }\n' "$T/sudo"
+    # In the folder of its own the script writes as root, as the download's is.
+    printf 'sudo() { case "$1" in mkdir|tar) "$@"; return ;; esac; echo "$*" >> %q; }\n' "$T/sudo"
     # Nothing is downloaded: a curl or a wget asked for is a failure.
     printf 'curl() { echo "curl $*" >> %q; return 22; }\n' "$T/sudo"
     printf 'wget() { echo "wget $*" >> %q; return 1; }\n' "$T/sudo"
@@ -356,7 +357,9 @@ check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
 {
     echo 'set -euo pipefail'
     echo 'sleep() { :; }'
-    awk '/^fetch\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$INSTALL_SH"
+    # Root's work is the test's own user's here, each command of it noted.
+    echo 'sudo() { echo "$*" >> "$T/sudo"; "$@"; }'
+    awk '/^(fetch|as_owner)\(\) \{/ { on = 1 } on { print } on && /^}/ { on = 0 }' "$INSTALL_SH"
     awk '/^# ── Download tarball/        { on = 1; next }
          /^# ── Put the release in place/ { exit }
          on' "$INSTALL_SH" | sed "s#/var/tmp#$T/disk#g"
@@ -380,17 +383,22 @@ echo "/dev/x 99999999 1 $((free * 1000000 / 1024 + 1)) 1% $mount"
 EOF
 cat > "$T/download-bin/stat" << 'EOF'
 #!/bin/sh
-case "$4" in "$T"/ram*) echo tmpfs ;; *) echo ext2/ext3 ;; esac
+# The file system a folder is on; whose it is ($OWNER_UID, root's unless
+# said); and a file's size, as it is.
+case "$1 $2" in
+    "-f -c") case "$4" in "$T"/ram*) echo tmpfs ;; *) echo ext2/ext3 ;; esac ;;
+    "-c %u") echo "${OWNER_UID:-0}" ;;
+    *) [ -e "$3" ] && wc -c < "$3" ;;
+esac
 EOF
 cat > "$T/download-bin/curl" << 'EOF'
 #!/bin/sh
+# The release from where -C says, on standard output.
 echo "$*" >> "$ASKED"
 while [ $# -gt 1 ]; do
-    [ "$1" = -o ] && out="$2"
+    [ "$1" = -C ] && here="$2"
     shift
 done
-here=0
-[ -e "$out" ] && here=$(wc -c < "$out")
 cuts=$(cat "$T/cuts")
 if [ "$cuts" = refused ] && [ "$here" -gt 0 ]; then
     echo 0 > "$T/cuts"
@@ -398,10 +406,10 @@ if [ "$cuts" = refused ] && [ "$here" -gt 0 ]; then
 fi
 if [ "$cuts" != 0 ]; then
     [ "$cuts" = refused ] || echo $((cuts - 1)) > "$T/cuts"
-    tail -c +$((here + 1)) "$T/release.tar.gz" | head -c 9 >> "$out"
+    tail -c +$((here + 1)) "$T/release.tar.gz" | head -c 9
     exit 28
 fi
-tail -c +$((here + 1)) "$T/release.tar.gz" >> "$out"
+tail -c +$((here + 1)) "$T/release.tar.gz"
 EOF
 chmod +x "$T/download-bin/df" "$T/download-bin/stat" "$T/download-bin/curl"
 # download_with <times cut short> [VAR=value ...]: where it went, or why not.
@@ -409,6 +417,7 @@ download_with() {
     echo "$1" > "$T/cuts"
     shift
     : > "$T/asked"
+    : > "$T/sudo"
     rm -f "$T/opt/osdos.got"
     env T="$T" ASKED="$T/asked" TMPDIR="$T/ram" RAM_MB=900 DISK_MB=5000 OPT_MB=5000 \
         PATH="$T/download-bin:$PATH" INSTALL_DIR="$T/opt/osdos" TARBALL=release.tar.gz TARBALL_MB=82 \
@@ -419,6 +428,12 @@ download_with() {
 got() { if cmp -s "$T/release.tar.gz" "$T/opt/osdos.got"; then echo whole; else echo not; fi; }
 check "the tarball goes to a disk, not to memory" "/disk" "$(download_with 0)"
 check "...whole" whole "$(got)"
+# What root installs is read from that folder later: root's, which the user
+# installing, who may be the one the app runs as, can't write.
+check "...into a folder made, written and removed by root" "mktemp -d -p|tee -a|rm -rf" \
+      "$(grep -v '^chmod ' "$T/sudo" | sed "s# $T/.*##" | paste -sd'|')"
+check "...curl itself not run as root" "" "$(grep curl "$T/sudo")"
+check "...never in a temporary folder of the user's own" "/tmp" "$(download_with 0 OWNER_UID=1000)"
 check "...into memory where only that has room" "/ram" "$(download_with 0 DISK_MB=50)"
 check "...and to the disk where df can't say" "/disk" "$(download_with 0 DISK_MB=- OPT_MB=- RAM_MB=-)"
 check "with room in neither, it says so" \
@@ -434,7 +449,8 @@ check "...and with the tarball on another disk" "/disk" "$(download_with 0 OPT_M
 check "a download cut short three times goes on" "/disk" "$(download_with 3)"
 check "...whole" whole "$(got)"
 check "...asked four times, each giving up on a line that stalls" 4 \
-      "$(grep -c -- '--connect-timeout 30 --speed-limit 1000 --speed-time 60 -C - ' "$T/asked")"
+      "$(grep -c -- '--connect-timeout 30 --speed-limit 1000 --speed-time 60 -C [0-9]* https' "$T/asked")"
+check "...each from where the one before was" "0|9|18|27" "$(sed 's/.* -C \([0-9]*\) .*/\1/' "$T/asked" | paste -sd'|')"
 check "one from a server that can't go on starts again" "/disk" "$(download_with refused)"
 check "...whole" whole "$(got)"
 check "one that never ends is said" \
