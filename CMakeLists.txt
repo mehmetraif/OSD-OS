@@ -566,6 +566,8 @@ else()
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-netplay-priority.service"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall.nft"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall.service"
+            "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall-networks"
+            "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall-networks.service"
             ${OSDOS_DISPLAY_PRESETS}
             DESTINATION "${OSDOS_INSTALL_DATADIR}/system"
             COMPONENT Runtime)

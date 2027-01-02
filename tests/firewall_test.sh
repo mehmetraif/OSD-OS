@@ -42,14 +42,24 @@ has 'iif "lo" accept'
 has "meta l4proto { icmp, ipv6-icmp } accept"
 has "meta nfproto ipv4 udp sport 67 udp dport 68 accept"
 has "meta nfproto ipv6 udp sport 547 udp dport 546 accept"
-has "ip saddr @home4 accept"
-has "ip6 saddr @home6 accept"
-[ "$(rules | grep -c 'accept$')" = 7 ] || fail "$(rules | grep -c 'accept$') rules accept, not 7"
+has "ip saddr 169.254.0.0/16 accept"
+has "ip6 saddr fe80::/10 accept"
+has "ip saddr @home4 ip saddr @near4 accept"
+has "ip6 saddr @home6 ip6 saddr @near6 accept"
+has "ip saddr @also4 accept"
+has "ip6 saddr @also6 accept"
+[ "$(rules | grep -c 'accept$')" = 11 ] || fail "$(rules | grep -c 'accept$') rules accept, not 11"
+# A redirect never, ahead of the answers it would pass for.
+[ "$(rules | grep -A 3 '^type filter hook')" = $'type filter hook input priority filter; policy drop;\nicmp type redirect drop\nicmpv6 type nd-redirect drop\nct state established,related accept' ] \
+    || fail "ICMP's redirects aren't dropped first"
 # The home network's kinds of address, those alone: no carrier-grade NAT's
 # (100.64/10), no global ones.
-has "elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }"
-has "elements = { fe80::/10, fc00::/7 }"
-[ "$(rules | grep -c '^elements = ')" = 2 ] || fail "a set other than the two"
+has "elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }"
+has "elements = { fc00::/7 }"
+[ "$(rules | grep -c '^elements = ')" = 2 ] || fail "a set other than the two with something in it"
+# The networks connected to and the user's own: empty until told.
+[ "$(rules | grep '^set ' | sort | tr '\n' ' ')" = "set also4 { set also6 { set home4 { set home6 { set near4 { set near6 { " ] \
+    || fail "the sets aren't the six"
 # The only interface it names is the loopback, which is there before any
 # other: the rules load before the network's interfaces exist.
 [ "$(rules | grep -c 'iif\|oif')" = 1 ] || fail "the rules name an interface other than the loopback"
@@ -67,14 +77,29 @@ grep -qx 'ConditionPathExists=/usr/sbin/nft' "$UNIT" || fail "the unit runs with
 grep -qx 'RuntimeDirectory=osdos-firewall' "$UNIT" || fail "the unit leaves no /run/osdos-firewall while loaded"
 grep -qx 'WantedBy=multi-user.target' "$UNIT" || fail "the unit isn't wanted by multi-user.target"
 grep -q '^TimeoutStartSec=' "$UNIT" || fail "the unit may wait forever"
+# The networks told: as the rules are read, each time, and by a unit of its
+# own, which comes and goes with this one.
+grep -qx 'ExecStartPost=-/usr/lib/osdos/firewall-networks once' "$UNIT" || fail "the networks aren't told as the rules are read"
+[ "$(grep '^ExecReload=' "$UNIT" | tail -n 1)" = 'ExecReload=-/usr/lib/osdos/firewall-networks once' ] \
+    || fail "the networks aren't told as the rules are read again"
+grep -qx 'Wants=osdos-firewall-networks.service' "$UNIT" || fail "the unit doesn't bring the one that follows the network"
+FOLLOW="$STAGE/files/osdos-firewall-networks.service"
+grep -qx 'ExecStart=/usr/lib/osdos/firewall-networks follow' "$FOLLOW" || fail "the following unit doesn't follow"
+for line in After PartOf Requisite; do
+    grep -qx "$line=osdos-firewall.service" "$FOLLOW" || fail "the following unit has no $line="
+done
+grep -qx 'Restart=always' "$FOLLOW" || fail "the following unit isn't begun again"
 # OSD/OS never waits for it, nor it for OSD/OS.
-grep -q 'wait-for-app\|osdos.service\|RequiredBy\|Requires=' "$UNIT" && fail "the unit is tied to the app"
+grep -q 'wait-for-app\|osdos.service\|RequiredBy\|Requires=' "$UNIT" "$FOLLOW" && fail "the unit is tied to the app"
 # shellcheck disable=SC2016  # the stage's own ${LIB} and ${ETC}, as written
 grep -q 'install -m 644 files/osdos-firewall.nft "${LIB}/firewall.nft"' "$STAGE/00-run.sh" \
     || fail "00-run.sh doesn't install the rules where the unit reads them"
 # shellcheck disable=SC2016
-grep -q 'install -m 644 files/osdos-firewall.service "${ETC}/systemd/system/"' "$STAGE/00-run.sh" \
-    || fail "00-run.sh doesn't install the unit"
+grep -q 'install -m 644 files/osdos-firewall.service files/osdos-firewall-networks.service "${ETC}/systemd/system/"' "$STAGE/00-run.sh" \
+    || fail "00-run.sh doesn't install the units"
+# shellcheck disable=SC2016
+grep -q 'install -m 755 files/osdos-firewall-networks "${LIB}/firewall-networks"' "$STAGE/00-run.sh" \
+    || fail "00-run.sh doesn't install what tells the networks"
 grep -q 'osdos-firewall.service' "$STAGE/01-run-chroot.sh" || fail "01-run-chroot.sh doesn't enable the unit"
 
 # avahi by IPv4 alone and without wide-area DNS-SD: the stage's own lines run
@@ -127,6 +152,101 @@ while IFS= read -r line; do
     grep -qF '"--net-service", "off"' <<< "$line" || fail "a LAN host keeps its service on: $line"
 done <<< "$hosts"
 
+# Which networks are told: stand-ins for ip and nft, and the interfaces'
+# kinds: a cable and Wi-Fi on one network, a VPN and a TAP of one left out,
+# a network behind a router, the default route and a global IPv6 one aside
+# (the rules' home4 and home6 keep that from opening anything); the user's own,
+# what isn't a network in the file left out.
+TELL="$STAGE/files/osdos-firewall-networks"
+mkdir -p "$T/bin" "$T/net/eth0" "$T/net/wlan0" "$T/net/wg0" "$T/net/tap0"
+echo 1 | tee "$T/net/eth0/type" "$T/net/wlan0/type" "$T/net/tap0/type" > /dev/null
+echo 65534 > "$T/net/wg0/type"
+touch "$T/net/tap0/tun_flags"
+cat > "$T/bin/ip" <<IP
+#!/bin/sh
+case "\$1" in
+    -4) cat "$T/routes4" ;;
+    -6) cat "$T/routes6" ;;
+    monitor) cat "$T/changes" ;;
+esac
+IP
+cat > "$T/bin/nft" <<NFT
+#!/bin/sh
+cat > "$T/given"
+if [ -e "$T/refuse" ] && grep -q also4 "$T/given" && grep -q 'add element.*also4' "$T/given"; then exit 1; fi
+{ cat "$T/given"; echo --; } >> "$T/nft"
+NFT
+chmod +x "$T/bin/ip" "$T/bin/nft"
+cat > "$T/routes4" <<'R'
+default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.20 metric 100
+192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20 metric 100
+192.168.1.0/24 dev wlan0 proto kernel scope link src 192.168.1.21 metric 600
+192.168.9.0/24 via 192.168.1.1 dev eth0
+10.8.0.0/24 dev wg0 proto kernel scope link src 10.8.0.2
+10.9.0.0/24 dev tap0 proto kernel scope link src 10.9.0.2
+unreachable 10.10.0.0/16
+R
+cat > "$T/routes6" <<'R'
+2001:db8:1::/64 dev eth0 proto ra metric 100 pref medium
+fd12:3456::/64 dev eth0 proto ra metric 100 pref medium
+fe80::/64 dev eth0 proto kernel metric 1024 pref medium
+default via fe80::1 dev eth0 proto ra metric 100 pref medium
+R
+printf '%s\n' '# the other house' '192.168.20.0/24   # by the router' ' fd77::/64' '' '10.1.0.0/16; drop' '$(touch x)' > "$T/also"
+tell() { PATH="$T/bin:$PATH" OSDOS_FIREWALL_SYS="$T/net" OSDOS_FIREWALL_ALSO="$T/also" bash "$TELL" "$@" 2>> "$T/said"; }
+rm -f "$T/nft"
+tell once || fail "the networks aren't told"
+set4='add element inet osdos_firewall near4 { 192.168.1.0/24 }'
+set6=$'add element inet osdos_firewall near6 { 2001:db8:1::/64 }\nadd element inet osdos_firewall near6 { fd12:3456::/64 }\nadd element inet osdos_firewall near6 { fe80::/64 }'
+flush() { echo "flush set inet osdos_firewall $1"; }
+want="$(flush near4)
+$set4
+$(flush near6)
+$set6
+$(flush also4)
+add element inet osdos_firewall also4 { 192.168.20.0/24 }
+$(flush also6)
+add element inet osdos_firewall also6 { fd77::/64 }
+--"
+[ "$(cat "$T/nft")" = "$want" ] || fail "told: $(cat "$T/nft")"
+# A line of the user's own nft won't have: the rest all the same.
+touch "$T/refuse"; rm -f "$T/nft"
+tell once || fail "a line of the user's own stops the rest"
+grep -qxF "$set4" "$T/nft" || fail "the network connected to isn't told beside a bad line"
+grep -q 'add element inet osdos_firewall also' "$T/nft" && fail "a bad line of the user's own is told"
+rm "$T/refuse"
+# Followed: told at the start, and once more for a burst that changed
+# something, not for one that didn't; over when ip monitor is.
+mkfifo "$T/changes"; rm -f "$T/nft"
+tell follow & follow=$!
+exec 3> "$T/changes"
+told() { for _ in $(seq 50); do [ "$(grep -c '^--$' "$T/nft" 2> /dev/null)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
+told 1 || fail "following doesn't begin by telling"
+printf '3: eth0 inet 192.168.1.20/24\nlocal 192.168.1.20 dev eth0\n' >&3
+sleep 1
+told 1 || fail "told again with nothing changed"
+sed -i 's/192\.168\.1\./10.0.0./g' "$T/routes4"
+printf '3: eth0 inet 10.0.0.20/24\nlocal 10.0.0.20 dev eth0\n' >&3
+told 2 || fail "another network isn't told"
+grep -qxF 'add element inet osdos_firewall near4 { 10.0.0.0/24 }' "$T/given" || fail "another network isn't told as it is: $(cat "$T/given")"
+exec 3>&-
+wait "$follow" && fail "the end of ip monitor isn't the unit's to begin again"
+# Settings' Home Networks, a line of its own in the file: the whole private
+# ranges, the user's own networks beside them; not the word in a comment.
+echo 'home   # Settings' >> "$T/also"; rm -f "$T/nft"
+tell once || fail "Home Networks aren't told"
+[ "$(grep near "$T/given" | grep -c 'add element')" = 4 ] && grep -qxF 'add element inet osdos_firewall near4 { 172.16.0.0/12 }' "$T/given" \
+    && grep -qxF 'add element inet osdos_firewall also4 { 192.168.20.0/24 }' "$T/given" || fail "Home Networks: $(cat "$T/given")"
+sed -i 's/^home .*/# home/' "$T/also"; rm -f "$T/nft"
+tell once
+grep -qF 172.16.0.0 "$T/given" && fail "a comment lets every home network in"
+# No ip: the whole private ranges, as before it was asked.
+rm -f "$T/nft"; mkdir "$T/noip"
+for tool in bash cat grep sed sort tr; do ln -s "$(command -v $tool)" "$T/noip/"; done
+cp "$T/bin/nft" "$T/noip/nft"
+PATH="$T/noip" OSDOS_FIREWALL_SYS="$T/net" OSDOS_FIREWALL_ALSO=/nowhere "$(command -v bash)" "$TELL" once 2> /dev/null
+[ "$(grep -c 'add element' "$T/nft")" = 4 ] && grep -qF '{ 192.168.0.0/16 }' "$T/nft" || fail "without ip the private ranges aren't taken: $(cat "$T/nft")"
+
 # The rules themselves, where nft can be asked: a check that changes nothing,
 # then, in a network namespace of the test's own, read twice and taken away.
 if command -v nft > /dev/null 2>&1 && [ "$(id -u)" = 0 ] && nft list tables > /dev/null 2>&1; then
@@ -135,6 +255,18 @@ if command -v nft > /dev/null 2>&1 && [ "$(id -u)" = 0 ] && nft list tables > /d
         out=$(unshare -n sh -c 'nft -f "$1" && nft -f "$1" && nft list tables && nft delete table inet osdos_firewall && echo gone && nft list tables' \
               sh "$RULES" 2>&1)
         [ "$out" = $'table inet osdos_firewall\ngone' ] || fail "read twice and taken away: $out"
+        # A wire from another machine, in two namespaces: what gets through by
+        # the network it comes from, and the networks told by the script.
+        if command -v ip > /dev/null 2>&1 && unshare -n ip link add name here type veth peer name there 2> /dev/null; then
+            out=$(unshare -n -m bash "${BASH_SOURCE[0]%/*}/firewall_wire.sh" "$RULES" "$TELL" 2>&1)
+            case $? in
+                0) ;;
+                77) echo "note: $out: nothing sent through the rules" ;;
+                *) fail "on a wire: $out" ;;
+            esac
+        else
+            echo "note: no ip, or no wire between namespaces: nothing sent through the rules"
+        fi
     else
         echo "note: no network namespace of the test's own: the rules weren't loaded"
     fi

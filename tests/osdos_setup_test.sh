@@ -51,6 +51,8 @@ awk -v marker=STOP_HELPER '
                       -e "s#^KEYBOARD_FILE=/etc/default/keyboard\$#KEYBOARD_FILE=$T/etc/default/keyboard#" \
                       -e "s#/etc/hosts#$T/etc/hosts#g" -e "s#/etc/hostname#$T/etc/hostname#g" > "$T/bin/osdos-stop"
 grep -q "$T/run/osdos-display-boot.txt" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop not found in $INSTALL_SH"; exit 1; }
+sed -i "s#^FIREWALL_NETWORKS=/etc/osdos-firewall-networks\$#FIREWALL_NETWORKS=$T/etc/osdos-firewall-networks#" "$T/bin/osdos-stop"
+grep -q "^FIREWALL_NETWORKS=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's firewall networks not found in $INSTALL_SH"; exit 1; }
 grep -q "^FIREWALL_UNIT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's firewall unit not found in $INSTALL_SH"; exit 1; }
 grep -q "^NFT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's nft not found in $INSTALL_SH"; exit 1; }
 grep -q "^KEYBOARD_FILE=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's keyboard file not found in $INSTALL_SH"; exit 1; }
@@ -279,7 +281,17 @@ check "firewall on: nft not run by the helper" "0" "$(grep -c '^nft ' "$T/asked"
 check "firewall on: said so, after SSH's place and before the time zone" $'Firewall: on\nTime zone: Europe/Istanbul' \
     "$(grep -e '^Firewall' -e '^Time zone' "$BOOT/osdos-setup.log")"
 check "firewall on: content" "0 0" "$status"
-for nothing in '{}' '{ "enabled": "yes" }' '{ "enabled": 1 }' '"on"' 'true' 'null'; do
+printf '{ "osdos_setup": 1, "system": { "firewall": { "enabled": true, "networks": "home" } } }\n' > "$BOOT/osdos-setup.json"
+apply
+check "firewall home: its networks read again" "1" "$(asked "systemctl restart osdos-firewall-networks.service")"
+check "firewall home: written" "home" "$(cat "$T/etc/osdos-firewall-networks")"
+check "firewall home: said so" "1" "$(logged "Firewall: on, for every home network")"
+check "firewall home: content" "0 0" "$status"
+printf '{ "osdos_setup": 1, "system": { "firewall": { "enabled": true, "networks": ["10.0.0.0/8"] } } }\n' > "$BOOT/osdos-setup.json"
+apply
+check "firewall, networks it doesn't know: the one connected to" "1" "$(logged "Firewall: on")"
+check "firewall, networks it doesn't know: nothing written" no "$([ -e "$T/etc/osdos-firewall-networks" ] && echo yes || echo no)"
+for nothing in '{}' '{ "enabled": "yes" }' '{ "enabled": 1 }' '"on"' 'true' 'null' '{ "networks": "home" }'; do
     printf '{ "osdos_setup": 1, "system": { "firewall": %s, "timezone": "UTC" } }\n' "$nothing" > "$BOOT/osdos-setup.json"
     : > "$T/usr/share/zoneinfo/UTC"
     apply

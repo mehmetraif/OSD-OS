@@ -219,6 +219,13 @@ test("the firewall: in the file only when set, and read back the same way", () =
         assert.equal(back.firewallEnabled, enabled);
         assert.deepEqual(core.buildSetup(back), setup, "made again, the same file");
     }
+    // For every home network, by its one word; off has no networks.
+    const home = core.buildSetup({ firewallEnabled: true, firewallHome: true });
+    assert.deepEqual(home.system.firewall, { enabled: true, networks: "home" });
+    assert.deepEqual(core.buildSetup(core.readSetup(JSON.stringify(home))), home, "made again, the same file");
+    assert.deepEqual(core.buildSetup({ firewallEnabled: false, firewallHome: true }).system.firewall, { enabled: false });
+    for (const firewall of [{ enabled: true, networks: "10.0.0.0/8" }, { enabled: false, networks: "home" }])
+        assert.equal(core.readSetup(JSON.stringify({ osdos_setup: 1, system: { firewall } })).firewallHome, false);
     // As the card takes it: an object with a true or a false, nothing else.
     for (const firewall of [true, "off", { enabled: "false" }, { enabled: 0 }, {}, null])
         assert.equal(core.readSetup(JSON.stringify({ osdos_setup: 1, system: { firewall } })).firewallEnabled, undefined,
@@ -226,13 +233,6 @@ test("the firewall: in the file only when set, and read back the same way", () =
     assert.equal(core.readSetup(JSON.stringify({ osdos_setup: 1 })).firewallEnabled, undefined);
 });
 
-test("a file read back as the card would read it", () => {
-    const read = core.readSetup(JSON.stringify({
-        osdos_setup: 1,
-        wifi: { ssid: "Home", hidden: "true" },
-        system: { ssh: { enabled: "false", authorized_keys: "ssh-ed25519 AAAA" } },
-    }));
-    assert.equal(read.wifiHidden, false, "hidden as a true alone");
 test("what a setup of someone else's brings is named", () => {
     assert.deepEqual(core.carried({ config: {} }), []);
     assert.deepEqual(core.carried({
@@ -247,6 +247,13 @@ test("what a setup of someone else's brings is named", () => {
     assert.deepEqual(core.carried({ firewallEnabled: true, firewallHome: true }), ["the firewall open to every home network"]);
 });
 
+test("a file read back as the card would read it", () => {
+    const read = core.readSetup(JSON.stringify({
+        osdos_setup: 1,
+        wifi: { ssid: "Home", hidden: "true" },
+        system: { ssh: { enabled: "false", authorized_keys: "ssh-ed25519 AAAA" } },
+    }));
+    assert.equal(read.wifiHidden, false, "hidden as a true alone");
     assert.equal(read.sshEnabled, undefined, "SSH as a true or a false alone");
     const keys = core.readSetup(JSON.stringify({ osdos_setup: 1, system: { ssh: { enabled: true, authorized_keys: "x" } } }));
     assert.equal(keys.sshKeys, "", "keys as a list alone");

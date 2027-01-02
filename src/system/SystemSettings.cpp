@@ -26,6 +26,8 @@ constexpr int kSystemApi = 10;
 constexpr int kSshApi = 11;
 // Launcher API 12: its osdos-stop turns the firewall on and off too.
 constexpr int kFirewallApi = 12;
+// Launcher API 15: and takes the network connected to, or every home network.
+constexpr int kFirewallNetworksApi = 15;
 // timedatectl, or raspi-config writing the console's keyboard.
 constexpr int kTimeoutMs = 30 * 1000;
 
@@ -56,6 +58,7 @@ SystemSettings::SystemSettings(QObject *parent)
         m_firewallOff = QStringLiteral("nftables isn't installed on this system");
     else if (m_available && systemlocale::firewall(systemRoot()) < 0)
         m_firewallOff = QStringLiteral("The firewall isn't installed on this system: install.sh installs it");
+    m_firewallChoice = m_available && legacy::envInt("LAUNCHER_API") >= kFirewallNetworksApi;
     refresh();
 }
 
@@ -73,18 +76,20 @@ void SystemSettings::refresh() {
                              : QString();
     // The firewall, as SSH; on but its rules not in force, said so.
     const bool firewall = m_available && systemlocale::firewall(systemRoot()) == 1;
+    const bool firewallHome = firewall && (!m_firewallChoice || systemlocale::firewallHome(systemRoot()));
     const QString firewallNote = firewall && !systemlocale::firewallLoaded(systemRoot())
                                      ? QStringLiteral("Its rules aren't loaded: anything can connect for now"
                                                       " (journalctl -u osdos-firewall)")
                                      : QString();
     if (zone == m_timeZone && layout == m_keyboard && ssh == m_ssh && note == m_sshNote && firewall == m_firewall
-        && firewallNote == m_firewallNote)
+        && firewallHome == m_firewallHome && firewallNote == m_firewallNote)
         return;
     m_timeZone = zone;
     m_keyboard = layout;
     m_ssh = ssh;
     m_sshNote = note;
     m_firewall = firewall;
+    m_firewallHome = firewallHome;
     m_firewallNote = firewallNote;
     emit changed();
 }
@@ -185,13 +190,19 @@ bool SystemSettings::setSsh(bool on) {
                      QStringLiteral("SSH not turned off"));
 }
 
-bool SystemSettings::setFirewall(bool on) {
-    if (!m_firewallOff.isEmpty() || on == m_firewall)
+bool SystemSettings::setFirewall(const QString &which) {
+    const QString now = !m_firewall ? QStringLiteral("off")
+                        : m_firewallChoice && m_firewallHome ? QStringLiteral("home")
+                                                             : QStringLiteral("on");
+    if (!m_firewallOff.isEmpty() || which == now)
         return false;
-    return on ? send(QStringLiteral("firewall"), QStringLiteral("on"), QStringLiteral("Firewall on"),
-                     QStringLiteral("Firewall not turned on"))
-              : send(QStringLiteral("firewall"), QStringLiteral("off"), QStringLiteral("Firewall off"),
-                     QStringLiteral("Firewall not turned off"));
+    if (which == QLatin1String("off"))
+        return send(QStringLiteral("firewall"), which, QStringLiteral("Firewall off"),
+                    QStringLiteral("Firewall not turned off"));
+    if (which == QLatin1String("on") || (which == QLatin1String("home") && m_firewallChoice))
+        return send(QStringLiteral("firewall"), which, QStringLiteral("Firewall on"),
+                    m_firewall ? QStringLiteral("Firewall not changed") : QStringLiteral("Firewall not turned on"));
+    return false;
 }
 
 // osdos-stop system-setting, as root, behind the socket: which and its value

@@ -354,12 +354,13 @@ Setting Wi-Fi before the first boot is in [Installation → Wi-Fi by hand](https
 
 ## A computer can't reach the Pi
 
-On the OSD/OS image, Settings → System → **Firewall** is on: only the home network's kinds of address can connect (`10.x`, `172.16`–`172.31`, `192.168.x`, `169.254.x`, IPv6's `fe80::` and `fc00::`–`fdff::`). What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
+On the OSD/OS image, Settings → System → **Firewall** is on **This Network**: only devices on the network the Pi is connected to can connect. What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `ssh pi@osdos.local` or a LAN game's join waits, then times out | The computer is on a network outside those addresses: a provider's `100.64.x`, public addresses on the LAN, a guest network routed in from elsewhere | Settings → System → **Firewall** → **Off**, or, before the card's first start, **Firewall** off on [OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot) (`osdos-setup.log` on **bootfs** then says `Firewall: off`) |
-| It works from home, not over a VPN (WireGuard, Tailscale, ZeroTier) | The VPN gives the computer an address outside those (Tailscale's are `100.64.x`) | **Firewall** → **Off**, and let the VPN decide who reaches the Pi |
+| `ssh pi@osdos.local` or a LAN game's join waits, then times out | The computer is on another network: behind a second router, on a guest Wi-Fi | Settings → System → **Firewall** → **Home Networks** |
+| The same, on one network | That network isn't on a home network's kind of address: a provider's `100.64.x`, public addresses on the LAN | Settings → System → **Firewall** → **Off**, or, before the card's first start, **Firewall** off on [OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot) (`osdos-setup.log` on **bootfs** then says `Firewall: off`) |
+| It works from home, not over a VPN (WireGuard, Tailscale, ZeroTier) | A VPN's network isn't the one the Pi is connected to | Name it in `/etc/osdos-firewall-networks` (`10.8.0.0/24`, Tailscale's `100.64.0.0/10`), then `sudo systemctl restart osdos-firewall-networks` ([Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)); or **Firewall** → **Off**, and let the VPN decide who reaches the Pi |
 | `ssh` to the Pi's IPv6 address times out, its IPv4 address works | A global IPv6 address (`2xxx:` or `3xxx:`) is refused; `osdos.local` gives IPv4 alone | Use the IPv4 address in System Information, or `ssh -4`. A router whose own names (`osdos.fritz.box`, `osdos.lan`) give IPv6 first does the same: `ssh -4`, or **Firewall** → **Off** |
 | `osdos.local` doesn't resolve at all | A network with IPv6 alone: the image publishes `osdos.local` by IPv4 alone | Use the address in System Information |
 | The row says **Its rules aren't loaded** | The firewall is on, but nftables didn't load its rules: anything can connect | `journalctl -u osdos-firewall -b` says why; `sudo systemctl restart osdos-firewall` tries again |

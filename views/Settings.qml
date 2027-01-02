@@ -688,7 +688,7 @@ FocusScope {
             if (row.systemSetting) {
                 if (settingsRoot.system && !settingsRoot.system.busy) {
                     if (row.key === "firewall")
-                        settingsRoot.system.setFirewall(opts[newIdx] === "On")
+                        settingsRoot.system.setFirewall(row.ask[newIdx])
                     else
                         settingsRoot.system.setSsh(opts[newIdx] === "On")
                 }

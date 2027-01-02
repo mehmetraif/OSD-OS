@@ -27,6 +27,7 @@ function fresh() {
         sshEnabled: null, sshPasswordLogin: false, sshKeys: "",
         // The firewall left as the card has it until chosen.
         firewallEnabled: null,
+        firewallHome: false,
         timezone: "", keyboard: "",
         // raToken: a device's sign-in, its token, brought by its Export to
         // OSD/OS Setup in place of the password it doesn't keep.
@@ -67,6 +68,8 @@ function setView(id) {
 // schema): THEME while there is a theme, set back to it as one is chosen.
 let THEME_PARTS = [];
 const TV_GROUP = "TV / Movie";
+// Settings → System → Firewall's choices, under its own names.
+const FIREWALL = [["This Network", "on"], ["Home Networks", "home"], ["Off", "off"]];
 
 // --- Small builders.
 // A line: the label, dots, then its control against the line's end, and its
@@ -357,11 +360,17 @@ function system() {
                 el("label", { for: "ssh-keys", class: "label", text: "SSH Keys" }),
                 el("textarea", { id: "ssh-keys", placeholder: "ssh-ed25519 AAAA… one public key a line", spellcheck: "false",
                                  oninput: e => { state.sshKeys = e.target.value; } }, state.sshKeys)) : null,
-            line("Firewall", toggle(state.firewallEnabled === true, value => { state.firewallEnabled = value; render(); },
-                                    { id: "firewall", unset: state.firewallEnabled === null }),
+            line("Firewall", select(FIREWALL, state.firewallEnabled === null ? "" : !state.firewallEnabled ? "off"
+                                              : state.firewallHome ? "home" : "on",
+                                    value => {
+                                        state.firewallEnabled = value ? value !== "off" : null;
+                                        state.firewallHome = value === "home";
+                                        render();
+                                    }, { id: "firewall", leave: "Leave as it is" }),
                  { id: "firewall", changed: state.firewallEnabled !== null,
-                   help: "On: only devices on your home network can connect. Off: anything that reaches it can.",
-                   onReset: () => { state.firewallEnabled = null; render(); } }),
+                   help: "Which devices can connect to it. This Network: only those on the network it is connected to."
+                         + " Home Networks: your other home networks' too. Off: anything that reaches it.",
+                   onReset: () => { state.firewallEnabled = null; state.firewallHome = false; render(); } }),
         ] : null,
         basic ? line("Time Zone", select(zones, state.timezone, value => { state.timezone = value; render(); },
                                          { id: "timezone", leave: "Leave as it is" }),

@@ -59,10 +59,16 @@ class SystemSettings : public QObject {
     // PasswordAuthentication is no and no keyboard-interactive through PAM
     // takes one.
     Q_PROPERTY(QString sshNote READ sshNote NOTIFY changed)
-    // The firewall enabled (osdos-firewall.service: only the home network's
-    // addresses may connect), as systemd has it; on the image, and on a Pi
+    // The firewall enabled (osdos-firewall.service: only the network the
+    // device is connected to may connect to it), as systemd has it; on the image, and on a Pi
     // set up with install.sh, which installs it off.
     Q_PROPERTY(bool firewall READ firewall NOTIFY changed)
+    // On, for every home network's addresses (Home Networks) rather than only
+    // the network connected to (This Network); and whether the two can be told
+    // apart here at all: a helper of launcher API 15, whose rules know which
+    // network that is. An earlier one's are every home network's.
+    Q_PROPERTY(bool firewallHome READ firewallHome NOTIFY changed)
+    Q_PROPERTY(bool firewallChoice READ firewallChoice CONSTANT)
     // Why the firewall can't be turned on or off from here although the rest
     // can, in a line, or empty: the helper is older than it (launcher API
     // under 12), or the system has no osdos-firewall.service or no nft.
@@ -89,6 +95,8 @@ public:
     QString sshOff() const { return m_sshOff; }
     QString sshNote() const { return m_sshNote; }
     bool firewall() const { return m_firewall; }
+    bool firewallHome() const { return m_firewallHome; }
+    bool firewallChoice() const { return m_firewallChoice; }
     QString firewallOff() const { return m_firewallOff; }
     QString firewallNote() const { return m_firewallNote; }
     bool busy() const { return m_busy; }
@@ -105,9 +113,10 @@ public:
     // the helper. False when it isn't sent: not available (or sshOff),
     // another on its way, or as the system has it already.
     Q_INVOKABLE bool setSsh(bool on);
-    // The firewall on (enabled and started) or off (disabled and stopped),
-    // sent to the helper, as setSsh().
-    Q_INVOKABLE bool setFirewall(bool on);
+    // The firewall "on" (enabled and started: the network connected to),
+    // "home" (for every home network, where firewallChoice) or "off"
+    // (disabled and stopped), sent to the helper, as setSsh().
+    Q_INVOKABLE bool setFirewall(const QString &which);
     Q_INVOKABLE void clearMessage();
 
 signals:
@@ -135,6 +144,8 @@ private:
     // logs in.
     bool m_sshNoPassword = false;
     bool m_firewall = false;
+    bool m_firewallHome = false;
+    bool m_firewallChoice = false;
     QString m_firewallOff;
     QString m_firewallNote;
     bool m_busy = false;

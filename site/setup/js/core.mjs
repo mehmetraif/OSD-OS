@@ -431,7 +431,9 @@ export function withStartupModule(config) {
 //     display: { preset },
 //     wifi:    { country, ssid, password, hidden },
 //     system:  { password_hash, ssh: { enabled, password_login, authorized_keys: [] },
-//                firewall: { enabled },   only the home network may connect, or
+//                firewall: { enabled, networks },   only the network it is
+//                                         connected to may connect (networks
+//                                         "home": every home network), or
 //                                         anything that reaches it
 //                timezone, keyboard },
 //     retroachievements: { user, password, key },   the Arcade's account; or a
@@ -477,7 +479,8 @@ export function buildSetup(state) {
     }
     // On or off only when chosen: unset leaves the card's as it is.
     if (state.firewallEnabled === true || state.firewallEnabled === false)
-        system.firewall = { enabled: state.firewallEnabled };
+        system.firewall = { enabled: state.firewallEnabled,
+                            ...(state.firewallEnabled && state.firewallHome ? { networks: "home" } : {}) };
     for (const key of ["timezone", "keyboard"]) {
         if (state[key])
             system[key] = state[key];
@@ -558,8 +561,10 @@ export function readSetup(text) {
             const keys = Array.isArray(system.ssh.authorized_keys) ? system.ssh.authorized_keys : [];
             state.sshKeys = keys.filter(k => typeof k === "string").join("\n");
         }
-        if (isPlainObject(system.firewall) && typeof system.firewall.enabled === "boolean")
+        if (isPlainObject(system.firewall) && typeof system.firewall.enabled === "boolean") {
             state.firewallEnabled = system.firewall.enabled;
+            state.firewallHome = system.firewall.enabled && system.firewall.networks === "home";
+        }
         for (const key of ["timezone", "keyboard"]) {
             if (typeof system[key] === "string") state[key] = system[key];
         }

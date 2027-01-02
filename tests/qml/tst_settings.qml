@@ -291,7 +291,9 @@ StandInRoot {
         property bool firewall: false
         property string firewallOff: ""
         property string firewallNote: ""
-        function setFirewall(on) { asked = asked.concat(["firewall " + (on ? "on" : "off")]); return true }
+        property bool firewallChoice: false
+        property bool firewallHome: false
+        function setFirewall(which) { asked = asked.concat(["firewall " + which]); return true }
         function clearMessage() { message = "" }
     }
     // MenuMusic as Music File's row asks it: why a file can't play here.
@@ -1025,20 +1027,20 @@ StandInRoot {
             compare(appCore.values.mpv_video_args, "--vo=gpu --hwdec=no")
             compare(row(page, "Video Arguments").value, "--vo=gpu --hwdec=no")
             compare(cursor(page), "Video Arguments")
+            verify(helpOf(page).shownText.indexOf("For experts") === 0, helpOf(page).shownText)
             // Opened again on what is saved; back keeps it.
             keyClick(Qt.Key_Right)
-            verify(helpOf(page).shownText.indexOf("For experts") === 0, helpOf(page).shownText)
             verify(keyboard.visible)
             compare(keyboard.text, "--vo=gpu --hwdec=no")
             keyboard.canceled()
             compare(appCore.values.mpv_video_args, "--vo=gpu --hwdec=no")
-            keyClick(Qt.Key_Return)
-            keyboard.accepted("")
             // What mpv isn't given is said first.
             keyClick(Qt.Key_Return)
             keyboard.accepted("--vo=gpu --script=/tmp/x.lua")
             verify(helpOf(page).shownText.indexOf("Left out, not a picture option: --script=/tmp/x.lua\n") === 0,
                    helpOf(page).shownText)
+            keyClick(Qt.Key_Return)
+            keyboard.accepted("")
             compare(appCore.values.mpv_video_args, "")
             compare(row(page, "Video Arguments").value, "Default")
         }
@@ -2650,6 +2652,35 @@ StandInRoot {
             verify(named(page, "systemNotice").visible)
             compare(named(page, "systemNotice").promptText, "Firewall not turned off")
             keyClick(Qt.Key_Return)
+            systemSettings.available = false
+        }
+
+        // Where the card's rules know the network it is connected to: This
+        // Network, Home Networks or Off, each asked by its name.
+        function test_firewallNetworks() {
+            systemSettings.available = true
+            systemSettings.firewallChoice = true
+            var page = open({ group: "system" })
+            compare(row(page, "Firewall").value, "Off")
+            moveTo(page, "Firewall")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on"])
+            systemSettings.firewall = true
+            systemSettings.changed()
+            compare(row(page, "Firewall").value, "This Network")
+            verify(helpOf(page).shownText.indexOf("[THIS NETWORK] Only devices on the network it is connected to") > 0,
+                   helpOf(page).shownText)
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on", "firewall home"])
+            systemSettings.firewallHome = true
+            systemSettings.changed()
+            compare(row(page, "Firewall").value, "Home Networks")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on", "firewall home", "firewall off"])
+            loader.source = ""
+            systemSettings.firewallChoice = false
+            systemSettings.firewallHome = false
+            systemSettings.firewall = false
             systemSettings.available = false
         }
 

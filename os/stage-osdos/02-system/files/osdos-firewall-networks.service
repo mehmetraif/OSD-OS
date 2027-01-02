@@ -1,0 +1,30 @@
+[Unit]
+Description=OSD/OS: the firewall follows the network this device is connected to
+# Tells the rules of osdos-firewall.service which networks are connected now
+# (/usr/lib/osdos/firewall-networks says how), and again at each change: a
+# cable, a Wi-Fi network joined, an address renewed on another network. Comes
+# with the firewall, which wants it, and goes with it. Until it has told them
+# the first network, only answers to this device's own connections come in.
+After=osdos-firewall.service
+PartOf=osdos-firewall.service
+Requisite=osdos-firewall.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/osdos/firewall-networks follow
+Restart=always
+RestartSec=2s
+# Root's for nft, and nothing else of root's.
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
