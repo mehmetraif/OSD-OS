@@ -136,7 +136,7 @@ private:
     QString m_assetName;
     QString m_assetUrl;
     qint64 m_assetSize = 0;
-    QString m_expectedSha256;   // the asset's digest as GitHub keeps it, "" for none
+    QString m_expectedSha256;   // the asset's digest as GitHub keeps it: none is taken without one
 
     QNetworkReply *m_downloadReply = nullptr;
     QFile m_downloadFile;               // the asset's .part (util/PartialDownload.h)

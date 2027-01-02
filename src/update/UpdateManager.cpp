@@ -523,12 +523,21 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
         m_assetUrl = url;
         m_assetSize = asset.value(QStringLiteral("size")).toVariant().toLongLong();
         // The file's SHA-256 as GitHub keeps it with the release
-        // ("sha256:<hex>"); a release without one is checked by size alone.
+        // ("sha256:<hex>"), for every file since June 2025.
         m_expectedSha256 = sha256;
     }
     if (m_assetUrl.isEmpty()) {
         setState(QStringLiteral("error"),
                  QStringLiteral("Release %1 has no package for this platform.").arg(tag));
+        return;
+    }
+    // Never installed unchecked.
+    if (m_expectedSha256.isEmpty()) {
+        m_assetName.clear();
+        m_assetUrl.clear();
+        m_assetSize = 0;
+        setState(QStringLiteral("error"),
+                 QStringLiteral("Release %1 can't be checked: GitHub keeps no SHA-256 for its package.").arg(tag));
         return;
     }
 #if defined(Q_OS_WIN) || (defined(Q_OS_BSD4) && !defined(Q_OS_DARWIN))
@@ -548,7 +557,7 @@ void UpdateManager::handleReleaseInfo(const QByteArray &json, bool copy) {
     const QJsonObject staged = readStaged();
     if (stageWhole(staged) && staged.value(QStringLiteral("version")).toString() == tag
         && staged.value(QStringLiteral("asset")).toString() == m_assetName
-        && (m_expectedSha256.isEmpty() || staged.value(QStringLiteral("sha256")).toString() == m_expectedSha256)) {
+        && staged.value(QStringLiteral("sha256")).toString() == m_expectedSha256) {
         setState(QStringLiteral("readyToApply"));
         return;
     }
@@ -748,7 +757,7 @@ void UpdateManager::finishVerification(const QString &sha256) {
     };
     if (sha256.isEmpty())
         return fail(QStringLiteral("Could not read the downloaded update."));
-    if (!m_expectedSha256.isEmpty() && sha256 != m_expectedSha256)
+    if (sha256 != m_expectedSha256)
         return fail(QStringLiteral("Downloaded file failed verification — please try again."));
 
     const QString finalPath = updatesDir() + QStringLiteral("/") + m_assetName;

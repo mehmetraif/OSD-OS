@@ -390,8 +390,8 @@ EOF
     case $name in
         .*|-*|*[!A-Za-z0-9._+-]*) die "the release's file has a name get.sh doesn't save: $name" ;;
     esac
-    # Checked when GitHub keeps a SHA-256 for it, as it does for every file
-    # a release has had since June 2025.
+    # Checked against the SHA-256 GitHub keeps for it, as it does for every
+    # file a release has had since June 2025: none comes unchecked.
     hex=
     case $digest in
         sha256:*) hex=${digest#sha256:} ;;
@@ -399,12 +399,12 @@ EOF
     case $hex in
         *[!0-9a-f]*) hex= ;;
     esac
-    [ ${#hex} -eq 64 ] || hex=
-    if [ -n "$hex" ] && [ -z "$(sha256_of /dev/null)" ]; then
+    [ ${#hex} -eq 64 ] || die "GitHub keeps no SHA-256 for $name, so it can't be checked."
+    if [ -z "$(sha256_of /dev/null)" ]; then
         die "nothing here computes a SHA-256 (sha256sum, shasum, sha256 or openssl), so $name can't be checked."
     fi
 
-    if [ -n "$hex" ] && [ -f "$name" ] && [ "$(sha256_of "$name")" = "$hex" ]; then
+    if [ -f "$name" ] && [ "$(sha256_of "$name")" = "$hex" ]; then
         say "$name is here already, and matches the SHA-256 GitHub keeps for it."
     else
         case $size in
@@ -419,13 +419,9 @@ EOF
         trap 'exit 130' INT
         trap 'exit 143' TERM
         download "$url" "$part" "$size" || die "the download of $name didn't finish."
-        if [ -n "$hex" ]; then
-            [ "$(sha256_of "$part")" = "$hex" ] \
-                || die "$name doesn't match the SHA-256 GitHub keeps for it, so it is deleted again."
-            say "Checked: it matches the SHA-256 GitHub keeps for it."
-        else
-            say "GitHub keeps no SHA-256 for $name, so it isn't checked."
-        fi
+        [ "$(sha256_of "$part")" = "$hex" ] \
+            || die "$name doesn't match the SHA-256 GitHub keeps for it, so it is deleted again."
+        say "Checked: it matches the SHA-256 GitHub keeps for it."
         mv -f "$part" "$name"
         trap - EXIT HUP INT TERM
     fi

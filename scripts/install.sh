@@ -106,6 +106,12 @@ import sys, json
 for asset in json.load(sys.stdin).get('assets', []):
     if asset.get('name') == sys.argv[1]:
         print(asset.get('digest') or '')" "${TARBALL}")
+# GitHub keeps a SHA-256 for every file a release has had since June 2025:
+# root installs from this one, so it is never taken unchecked.
+if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "Error: the release ${VERSION} has no SHA-256 for ${TARBALL}, so it can't be checked; nothing was installed." >&2
+    exit 1
+fi
 # Its size in MB, rounded up; 0 where the record has none.
 TARBALL_MB=$(printf '%s' "${RELEASE_JSON}" | python3 -c "
 import sys, json
@@ -364,16 +370,11 @@ for try in 1 2 3 4; do
     echo "The download was cut short; trying again in 5 seconds..."
     sleep 5
 done
-# Checked against the SHA-256 GitHub keeps for it before anything changes; a
-# release with none is taken as it came.
-case "${DIGEST}" in
-    sha256:*)
-        if ! echo "${DIGEST#sha256:}  ${TMP_DIR}/${TARBALL}" | sha256sum -c --status -; then
-            echo "Error: ${TARBALL} doesn't match the SHA-256 GitHub keeps for it; nothing was installed." >&2
-            exit 1
-        fi
-        ;;
-esac
+# Checked against the SHA-256 GitHub keeps for it before anything changes.
+if ! echo "${DIGEST#sha256:}  ${TMP_DIR}/${TARBALL}" | sha256sum -c --status -; then
+    echo "Error: ${TARBALL} doesn't match the SHA-256 GitHub keeps for it; nothing was installed." >&2
+    exit 1
+fi
 
 # ── Put the release in place ───────────────────────────────────────────────────
 # The tarball holds ./usr/local/bin/osdos and ./usr/local/share/osdos/...; with

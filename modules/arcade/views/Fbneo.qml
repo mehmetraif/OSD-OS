@@ -96,9 +96,11 @@ KeyedPage {
         case "download":
             return failure !== "" ? failure
                  : info.hasPackaged ? "libretro's newest core, its list of games and its license in place of OSD/OS's (some 35 MB)."
+                                      + " libretro gives no checksum for it, so unlike OSD/OS's it isn't checked."
                                       + " Every machine playing together on the network needs the same core: play with OSD/OS's"
                                       + " machines on OSD/OS's version"
-                 : "The latest core from libretro's build server, its list of games and its license (some 35 MB)"
+                 : "The latest core from libretro's build server, its list of games and its license (some 35 MB)."
+                   + " libretro gives no checksum for it, so it isn't checked"
         case "own":
             return "The core that came with OSD/OS, version " + info.version + ", the same on every OSD/OS machine. The newest one downloaded is deleted"
         }

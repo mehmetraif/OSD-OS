@@ -385,7 +385,7 @@ cat > "$T/curl-bin/curl" << 'EOF'
 for url; do :; done
 echo "$url" >> "$ASKED"
 case " $ANSWERS " in
-    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "size": 81943475, "digest": "sha256:abc"}]}' ;;
+    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "size": 81943475, "digest": "'"$DIGEST_SAID"'"}]}' ;;
     *) exit 22 ;;
 esac
 EOF
@@ -394,13 +394,14 @@ release_of() {  # the addresses that answer, the installer's arguments
     local answers="$1" out
     shift
     : > "$T/asked"
-    out=$(ANSWERS="$answers" ASKED="$T/asked" PATH="$T/curl-bin:$PATH" \
+    out=$(ANSWERS="$answers" DIGEST_SAID="${DIGEST_SAID-$SHA}" ASKED="$T/asked" PATH="$T/curl-bin:$PATH" \
           bash -c 'set -euo pipefail; script="$1"; shift; . "$script"' _ "$T/release.sh" "$@" 2> /dev/null) || { echo refused; return; }
     echo "${out##*$'\n'}"
 }
 API=https://api.github.com/repos/mehmetraif/OSD-OS/releases
 COPY=https://osdos.tv/release.json
-FOUND="v1.2.3|sha256:abc|82|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
+SHA="sha256:$(printf 'release' | sha256sum | cut -d' ' -f1)"
+FOUND="v1.2.3|$SHA|82|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
 check "the latest release, from GitHub's API" "$FOUND" "$(release_of "$API/latest $COPY")"
 check "...which alone is asked" "$API/latest" "$(paste -sd' ' "$T/asked")"
 check "the website's record when the API refuses" "$FOUND" "$(release_of "$COPY")"
@@ -409,6 +410,9 @@ check "neither answering ends it" refused "$(release_of "")"
 check "a release named, from the API" "$FOUND" "$(release_of "$API/tags/v1.2.3" v1.2.3)"
 check "...never the latest in its place" refused "$(release_of "$COPY" v1.2.3)"
 check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
+for said in "" sha256: sha256:abc "sha1:${SHA#sha256:}" "${SHA} "; do
+    check "a tarball without its SHA-256 (\"$said\") ends it" refused "$(DIGEST_SAID="$said" release_of "$API/latest")"
+done
 
 # The tarball's download (its "Download tarball" block), with stand-ins for df
 # (the MB free on each disk), stat (which of them is in memory) and curl (which
