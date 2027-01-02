@@ -939,6 +939,12 @@ Type=simple
 User=${SERVICE_USER}
 SupplementaryGroups=${SERVICE_GROUPS}
 AmbientCapabilities=CAP_SYS_TTY_CONFIG
+# The app plays what comes from the network, as a user who may use sudo:
+# neither it nor anything it starts can become root, through sudo or any other
+# setuid program. A script of yours (the Scripts module) that needs sudo needs
+# a drop-in with both of these undone: see the wiki's Scripts page.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
 Environment=QT_QPA_EGLFS_KMS_ATOMIC=1

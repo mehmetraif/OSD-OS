@@ -7,11 +7,14 @@
 # was built for it; sudo never without a password (the build stops at a
 # NOPASSWD rule; cloud-init's loses its NOPASSWD after the first boot); and
 # Raspberry Pi OS's boot-partition switches for SSH and a user masked. sshd
-# itself isn't run: `sshd -T` on a Pi says what it takes.
-#   image_logins_test.sh <os/stage-osdos/02-system>
+# itself isn't run: `sshd -T` on a Pi says what it takes. And the app, which
+# runs as the user who logs in: nothing it starts can become root, here and on a
+# system install.sh set up, nor trace that user's shell.
+#   image_logins_test.sh <os/stage-osdos/02-system> <scripts/install.sh>
 set -u
 
 STAGE="$1"
+INSTALL_SH="$2"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
@@ -128,6 +131,18 @@ check "no rule of cloud-init's: nothing done, no failure" "0 no" "$status $([ -e
 # --- The boot partition's switches, masked with the gettys.
 check "sshswitch and userconfig masked" "1" \
       "$(grep -c '^systemctl mask sshswitch.service userconfig.service$' "$STAGE/01-run-chroot.sh")"
+
+# --- The app's service, the image's and install.sh's: no way to root for it or
+# for what it starts, and no capability but the console's.
+awk '/^    sudo tee "\${SYSTEMD_SERVICE}"/ { on = 1; next } /^UNIT$/ { on = 0 } on' "$INSTALL_SH" > "$T/osdos.service"
+for unit in "$STAGE/files/osdos.service" "$T/osdos.service"; do
+    check "$(basename "$(dirname "$unit")")/osdos.service: no new privileges, the console's capability alone" \
+          "NoNewPrivileges=yes AmbientCapabilities=CAP_SYS_TTY_CONFIG CapabilityBoundingSet=CAP_SYS_TTY_CONFIG" \
+          "$(grep '^NoNewPrivileges=' "$unit" | paste -sd' ') $(grep '^AmbientCapabilities=' "$unit" | paste -sd' ') $(grep '^CapabilityBoundingSet=' "$unit" | paste -sd' ')"
+done
+check "another's process isn't traced" "kernel.yama.ptrace_scope = 1" "$(grep -v '^#' "$STAGE/files/osdos-ptrace.conf")"
+check "...installed" "1" \
+      "$(grep -c '^install -D -m 644 files/osdos-ptrace.conf "${ETC}/sysctl.d/90-osdos-ptrace.conf"$' "$STAGE/00-run.sh")"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures check(s) failed"

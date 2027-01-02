@@ -296,6 +296,7 @@ Settings → System → **Scripts**. The keys sit under `modules.com.osdos.scrip
 | A bash script fails with `/bin/sh` errors (`[[: not found`, `Syntax error`) | It isn't executable, or has no `#!` line. `chmod +x` it, with `#!/bin/bash` as its first line. |
 | A takeover leaves a black screen, or OSD/OS doesn't come back | Something the script started is still running: quit it, or over SSH find it with `ps -ef` and end it. `wait = child` returns as soon as the script exits. |
 | A takeover program shows nothing on a Pi without a desktop | It must draw to the display itself (KMS/DRM). A program that needs a desktop can run inside a kiosk compositor such as `cage`. |
+| `sudo: The "no new privileges" flag is set` | OSD/OS's service lets nothing it starts become root. On your own system, where `sudo` asks for no password, `sudo systemctl edit osdos` with the lines `[Service]`, `NoNewPrivileges=no` and `CapabilityBoundingSet=~` allows it, for everything OSD/OS starts. On the OSD/OS image `sudo` always asks for a password, which a script can't give. |
 | Typed keys don't reach a takeover program | Set `tty = yes` and add [the udev rule](https://github.com/mehmetraif/OSD-OS/wiki/Scripts#tty--yes-and-its-udev-rule). |
 | **DISPLAY COULD NOT BE HANDED OVER — RAN WITHOUT IT** | Try again from the list. |
 

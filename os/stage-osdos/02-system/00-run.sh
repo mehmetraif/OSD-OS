@@ -70,6 +70,8 @@ fi
 # address, so that a game meant for the cable never comes over Wi-Fi
 # (osdos-arp.conf says why).
 install -D -m 644 files/osdos-arp.conf "${ETC}/sysctl.d/90-osdos-arp.conf"
+# The app can't trace the shell its user logs in to (the file says why).
+install -D -m 644 files/osdos-ptrace.conf "${ETC}/sysctl.d/90-osdos-ptrace.conf"
 
 # OSD/OS Setup: the settings made on its page, from osdos-setup.json on the
 # boot partition, applied once as the card starts: OSD/OS's own before the

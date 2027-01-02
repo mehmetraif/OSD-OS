@@ -225,6 +225,8 @@ Type=simple
 User=pi
 SupplementaryGroups=tty video input
 AmbientCapabilities=CAP_SYS_TTY_CONFIG
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
 Environment=QT_QPA_EGLFS_KMS_ATOMIC=1
@@ -253,6 +255,7 @@ WantedBy=multi-user.target
 ```
 
 - **`OSDOS_AUTOSTART=1`**: Quit offers Power Off, Restart and Exit to Terminal, and Settings offers Display Output.
+- **`NoNewPrivileges=yes`** and **`CapabilityBoundingSet=`**: nothing OSD/OS starts, a script of the Scripts module's among them, can become root through `sudo` or another setuid program. What needs root goes through the helpers' sockets, which take a few fixed requests. Nor can OSD/OS trace a shell its user logs in to (`/etc/sysctl.d/90-osdos-ptrace.conf`, `kernel.yama.ptrace_scope = 1`).
 - **`LimitNICE=-5`**: an arcade game's RetroArch or MAME runs at nice -5, ahead of OSD/OS itself and the system's services, so that a busy moment of theirs (NetworkManager, the journal) waits for the game rather than the other way round. No real-time priority, which could starve them. The `osdos.service` `install.sh` writes has it too; without it the game runs at OSD/OS's own priority and the log says so (`runs at the app's priority`). `ps -o pid,ni,cls,rtprio,comm -C retroarch` shows it during a game.
 - **A crash** starts OSD/OS again after five seconds. When the third start in two minutes fails too, a login prompt comes up (`osdos-terminal.service`). The Pi stays on.
 - **The drop-in** `/etc/systemd/system/osdos.service.d/osdos-media.conf` sets `OSDOS_MEDIA_DIR=/media/OSD-OS`. Local Files then opens **Movies** there and the Arcade module **Games/Arcade**, while their folder settings are unset.
