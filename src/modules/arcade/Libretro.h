@@ -41,6 +41,12 @@ inline constexpr char kFlatpakId[] = "org.libretro.RetroArch";
 // (kSystemCertificates: without the file it ends at its first request), and
 // until it is found not to start (leavePackagedProgram()).
 QString packagedProgram();
+// Whether that program's network gamepad, which the credits bought are put in
+// through, listens on this machine alone: OSD/OS's own RetroArch is made to
+// (scripts/retroarch-fixes.patch); any other listens to the whole network,
+// where anyone could press its buttons or write past its memory with a
+// player's number it doesn't check.
+bool privateGamepad(const QString &program);
 inline constexpr char kSystemCertificates[] = "/etc/ssl/certs/ca-certificates.crt";
 // The package's RetroArch said nothing when asked its version (a library it
 // needs isn't on this system): the system's own from here on, until the app

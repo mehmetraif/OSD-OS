@@ -279,6 +279,7 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 
 COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played in MAME, FinalBurn Neo or TAD reComp in RetroArch, 5 seconds after it starts.
 
+- On a Mac, the BSDs and a Linux whose RetroArch is the distribution's, a game played in RetroArch takes none: insert a coin in the game. RetroArch has one way in for them, a port that other machines on the network reach too, except in the RetroArch OSD/OS brings on the image and in its Linux packages. On Windows they are put in by pressing the coin key, **5**, for you: keep RetroArch's window in front as the game starts.
 - They are spent once the game starts, even if it then stops with an error.
 - A game still starting up then may not count them all: insert a coin in the game.
 - A game played with others takes none, nor does one a recomp engine plays ([CPS-2 Recomp](#cps-2-recomp) and the rest), on which the screen shows no credits and COIN buys none. Insert a coin in the game; the credits bought before stay for the next game that takes them.

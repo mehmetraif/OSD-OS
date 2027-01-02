@@ -197,6 +197,10 @@ ScriptLauncher::~ScriptLauncher() {
     }
 }
 
+qint64 ScriptLauncher::processId() const {
+    return isRunning() ? m_process->processId() : 0;
+}
+
 bool ScriptLauncher::isRunning() const {
     return m_process && m_process->state() != QProcess::NotRunning;
 }

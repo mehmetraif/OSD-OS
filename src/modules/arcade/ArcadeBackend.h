@@ -2349,7 +2349,8 @@ private:
     QTimer     *m_coinFeed = nullptr;
     QUdpSocket *m_coinSocket = nullptr;
     int         m_coins = 0;
-    quint16     m_coinPort = 0;
+    quint16     m_coinPort = 0;       // 0: the coin key instead (CoinKey.h)
+    bool        m_coinKeyDown = false;
     qint64      m_coinLogRead = 0;
     QByteArray  m_coinLogTail;
     qint64      m_coinsFrom = -1;

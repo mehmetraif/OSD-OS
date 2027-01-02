@@ -101,9 +101,10 @@ FocusScope {
     // The credits bought beforehand go in a game played here, in MAME or
     // FinalBurn Neo; one over the network takes none, its coins going in the
     // game, nor one in a recomp engine (CPS-2 Recomp and the rest), whose program has
-    // its own coins (and its menu its own Free play). On Free Play every
-    // game starts with the most (Root.qml).
-    readonly property bool takesCredits: !online && !recompGame
+    // its own coins (and its menu its own Free play), nor one in a RetroArch
+    // OSD/OS has no private way into (ownCoins). On Free Play every game
+    // starts with the most (Root.qml).
+    readonly property bool takesCredits: !online && !details.ownCoins
     // The loading screen up: from just before the game is started until it
     // ends.
     readonly property bool loadingShown: phase === "loading" || phase === "running"
@@ -315,8 +316,8 @@ FocusScope {
             spacing: root.sw * 0.0125 //8
             Text {
                 id: playLabel
-                text: "PLAY"
                 textFormat: Text.PlainText
+                text: "PLAY"
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.pixelSize: root.sh * 0.05 //24
@@ -360,8 +361,8 @@ FocusScope {
                 Repeater {
                     model: playRoot.howTo
                     Text {
-                        required property string modelData
                         textFormat: Text.PlainText
+                        required property string modelData
                         width: parent.width
                         text: modelData
                         color: root.primaryColor
@@ -413,13 +414,14 @@ FocusScope {
 
         // The credits going in with the game, from the Arcade screen.
         Text {
-            visible: playRoot.arcade && playRoot.before
             textFormat: Text.PlainText
+            visible: playRoot.arcade && playRoot.before
             width: parent.width
             text: playRoot.watching ? "Watching: the players' coins are their own"
                   : playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game"
                                           + (playRoot.wayBack === "quit" ? "" : ", or Free play in its menu")
-                  : !playRoot.takesCredits ? "Over the network: insert a coin in the game"
+                  : !!playRoot.online ? "Over the network: insert a coin in the game"
+                  : !playRoot.takesCredits ? "Insert a coin in the game"
                   : moduleRoot.freePlay ? "Free Play: " + moduleRoot.maxCredits + " credits go in as the game starts"
                   : moduleRoot.credits === 0 ? "No credit: insert a coin in the game"
                   : moduleRoot.credits + (moduleRoot.credits === 1 ? " credit goes" : " credits go")
@@ -447,9 +449,9 @@ FocusScope {
         // How to put the engine on, for this system (AppCore::installHint()),
         // under the backend's sentence that it is missing.
         Text {
+            textFormat: Text.PlainText
             readonly property string program: moduleRoot.missingProgram(playRoot.message)
             visible: playRoot.phase === "error" && program !== ""
-            textFormat: Text.PlainText
             width: parent.width
             text: program !== "" ? appCore.installHint(program) : ""
             color: root.primaryColor
