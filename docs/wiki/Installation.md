@@ -254,7 +254,7 @@ Plug the cable in: there is nothing to set up.
 `OSD-OS-<version>-pc-x86_64.img.xz` is the whole system for a PC with an Intel or AMD processor, and `OSD-OS-<version>-pc-arm64.img.xz` for an arm64 computer or board that starts by UEFI (not a Raspberry Pi). Write it to a USB stick of 16 GB or more, choose the stick in the PC's boot menu, and the PC starts straight into OSD/OS. Its own disk isn't touched. An x86_64 PC can start by UEFI or by the older BIOS.
 
 - The steps, and what to do when Secure Boot refuses the stick: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-a-pc-from-a-usb-stick).
-- Settings → System → **Install to Disk** puts it on one of the PC's disks. It erases that whole disk, Windows included.
+- Settings → System → **Install to Disk** puts it on one of the PC's disks. It erases that whole disk, Windows included: where there is something on it, the screen asks once more in plain letters, and only a button held for three seconds erases it.
 - Settings → System → **NVIDIA Driver**, on a PC with such a card, turns NVIDIA's driver on and off, and has it approved once where Secure Boot is on.
 - Settings → Screen → **Display Output** puts the picture on a 15 kHz arcade monitor or a CRT TV on the PC's VGA, DVI, HDMI or DisplayPort output ([Display Output → On a PC](https://github.com/mehmetraif/OSD-OS/wiki/Display-Output#on-a-pc)). It is new, and hasn't been tried on a real monitor yet.
 - What the image is made of: [os/README.md](https://github.com/mehmetraif/OSD-OS/blob/main/os/README.md#the-pc-image).

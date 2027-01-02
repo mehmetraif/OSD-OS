@@ -719,6 +719,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # disk's system from the stick's. Needs Python 3.
     add_test(NAME pc_disk_install COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_install_test.py
                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+    # Its questions wait for an answer in real time.
+    set_tests_properties(pc_disk_install PROPERTIES TIMEOUT 180)
 
     # The driver of a PC's NVIDIA card (os/pc/files/gpu), on a system of its
     # own with stand-ins for modprobe, mokutil, openssl and sign-file: which

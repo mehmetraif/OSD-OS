@@ -5,7 +5,10 @@ import Components
 // on a PC, put on one of the PC's own disks (diskInstall,
 // src/system/DiskInstall.h, which has the state this draws). The disks first,
 // each with its size, what is on it now in the help line; select on one asks
-// twice before it is erased, Cancel under the cursor both times. Then how far
+// twice before it is erased, Cancel under the cursor both times. A disk with
+// something on it is then asked about once more by the system itself, on the
+// PC's console, the app stopped meanwhile (os/pc/files/disk-install), which
+// starts again on this page. Then how far
 // the copy is, which goes on with the page left, and at the end how to start
 // from the disk.
 FocusScope {
@@ -213,6 +216,8 @@ FocusScope {
         anchors.fill: parent
         promptText: "Are you sure?"
         subtitleText: "Everything on " + diskRoot.chosenName + " will be gone for good"
+                      + (diskRoot.chosen && diskRoot.chosen.holds !== "Empty"
+                         ? "\nThe PC then asks once more: hold any button for 3 seconds" : "")
         choices: [{ label: "Cancel",          action: "cancel" },
                   { label: "Yes, Erase It",   action: "erase"  }]
         onClosed: keys.forceActiveFocus()

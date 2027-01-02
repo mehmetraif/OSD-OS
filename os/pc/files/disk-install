@@ -21,6 +21,14 @@ the app's user may write to. One line comes in, one goes back:
     disk-install ended     once that service has stopped, however it did: one
                            cut short is said to have failed
 
+A disk with anything on it is erased only once whoever stands at the PC has said
+so to this, not to the app: the app plays what comes from the network, and a
+fault in it must not be enough to erase a disk of the PC's. So the app is
+stopped, with everything else of its user's, the question is put on the
+console in its place, and a button held for three seconds on a real keyboard,
+remote or pad is the answer (asked_here()). Then the app is started again, and
+shows how far the copy is. A disk with nothing on it isn't asked about.
+
 The disk is erased whole and laid out as the stick is after its first boot:
 the EFI system partition, bootfs, the system, and the rest in exFAT for films
 and games (OSD-OS), as disk-layout does it. The running system is copied onto
@@ -48,14 +56,20 @@ on PATH.
 """
 import argparse
 import fcntl
+import glob
 import hashlib
 import json
 import os
+import pwd
 import re
+import select
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import uuid
 
@@ -93,6 +107,13 @@ ISO = "/run/osdos-iso"
 # disk. Not on arm64, where there is no BIOS.
 BIOS_GRUB = "/usr/lib/osdos/bios"
 BIOS_SETUP = "/usr/lib/grub/i386-pc/grub-bios-setup"
+
+# The question before a disk is erased: how long a button is held for yes, how
+# long it waits for one, and how long after it came up a press is still taken
+# for one meant for the app (select, pressed again).
+HOLD_SECONDS = 3
+WAIT_SECONDS = 60
+SETTLE_SECONDS = 1.5
 
 ROOT = ""
 
@@ -531,6 +552,235 @@ def bios_loader(device, esp):
             disk.write(b"\x80")
 
 
+# ── The question, at the PC ───────────────────────────────────────────────────
+def blank(name):
+    """Whether nothing was ever on the disk: no partition, and nothing in its
+    first 16 MiB nor its last, where tables and file systems have their
+    beginnings. Anything else may be somebody's."""
+    with open(path("/dev/" + name), "rb", buffering=0) as disk:
+        size = disk.seek(0, os.SEEK_END)
+        for start, length in ((0, 16 * MIB), (max(0, size - MIB), MIB)):
+            disk.seek(start)
+            while length > 0:
+                block = disk.read(min(length, MIB))
+                if not block:
+                    break
+                if block.count(0) != len(block):
+                    return False
+                length -= len(block)
+    return True
+
+
+def size_text(size):
+    """As the app says it (DiskInstall.qml): in thousands, not 1024s."""
+    return f"{size / 1e12:.1f}".removesuffix(".0") + " TB" if size >= 1e12 else f"{round(size / 1e9)} GB"
+
+
+class Nodes:
+    """The input devices, the console and the screen, root's alone while the
+    question is up: what the app's user may write to an input device would
+    count as a button."""
+    def __init__(self):
+        self.were = []
+        for name in ("/dev/input/event*", "/dev/uinput", "/dev/tty1", "/dev/dri/*", "/dev/fb*"):
+            for node in glob.glob(path(name)):
+                info = os.stat(node)
+                if not os.path.isdir(node):
+                    self.were.append((node, info.st_uid, info.st_gid, info.st_mode & 0o7777))
+        for node, *_ in self.were:
+            os.chown(node, os.getuid(), os.getgid())
+            os.chmod(node, 0o600)
+
+    def give_back(self):
+        for node, uid, gid, mode in self.were:
+            try:
+                os.chown(node, uid, gid)
+                os.chmod(node, mode)
+            except OSError as error:
+                # Pulled out meanwhile.
+                say(f"{node}: {error}")
+
+
+def end_all_of(user):
+    """Every process of the app's user, whatever started it: one may hold an
+    input device open from before."""
+    uid = str(pwd.getpwnam(user).pw_uid)
+    for _ in range(50):
+        left = False
+        for status in glob.glob(path("/proc/[0-9]*/status")):
+            try:
+                with open(status) as f:
+                    fields = dict(line.split(":", 1) for line in f if ":" in line)
+            except OSError:
+                continue
+            if uid in fields["Uid"].split() and fields["State"].split()[0] not in "ZX":
+                left = True
+                try:
+                    os.kill(int(fields["Pid"]), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        if not left:
+            return
+        time.sleep(0.1)
+    raise Failure("OSD/OS didn't stop for the question")
+
+
+def real_inputs():
+    """The input devices with buttons that are something plugged in or paired:
+    not one a program made (uinput)."""
+    found = []
+    for node in sorted(glob.glob(path("/dev/input/event*"))):
+        device = path("/sys/class/input/") + os.path.basename(node)
+        if "/devices/virtual/input/" in os.path.realpath(device):
+            continue
+        try:
+            with open(device + "/device/capabilities/key") as f:
+                if f.read().replace("0", "").split():
+                    found.append(os.open(node, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError as error:
+            say(f"{node}: {error}")
+    return found
+
+
+# struct input_event: the time, then type, code and value.
+EVENT = struct.Struct("llHHi")
+EV_KEY = 1
+
+
+def counts(code):
+    """A button: not the PC's power, sleep and wake keys, nor a touchpad's or a
+    tablet's being touched."""
+    return code not in (116, 142, 143) and not 0x140 <= code <= 0x15f
+
+
+def held(inputs, draw):
+    """Whether a button was held for HOLD_SECONDS: False as soon as one is let
+    go of before that, and after WAIT_SECONDS. Only a press that begins once
+    the question has been up for a moment counts, and no repeat of a key held
+    down since before."""
+    poll = select.poll()
+    for device in inputs:
+        poll.register(device, select.POLLIN)
+    began = time.monotonic()
+    down = {}
+    while True:
+        now = time.monotonic()
+        if any(now - since >= HOLD_SECONDS for since in down.values()):
+            return True
+        left = WAIT_SECONDS - (now - began)
+        if left <= 0 and not down:
+            return False
+        draw(max(0, int(left + 0.999)), bool(down))
+        for device, _ in poll.poll(100):
+            try:
+                events = os.read(device, EVENT.size * 64)
+            except BlockingIOError:
+                continue
+            except OSError:
+                events = b""
+            if not events:
+                # Pulled out, with its buttons.
+                poll.unregister(device)
+                down = {key: since for key, since in down.items() if key[0] != device}
+                continue
+            for _, _, kind, code, value in EVENT.iter_unpack(events):
+                key = (device, code)
+                if kind != EV_KEY or not counts(code):
+                    continue
+                if value == 1 and time.monotonic() - began >= SETTLE_SECONDS:
+                    down[key] = time.monotonic()
+                elif value == 0 and key in down:
+                    return time.monotonic() - down[key] >= HOLD_SECONDS
+
+
+class Console:
+    """The PC's console (tty1), which the app's picture was over: its letters,
+    large enough for a TV, clear of an edge the TV may cut off."""
+    def __init__(self):
+        # Shown, as text, its keys going nowhere but to who reads the devices.
+        self.tty = os.open(path("/dev/tty1"), os.O_RDWR | os.O_NOCTTY)
+        self.shown = None
+        for request, value in ((0x4B3A, 0), (0x4B45, 4), (0x5606, 1)):  # KDSETMODE text, KDSKBMODE off, VT_ACTIVATE
+            try:
+                fcntl.ioctl(self.tty, request, value)
+            except OSError as error:
+                say(f"tty1: {error}")
+        if self.size()[1] > 120:
+            run("setfont", "-C", path("/dev/tty1"), "-d", check=False)
+
+    def size(self):
+        try:
+            rows, columns = struct.unpack("HHHH", fcntl.ioctl(self.tty, termios.TIOCGWINSZ, bytes(8)))[:2]
+        except OSError:
+            rows = columns = 0
+        return rows or 25, columns or 80
+
+    def show(self, *lines):
+        if lines == self.shown:
+            return
+        self.shown = lines
+        rows, columns = self.size()
+        left, top = columns // 10, max(1, (rows - len(lines)) // 2)
+        # A disk's name and its drives' are whatever somebody wrote there.
+        plain = [re.sub(r"[^ -~]", "?", line)[:columns - 2 * left] for line in lines]
+        text = "\033c\033[?25l" + "".join(f"\033[{top + n + 1};{left + 1}H{line}" for n, line in enumerate(plain))
+        os.write(self.tty, text.encode())
+
+    def close(self):
+        try:
+            termios.tcflush(self.tty, termios.TCIFLUSH)
+            fcntl.ioctl(self.tty, 0x4B45, 3)  # KDSKBMODE, as it was: Unicode
+        except OSError:
+            pass
+        os.close(self.tty)
+
+
+def asked_here(disk):
+    """Whether whoever is at the PC holds a button for this disk to be erased."""
+    user = run("systemctl", "show", "--property=User", "--value", "osdos.service").strip()
+    # The app's own start again is ended()'s, should this be cut short.
+    with open(path("/run/osdos-disk/app-stopped"), "w"):
+        pass
+    nodes = console = None
+    inputs = []
+    try:
+        run("systemctl", "stop", "osdos.service", "osdos-terminal.service")
+        nodes = Nodes()
+        end_all_of(user)
+        inputs = real_inputs()
+        console = Console()
+
+        def draw(left, pressed):
+            console.show("INSTALL OSD/OS TO A DISK", "", "Erase this disk?", "",
+                         f"{disk['model']}, {size_text(disk['size'])}" + (f" ({disk['bus']})" if disk["bus"] else ""),
+                         "On it now: " + disk["holds"], "",
+                         f"Hold any button for {HOLD_SECONDS} seconds", "to erase everything on it.", "",
+                         "Press one briefly, or wait,", "and nothing is erased.", "",
+                         "Keep holding..." if pressed else str(left))
+        yes = held(inputs, draw)
+        console.show(*(("Erasing the disk.",) if yes else ("Nothing was erased.",)), "", "OSD/OS comes back in a moment.")
+        say(f"/dev/{disk['name']}: " + ("a button was held: it is erased" if yes else "not confirmed, nothing erased"))
+        return yes
+    finally:
+        for device in inputs:
+            os.close(device)
+        if console:
+            console.close()
+        if nodes:
+            nodes.give_back()
+        start_app()
+
+
+def start_app():
+    """The app again, where asked_here() stopped it."""
+    try:
+        os.unlink(path("/run/osdos-disk/app-stopped"))
+    except FileNotFoundError:
+        return
+    run("systemctl", "reset-failed", "osdos.service", check=False)
+    run("systemctl", "start", "--no-block", "osdos.service", check=False)
+
+
 def boot_entry(device):
     """The firmware's boot entry for the disk, first in its order. Without one
     most PCs find the disk's loader by its name all the same."""
@@ -578,6 +828,12 @@ def install():
     try:
         status.write(step="Getting the disk ready")
         disk = chosen(str(asked.get("disk", "")), str(asked.get("id", "")))
+        if disk["holds"] != "Empty" or not blank(disk["name"]):
+            on_it = disk["holds"] if disk["holds"] != "Empty" else "no partitions, but it isn't blank"
+            if not asked_here(dict(disk, holds=on_it)):
+                raise Failure("Nothing was erased: no button was held for it")
+            # Still the same one, after all that time.
+            disk = chosen(disk["name"], disk["id"])
         device = "/dev/" + disk["name"]
         devices = lsblk()
         iso = path(ISO) if from_iso() else ""
@@ -670,6 +926,7 @@ def main():
     if args.what == "request":
         return request()
     if args.what == "ended":
+        start_app()
         # What a copy cut short had mounted; one that ended has let go of it.
         for name in ("esp", "bootfs", "films", "target", "source"):
             where = path("/run/osdos-disk/") + name

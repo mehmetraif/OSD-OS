@@ -354,7 +354,7 @@ The first time one of them opens, OSD/OS downloads Widevine, the content protect
 
 ### Put it on the PC's disk
 
-Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
+Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Where there is something on it, the screen then asks once more in plain letters: hold any button of the remote, pad or keyboard for three seconds. A short press, or a minute without one, erases nothing. OSD/OS then comes back and shows how far it is. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
 
 ### In a virtual machine
 

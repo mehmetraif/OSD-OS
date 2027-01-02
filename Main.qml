@@ -1099,14 +1099,17 @@ Window {
     readonly property bool discWelcoming: discWelcome && !bootActive && !startupHolding
     function leaveDiscWelcome(install) {
         if (install) {
-            // Over the main menu, as from Settings: back there leads to it.
             root._startupNavigated = true
-            appNavStack = [{ source: Qt.resolvedUrl("views/ModuleList.qml"), params: {}, listState: {}, base: [] }]
-            appCurrentParams = {}
-            changeWindow(moduleLoader, Qt.resolvedUrl("views/DiskInstall.qml"), { "navParams": {} }, [])
+            openDiskInstall()
         }
         discWelcomed = true
         startViews()
+    }
+    // Over the main menu, as from Settings: back there leads to it.
+    function openDiskInstall() {
+        appNavStack = [{ source: Qt.resolvedUrl("views/ModuleList.qml"), params: {}, listState: {}, base: [] }]
+        appCurrentParams = {}
+        changeWindow(moduleLoader, Qt.resolvedUrl("views/DiskInstall.qml"), { "navParams": {} }, [])
     }
 
     // --- SCREEN SAVER STATE ---
@@ -1146,6 +1149,12 @@ Window {
     function openStartupModule() {
         if (root._startupNavigated || root.startupHolding) return
         root._startupNavigated = true
+        // Started again since an installation to a disk was asked for (the
+        // system's own question before it stops the app): on its page.
+        if (diskInstall && diskInstall.state !== "idle") {
+            openDiskInstall()
+            return
+        }
         var params = { fromAppStartup: true }
         var entryPoint = ""
         var startup = appCore.get_setting("", "startup_favorite")

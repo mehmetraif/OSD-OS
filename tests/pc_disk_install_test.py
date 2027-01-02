@@ -9,6 +9,11 @@ copies files. Nothing here touches a real disk.
     each, and why one can't be used;
   - what it refuses: a disk that isn't the one listed by that id any more, one
     in use, the system's own, a line of anything else;
+  - the question at the PC before a disk with anything on it is erased, with
+    pipes for the keyboards and a pseudo-terminal for the console: the app
+    stopped and nothing of its user's left, the input devices root's alone
+    meanwhile, a button held for yes, and every other way for no; the app
+    started again whichever it was;
   - an installation: how the disk is laid out, whatever was mounted from it
     let go of first, the system copied, and what tells it from the stick's:
     fstab and GRUB's configuration by the new partitions' ids, no machine id
@@ -23,19 +28,29 @@ copies files. Nothing here touches a real disk.
     pc_disk_install_test.py <os/pc>
 """
 import contextlib
+import fcntl
+import glob
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import pwd
 import re
+import select
 import shutil
+import signal
+import struct
+import subprocess
 import sys
 import tempfile
+import termios
+import time
 import unittest
 
 PC = os.path.abspath(sys.argv.pop(1))
 GIB = 1024 ** 3
+MIB = 1024 ** 2
 ESP = "11111111-1111-4111-8111-111111111111"
 BOOTFS = "22222222-2222-4222-8222-222222222222"
 BIOS_BOOT = "21686148-6449-6e6f-744e-656564454649"
@@ -228,6 +243,10 @@ class DiskInstallTest(unittest.TestCase):
         self.free = 100 * GIB
         self.tool.used_bytes = lambda where: self.used[where]
         self.tool.free_bytes = lambda where: self.free
+        # The question at the PC, answered with yes; its own tests ask it.
+        self.ask_here = self.tool.asked_here
+        self.asked_about = []
+        self.tool.asked_here = lambda disk: self.asked_about.append((disk["name"], disk["holds"])) or True
 
     def disks(self, disks):
         with open(self.t + "/disks.json", "w") as f:
@@ -405,6 +424,172 @@ class DiskInstallTest(unittest.TestCase):
         self.assertTrue(self.read("/etc/ssh/ssh_host_ed25519_key"))
         self.assertFalse(os.path.exists(self.root + "/var/lib/osdos/installed-to-disk"))
         self.nothing_mounted()
+
+    # ── The question at the PC, before a disk with anything on it is erased ──
+    def test_asks_first(self):
+        """Not for a disk that is blank; for any other, and again whether it is
+        still the same disk afterwards."""
+        self.assertEqual(self.install("nvme0n1")["state"], "done")
+        self.assertEqual(self.asked_about, [("nvme0n1", "Windows")])
+        # No partition, yet something: in its first sectors, or its last.
+        for start in (0, 20 * MIB - 512):
+            self.asked_about = []
+            self.disks(pc())
+            with open(self.root + "/dev/sda", "wb") as f:
+                f.truncate(20 * MIB)
+                f.seek(start)
+                f.write(b"\x01")
+            self.assertEqual(self.install("sda")["state"], "done")
+            self.assertEqual(self.asked_about, [("sda", "no partitions, but it isn't blank")])
+        self.asked_about = []
+        self.disks(pc())
+        with open(self.root + "/dev/sda", "wb") as f:
+            f.truncate(20 * MIB)
+        self.assertEqual(self.install("sda")["state"], "done")
+        self.assertEqual(self.asked_about, [])
+
+    def test_another_disk_while_asked(self):
+        def answer(disk):
+            disks = pc()
+            disks[1]["serial"] = "ANOTHER"
+            self.disks(disks)
+            return True
+        self.tool.asked_here = answer
+        self.assertEqual(self.install("nvme0n1")["why"], "The disk has changed since: choose it again")
+        self.nothing_erased()
+
+    def nothing_erased(self):
+        self.assertEqual(self.asked("wipefs") + self.asked("sfdisk") + self.asked("mkfs"), [])
+        self.assertEqual(self.first_sector("nvme0n1"), b"\xee" * 512)
+
+    def input_device(self, number, where="pci0000:00", keys="10000 0 0 0"):
+        """A keyboard's node, a pipe here, and what /sys says of it."""
+        node = f"{self.root}/dev/input/event{number}"
+        device = f"{self.root}/sys/devices/{where}/input/input{number}/event{number}"
+        os.makedirs(os.path.dirname(node), exist_ok=True)
+        os.makedirs(device + "/device/capabilities")
+        with open(device + "/device/capabilities/key", "w") as f:
+            f.write(keys + "\n")
+        os.makedirs(self.root + "/sys/class/input", exist_ok=True)
+        os.symlink(device, f"{self.root}/sys/class/input/event{number}")
+        os.mkfifo(node)
+        os.chmod(node, 0o660)
+        end = os.open(node, os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, end)
+        return end
+
+    def ask(self, *presses):
+        """The question with a button pressed: (after seconds, device, code,
+        value), and what the console showed."""
+        self.tool.asked_here = self.ask_here
+        self.tool.HOLD_SECONDS, self.tool.WAIT_SECONDS, self.tool.SETTLE_SECONDS = 0.5, 2, 0.3
+        user = pwd.getpwuid(os.getuid()).pw_name
+        with open(self.t + "/bin/systemctl", "a") as f:
+            f.write(f"print({user!r} if '--property=User' in sys.argv else '')\n")
+        screen, tty = os.openpty()
+        fcntl.ioctl(screen, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 80, 0, 0))
+        os.symlink(os.ttyname(tty), self.root + "/dev/tty1")
+        # A program of the app's user's that outlived the app.
+        other = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(other.kill)
+        os.makedirs(self.root + "/proc")
+        os.symlink(f"/proc/{other.pid}", f"{self.root}/proc/{other.pid}")
+        shown = []
+        nodes = sorted(glob.glob(self.root + "/dev/input/event*"))
+        held = self.tool.held
+
+        def press(inputs, draw):
+            # Nobody else's to write to, nobody else's left.
+            self.assertEqual([os.stat(n).st_mode & 0o777 for n in nodes], [0o600] * len(nodes))
+            self.assertEqual(other.wait(5), -signal.SIGKILL)
+            began = time.monotonic()
+            left = list(presses)
+
+            def step(*state):
+                while left and time.monotonic() - began >= left[0][0]:
+                    _, device, code, value = left.pop(0)
+                    os.write(device, struct.pack("llHHi", 0, 0, 1, code, value) + bytes(24))
+                draw(*state)
+                shown.append(os.read(screen, 65536).decode() if select.select([screen], [], [], 0)[0] else "")
+            return held(inputs, step)
+        self.tool.held = press
+        start_app, modes = self.tool.start_app, []
+
+        def over():
+            modes.extend(os.stat(n).st_mode & 0o777 for n in nodes)
+            start_app()
+            # What the stand-in for rsync would take for the system's files.
+            for name in ("/dev/input", "/proc", "/sys/class", "/sys/devices"):
+                shutil.rmtree(self.root + name)
+            os.unlink(self.root + "/dev/tty1")
+        self.tool.start_app = over
+        try:
+            self.install("nvme0n1")
+        finally:
+            os.close(screen)
+            os.close(tty)
+        self.assertEqual(modes, [0o660] * len(nodes))
+        # The app stopped for it and started again, once.
+        calls = [a for a in self.asked("systemctl") if "osdos.service" in a and "show" not in a]
+        self.assertEqual(calls, ["systemctl stop osdos.service osdos-terminal.service",
+                                 "systemctl reset-failed osdos.service", "systemctl start --no-block osdos.service"])
+        self.assertFalse(os.path.exists(self.root + "/run/osdos-disk/app-stopped"))
+        self.screen = "".join(shown)
+        return self.status()
+
+    def not_erased(self, *presses):
+        done = self.ask(*presses)
+        self.assertEqual((done["state"], done["why"]), ("failed", "Nothing was erased: no button was held for it"))
+        self.nothing_erased()
+
+    def test_held(self):
+        self.input_device(1)
+        pad = self.input_device(2)
+        done = self.ask((0.5, pad, 0x130, 1))
+        self.assertEqual((done["state"], done["why"]), ("done", ""))
+        for words in ("Erase this disk?", "Example NVMe, 550 GB (NVMe)", "On it now: Windows",
+                      "Hold any button for 0.5 seconds", "Keep holding..."):
+            self.assertIn(words, self.screen)
+
+    def test_let_go(self):
+        keyboard = self.input_device(1)
+        self.not_erased((0.5, keyboard, 28, 1), (0.7, keyboard, 28, 0))
+
+    def test_no_answer(self):
+        self.input_device(1)
+        self.not_erased()
+
+    def test_held_since_before(self):
+        """The select that led here, still down, and its repeats; and the
+        power button."""
+        keyboard, power = self.input_device(1), self.input_device(2)
+        self.not_erased((0, keyboard, 28, 1), (0.5, keyboard, 28, 2), (0.9, keyboard, 28, 2), (0.9, power, 116, 1))
+
+    def test_a_programs_keyboard(self):
+        """One a program made, and a device without a button, aren't read."""
+        made = self.input_device(1, where="virtual")
+        self.input_device(2, keys="0")
+        self.not_erased((0.5, made, 28, 1))
+
+    def test_cut_short_while_asked(self):
+        os.makedirs(self.root + "/run/osdos-disk")
+        self.call("ended")
+        self.assertEqual(self.asked("systemctl start"), [])
+        with open(self.root + "/run/osdos-disk/app-stopped", "w"):
+            pass
+        for _ in range(2):
+            self.call("ended")
+        self.assertEqual(self.asked("systemctl start"), ["systemctl start --no-block osdos.service"])
+
+    def test_console(self):
+        """What a drive is called can't draw on the console."""
+        disks = pc()
+        disks[1]["model"] = "NVMe \x1b[2Jé" + "x" * 200
+        self.disks(disks)
+        self.input_device(1)
+        self.not_erased()
+        line = re.search(r"\x1b\[\d+;9H(NVMe [^\x1b]*)", self.screen).group(1)
+        self.assertEqual(line, "NVMe ?[2J?" + "x" * 54)
 
     def first_sector(self, name):
         with open(f"{self.root}/dev/{name}", "rb") as f:
