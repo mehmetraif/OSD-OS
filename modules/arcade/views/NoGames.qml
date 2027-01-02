@@ -23,6 +23,7 @@ Column {
     spacing: root.sh * 0.0333333 //16
 
     Text {
+        textFormat: Text.PlainText
         width: parent.width
         text: noGames.reading ? "Reading the games…" : "No games found"
         color: root.primaryColor
@@ -32,6 +33,7 @@ Column {
         font.pixelSize: root.sh * 0.05 //24
     }
     Text {
+        textFormat: Text.PlainText
         visible: !noGames.reading && noGames.problem !== ""
         width: parent.width
         text: noGames.problem
@@ -44,6 +46,7 @@ Column {
     }
     // How to put MAME on, for this system (AppCore::installHint()).
     Text {
+        textFormat: Text.PlainText
         visible: !noGames.reading && moduleRoot.mameMissing
         width: parent.width
         text: visible ? appCore.installHint("mame") : ""
@@ -55,6 +58,7 @@ Column {
     }
     // Or downloaded from here: select starts it, and the line follows it.
     Text {
+        textFormat: Text.PlainText
         visible: !noGames.reading && moduleRoot.mameMissing && (noGames.canDownload || noGames.downloading)
         width: parent.width
         text: noGames.downloading ? "Downloading MAME… " + noGames.progress + "%"
@@ -73,6 +77,7 @@ Column {
         visible: !noGames.reading && noGames.folderReadable
         width: parent.width
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: "Put MAME's ROM sets, a zip file for each game, in"
             color: root.primaryColor

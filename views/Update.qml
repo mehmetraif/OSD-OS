@@ -160,6 +160,7 @@ FocusScope {
             Row {
                 spacing: root.sw * 0.025 //16
                 Text {
+                    textFormat: Text.PlainText
                     text: "INSTALLED: " + root.appVersion
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -194,6 +195,7 @@ FocusScope {
             // Contextual hint (dev build / old launcher / non-standard install /
             // run from the ISO)
             Text {
+                textFormat: Text.PlainText
                 visible: updateRoot.hintText !== ""
                 width: parent.width
                 text: updateRoot.hintText

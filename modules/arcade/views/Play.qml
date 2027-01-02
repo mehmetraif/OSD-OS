@@ -316,6 +316,7 @@ FocusScope {
             Text {
                 id: playLabel
                 text: "PLAY"
+                textFormat: Text.PlainText
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.pixelSize: root.sh * 0.05 //24
@@ -360,6 +361,7 @@ FocusScope {
                     model: playRoot.howTo
                     Text {
                         required property string modelData
+                        textFormat: Text.PlainText
                         width: parent.width
                         text: modelData
                         color: root.primaryColor
@@ -412,6 +414,7 @@ FocusScope {
         // The credits going in with the game, from the Arcade screen.
         Text {
             visible: playRoot.arcade && playRoot.before
+            textFormat: Text.PlainText
             width: parent.width
             text: playRoot.watching ? "Watching: the players' coins are their own"
                   : playRoot.recompGame ? playRoot.engineName + ": insert a coin in the game"
@@ -446,6 +449,7 @@ FocusScope {
         Text {
             readonly property string program: moduleRoot.missingProgram(playRoot.message)
             visible: playRoot.phase === "error" && program !== ""
+            textFormat: Text.PlainText
             width: parent.width
             text: program !== "" ? appCore.installHint(program) : ""
             color: root.primaryColor

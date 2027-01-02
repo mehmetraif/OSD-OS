@@ -164,6 +164,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         visible: isLoading
         text: "LOADING..."
         color: root.primaryColor
@@ -198,6 +199,7 @@ FocusScope {
                 border.width: root.sh * 0.003125 //2
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: (item.viewOffset && item.viewOffset > 0) ? "RSUM ►" : "PLAY ►"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
@@ -213,6 +215,7 @@ FocusScope {
 
                 // Name
                 Text {
+                    textFormat: Text.PlainText
                     text: item.title || ""
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -224,6 +227,7 @@ FocusScope {
 
                 // Year & season count
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         var parts = []
                         var sc = seasons.length
@@ -254,6 +258,7 @@ FocusScope {
         // Seasons
         Text {
             id: seasonListLabel
+            textFormat: Text.PlainText
             anchors.top: showDetails.bottom
             text: "Seasons:"
             color: root.primaryColor

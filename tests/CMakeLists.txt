@@ -727,6 +727,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME pc_gpu COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_gpu_test.py
                                  ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
 
+    # Every Text in the app's QML says how its text is read: one that guesses
+    # reads a title with a tag in it as HTML. Needs Python 3.
+    add_test(NAME qml_text COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/qml_text_test.py
+                                   ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
     # A 15 kHz arcade monitor or CRT TV on a PC's own output
     # (os/pc/files/display), on a system of its own with a stand-in for the
     # graphics driver: the EDID of each picture, the outputs offered, one put

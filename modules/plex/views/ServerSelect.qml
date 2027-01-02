@@ -151,6 +151,7 @@ FocusScope {
 
                 Text {
                     id: rowText
+                    textFormat: Text.PlainText
                     text: modelData.name || ""
                     color: serverList.currentIndex === index ? root.cursorInk : root.primaryColor
                     font.family: root.globalFont

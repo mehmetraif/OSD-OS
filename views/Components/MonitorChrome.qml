@@ -560,6 +560,7 @@ Item {
         y: root.sh * 0.1125 //54
         spacing: root.sw * 0.009375 //6
         Text {
+            textFormat: Text.PlainText
             text: (chrome.page + 1) + "/" + chrome.pages
             color: chrome.pal.ink
             font.family: root.globalFont

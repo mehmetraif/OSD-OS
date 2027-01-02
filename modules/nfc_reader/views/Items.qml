@@ -72,6 +72,7 @@ FocusScope {
                 clip: true
                 Text {
                     id: statusText
+                    textFormat: Text.PlainText
                     text: !nfcReaderBackend.readerConnected
                             ? (nfcReaderBackend.readerProblem ? "No access to the reader" : "Reader not connected")
                         : nfcReaderBackend.cardState === "matched" ? "Playing \u25BA"
@@ -93,6 +94,7 @@ FocusScope {
 
             Text {
                 id: additionalText
+                textFormat: Text.PlainText
                 // Naming the reader matters because there is no reader picker —
                 // detection is automatic, so this line is how you tell which
                 // driver won, and what to plug in when nothing was found. A

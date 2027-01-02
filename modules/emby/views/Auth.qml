@@ -259,6 +259,7 @@ FocusScope {
 
             Text {
                 id: fieldLabel
+                textFormat: Text.PlainText
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
@@ -313,6 +314,7 @@ FocusScope {
             border.width: root.sh * 0.003125 //2
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: (opt.selected && !opt.rowFocused ? "► " : "") + opt.label
                 color: opt.selected && opt.rowFocused ? root.surfaceColor
@@ -336,6 +338,7 @@ FocusScope {
                     spacing: root.sw * 0.025 //16
                     MethodOption { label: "Your Server"; value: 0 }
                     Text {
+                        textFormat: Text.PlainText
                         text: "OR"
                         color: root.primaryColor
                         font.family: root.globalFont
@@ -414,6 +417,7 @@ FocusScope {
                 border.width: root.sh * 0.003125 //2
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: "Sign In"
                     color: focusIndex === idxSubmit ? root.surfaceColor : root.primaryColor
@@ -431,6 +435,7 @@ FocusScope {
     // ends), down to the hint bar and no further.
     Text {
         id: statusLine
+        textFormat: Text.PlainText
         readonly property real limit: root.monitorFramed === true ? root.paneBottom : hintBar.y
         anchors.top: form.bottom
         anchors.topMargin: root.sh * 0.025 //12

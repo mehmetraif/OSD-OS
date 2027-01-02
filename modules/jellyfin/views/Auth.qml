@@ -147,6 +147,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
 
             Text {
+                textFormat: Text.PlainText
                 text: "Server Address:"
                 color: root.primaryColor
                 font.family: root.globalFont
@@ -192,6 +193,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
 
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "Quick Connect"
                 color: focusIndex === 1 ? root.surfaceColor : root.primaryColor
@@ -203,6 +205,7 @@ FocusScope {
 
         // Loading indicator
         Text {
+            textFormat: Text.PlainText
             visible: waiting
             text: "CONNECTING..."
             color: root.primaryColor
@@ -216,6 +219,7 @@ FocusScope {
         // address is one long name of dots, with no place for a line to
         // break, so it breaks where the line ends), and cut after six lines.
         Text {
+            textFormat: Text.PlainText
             visible: errorMsg !== ""
             text: errorMsg
             color: root.primaryColor

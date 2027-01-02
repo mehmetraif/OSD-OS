@@ -18,6 +18,7 @@ Item {
 
     Text {
         id: title
+        textFormat: Text.PlainText
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         text: "EXTENDED FORECAST"
@@ -49,6 +50,7 @@ Item {
                     spacing: root.sh * 0.0138021 //6.625
 
                     Text {
+                        textFormat: Text.PlainText
                         text: modelData.name || ""
                         color: root.primaryColor
                         font.family: root.globalFont
@@ -61,6 +63,7 @@ Item {
                         width: parent.width
                         color: "transparent"
                         Text {
+                            textFormat: Text.PlainText
                             text: modelData.condition || ""
                             color: root.primaryColor
                             font.family: root.globalFont
@@ -108,12 +111,14 @@ Item {
                     spacing: root.sh * 0.0138021 //6.625
 
                     Text {
+                        textFormat: Text.PlainText
                         text: "LO: " + (modelData.lo || "")
                         color: root.primaryColor
                         font.family: root.globalFont
                         font.pixelSize: screen.lineSize
                     }
                     Text {
+                        textFormat: Text.PlainText
                         text: "HI: " + (modelData.hi || "")
                         color: root.primaryColor
                         font.family: root.globalFont

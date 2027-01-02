@@ -1425,6 +1425,7 @@ FocusScope {
                 Text {
                     id: mark
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: arcadeScreen.shrinking ? parent.modelData.back : parent.modelData.out
                     color: root.primaryColor
                     font.family: root.globalFont

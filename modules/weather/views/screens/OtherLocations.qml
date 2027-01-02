@@ -45,6 +45,7 @@ Item {
 
     Text {
         id: title
+        textFormat: Text.PlainText
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         text: "OTHER LOCATIONS"
@@ -62,6 +63,7 @@ Item {
         height: screen.lineSize
 
         Text {
+            textFormat: Text.PlainText
             width: screen.nameWidth; text: "LOCATION"
             color: root.primaryColor
             font.family: root.globalFont
@@ -69,6 +71,7 @@ Item {
         }
         Item { width: root.sw * 0.0140625; height: 1 }
         Text {
+            textFormat: Text.PlainText
             width: screen.wxWidth; text: "CONDITIONS"
             color: root.primaryColor
             font.family: root.globalFont
@@ -76,6 +79,7 @@ Item {
         }
         Item { width: root.sw * 0.0140625; height: 1 }
         Text {
+            textFormat: Text.PlainText
             width: screen.tempWidth; text: screen.tempUnit
             color: root.primaryColor
             font.family: root.globalFont
@@ -86,6 +90,7 @@ Item {
 
     // Which page is up, while there is more than one.
     Text {
+        textFormat: Text.PlainText
         objectName: "otherLocationsPage"
         anchors.verticalCenter: title.verticalCenter
         anchors.right: parent.right
@@ -111,6 +116,7 @@ Item {
 
             Row {
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.nameWidth
                     // Long place names are truncated rather than allowed to push
                     // the numeric columns out of alignment.
@@ -121,6 +127,7 @@ Item {
                 }
                 Item { width: root.sw * 0.0140625; height: 1 }
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.wxWidth; text: modelData.condition || ""
                     elide: Text.ElideRight
                     color: root.primaryColor; font.family: root.globalFont
@@ -128,6 +135,7 @@ Item {
                 }
                 Item { width: root.sw * 0.0140625; height: 1 }
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.tempWidth; text: modelData.temp || ""
                     color: root.primaryColor; font.family: root.globalFont
                     font.pixelSize: screen.lineSize

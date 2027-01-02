@@ -20,6 +20,7 @@ Item {
 
     Text {
         id: title
+        textFormat: Text.PlainText
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         text: "ALMANAC"
@@ -44,6 +45,7 @@ Item {
             Repeater {
                 model: screen.almanac.days || []
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.dayWidth
                     text: modelData.name || ""
                     color: root.primaryColor
@@ -57,6 +59,7 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             Text {
+                textFormat: Text.PlainText
                 width: screen.labelWidth
                 text: "SUNRISE"
                 color: root.primaryColor
@@ -68,6 +71,7 @@ Item {
             Repeater {
                 model: screen.almanac.days || []
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.dayWidth
                     text: modelData.sunrise || ""
                     color: root.primaryColor
@@ -81,6 +85,7 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             Text {
+                textFormat: Text.PlainText
                 width: screen.labelWidth
                 text: "SUNSET"
                 color: root.primaryColor
@@ -92,6 +97,7 @@ Item {
             Repeater {
                 model: screen.almanac.days || []
                 Text {
+                    textFormat: Text.PlainText
                     width: screen.dayWidth
                     text: modelData.sunset || ""
                     color: root.primaryColor
@@ -116,6 +122,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
         
             Text {
+                textFormat: Text.PlainText
                 width: screen.labelWidth
                 id: moonTitle
                 text: "MOON PHASES"
@@ -132,6 +139,7 @@ Item {
 
                     Row {
                         Text {
+                            textFormat: Text.PlainText
                             width: screen.dayWidth
                             text: modelData.name || ""
                             color: root.primaryColor
@@ -140,6 +148,7 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                         }
                         Text {
+                            textFormat: Text.PlainText
                             width: screen.dayWidth
                             text: modelData.date || ""
                             color: root.primaryColor

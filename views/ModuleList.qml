@@ -214,6 +214,7 @@ FocusScope {
         spacing: root.sh * 0.0333333 //16
         visible: appRoot.modules.length === 0 && !appRoot.behind
         Text {
+            textFormat: Text.PlainText
             text: "No modules enabled"
             color: root.primaryColor
             font.family: root.globalFont
@@ -223,6 +224,7 @@ FocusScope {
             font.pixelSize: root.sh * 0.05 //24
         }
         Text {
+            textFormat: Text.PlainText
             text: "Please enable one in settings"
             color: root.primaryColor
             font.family: root.globalFont

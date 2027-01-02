@@ -48,6 +48,7 @@ FocusScope {
 
     // Connecting indicator
     Text {
+        textFormat: Text.PlainText
         visible: pickerRoot.waiting
         text: "CONNECTING..."
         color: root.primaryColor
@@ -124,6 +125,7 @@ FocusScope {
 
     // Error message
     Text {
+        textFormat: Text.PlainText
         visible: errorMsg !== "" && !pickerRoot.waiting
         text: errorMsg
         color: root.primaryColor

@@ -199,6 +199,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         visible: isLoading
         text: "LOADING..."
         color: root.primaryColor
@@ -236,6 +237,7 @@ FocusScope {
                     border.width: root.sh * 0.003125 //2
 
                     Text {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         text: seasonRoot.resumeAvailable ? "RSUM \u25BA" : "PLAY \u25BA"
                         color: focusRow === 0 ? root.surfaceColor : root.primaryColor
@@ -257,6 +259,7 @@ FocusScope {
 
                     Text {
                         id: extrasLabel
+                        textFormat: Text.PlainText
                         text: "VIEW EXTRAS"
                         color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
@@ -279,6 +282,7 @@ FocusScope {
 
                     Text {
                         id: writeCardLabel
+                        textFormat: Text.PlainText
                         text: "WRITE NFC CARD"
                         color: focusRow === 4 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
@@ -294,6 +298,7 @@ FocusScope {
                 spacing: root.sh * 0.0166667 //8
 
                 Text {
+                    textFormat: Text.PlainText
                     text: showTitle
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -304,6 +309,7 @@ FocusScope {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         var parts = []
                         if (item.index === 0) parts.push("Specials")

@@ -18,6 +18,7 @@ Item {
 
     Text {
         id: title
+        textFormat: Text.PlainText
         text: "CURRENTLY IN " + screen.locationName
         color: root.primaryColor
         font.family: root.globalFont
@@ -52,6 +53,7 @@ Item {
 
     Text {
         id: conditions
+        textFormat: Text.PlainText
         anchors.top: title.bottom
         anchors.topMargin: root.sh * 0.0854167 //41
         text: (screen.wx.condition || "") + " " + (screen.wx.temperature || "")
@@ -72,30 +74,35 @@ Item {
         spacing: screen.lineGap
 
         Text {
+            textFormat: Text.PlainText
             text: "HUMIDITY: " + (screen.wx.humidity || "")
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: screen.lineSize
         }
         Text {
+            textFormat: Text.PlainText
             text: "DEWPOINT: " + (screen.wx.dewPoint || "")
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: screen.lineSize
         }
         Text {
+            textFormat: Text.PlainText
             text: "PRESSURE: " + (screen.wx.pressure || "")
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: screen.lineSize
         }
         Text {
+            textFormat: Text.PlainText
             text: "WIND: " + (screen.wx.wind || "")
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: screen.lineSize
         }
         Text {
+            textFormat: Text.PlainText
             text: "VISIBILITY: " + (screen.wx.visibility || "")
             color: root.primaryColor
             font.family: root.globalFont

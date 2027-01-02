@@ -236,6 +236,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         visible: isLoading
         text: "LOADING..."
         color: root.primaryColor
@@ -273,6 +274,7 @@ FocusScope {
                     border.width: root.sh * 0.003125 //2
 
                     Text {
+                        textFormat: Text.PlainText
                         anchors.centerIn: parent
                         // While PLAY looks for the episode.
                         text: showRoot.findingEpisode ? "WAIT\u2026"
@@ -296,6 +298,7 @@ FocusScope {
 
                     Text {
                         id: extrasLabel
+                        textFormat: Text.PlainText
                         text: "VIEW EXTRAS"
                         color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
@@ -318,6 +321,7 @@ FocusScope {
 
                     Text {
                         id: writeCardLabel
+                        textFormat: Text.PlainText
                         text: "WRITE NFC CARD"
                         color: focusRow === 4 ? root.surfaceColor : root.primaryColor
                         font.family: root.globalFont
@@ -334,6 +338,7 @@ FocusScope {
 
                 //Name
                 Text {
+                    textFormat: Text.PlainText
                     text: item.title || ""
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -345,6 +350,7 @@ FocusScope {
 
                 // Seasons & Year
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         var parts = []
                         var sc = seasons.length
@@ -375,6 +381,7 @@ FocusScope {
         // Seasons
         Text {
             id: seasonListLabel
+            textFormat: Text.PlainText
             anchors.top: showDetails.bottom
             text: "Seasons:"
             color: root.primaryColor

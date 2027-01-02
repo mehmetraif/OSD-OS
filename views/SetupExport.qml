@@ -157,6 +157,7 @@ FocusScope {
 
     // Which code of how many, at the top right of the safe area.
     Text {
+        textFormat: Text.PlainText
         visible: !exportRoot.asking && exportRoot.links.length > 0
         anchors.right: parent.right
         anchors.top: parent.top

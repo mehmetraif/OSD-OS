@@ -105,6 +105,7 @@ FocusScope {
         spacing: root.sh * 0.0333333
 
         Text {
+            textFormat: Text.PlainText
             text: setupRoot.headline
             color: root.primaryColor
             font.family: root.globalFont
@@ -116,6 +117,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: setupRoot.detail
             color: root.primaryColor
             font.family: root.globalFont
@@ -128,6 +130,7 @@ FocusScope {
 
         // The file's path as it is: a path is case-sensitive.
         Text {
+            textFormat: Text.PlainText
             visible: setupRoot.namesFile && setupRoot.locationPath !== ""
             text: "Or write it in: " + setupRoot.locationPath
             color: root.primaryColor

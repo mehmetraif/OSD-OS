@@ -14,6 +14,7 @@ import QtQuick
 // draws nothing, keeping its room.
 Text {
     id: hint
+    textFormat: Text.PlainText
 
     // The key guide's lines in a monitor layout, where a view words them
     // itself (Settings'); else the frame makes them from the hint line.

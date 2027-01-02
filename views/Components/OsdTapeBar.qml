@@ -90,6 +90,7 @@ Item {
     }
 
     Text {
+        textFormat: Text.PlainText
         anchors.top: bar.bottom
         anchors.left: bar.left
         text: tape.startText
@@ -99,6 +100,7 @@ Item {
     }
     Text {
         id: endLabel
+        textFormat: Text.PlainText
         anchors.top: bar.bottom
         anchors.right: bar.right
         text: tape.endText

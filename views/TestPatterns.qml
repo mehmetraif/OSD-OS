@@ -269,6 +269,7 @@ FocusScope {
             width: info.width - 2 * info.pad
             spacing: Math.round(root.sh * 0.0125)
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: patternsRoot.title
                 color: "#ffffff"
@@ -279,6 +280,7 @@ FocusScope {
                 elide: Text.ElideRight
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "patternHelp"
                 width: parent.width
                 text: patternsRoot.pattern.help
@@ -291,6 +293,7 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: root.hintLine(["change:PATTERN", patternsRoot.pattern.kinds.length > 1 ? "navigate:KIND" : "",
                                      "select:HIDE", "back:BACK"])

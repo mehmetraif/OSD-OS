@@ -111,6 +111,7 @@ FocusScope {
 
     Text {
         id: statusText
+        textFormat: Text.PlainText
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.topMargin: root.sh * 0.2166667 //104
@@ -133,6 +134,7 @@ FocusScope {
     // Warn when the sidecar asked for takeover but we ran in console mode instead.
     Text {
         id: downgradeNote
+        textFormat: Text.PlainText
         visible: takeoverRoot.downgraded
         anchors.top: statusText.bottom
         anchors.left: parent.left
@@ -223,6 +225,7 @@ FocusScope {
             spacing: root.sh * 0.0333333 //16
 
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: "Running..."
@@ -232,6 +235,7 @@ FocusScope {
                 font.pixelSize: root.noteText //16
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: takeoverRoot.scriptName

@@ -87,6 +87,7 @@ Item {
         // Two lines' space above it.
         Text {
             id: loadingLine
+            textFormat: Text.PlainText
             width: parent.width
             topPadding: 2 * contentHeight
             text: "Loading..."
@@ -110,6 +111,7 @@ Item {
         }
     }
     Text {
+        textFormat: Text.PlainText
         visible: loading.note !== ""
         anchors.top: middle.bottom
         anchors.topMargin: loadingLine.contentHeight

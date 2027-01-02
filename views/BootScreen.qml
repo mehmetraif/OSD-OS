@@ -103,6 +103,7 @@ FocusScope {
         spacing: root.sw * 0.0125 //8
         Text {
             id: playLabel
+            textFormat: Text.PlainText
             text: "PLAY"
             color: root.bootInk
             font.family: root.globalFont
@@ -142,6 +143,7 @@ FocusScope {
 
     Text {
         id: status
+        textFormat: Text.PlainText
         anchors.left: bar.left
         anchors.top: bar.bottom
         anchors.topMargin: bootRoot.statusGap
@@ -152,6 +154,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         anchors.right: bar.right
         anchors.baseline: status.baseline
         text: Math.round(bootRoot.shownProgress * 100) + "%"
@@ -182,6 +185,7 @@ FocusScope {
                 }
                 Text {
                     id: line
+                    textFormat: Text.PlainText
                     text: bootRoot.marker(modelData.state) + " " + modelData.label
                     color: parent.starting ? root.bootPaper : root.bootInk
                     font.family: root.globalFont
