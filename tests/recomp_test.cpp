@@ -2361,6 +2361,18 @@ private slots:
                 QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
                 QVERIFY2(message(arcade).startsWith(QStringLiteral("No room on the disk")), qPrintable(message(arcade)));
                 QCOMPARE(leftovers(data.path()), QStringList());
+                // Run from the ISO, in memory: what makes the room there, and
+                // the question before the download says that it won't last.
+                QTemporaryDir run;
+                writeFile(run.filePath(QStringLiteral("osdos-iso/osdos/system.squashfs")));
+                qputenv("OSDOS_RUN_DIR", run.path().toUtf8());
+                const auto ashore = qScopeGuard([] { qunsetenv("OSDOS_RUN_DIR"); });
+                arcade.downloadRecomp(kCps2);
+                QTRY_VERIFY_WITH_TIMEOUT(!downloading(arcade), 10000);
+                QVERIFY2(message(arcade).startsWith(QStringLiteral("Install OSD/OS to a disk first")), qPrintable(message(arcade)));
+                const QVariantMap ask = arcade.recompInfo(kCps2).value(QStringLiteral("ask")).toMap();
+                QVERIFY2(ask.value(QStringLiteral("about")).toString().endsWith(QStringLiteral("Install to Disk keeps it")),
+                         qPrintable(ask.value(QStringLiteral("about")).toString()));
             }
             QVERIFY(cutShort());
             arcade.downloadRecomp(kCps2);

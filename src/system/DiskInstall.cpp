@@ -1,4 +1,5 @@
 #include "DiskInstall.h"
+#include "util/Disc.h"
 #include "util/FileText.h"
 #include "util/LegacyNames.h"
 #include "util/RootRequest.h"
@@ -30,8 +31,7 @@ QString statusFile() {
 
 DiskInstall::DiskInstall(QObject *parent)
     : QObject(parent), m_available(rootrequest::available(QStringLiteral("disk"), 0)),
-      // Where the ISO is mounted, and the system on it.
-      m_live(m_available && QFileInfo::exists(inRun(QStringLiteral("/osdos-iso/osdos/system.squashfs")))) {
+      m_live(m_available && disc::running()) {
     m_poll.setInterval(kPollMs);
     connect(&m_poll, &QTimer::timeout, this, &DiskInstall::readStatus);
     // One that runs, or has ended, since this PC was started: the app was

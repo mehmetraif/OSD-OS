@@ -267,7 +267,7 @@ Plug the cable in: there is nothing to set up.
 2. Start the machine. OSD/OS comes up from the ISO and offers **Install to Disk**.
 3. Restart it when that is done. The ISO can stay in.
 
-With **Try It First** OSD/OS runs from the ISO, in memory: what you set or download is gone once the machine is off. So is an update from Settings → System → Update: install OSD/OS to a disk, and it updates itself there from then on, with no new ISO to download. The rest: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine).
+With **Try It First** OSD/OS runs from the ISO, in memory: what you set or download is gone once the machine is off. So is an update from Settings → System → Update: install OSD/OS to a disk, and it updates itself there from then on, with no new ISO to download. The bigger arcade engines need it installed too: in memory there is no room for them. The rest: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine).
 
 ## As an app on Raspberry Pi OS
 

@@ -9,6 +9,7 @@
 #include "../../util/BackgroundWork.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
+#include "../../util/Disc.h"
 #include "../../util/DisplayHandoff.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
@@ -8094,7 +8095,11 @@ QVariantMap ArcadeBackend::recompQuestion(const RecompEngine &engine) {
     if (!size.isEmpty())
         size[0] = size.at(0).toUpper();
     return { { QStringLiteral("question"), QStringLiteral("Download %1?").arg(engine.project.name) },
-             { QStringLiteral("about"), QStringLiteral("%1 to download, and up to three times that on the disk")
+             // (in memory, where OSD/OS runs from the disc)
+             { QStringLiteral("about"), (disc::running()
+                                             ? QStringLiteral("%1 to download. OSD/OS runs from the disc now: it is gone"
+                                                              " once the PC is off. Install to Disk keeps it")
+                                             : QStringLiteral("%1 to download, and up to three times that on the disk"))
                                             .arg(size.isEmpty() ? QStringLiteral("Hundreds of megabytes") : size) },
              { QStringLiteral("verb"), QStringLiteral("Download") } };
 }

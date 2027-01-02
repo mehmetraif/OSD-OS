@@ -4,6 +4,7 @@
 #include "Mame.h"
 #include "Recomp.h"
 #include "../../util/BackgroundWork.h"
+#include "../../util/Disc.h"
 #include "../../util/SevenZip.h"
 #include "../../util/TarGz.h"
 #include "../../util/DurableFile.h"
@@ -134,6 +135,12 @@ constexpr qint64 kBlockMaxBytes = qint64(1536) * 1024 * 1024;
 
 QString noRoom(qint64 needed, qint64 free) {
     const auto gigabytes = [](qint64 bytes) { return QString::number(double(bytes) / 1e9, 'f', 1); };
+    // In memory, where removing things would not make the room.
+    if (disc::running()) {
+        return QStringLiteral("Install OSD/OS to a disk first, in Settings → System → Install to Disk: it runs from the"
+                              " disc now, in memory, with %2 GB free, and this needs %1 GB")
+            .arg(gigabytes(needed), gigabytes(free));
+    }
     return QStringLiteral("No room on the disk: it needs %1 GB free, and %2 GB are. Remove an engine you don't play in,"
                           " or files you don't need")
         .arg(gigabytes(needed), gigabytes(free));
