@@ -171,9 +171,11 @@ StandInRoot {
         // A Raspberry Pi 3's decode profile, whose smooth 1080p can't crop.
         property bool pi3: false
         function hasSmoothPlaybackTradeoff() { return pi3 }
-        // libmpv there, for Transparent Background.
+        // libmpv there, for Transparent Background; known only once looked for.
         property bool embedded: true
-        function embeddedAvailable() { return embedded }
+        property bool looked: true
+        signal embeddedChecked()
+        function embeddedMissing() { return looked && !embedded }
     }
     // DisplayOutput as the page uses it: a Pi 4's outputs while available,
     // the one in force and the one written for the next start, and what
@@ -382,6 +384,7 @@ StandInRoot {
             root.transitionPresets = ["Fade"]
             mpvController.pi3 = false
             mpvController.embedded = true
+            mpvController.looked = true
             root.theme = {}
             root.unusableTransitions = []
             audioOutput.available = false
@@ -1160,6 +1163,47 @@ StandInRoot {
             compare(page.editIndex, -1)
             tryVerify(function() { return row(page, "Time Zone").value === "Europe/Berlin" }, 1000)
             compare(cursor(page), other.label)
+        }
+
+        // libmpv is looked for off the app's thread, which the page doesn't
+        // wait for: Transparent Background can be used until it is known to
+        // be missing, and is dimmed then, the cursor kept, but not under a
+        // value being changed in two steps.
+        function test_transparentBackgroundFollowsLibmpv_data() {
+            return [{ tag: "Studio Monitor", layout: "Studio Monitor" }, { tag: "Flat Panel", layout: "Flat Panel" }]
+        }
+        function test_transparentBackgroundFollowsLibmpv(data) {
+            root.menuLayout = data.layout
+            mpvController.looked = false
+            mpvController.embedded = false
+            var page = open({ group: "tv" })
+            var at = lines(page).indexOf("Transparent Background")
+            compare(page.offReason(at), "")
+            var editing = root.twoStep
+            if (editing) {
+                keyClick(Qt.Key_Return)
+                verify(page.editIndex >= 0)
+            } else {
+                moveTo(page, "Info Screen")
+            }
+            var kept = cursor(page)
+            mpvController.looked = true
+            mpvController.embeddedChecked()
+            if (editing) {
+                compare(page.offReason(at), "")
+                keyClick(Qt.Key_Escape)
+            }
+            tryVerify(function() { return page.offReason(at) === "Needs libmpv, which isn't installed" }, 1000)
+            compare(cursor(page), kept)
+            // There, nothing is made again.
+            mpvController.looked = false
+            mpvController.embedded = true
+            page = open({ group: "tv" })
+            var rows = page.settingsItems
+            mpvController.looked = true
+            mpvController.embeddedChecked()
+            wait(20)
+            verify(page.settingsItems === rows)
         }
 
         // A slider's bar takes its lines under the row only while it is
@@ -3001,7 +3045,13 @@ StandInRoot {
         Item {
             property alias page: updateLoader.item
             property alias manager: updateManager
+            property alias disk: diskInstall
             anchors.fill: parent
+            // Install to Disk, from the ISO or not.
+            QtObject {
+                id: diskInstall
+                property bool live: false
+            }
             QtObject {
                 id: updateManager
                 property string state: "error"
@@ -3045,13 +3095,7 @@ StandInRoot {
             Loader {
                 id: bluetoothLoader
                 anchors.fill: parent
-            property alias disk: diskInstall
                 source: Qt.resolvedUrl("../../views/Bluetooth.qml")
-            // Install to Disk, from the ISO or not.
-            QtObject {
-                id: diskInstall
-                property bool live: false
-            }
             }
         }
     }
@@ -3064,6 +3108,7 @@ StandInRoot {
         when: windowShown
 
         function cleanup() {
+            root.devBuild = true
             loader.source = ""
             setupExport.links = ["https://osdos.tv/setup/#1"]
             setupExport.missing = []
@@ -3095,6 +3140,22 @@ StandInRoot {
             asWritten(held.page, 2)
         }
 
+        // Run from the ISO, in memory, the page says that an update doesn't
+        // outlast the PC being on, and what keeps it; what keeps one from
+        // being installed at all comes first.
+        function test_updateFromTheDisc() {
+            root.devBuild = false
+            var held = createTemporaryObject(updatePage, root)
+            held.manager.state = "updateAvailable"
+            held.manager.canApply = true
+            compare(held.page.hintText, "")
+            held.disk.live = true
+            verify(/gone once the PC is off.*Install to Disk keeps it/.test(held.page.hintText), held.page.hintText)
+            held.manager.applyHint = "Not a standard install"
+            held.manager.canApply = false
+            compare(held.page.hintText, "Not a standard install")
+        }
+
         // The notes are shown as what changed: headings in capitals, a dot
         // before each line, none of Markdown's signs, and not the table of
         // downloads GitHub's page ends with.
@@ -3108,7 +3169,6 @@ StandInRoot {
         }
 
         // The release notes' box stays above the hint bar and inside the
-            root.devBuild = true
         // pane under a status of several lines (Windows' install by hand
         // after every check), with and without the hint bar.
         function test_updateNotesInThePane() {
@@ -3140,22 +3200,6 @@ StandInRoot {
         // Bluetooth's details.
         function test_bluetoothDetails() {
             var held = createTemporaryObject(bluetoothPage, root)
-        // Run from the ISO, in memory, the page says that an update doesn't
-        // outlast the PC being on, and what keeps it; what keeps one from
-        // being installed at all comes first.
-        function test_updateFromTheDisc() {
-            root.devBuild = false
-            var held = createTemporaryObject(updatePage, root)
-            held.manager.state = "updateAvailable"
-            held.manager.canApply = true
-            compare(held.page.hintText, "")
-            held.disk.live = true
-            verify(/gone once the PC is off.*Install to Disk keeps it/.test(held.page.hintText), held.page.hintText)
-            held.manager.applyHint = "Not a standard install"
-            held.manager.canApply = false
-            compare(held.page.hintText, "Not a standard install")
-        }
-
             verify(held !== null && held.page !== null, "loaded Bluetooth.qml")
             asWritten(held.page, 1)
         }

@@ -2153,6 +2153,30 @@ private slots:
         QCOMPARE(events().count(QStringLiteral("options old")), 1);
     }
 
+    // Settings' row for Transparent Background asks whether there is a
+    // libmpv, which is opened off the app's thread: nothing waits, it counts
+    // as there until the answer is, and the answer comes once. A player gone
+    // meanwhile is told nothing.
+    void libmpvIsLookedForOffTheAppsThread() {
+        QSignalSpy checked(m_mpv, &MpvController::embeddedChecked);
+        QVERIFY(!m_mpv->embeddedMissing());
+        QVERIFY(!m_mpv->embeddedMissing());
+        QVERIFY(checked.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 10000);
+        QCOMPARE(m_mpv->embeddedMissing(), !EmbeddedMpv::available());
+        QTest::qWait(50);
+        QCOMPARE(checked.count(), 1);
+
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        AppCore core(data.path(), data.path());
+        auto *gone = new MpvController(m_dir.path(), data.path(), &core);
+        QVERIFY(!gone->embeddedMissing());
+        delete gone;
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
+    }
+
     // The next run asks nothing: the answer in the data folder stands for
     // the binary of its path, size and time, and for no other; a file that
     // can't be read counts for none.

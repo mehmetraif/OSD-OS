@@ -2420,8 +2420,23 @@ bool MpvController::hasSmoothPlaybackTradeoff() const {
 // Transparent Background: sessions played inside the app's own window
 // ---------------------------------------------------------------------------
 
-bool MpvController::embeddedAvailable() const {
-    return EmbeddedMpv::available();
+bool MpvController::embeddedMissing() {
+    if (m_embeddedKnown)
+        return !EmbeddedMpv::available();
+    if (!m_embeddedAsked) {
+        m_embeddedAsked = true;
+        // Told on the app's thread, where this object may be gone by then.
+        QThreadPool::globalInstance()->start([self = QPointer<MpvController>(this)] {
+            EmbeddedMpv::available();
+            QMetaObject::invokeMethod(qApp, [self] {
+                if (!self)
+                    return;
+                self->m_embeddedKnown = true;
+                emit self->embeddedChecked();
+            }, Qt::QueuedConnection);
+        });
+    }
+    return false;
 }
 
 void MpvController::warmUp() {

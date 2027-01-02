@@ -939,8 +939,9 @@ function videoRows(items) {
     // picture, in tenths, and seen at once over a video behind them.
     // SOLID hides the picture, which plays on, sound and all; select turns
     // the setting off and on, as it does a module's toggles. It needs
-    // libmpv: without it the row says so.
-    var embedded = mpvController.embeddedAvailable()
+    // libmpv: without it the row says so, made again once that is known
+    // (followEmbedded()).
+    var embedded = !mpvController.embeddedMissing()
     var backgroundRaw = appSettings["transparent_background"]
     var backgroundOn = embedded && root.backgroundOn(backgroundRaw)
     items.push({
