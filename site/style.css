@@ -755,6 +755,12 @@ dd { margin: 0; font-size: 16px; line-height: 1.5; }
     box-shadow: 0 10px 30px var(--drop);
     transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
 }
+/* A system with more than one kind of file (the PC's USB image and its ISO):
+   each kind under its name, with what it is for. */
+.download-group { margin-bottom: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
+.download-group h4 { margin: 0 0 8px; font-family: var(--deck); font-weight: 400; font-size: 18px; line-height: 1.3; text-transform: uppercase; color: var(--ink); }
+.hardware-panel .download-group p { margin-bottom: 14px; }
+.download-group .downloads { margin-bottom: 0; }
 .download:hover { background: #e3e7ff; transform: translateY(-2px); box-shadow: 0 16px 38px var(--drop); }
 .download b {
     display: block;

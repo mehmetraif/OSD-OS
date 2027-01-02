@@ -361,13 +361,21 @@
         <article>
           <span class="feature-num">03</span>
           <div>
+            <h3>Missing the game? The host sends it.</h3>
+            <p>A game you don't have is in LAN Games too. Choose it, and its files come from the OSD/OS hosting it, over your own network, and a recomp engine you lack is downloaded as well. Then you join. Share Games on LAN in Settings turns the sending off.</p>
+            <p class="tags">LAN PLAY / NO COPYING BY HAND</p>
+          </div>
+        </article>
+        <article>
+          <span class="feature-num">04</span>
+          <div>
             <h3>Up to six players.</h3>
             <p>Each machine brings as many players as it has controllers: the cabinet its two sticks, a PC one pad, a laptop three. Each player is seated as they press COIN or START, and four-player games open all four places.</p>
             <p class="tags">6 PLAYERS / COIN TO JOIN</p>
           </div>
         </article>
         <article>
-          <span class="feature-num">04</span>
+          <span class="feature-num">05</span>
           <div>
             <h3>Cave on a Pi.</h3>
             <p>CV1000 shooters like Akai Katana and DoDonPachi DaiFukkatsu take a machine of 10 GB to join online. On the network, on OSD/OS's own LAN core, they take 2 GB to join and 3.1 GB to host: a Pi of 4 GB plays them with others.</p>
@@ -375,7 +383,7 @@
           </div>
         </article>
         <article>
-          <span class="feature-num">05</span>
+          <span class="feature-num">06</span>
           <div>
             <h3>Online, with anyone.</h3>
             <p>Online Games lists the games others host that you have, RetroArch's rooms and the recomp engines' matches in one list, and a game's options host your own.</p>
@@ -383,7 +391,7 @@
           </div>
         </article>
         <article>
-          <span class="feature-num">06</span>
+          <span class="feature-num">07</span>
           <div>
             <h3>Native ports, the same lists.</h3>
             <p>CPS-2 Recomp, SF3comp, Spelunkomp and Neogecomp games play together in their own programs: their matches sit in Online Games and LAN Games beside RetroArch's, each marked with its engine, and are joined or hosted from the same places, a CPS-2 Recomp or Neogecomp match under way watched.</p>
@@ -514,19 +522,29 @@
         <p class="mini-label"><b>OPERATING SYSTEM</b> / THE PC SETUP</p>
         <p class="badge">TESTED IN A VIRTUAL MACHINE</p>
         <h3>A whole PC.<br>Straight into OSD/OS.</h3>
-        <p>Write the image to a USB stick and start the PC from it: it boots straight into OSD/OS, as a Raspberry Pi does, and what is on its own disk stays as it is. To keep it there, Install to Disk in Settings puts OSD/OS on the PC's disk, which it erases first.</p>
-        <p>To try it in a virtual machine, choose the ISO as its installer disc: OSD/OS starts from it, and installs itself to the machine's disk.</p>
-        <div class="downloads">
-          <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-x86_64.img.xz"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>USB stick image, x64</b><span class="download-meta" data-asset="-pc-x86_64.img.xz">For an Intel or AMD PC, in the latest release</span></span></a>
-          <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-arm64.img.xz"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>USB stick image, arm64</b><span class="download-meta" data-asset="-pc-arm64.img.xz">For an arm64 PC or board with UEFI, in the latest release</span></span></a>
-          <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-x86_64.iso"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>ISO, x64</b><span class="download-meta" data-asset="-pc-x86_64.iso">For a virtual machine or an installer disc, in the latest release</span></span></a>
-          <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-arm64.iso"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>ISO, arm64</b><span class="download-meta" data-asset="-pc-arm64.iso">For a virtual machine on an arm64 computer, in the latest release</span></span></a>
+        <p>The PC starts straight into OSD/OS, as a Raspberry Pi does. It comes in two forms: pick by what you start it from.</p>
+        <div class="download-group">
+          <h4>For a USB stick</h4>
+          <p>For a real PC. Write it to a stick with Raspberry Pi Imager or balenaEtcher and start the PC from it. OSD/OS runs from the stick and keeps your settings on it; what is on the PC's own disk stays as it is.</p>
+          <div class="downloads">
+            <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-x86_64.img.xz"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>USB image, x64</b><span class="download-meta" data-asset="-pc-x86_64.img.xz">For an Intel or AMD PC, in the latest release</span></span></a>
+            <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-arm64.img.xz"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>USB image, arm64</b><span class="download-meta" data-asset="-pc-arm64.img.xz">For an arm64 PC or board with UEFI, in the latest release</span></span></a>
+          </div>
         </div>
+        <div class="download-group">
+          <h4>ISO, for a virtual machine or a DVD</h4>
+          <p>For VMware, VirtualBox and the like, or a PC with a DVD drive: choose it as the installer disc. OSD/OS runs from it in memory, so nothing you set is kept until Install to Disk puts it on a disk.</p>
+          <div class="downloads">
+            <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-x86_64.iso"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>ISO, x64</b><span class="download-meta" data-asset="-pc-x86_64.iso">For an Intel or AMD computer, in the latest release</span></span></a>
+            <a class="download" href="https://github.com/mehmetraif/OSD-OS/releases/latest" data-asset="-pc-arm64.iso"><svg class="pixel-icon" aria-hidden="true"><use href="#icon-down"/></svg><span><b>ISO, arm64</b><span class="download-meta" data-asset="-pc-arm64.iso">For an arm64 computer, in the latest release</span></span></a>
+          </div>
+        </div>
+        <p>Install to Disk, in Settings, puts OSD/OS on the PC's own disk from either, and erases that disk first. From then on it updates itself from Settings: no new download to write.</p>
         <div class="terminal">
           <p class="terminal-label">OR FROM A TERMINAL</p>
           <div class="command"><span class="command-on">macOS · Linux</span><code>curl -fsSL https://osdos.tv/get.sh | sh -s -- pc</code><button type="button" class="copy" aria-live="polite" hidden>Copy</button></div>
           <div class="command"><span class="command-on">PowerShell</span><code>iex "&amp; { $(irm https://osdos.tv/get.ps1) } pc"</code><button type="button" class="copy" aria-live="polite" hidden>Copy</button></div>
-          <p class="terminal-note">Downloads the x64 image into the current folder and checks it against the SHA-256 GitHub keeps for it. For the arm64 one, <code>pc-arm64</code> in place of <code>pc</code>; for the ISO, <code>iso</code> or <code>iso-arm64</code>.</p>
+          <p class="terminal-note">Downloads the x64 USB image into the current folder and checks it against the SHA-256 GitHub keeps for it. In place of <code>pc</code>: <code>pc-arm64</code> for the arm64 USB image, <code>iso</code> for the x64 ISO, <code>iso-arm64</code> for the arm64 one.</p>
         </div>
         <div class="panel-links">
           <a class="text-link" href="setup/">Prepare the stick in Setup</a>
