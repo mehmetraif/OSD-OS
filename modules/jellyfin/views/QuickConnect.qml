@@ -133,6 +133,7 @@ FocusScope {
         spacing: root.sh * 0.05 //24
 
         Text {
+            textFormat: Text.PlainText
             visible: !failed && code !== ""
             text: qcRoot.code
             color: root.primaryColor
@@ -147,6 +148,7 @@ FocusScope {
         // Within the content's width: a long address goes on to a line more
         // rather than off the screen's edges.
         Text {
+            textFormat: Text.PlainText
             visible: !failed && code !== ""
             text: "Enter the above code at:\n" + serverUrl + "/web/#quickconnect"
             color: root.primaryColor
@@ -165,6 +167,7 @@ FocusScope {
             visible: !failed
             anchors.horizontalCenter: parent.horizontalCenter
             Text {
+                textFormat: Text.PlainText
                 text: approved ? "Approved"
                             : (code !== "" ? "Waiting"
                                             : "Connecting")
@@ -175,6 +178,7 @@ FocusScope {
             }
             Text {
                 id: dots
+                textFormat: Text.PlainText
                 text: "..."
                 color: root.primaryColor
                 font.family: root.globalFont
@@ -193,6 +197,7 @@ FocusScope {
         // server's words can be long, with the address asked in them), and
         // cut after six lines.
         Text {
+            textFormat: Text.PlainText
             visible: failed
             anchors.horizontalCenter: parent.horizontalCenter
             text: qcRoot.errorMsg

@@ -688,7 +688,7 @@ FocusScope {
             if (row.systemSetting) {
                 if (settingsRoot.system && !settingsRoot.system.busy) {
                     if (row.key === "firewall")
-                        settingsRoot.system.setFirewall(opts[newIdx] === "On")
+                        settingsRoot.system.setFirewall(row.ask[newIdx])
                     else
                         settingsRoot.system.setSsh(opts[newIdx] === "On")
                 }
@@ -1106,7 +1106,24 @@ FocusScope {
         if (editIndex < 0 && settingsItems.some(function(row) { return row.key === "time_zone" }))
             buildModel(settingsList.currentIndex)
     }
-    onEditIndexChanged: if (editIndex < 0) Qt.callLater(followSystem)
+    onEditIndexChanged: {
+        if (editIndex < 0) {
+            Qt.callLater(followSystem)
+            Qt.callLater(followEmbedded)
+        }
+    }
+    // Transparent Background's row, once it is known that there is no libmpv
+    // (looked for off the app's thread: the page doesn't wait for it).
+    function followEmbedded() {
+        if (editIndex < 0 && mpvController && mpvController.embeddedMissing()
+                && settingsItems.some(function(row) { return row.key === "transparent_background" && !row.unavailable }))
+            buildModel(settingsList.currentIndex)
+    }
+    Connections {
+        target: mpvController
+        ignoreUnknownSignals: true
+        function onEmbeddedChecked() { settingsRoot.followEmbedded() }
+    }
     ChoiceOverlay {
         id: systemNotice
         objectName: "systemNotice"

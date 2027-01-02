@@ -109,6 +109,7 @@ FocusScope {
         spacing: root.sh * 0.05 //24
 
         Text {
+            textFormat: Text.PlainText
             visible: pinCode !== ""
             text: pinCode
             color: root.primaryColor
@@ -120,6 +121,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: pinCode !== ""
             text: "Visit plex.tv/link and enter the code above"
             color: root.primaryColor
@@ -136,6 +138,7 @@ FocusScope {
             anchors.horizontalCenter: parent.horizontalCenter
 
             Text {
+                textFormat: Text.PlainText
                 text: "Waiting"
                 color: root.primaryColor
                 font.family: root.globalFont
@@ -145,6 +148,7 @@ FocusScope {
 
             Text {
                 id: dots
+                textFormat: Text.PlainText
                 text: "..."
                 color: root.primaryColor
                 font.family: root.globalFont
@@ -161,6 +165,7 @@ FocusScope {
 
         // Loading Indicator
         Text {
+            textFormat: Text.PlainText
             visible: pinCode === "" && errorMsg === ""
             text: "Requesting Pin..."
             color: root.primaryColor
@@ -172,6 +177,7 @@ FocusScope {
 
         // Error message, wrapped inside the content's width.
         Text {
+            textFormat: Text.PlainText
             visible: errorMsg !== ""
             text: errorMsg
             color: root.primaryColor

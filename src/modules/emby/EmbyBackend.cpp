@@ -8,7 +8,7 @@
 
 #include "../../util/EmbyApi.h"
 #include "../../util/ServerLog.h"
-#include "../../util/SslErrors.h"
+#include "../../util/ServerTrust.h"
 #include <QVariantList>
 #include <QVariantMap>
 #include <QDebug>
@@ -78,20 +78,21 @@ void EmbyBackend::revokeToken() {
     const QNetworkRequest deviceReq = serverRequest(devUrl);
     const QNetworkRequest logoutReq = serverRequest(QUrl(m_serverUrl + "/Sessions/Logout"));
     // The revoke goes out once the deauth has answered, after
-    // clearAuthState() has forgotten the server: its host for a
-    // self-signed LAN cert is kept here.
+    // clearAuthState() has forgotten the server: its host and what was kept
+    // of its certificate are held here, for both.
     const QString serverHost = QUrl(m_serverUrl).host();
+    const servertrust::Entry kept = servertrust::entryOf(QUrl(m_serverUrl));
 
     // Deauth the device first, then revoke the token — the other order would
     // 401 the delete.
     auto *devReply = m_nam->deleteResource(deviceReq);
-    ignoreSslErrors(devReply);
-    connect(devReply, &QNetworkReply::finished, this, [this, devReply, logoutReq, serverHost]() {
+    servertrust::watch(devReply, serverHost, servertrust::Way::Leave, kept);
+    connect(devReply, &QNetworkReply::finished, this, [this, devReply, logoutReq, serverHost, kept]() {
         devReply->deleteLater();
         if (devReply->error() != QNetworkReply::NoError)
             qWarning("[Emby] device deauth failed: %s", qPrintable(serverlog::why(devReply)));
         auto *reply = m_nam->post(logoutReq, QByteArray());
-        ignoreSslErrors(reply, serverHost);
+        servertrust::watch(reply, serverHost, servertrust::Way::Leave, kept);
         connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
     });
 }
@@ -130,7 +131,7 @@ void EmbyBackend::authenticate(const QString &serverUrl, const QString &username
     auto *reply = m_nam->post(req, payload);
     // The server's host for a self-signed LAN cert: it becomes the server
     // signed in to only once the sign-in has succeeded.
-    ignoreSslErrors(reply, url.host());
+    watchSignIn(reply, url);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, normalized]() {
         reply->deleteLater();
@@ -204,7 +205,7 @@ void EmbyBackend::connect_authenticate(const QString &usernameOrEmail, const QSt
     req.setRawHeader("X-Application", connectAppHeader().toLatin1());
 
     // connect.emby.media has a valid public certificate — do NOT relax SSL here
-    // (ignoreSslErrors only relaxes for the configured local server host anyway).
+    // (watchSignIn() is for the user's own server alone).
     auto *reply = m_nam->post(req, payload);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
@@ -324,7 +325,7 @@ void EmbyBackend::exchangeConnectKey(const QString &serverUrl, const QString &ac
 
     auto *reply = m_nam->get(req);
     // The server's host for a self-signed LAN cert, as in authenticate().
-    ignoreSslErrors(reply, url.host());
+    watchSignIn(reply, url);
     connect(reply, &QNetworkReply::finished, this, [this, reply, serverUrl, accessKey, fallbackUrl]() {
         reply->deleteLater();
         int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

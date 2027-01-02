@@ -253,6 +253,7 @@ More in [Netflix and Prime Video](https://github.com/mehmetraif/OSD-OS/wiki/Netf
 | Plex asks to sign in again | `[PlexBackend] Device no longer authorized — triggering reauth`: plex.tv answered 401, as for a device removed from the account | Sign in again |
 | Jellyfin: **QUICK CONNECT NOT ENABLED ON SERVER** as Quick Connect starts | The server answered 401 to Quick Connect: it is turned off there | Turn Quick Connect on in the server's settings, then enter the code at `<server>/web/#quickconnect` |
 | Jellyfin or Emby: **CONNECTION FAILED: …**, or nothing | The server URL lacks the scheme or the port | Type the whole URL (`http://192.168.1.20:8096`). A self-signed certificate on your own server is accepted; an expired one isn't |
+| Jellyfin or Emby: **The server's certificate has changed** | The server shows another certificate than the one it showed first: it was made anew, or another machine answers in its place | If you changed it, sign out and in again. A server whose certificate changes often: **Server Certificate** → **Any** in the module's settings ([Jellyfin](https://github.com/mehmetraif/OSD-OS/wiki/Jellyfin#how-the-sign-in-is-stored)) |
 | Signed out by itself | `Token rejected — signing out`: a password changed, or the device was removed | Sign in again |
 | A Plex film fails, then plays after a while | Plex retries with a transcode when mpv can't play the file directly | Set Settings → TV / Movie → Plex → Video Quality to 1080p, 720p or 480p, or read the server's log |
 | Plex: **LOADING...** for half a minute, then an error such as **LOAD LIBRARY FAILED: …** | The server stopped answering (a NAS asleep, the Wi-Fi dropped) | Wake the server or check the network, then open the list again |
@@ -353,12 +354,13 @@ Setting Wi-Fi before the first boot is in [Installation → Wi-Fi by hand](https
 
 ## A computer can't reach the Pi
 
-On the OSD/OS image, Settings → System → **Firewall** is on: only the home network's kinds of address can connect (`10.x`, `172.16`–`172.31`, `192.168.x`, `169.254.x`, IPv6's `fe80::` and `fc00::`–`fdff::`). What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
+On the OSD/OS image, Settings → System → **Firewall** is on **This Network**: only devices on the network the Pi is connected to can connect. What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
 
 | What you see | Cause | Fix |
 |---|---|---|
-| `ssh pi@osdos.local` or a LAN game's join waits, then times out | The computer is on a network outside those addresses: a provider's `100.64.x`, public addresses on the LAN, a guest network routed in from elsewhere | Settings → System → **Firewall** → **Off**, or, before the card's first start, **Firewall** off on [OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot) (`osdos-setup.log` on **bootfs** then says `Firewall: off`) |
-| It works from home, not over a VPN (WireGuard, Tailscale, ZeroTier) | The VPN gives the computer an address outside those (Tailscale's are `100.64.x`) | **Firewall** → **Off**, and let the VPN decide who reaches the Pi |
+| `ssh pi@osdos.local` or a LAN game's join waits, then times out | The computer is on another network: behind a second router, on a guest Wi-Fi | Settings → System → **Firewall** → **Home Networks** |
+| The same, on one network | That network isn't on a home network's kind of address: a provider's `100.64.x`, public addresses on the LAN | Settings → System → **Firewall** → **Off**, or, before the card's first start, **Firewall** off on [OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot) (`osdos-setup.log` on **bootfs** then says `Firewall: off`) |
+| It works from home, not over a VPN (WireGuard, Tailscale, ZeroTier) | A VPN's network isn't the one the Pi is connected to | Name it in `/etc/osdos-firewall-networks` (`10.8.0.0/24`, Tailscale's `100.64.0.0/10`), then `sudo systemctl restart osdos-firewall-networks` ([Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)); or **Firewall** → **Off**, and let the VPN decide who reaches the Pi |
 | `ssh` to the Pi's IPv6 address times out, its IPv4 address works | A global IPv6 address (`2xxx:` or `3xxx:`) is refused; `osdos.local` gives IPv4 alone | Use the IPv4 address in System Information, or `ssh -4`. A router whose own names (`osdos.fritz.box`, `osdos.lan`) give IPv6 first does the same: `ssh -4`, or **Firewall** → **Off** |
 | `osdos.local` doesn't resolve at all | A network with IPv6 alone: the image publishes `osdos.local` by IPv4 alone | Use the address in System Information |
 | The row says **Its rules aren't loaded** | The firewall is on, but nftables didn't load its rules: anything can connect | `journalctl -u osdos-firewall -b` says why; `sudo systemctl restart osdos-firewall` tries again |

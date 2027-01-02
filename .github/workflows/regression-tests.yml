@@ -49,6 +49,9 @@ concurrency:
 
 jobs:
   linux:
+    # Not for the engine raise's pull request, whose checks engines.yml starts
+    # on its branch: built once, whoever lets the pull request's own run.
+    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +110,9 @@ jobs:
   # oldest the releases are built with.
   raspberry-pi-os:
     name: Raspberry Pi OS (trixie, arm64)
+    # Not for the engine raise's pull request, whose checks engines.yml starts
+    # on its branch: built once, whoever lets the pull request's own run.
+    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-24.04-arm
     container: debian:trixie
     timeout-minutes: 30

@@ -560,6 +560,57 @@ private slots:
                  QStringList({ QStringLiteral("path"), QStringLiteral("state") }));
     }
 
+    // What the server calls an item and its file leads nowhere but the
+    // module's own folder, and makes nothing a system would run of it.
+    void aServersNamesStayInTheFolder() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        QTcpServer network;
+        QVERIFY(network.listen(QHostAddress::LocalHost));
+        QByteArrayList names{ "a.exe", "film.MKV", "film.desktop", "no-extension", "%2e%2e%5cx.lnk" };
+        connect(&network, &QTcpServer::newConnection, &network, [&]() {
+            while (QTcpSocket *socket = network.nextPendingConnection()) {
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [socket, &names]() {
+                    if (!socket->readAll().startsWith("GET ") || names.isEmpty())
+                        return;
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Disposition: attachment; filename=\""
+                                  + names.takeFirst() + "\"\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfilm");
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+        StandInServer server;
+        server.url = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(network.serverPort()));
+        PlaylistsBackend playlists(data.path(), nullptr, nullptr, nullptr,
+                                   { { QStringLiteral("com.osdos.jellyfin"), &server } });
+        const QString id = playlists.createPlaylist(QStringLiteral("Away"), QStringLiteral("offline"));
+        const QStringList ids{ QStringLiteral("x/../../../../evil"), QStringLiteral("x\\..\\..\\evil"),
+                               QStringLiteral("C:evil"), QStringLiteral("abc123"), QStringLiteral("..") };
+        for (const QString &item : ids)
+            QVERIFY(playlists.addEntry(id, QStringLiteral("com.osdos.jellyfin"),
+                                       { { QStringLiteral("itemId"), item }, { QStringLiteral("title"), QStringLiteral("Film") } })
+                        .value(QStringLiteral("ok")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(names.isEmpty(), 20000);
+        for (int i = 0; i < ids.size(); ++i)
+            QTRY_COMPARE_WITH_TIMEOUT(playlists.playlist(id).value(QStringLiteral("items")).toList().value(i).toMap()
+                                          .value(QStringLiteral("state")).toString(),
+                                      QStringLiteral("ready"), 10000);
+        QStringList files;
+        QDirIterator it(data.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            files << QDir(data.path()).relativeFilePath(it.next());
+        files = files.filter(QRegularExpression(QStringLiteral("evil|Film|lnk|exe|desktop")));
+        QCOMPARE(files.size(), ids.size());
+        for (const QString &file : std::as_const(files)) {
+            QVERIFY2(file.startsWith(QLatin1String("media/Playlists/Jellyfin/Film [")) && file.count(QLatin1Char('/')) == 3
+                         && !file.contains(QLatin1Char('\\')) && !file.contains(QLatin1Char(':')),
+                     qPrintable(file));
+            QVERIFY2(file.endsWith(QLatin1String("].mp4")) || file.endsWith(QLatin1String("].mkv")), qPrintable(file));
+        }
+        QVERIFY(files.contains(QStringLiteral("media/Playlists/Jellyfin/Film [abc123].mp4")));
+    }
+
     // A playlists.json that isn't JSON (a comma lost as it was edited by
     // hand) is kept as playlists.json.damaged, in place of one kept before:
     // the next save writes a file of its own, not over it. One that can be

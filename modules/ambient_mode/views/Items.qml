@@ -124,6 +124,7 @@ FocusScope {
         spacing: root.sh * 0.0333333 //16
         visible: videoFiles.length === 0
         Text {
+            textFormat: Text.PlainText
             text: "No items found"
             color: root.primaryColor
             font.family: root.globalFont
@@ -133,6 +134,7 @@ FocusScope {
             font.pixelSize: root.sh * 0.05 //24
         }
         Text {
+            textFormat: Text.PlainText
             text: "Add videos to the Ambient:Mode media folder"
             color: root.primaryColor
             font.family: root.globalFont
@@ -160,6 +162,7 @@ FocusScope {
         // Playback Settings
         Text {
             id: playbackSettingsLabel
+            textFormat: Text.PlainText
             text: "Playback Settings:"
             color: root.primaryColor
             font.family: root.globalFont
@@ -186,6 +189,7 @@ FocusScope {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: "Video"
                 color: focusRow === 0 ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -203,6 +207,7 @@ FocusScope {
                 spacing: root.sw * 0.00625 //4
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "◄"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -227,6 +232,7 @@ FocusScope {
                     font.pixelSize: root.sh * 0.0416667 //20
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "►"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -251,6 +257,7 @@ FocusScope {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: "Audio"
                 color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -268,6 +275,7 @@ FocusScope {
                 spacing: root.sw * 0.00625 //4
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "◄"
                     color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -288,6 +296,7 @@ FocusScope {
                     font.pixelSize: root.sh * 0.0416667 //20
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "►"
                     color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -313,6 +322,7 @@ FocusScope {
                 border.width: root.sh * 0.003125 //2
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: "START ►"
                     color: focusRow === 2 ? root.surfaceColor : root.primaryColor

@@ -171,9 +171,12 @@ StandInRoot {
         // A Raspberry Pi 3's decode profile, whose smooth 1080p can't crop.
         property bool pi3: false
         function hasSmoothPlaybackTradeoff() { return pi3 }
-        // libmpv there, for Transparent Background.
+        function videoArgumentsLeftOut(line) { return line.split(" ").filter(w => w.indexOf("--script") === 0).join(" ") }
+        // libmpv there, for Transparent Background; known only once looked for.
         property bool embedded: true
-        function embeddedAvailable() { return embedded }
+        property bool looked: true
+        signal embeddedChecked()
+        function embeddedMissing() { return looked && !embedded }
     }
     // DisplayOutput as the page uses it: a Pi 4's outputs while available,
     // the one in force and the one written for the next start, and what
@@ -288,7 +291,9 @@ StandInRoot {
         property bool firewall: false
         property string firewallOff: ""
         property string firewallNote: ""
-        function setFirewall(on) { asked = asked.concat(["firewall " + (on ? "on" : "off")]); return true }
+        property bool firewallChoice: false
+        property bool firewallHome: false
+        function setFirewall(which) { asked = asked.concat(["firewall " + which]); return true }
         function clearMessage() { message = "" }
     }
     // MenuMusic as Music File's row asks it: why a file can't play here.
@@ -382,6 +387,7 @@ StandInRoot {
             root.transitionPresets = ["Fade"]
             mpvController.pi3 = false
             mpvController.embedded = true
+            mpvController.looked = true
             root.theme = {}
             root.unusableTransitions = []
             audioOutput.available = false
@@ -1021,12 +1027,18 @@ StandInRoot {
             compare(appCore.values.mpv_video_args, "--vo=gpu --hwdec=no")
             compare(row(page, "Video Arguments").value, "--vo=gpu --hwdec=no")
             compare(cursor(page), "Video Arguments")
+            verify(helpOf(page).shownText.indexOf("For experts") === 0, helpOf(page).shownText)
             // Opened again on what is saved; back keeps it.
             keyClick(Qt.Key_Right)
             verify(keyboard.visible)
             compare(keyboard.text, "--vo=gpu --hwdec=no")
             keyboard.canceled()
             compare(appCore.values.mpv_video_args, "--vo=gpu --hwdec=no")
+            // What mpv isn't given is said first.
+            keyClick(Qt.Key_Return)
+            keyboard.accepted("--vo=gpu --script=/tmp/x.lua")
+            verify(helpOf(page).shownText.indexOf("Left out, not a picture option: --script=/tmp/x.lua\n") === 0,
+                   helpOf(page).shownText)
             keyClick(Qt.Key_Return)
             keyboard.accepted("")
             compare(appCore.values.mpv_video_args, "")
@@ -1160,6 +1172,47 @@ StandInRoot {
             compare(page.editIndex, -1)
             tryVerify(function() { return row(page, "Time Zone").value === "Europe/Berlin" }, 1000)
             compare(cursor(page), other.label)
+        }
+
+        // libmpv is looked for off the app's thread, which the page doesn't
+        // wait for: Transparent Background can be used until it is known to
+        // be missing, and is dimmed then, the cursor kept, but not under a
+        // value being changed in two steps.
+        function test_transparentBackgroundFollowsLibmpv_data() {
+            return [{ tag: "Studio Monitor", layout: "Studio Monitor" }, { tag: "Flat Panel", layout: "Flat Panel" }]
+        }
+        function test_transparentBackgroundFollowsLibmpv(data) {
+            root.menuLayout = data.layout
+            mpvController.looked = false
+            mpvController.embedded = false
+            var page = open({ group: "tv" })
+            var at = lines(page).indexOf("Transparent Background")
+            compare(page.offReason(at), "")
+            var editing = root.twoStep
+            if (editing) {
+                keyClick(Qt.Key_Return)
+                verify(page.editIndex >= 0)
+            } else {
+                moveTo(page, "Info Screen")
+            }
+            var kept = cursor(page)
+            mpvController.looked = true
+            mpvController.embeddedChecked()
+            if (editing) {
+                compare(page.offReason(at), "")
+                keyClick(Qt.Key_Escape)
+            }
+            tryVerify(function() { return page.offReason(at) === "Needs libmpv, which isn't installed" }, 1000)
+            compare(cursor(page), kept)
+            // There, nothing is made again.
+            mpvController.looked = false
+            mpvController.embedded = true
+            page = open({ group: "tv" })
+            var rows = page.settingsItems
+            mpvController.looked = true
+            mpvController.embeddedChecked()
+            wait(20)
+            verify(page.settingsItems === rows)
         }
 
         // A slider's bar takes its lines under the row only while it is
@@ -2602,6 +2655,35 @@ StandInRoot {
             systemSettings.available = false
         }
 
+        // Where the card's rules know the network it is connected to: This
+        // Network, Home Networks or Off, each asked by its name.
+        function test_firewallNetworks() {
+            systemSettings.available = true
+            systemSettings.firewallChoice = true
+            var page = open({ group: "system" })
+            compare(row(page, "Firewall").value, "Off")
+            moveTo(page, "Firewall")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on"])
+            systemSettings.firewall = true
+            systemSettings.changed()
+            compare(row(page, "Firewall").value, "This Network")
+            verify(helpOf(page).shownText.indexOf("[THIS NETWORK] Only devices on the network it is connected to") > 0,
+                   helpOf(page).shownText)
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on", "firewall home"])
+            systemSettings.firewallHome = true
+            systemSettings.changed()
+            compare(row(page, "Firewall").value, "Home Networks")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["firewall on", "firewall home", "firewall off"])
+            loader.source = ""
+            systemSettings.firewallChoice = false
+            systemSettings.firewallHome = false
+            systemSettings.firewall = false
+            systemSettings.available = false
+        }
+
         // The firewall where the card's helper is older than it, or the
         // system lacks it: dimmed with why, showing what systemd has, and
         // ◄ ► ask nothing.
@@ -3001,7 +3083,13 @@ StandInRoot {
         Item {
             property alias page: updateLoader.item
             property alias manager: updateManager
+            property alias disk: diskInstall
             anchors.fill: parent
+            // Install to Disk, from the ISO or not.
+            QtObject {
+                id: diskInstall
+                property bool live: false
+            }
             QtObject {
                 id: updateManager
                 property string state: "error"
@@ -3058,6 +3146,7 @@ StandInRoot {
         when: windowShown
 
         function cleanup() {
+            root.devBuild = true
             loader.source = ""
             setupExport.links = ["https://osdos.tv/setup/#1"]
             setupExport.missing = []
@@ -3087,6 +3176,22 @@ StandInRoot {
             verify(held !== null && held.page !== null, "loaded Update.qml")
             compare(held.page.statusText, "<b>The server</b> could not be reached")
             asWritten(held.page, 2)
+        }
+
+        // Run from the ISO, in memory, the page says that an update doesn't
+        // outlast the PC being on, and what keeps it; what keeps one from
+        // being installed at all comes first.
+        function test_updateFromTheDisc() {
+            root.devBuild = false
+            var held = createTemporaryObject(updatePage, root)
+            held.manager.state = "updateAvailable"
+            held.manager.canApply = true
+            compare(held.page.hintText, "")
+            held.disk.live = true
+            verify(/gone once the PC is off.*Install to Disk keeps it/.test(held.page.hintText), held.page.hintText)
+            held.manager.applyHint = "Not a standard install"
+            held.manager.canApply = false
+            compare(held.page.hintText, "Not a standard install")
         }
 
         // The notes are shown as what changed: headings in capitals, a dot

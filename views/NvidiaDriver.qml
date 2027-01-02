@@ -124,6 +124,7 @@ FocusScope {
             spacing: root.sh * 0.0291667 //14
 
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: driverRoot.headline
                 color: root.primaryColor
@@ -133,6 +134,7 @@ FocusScope {
                 font.pixelSize: root.sh * 0.05 //24
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "driverDetails"
                 visible: text !== ""
                 width: parent.width
@@ -143,6 +145,7 @@ FocusScope {
                 font.pixelSize: root.sh * 0.0375 //18
             }
             Text {
+                textFormat: Text.PlainText
                 objectName: "driverPassword"
                 visible: driverRoot.approving && driverRoot.password !== ""
                 width: parent.width

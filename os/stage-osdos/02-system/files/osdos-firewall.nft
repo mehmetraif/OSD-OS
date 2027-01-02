@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# OSD/OS image: only the home network may connect to this device.
+# OSD/OS image: only the network this device is connected to may connect to it.
 #
 # Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when
 # it is on, a LAN game's host (RetroArch's netplay, TCP and UDP 55435,
@@ -23,9 +23,21 @@
 #   router advertisements) and which says "too big" and "unreachable";
 # - a DHCP or DHCPv6 server's answer, wherever it comes from (a lease
 #   renewed, or one offered by a relay);
-# - anything from the home network's kinds of address: the private IPv4
-#   networks (RFC 1918), IPv4's link-local (169.254/16), IPv6's link-local
-#   (fe80::/10) and its unique local addresses (fc00::/7).
+# - anything from the home network: an address of the networks this device is
+#   on a cable or on Wi-Fi with now (near4, near6, which
+#   osdos-firewall-networks tells, and tells again at each change), and then
+#   only of a home network's kinds: the private IPv4 networks (RFC 1918) and
+#   IPv6's unique local addresses (fc00::/7); and the link-local ones of both
+#   (169.254/16, fe80::/10), which no router passes on. Another private
+#   network behind a router, the provider's or a neighbour's side of it or a
+#   VPN's far end, has such addresses too, and isn't taken;
+# - anything from the networks the user names besides, in
+#   /etc/osdos-firewall-networks (also4, also6), or with Settings → System →
+#   Firewall → Home Networks from any home network (near4 and near6 are then
+#   the whole of home4 and home6).
+#
+# ICMP's redirects are never taken: with one, any machine on the network could
+# have this one send its traffic through it.
 #
 # By source rather than by port, on purpose: a LAN game's room query, the
 # room's answer and mDNS's answers are unicast replies to a broadcast or a
@@ -37,8 +49,9 @@
 # the other side's packets are taken as answers once the program has sent
 # to that side (connection tracking), which its service has both sides do.
 # A home network on other addresses (public ones, or a carrier's
-# 100.64/10), or a computer reaching the Pi over its global IPv6 address or
-# a VPN, is refused: Settings → System → Firewall Off takes the table away
+# 100.64/10), another network of the house, or a computer reaching the Pi over
+# its global IPv6 address or a VPN, is refused unless the user names it:
+# Settings → System → Firewall Off takes the table away
 # (osdos-firewall.service).
 #
 # Nothing is forwarded by the Pi (it shares no connection and makes no
@@ -54,23 +67,49 @@ table inet osdos_firewall {
 	set home4 {
 		type ipv4_addr
 		flags interval
-		elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }
+		elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }
 	}
 	set home6 {
 		type ipv6_addr
 		flags interval
-		elements = { fe80::/10, fc00::/7 }
+		elements = { fc00::/7 }
+	}
+	set near4 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+	}
+	set near6 {
+		type ipv6_addr
+		flags interval
+		auto-merge
+	}
+	set also4 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+	}
+	set also6 {
+		type ipv6_addr
+		flags interval
+		auto-merge
 	}
 
 	chain input {
 		type filter hook input priority filter; policy drop;
 
+		icmp type redirect drop
+		icmpv6 type nd-redirect drop
 		ct state established,related accept
 		iif "lo" accept
 		meta l4proto { icmp, ipv6-icmp } accept
 		meta nfproto ipv4 udp sport 67 udp dport 68 accept
 		meta nfproto ipv6 udp sport 547 udp dport 546 accept
-		ip saddr @home4 accept
-		ip6 saddr @home6 accept
+		ip saddr 169.254.0.0/16 accept
+		ip6 saddr fe80::/10 accept
+		ip saddr @home4 ip saddr @near4 accept
+		ip6 saddr @home6 ip6 saddr @near6 accept
+		ip saddr @also4 accept
+		ip6 saddr @also6 accept
 	}
 }

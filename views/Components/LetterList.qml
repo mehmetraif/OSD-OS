@@ -294,6 +294,7 @@ FocusScope {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: modelData.letter
                 color: (letterList.currentIndex === index && letterListRoot.letterNavActive)
                        ? root.cursorInk : root.primaryColor

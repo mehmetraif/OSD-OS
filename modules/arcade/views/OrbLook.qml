@@ -1149,6 +1149,7 @@ Item {
                 font.pixelSize: arcadeScreen.textLines * 2
             }
             Text {
+                textFormat: Text.PlainText
                 visible: arcadeScreen.isGame && !arcadeScreen.onRoom && arcadeScreen.pictureNote !== ""
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter

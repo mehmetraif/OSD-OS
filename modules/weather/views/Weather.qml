@@ -146,6 +146,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         anchors.centerIn: parent
         visible: !weatherBackend.hasData
         text: "LOADING..."

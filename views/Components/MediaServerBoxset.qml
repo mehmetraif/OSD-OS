@@ -212,6 +212,7 @@ FocusScope {
 
                 Text {
                     id: rowText
+                    textFormat: Text.PlainText
                     text: (modelData.label || "") + " (" + (modelData.items ? modelData.items.length : 0) + ")"
                     color: categoryList.currentIndex === index ? root.cursorInk : root.primaryColor
                     font.family: root.globalFont

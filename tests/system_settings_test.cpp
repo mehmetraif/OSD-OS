@@ -526,8 +526,8 @@ private slots:
             QVERIFY(!settings.available());
             QVERIFY(!settings.firewall());
             QCOMPARE(settings.firewallOff(), QString());
-            QVERIFY(!settings.setFirewall(false));
-            QVERIFY(!settings.setFirewall(true));
+            QVERIFY(!settings.setFirewall(QStringLiteral("off")));
+            QVERIFY(!settings.setFirewall(QStringLiteral("on")));
             QVERIFY(!settings.busy());
         }
 
@@ -547,7 +547,7 @@ private slots:
             QCOMPARE(settings.sshOff(), QString());
             QVERIFY(settings.firewall());
             QVERIFY(settings.firewallOff().startsWith(QStringLiteral("The card's system is older than the app")));
-            QVERIFY(!settings.setFirewall(false));
+            QVERIFY(!settings.setFirewall(QStringLiteral("off")));
             QVERIFY(!settings.busy());
             QCoreApplication::processEvents();
             QVERIFY(!server.hasPendingConnections());
@@ -559,7 +559,7 @@ private slots:
             SystemSettings settings;
             QCOMPARE(settings.firewallOff(), QStringLiteral("nftables isn't installed on this system"));
             QVERIFY(!settings.firewall());
-            QVERIFY(!settings.setFirewall(false));
+            QVERIFY(!settings.setFirewall(QStringLiteral("off")));
         }
         QVERIFY(QFile::rename(m_root.path() + QStringLiteral("/usr/sbin/nft.away"), m_root.path() + QStringLiteral("/usr/sbin/nft")));
         QVERIFY(QFile::rename(m_root.path() + unit, m_root.path() + unit + QStringLiteral(".away")));
@@ -581,7 +581,7 @@ private slots:
                 asked << socket->readLine();
                 // The service as systemctl would leave it.
                 if (reply.startsWith("ok"))
-                    enable(asked.last() == "firewall on\n");
+                    enable(asked.last() != "firewall off\n");
                 socket->write(reply);
                 socket->flush();
                 socket->disconnectFromServer();
@@ -600,13 +600,13 @@ private slots:
         QVERIFY(!settings.firewall());
         QCOMPARE(changed.size(), 1);
         // As the system has it already: nothing sent.
-        QVERIFY(!settings.setFirewall(false));
+        QVERIFY(!settings.setFirewall(QStringLiteral("off")));
         QVERIFY(asked.isEmpty());
 
         // On: sent, one at a time, and as the system has it after.
-        QVERIFY(settings.setFirewall(true));
+        QVERIFY(settings.setFirewall(QStringLiteral("on")));
         QVERIFY(settings.busy());
-        QVERIFY(!settings.setFirewall(false));
+        QVERIFY(!settings.setFirewall(QStringLiteral("off")));
         QVERIFY(!settings.setSsh(true));
         QTRY_VERIFY(!settings.busy());
         QCOMPARE(asked, QByteArrayList({ "firewall on\n" }));
@@ -619,7 +619,7 @@ private slots:
         QVERIFY(settings.firewall());
         QVERIFY(settings.firewallNote().startsWith(QStringLiteral("Its rules aren't loaded")));
         // Off.
-        QVERIFY(settings.setFirewall(false));
+        QVERIFY(settings.setFirewall(QStringLiteral("off")));
         QTRY_VERIFY(!settings.busy());
         QCOMPARE(asked.last(), QByteArray("firewall off\n"));
         QVERIFY(!settings.firewall());
@@ -627,11 +627,40 @@ private slots:
         QCOMPARE(settings.message(), QStringLiteral("Firewall off"));
         // Refused: why, on what it had.
         reply = "its rules couldn't be loaded\n";
-        QVERIFY(settings.setFirewall(true));
+        QVERIFY(settings.setFirewall(QStringLiteral("on")));
         QTRY_VERIFY(!settings.busy());
         QVERIFY(!settings.firewall());
         QCOMPARE(settings.message(), QStringLiteral("Firewall not turned on: its rules couldn't be loaded"));
         QCOMPARE(asked.size(), 3);
+        // A helper of API 12: on is for every home network, and no other
+        // choice is asked of it.
+        QVERIFY(!settings.firewallChoice());
+        QVERIFY(!settings.setFirewall(QStringLiteral("home")));
+        reply = "ok\n";
+        QVERIFY(settings.setFirewall(QStringLiteral("on")));
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(settings.firewallHome());
+        // One of API 15: the network connected to, or every home network.
+        qputenv("OSDOS_LAUNCHER_API", "15");
+        enable(true);
+        SystemSettings chosen;
+        QVERIFY(chosen.firewallChoice());
+        QVERIFY(chosen.firewall());
+        QVERIFY(!chosen.firewallHome());
+        QVERIFY(!chosen.setFirewall(QStringLiteral("on")));
+        QVERIFY(!chosen.setFirewall(QStringLiteral("10.0.0.0/8")));
+        write(QStringLiteral("/etc/osdos-firewall-networks"), "home\n");
+        QVERIFY(chosen.setFirewall(QStringLiteral("home")));
+        QTRY_VERIFY(!chosen.busy());
+        QCOMPARE(asked.last(), QByteArray("firewall home\n"));
+        QVERIFY(chosen.firewallHome());
+        QVERIFY(!chosen.setFirewall(QStringLiteral("home")));
+        reply = "its networks couldn't be changed\n";
+        QVERIFY(chosen.setFirewall(QStringLiteral("on")));
+        QTRY_VERIFY(!chosen.busy());
+        QCOMPARE(chosen.message(), QStringLiteral("Firewall not changed: its networks couldn't be changed"));
+        QVERIFY(chosen.firewallHome());
+        QVERIFY(QFile::remove(m_root.path() + QStringLiteral("/etc/osdos-firewall-networks")));
 
         server.close();
         qunsetenv("OSDOS_LAUNCHER_API");

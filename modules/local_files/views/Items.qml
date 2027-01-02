@@ -81,6 +81,7 @@ FocusScope {
         spacing: root.sh * 0.0333333 //16
         visible: tree.rootEmpty
         Text {
+            textFormat: Text.PlainText
             text: "No items found"
             color: root.primaryColor
             font.family: root.globalFont
@@ -90,6 +91,7 @@ FocusScope {
             font.pixelSize: root.sh * 0.05 //24
         }
         Text {
+            textFormat: Text.PlainText
             text: "Add files to the Local Files media folder"
             color: root.primaryColor
             font.family: root.globalFont

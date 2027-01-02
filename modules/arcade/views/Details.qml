@@ -245,6 +245,7 @@ FocusScope {
             font.pixelSize: root.noteText //16
         }
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: detailsRoot.summary
             elide: Text.ElideRight

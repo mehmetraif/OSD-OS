@@ -104,6 +104,7 @@ Item {
 
             Text {
                 id: numberText
+                textFormat: Text.PlainText
                 x: row.gap + root.px
                 anchors.verticalCenter: parent.verticalCenter
                 // None on Search's own row and Online Games' Join by Code,
@@ -218,6 +219,7 @@ Item {
                 font.pixelSize: arcadeScreen.textSize
             }
             Text {
+                textFormat: Text.PlainText
                 visible: arcadeScreen.isGame && arcadeScreen.pictureNote !== ""
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
@@ -243,6 +245,7 @@ Item {
             antialiasing: false
             Text {
                 id: creditText
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: arcadeScreen.creditLine
                 color: root.primaryColor
@@ -279,6 +282,7 @@ Item {
         width: Math.round(arcadeScreen.infoWidth * arcadeScreen.u)
 
         Text {
+            textFormat: Text.PlainText
             text: arcadeScreen.onlineScores ? "RA Hi-Score" : "Hi-Score"
             color: root.primaryColor
             font.family: root.globalFont
@@ -296,6 +300,7 @@ Item {
                 width: parent.width
                 height: arcadeScreen.textSize
                 Text {
+                    textFormat: Text.PlainText
                     text: scoreLine.entry ? scoreLine.entry.rank : ""
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -331,6 +336,7 @@ Item {
         // be; else that there are none yet, RetroAchievements' or this
         // machine's.
         Text {
+            textFormat: Text.PlainText
             visible: arcadeScreen.scores.length === 0
             y: Math.round(arcadeScreen.scoreFirst * arcadeScreen.v)
             text: arcadeScreen.board.state === "loading" ? "Reading…"

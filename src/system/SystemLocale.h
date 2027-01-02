@@ -1,11 +1,14 @@
 #pragma once
 #include "util/FileText.h"
 
+#include <QByteArray>
 #include <QFile>
 #include <QFileInfo>
+#include <QList>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 
 // The system's time zone, keyboard layout, SSH and firewall, as the files say: read by
 // Settings → System's rows (SystemSettings) and by the export to OSD/OS Setup
@@ -55,8 +58,8 @@ inline int ssh(const QString &root = QString()) {
     return wanted.exists() || wanted.isSymLink() ? 1 : 0;
 }
 
-// The firewall (osdos-firewall.service, which lets only the home network's
-// addresses connect): -1 where it isn't there to be turned on (no unit, as on
+// The firewall (osdos-firewall.service, which lets only the network the device
+// is connected to connect, or every home network: firewallHome()): -1 where it isn't there to be turned on (no unit, as on
 // a system set up before it, or no nft to load its rules), else 1 when
 // systemd starts it (its link in multi-user.target.wants), 0 when it doesn't.
 inline int firewall(const QString &root = QString()) {
@@ -65,6 +68,18 @@ inline int firewall(const QString &root = QString()) {
         return -1;
     const QFileInfo wanted(root + QStringLiteral("/etc/systemd/system/multi-user.target.wants/osdos-firewall.service"));
     return wanted.exists() || wanted.isSymLink() ? 1 : 0;
+}
+
+// Whether it lets every home network's addresses connect (Home Networks), not
+// only those of the one the device is connected to: a line "home" in the file
+// its networks are read from (osdos-firewall-networks), which osdos-stop
+// writes.
+inline bool firewallHome(const QString &root = QString()) {
+    QFile file(root + QStringLiteral("/etc/osdos-firewall-networks"));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QList<QByteArray> lines = file.read(64 * 1024).split('\n');
+    return std::any_of(lines.begin(), lines.end(), [](const QByteArray &line) { return line.trimmed() == "home"; });
 }
 
 // Whether its rules are in force now: /run/osdos-firewall, its unit's

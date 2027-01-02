@@ -88,7 +88,7 @@ StandInRoot {
             var lan = !!online && !!online.lan
             var password = netplayPassword
             netplayPassword = ""
-            var takesCredits = !online && !arcadeBackend.gameDetails(set).recompEngine
+            var takesCredits = !online && !arcadeBackend.gameDetails(set).ownCoins
             var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                         : online && online.room !== undefined
                           ? (lan ? arcadeBackend.joinLanRoom(online.room, password)
@@ -205,7 +205,8 @@ StandInRoot {
             var details = gameInfo[set]
             var engine = engineOf(set)
             return details ? Object.assign({}, details, { engine: engine, engineName: engineName(engine),
-                                                          recompEngine: recompIds.indexOf(engine) >= 0 }) : ({})
+                                                          recompEngine: recompIds.indexOf(engine) >= 0,
+                                                          ownCoins: recompIds.indexOf(engine) >= 0 }) : ({})
         }
         function play(name, credits) {
             started = started.concat([name])

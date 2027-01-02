@@ -95,6 +95,7 @@ Item {
 
         // The bleed in the colours' second ink (Main.qml's loadingBleed).
         Text {
+            textFormat: Text.PlainText
             x: root.px
             visible: tape.effect
             text: line.text
@@ -104,6 +105,7 @@ Item {
         }
         Text {
             id: line
+            textFormat: Text.PlainText
             color: root.loadingInk
             font.family: root.globalFont
             font.pixelSize: tape.fontSize
@@ -158,6 +160,7 @@ Item {
         }
 
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             width: root.contentBox.width
             visible: tape.title !== ""

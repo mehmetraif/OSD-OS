@@ -343,6 +343,7 @@ FocusScope {
         }
         Text {
             id: tagline
+            textFormat: Text.PlainText
             anchors.horizontalCenter: parent.horizontalCenter
             // Up by what it is larger on a screen of few lines, clear of the
             // list's ▲ under it.

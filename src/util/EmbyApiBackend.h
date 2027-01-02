@@ -153,11 +153,13 @@ protected:
     QNetworkReply *serverGet(const QUrl &url);
     QNetworkReply *serverPost(const QUrl &url, const QByteArray &body);
 
-    // A self-signed LAN server's certificate taken for a reply to the
-    // configured server (its host read as the request is issued), or to
-    // serverHost.
-    void ignoreSslErrors(QNetworkReply *reply) const;
-    static void ignoreSslErrors(QNetworkReply *reply, const QString &serverHost);
+    // The certificate looked at (util/ServerTrust.h) of the server a reply
+    // comes from: the configured one's (its host read as the request is
+    // issued), or one's being signed in to.
+    void watchCertificate(QNetworkReply *reply) const;
+    void watchSignIn(QNetworkReply *reply, const QUrl &server) const;
+    // Settings' Server Certificate on Any.
+    bool anyCertificate() const;
 
     static QString normalizeServerUrl(const QString &url);
 

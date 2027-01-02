@@ -75,7 +75,7 @@ The journal has the same lines: `journalctl -u osdos-setup-app -u osdos-setup`. 
 | Wi-Fi | `/etc/NetworkManager/system-connections/osdos-setup-<network>-<id>.nmconnection` |
 | `pi`'s password | `chpasswd -e`, with the SHA-512 crypt hash (100,000 rounds) the page made |
 | SSH | `ssh.service` on or off; keys in `pi`'s `~/.ssh/authorized_keys`; password login in `/etc/ssh/sshd_config.d/00-osdos-setup.conf` |
-| The firewall | `osdos-stop system-setting`, `firewall on` or `firewall off`, as Settings → System → Firewall has it done, after SSH. Left as it is when the file doesn't say. The log says `Firewall: on` or `Firewall: off`, or why not |
+| The firewall | `osdos-stop system-setting`, `firewall on`, `firewall home` or `firewall off`, as Settings → System → Firewall has it done, after SSH. Left as it is when the file doesn't say. The log says `Firewall: on`, `Firewall: on, for every home network` or `Firewall: off`, or why not |
 | The time zone, the keyboard | `timedatectl set-timezone`; `raspi-config nonint do_configure_keyboard` |
 | OSD/OS's settings | Merged into `~/.local/share/OSD-OS/config.json` |
 | The RetroAchievements account | `~/.local/share/OSD-OS/arcade/retroachievements-setup.json`. RetroArch signs in once the network is up, tried every 30 seconds, ten times at most |
@@ -191,7 +191,8 @@ The `[boot]` lines give the first frame's time and when each service settled, in
 | `osdos-media-check.service` | Checks the film partition before it is mounted, only when it was left untidy ([How it is mounted](#how-it-is-mounted)) |
 | `osdos-media-folders.service` | Makes **Movies** on the film partition as it is mounted |
 | `osdos-netplay-priority.service` | Enabled. Marks a network game's packets for Wi-Fi's video queue ([Wi-Fi](#wi-fi)) |
-| `osdos-firewall.service` | Enabled. Lets only the home network connect, from before the network comes up ([Firewall](#firewall)) |
+| `osdos-firewall.service` | Enabled. Lets only the network the Pi is connected to connect to it, from before the network comes up ([Firewall](#firewall)) |
+| `osdos-firewall-networks.service` | Started with the firewall. Tells its rules which network that is, again at each change |
 | `osdos-jamma.service` | Enabled. A JAMMA board's controls as two gamepads ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls#a-jamma-cabinet)). Exits without the JAMMA display preset |
 | `osdos-display.socket` | Enabled. Display Output's At Next Start |
 | `osdos-wifi.socket` | Enabled. The Wi-Fi country |
@@ -394,13 +395,16 @@ The network is NetworkManager's, as on Raspberry Pi OS.
 
 ### Firewall
 
-Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when it is on, a hosted LAN game (RetroArch on TCP and UDP 55435, with no password; OSD/OS's seat claims on UDP 55436), RetroArch's network pad during a single-player game with credits, avahi. Where the Pi has a global IPv6 address behind a router that doesn't filter it, a forwarded port, a DMZ or a public IPv4 address, the internet could reach all of them. So only the home network may connect:
+Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when it is on, a hosted LAN game (RetroArch on TCP and UDP 55435, with no password; OSD/OS's seat claims on UDP 55436), avahi. Where the Pi has a global IPv6 address behind a router that doesn't filter it, a forwarded port, a DMZ or a public IPv4 address, the internet could reach all of them; and so could every other private network a router leads to. So only the network the Pi is connected to may connect to it:
 
 - **`osdos-firewall.service`** has nftables read `/usr/lib/osdos/firewall.nft` before the network comes up (`Before=network-pre.target`, which NetworkManager starts after), and takes its table away once the network's services have stopped. Its table, `inet osdos_firewall`, has an input chain whose policy is drop.
-- **What it lets in**: answers to what the Pi sent (connection tracking: DNS, NTP, updates, streams, the media servers, an online game through its relay); the loopback; ICMP and ICMPv6 (neighbour discovery and router advertisements); a DHCP server's answer (UDP from port 67 to 68) and a DHCPv6 server's (547 to 546), wherever they come from; and everything from the home network's kinds of address: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fe80::/10` and `fc00::/7`.
+- **What it lets in**: answers to what the Pi sent (connection tracking: DNS, NTP, updates, streams, the media servers, an online game through its relay); the loopback; ICMP and ICMPv6 (neighbour discovery and router advertisements); a DHCP server's answer (UDP from port 67 to 68) and a DHCPv6 server's (547 to 546), wherever they come from; and everything from the network the Pi is connected to, where that is on a home network's kind of address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), and from link-local addresses (`169.254.0.0/16`, `fe80::/10`), which no router passes on.
+- **Which network that is**: `osdos-firewall-networks.service` (`/usr/lib/osdos/firewall-networks`) reads the networks on the cable and on Wi-Fi from the routes, a VPN's left out, puts them in the rules' sets, and does it again at each change (`ip monitor`). Until the Pi has an address, only link-local ones and answers come in.
+- **Other networks**: **Home Networks** writes the line `home` in `/etc/osdos-firewall-networks`, and every address of the kinds above is let in. A network of your own, a VPN's or a house's second one, goes in the same file, one a line (`10.8.0.0/24`, `#` before a comment), then `sudo systemctl restart osdos-firewall-networks`. Named so, it needs no kind: `100.64.0.0/10` is Tailscale's.
+- **ICMP redirects are dropped**, IPv4's and IPv6's: with one, any machine on the network could have the Pi send its traffic through it.
 - **By source, not by port**: a LAN game's room query and the rooms' answers, the seats' claims and mDNS's answers are unicast replies to a broadcast or a multicast, which connection tracking doesn't match. Every one of them comes from a home address.
 - **No forward chain**: the Pi shares no connection and makes no hotspot.
-- **What it refuses**: anything from another address. A home network on public addresses or a carrier's `100.64.0.0/10`, a computer that reaches the Pi over its global IPv6 address, and a VPN on other addresses need Firewall off ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
+- **What it refuses**: anything from another address. Another network of the house needs Home Networks; a home network on public addresses or a carrier's `100.64.0.0/10`, and a VPN, need their line in the file, or Firewall off, as does a computer that reaches the Pi over its global IPv6 address ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
 - **Off and on**: Settings → System → **Firewall** ([The time zone's, the keyboard's and SSH's socket](#the-time-zones-the-keyboards-and-sshs-socket)), or an [OSD/OS Setup](#osdos-setup) card with **Firewall** set (`system.firewall`), before anything can reach the Pi. From a shell, `sudo systemctl disable --now osdos-firewall` turns it off and `sudo systemctl enable --now osdos-firewall` on.
 - **When it can't load**: OSD/OS starts all the same, the network comes up unfiltered, and the row's help line says **Its rules aren't loaded**. Without nft the unit doesn't run.
 - **`install.sh`** installs it on Raspberry Pi OS and leaves it off: that system is its owner's. The row turns it on.
@@ -436,7 +440,7 @@ SSH is off on the image as it comes (`ENABLE_SSH=0`). An empty `ssh` file or a `
 - **Raspberry Pi Imager's customisation** enables it, with the user it creates.
 - **An image built with `ENABLE_SSH=1`** has it. `PUBKEY_SSH_FIRST_USER` adds a public key for `pi`, and `PUBKEY_ONLY_SSH=1` turns password logins off.
 
-Then, from a computer on the same network (the [firewall](#firewall) lets the home network's addresses in, and no others):
+Then, from a computer on the same network (the [firewall](#firewall) lets that network in, and no other):
 
 ```sh
 ssh pi@osdos.local
@@ -543,6 +547,7 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 12 | `firewall on` and `firewall off` through `osdos-system.socket`: Settings → System offers Firewall |
 | 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
 | 14 | The presets with no exit code of their own, by name through `osdos-display.socket`: HDMI's 4:3 modes, SCART RGB's and the JAMMA board's other sizes. An HDMI one's mode asked for on a Pi 4 and a Pi 3 too |
+| 15 | `firewall home` through `osdos-system.socket`: Settings → System → Firewall offers This Network and Home Networks |
 
 The image's launcher is level 14, as `install.sh`'s is.
 
@@ -576,7 +581,7 @@ Settings → System → **Time Zone**, **Keyboard** and **SSH** go through `osdo
 
 For SSH it takes `ssh on` or `ssh off` and nothing else. On is `systemctl enable ssh.service`, then `systemctl start ssh.service` (enabled again only for as long as it starts: one that doesn't is disabled again); off is `systemctl disable ssh.service`, then `systemctl stop ssh.service`. It never touches `pi`'s password, `~/.ssh/authorized_keys` or `/etc/ssh/sshd_config.d/00-osdos-setup.conf`: whether a password logs in stays as OSD/OS Setup left it, and the next card's SSH setting wins over the row. Turned on, it answers `ok no-password` where no password can sign in: the user OSD/OS runs as (`osdos.service`'s `User=`) has no password in `/etc/shadow` (none, or locked), or sshd takes none (`PasswordAuthentication no` and no keyboard-interactive through PAM, as `sshd -T` says, or its files where `sshd -T` can't run). The row shows it as **No way in yet: give a key, or a password with Password Login, on OSD/OS Setup** when that user has no key either; nothing else of the password leaves it. `sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|usepam) '` shows what sshd takes.
 
-For the [firewall](#firewall) it takes `firewall on` or `firewall off` and nothing else, refused where `osdos-firewall.service` or `/usr/sbin/nft` isn't there. On is `systemctl enable osdos-firewall.service`, then `systemctl start` (disabled again should its rules not load); off is `systemctl disable`, then `systemctl stop`, which takes the table away. Only through `systemctl`: the request's unit has no network of its own, and the rules are the service's to load. The journal says what the system lets in after each.
+For the [firewall](#firewall) it takes `firewall on`, `firewall home` or `firewall off` and nothing else, refused where `osdos-firewall.service` or `/usr/sbin/nft` isn't there. On is `systemctl enable osdos-firewall.service`, then `systemctl start` (disabled again should its rules not load), and `systemctl restart osdos-firewall-networks.service` where the line `home` in `/etc/osdos-firewall-networks` came or went with it (your own lines there stay); off is `systemctl disable`, then `systemctl stop`, which takes the table away. Only through `systemctl`: the request's unit has no network of its own, and the rules are the service's to load. The journal says what the system lets in after each.
 
 ```sh
 journalctl -u 'osdos-system@*' -b    # what setting the time zone, the keyboard, SSH or the firewall did
@@ -679,7 +684,8 @@ cp /media/OSD-OS/config.json /media/OSD-OS/lists.json ~/.local/share/OSD-OS/
 | `/usr/local/sbin/osdos-setup` | Applies OSD/OS Setup's file |
 | `/etc/systemd/system/` | The `osdos` units above, and the drop-ins `osdos.service.d/osdos-media.conf` and `<unit>.d/osdos-defer.conf` |
 | `/etc/systemd/system/osdos-netplay-priority.service`, `/usr/lib/osdos/netplay-priority.nft` | A network game's packets marked CS4 for Wi-Fi's video queue |
-| `/etc/systemd/system/osdos-firewall.service`, `/usr/lib/osdos/firewall.nft` | The firewall: only the home network may connect |
+| `/etc/systemd/system/osdos-firewall.service`, `/usr/lib/osdos/firewall.nft` | The firewall: only the network the Pi is connected to may connect to it |
+| `/etc/systemd/system/osdos-firewall-networks.service`, `/usr/lib/osdos/firewall-networks` | Which network that is, told to its rules; `/etc/osdos-firewall-networks` has the others let in, where there are any |
 | `/etc/avahi/avahi-daemon.conf` | `osdos.local` by IPv4 alone (`use-ipv6=no`, `publish-aaaa-on-ipv4=no`), wide-area DNS-SD off (`enable-wide-area=no`) |
 | `/usr/lib/osdos/wait-for-app`, `wait-for-display`, `usb-mount`, `media-check`, `yt-dlp-wanted`, `yt-dlp-compile` | The image's helpers |
 | `/etc/osdos/boot-units` | What the boot screen follows |

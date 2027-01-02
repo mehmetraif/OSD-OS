@@ -81,6 +81,7 @@ FocusScope {
             spacing: root.sh * 0.0333333 //16
 
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: promptRoot.kind === "confirm"
                       ? "Pair it if it shows this code"
@@ -107,6 +108,7 @@ FocusScope {
                         antialiasing: false
                         Text {
                             id: digit
+                            textFormat: Text.PlainText
                             anchors.centerIn: parent
                             text: promptRoot.code.charAt(index)
                             color: parent.typed ? root.surfaceColor : root.primaryColor

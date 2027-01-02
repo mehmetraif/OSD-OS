@@ -72,6 +72,7 @@ FocusScope {
     // Status line
     Text {
         id: statusText
+        textFormat: Text.PlainText
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.topMargin: root.sh * 0.2166667 //104

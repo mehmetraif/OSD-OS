@@ -52,7 +52,7 @@ Each is also read under its 240-MP name, `MP240_<NAME>`, when the `OSDOS_` one i
 | Variable | Set by | What it does |
 |---|---|---|
 | `OSDOS_AUTOSTART` | The autostart service (`Environment=OSDOS_AUTOSTART=1`) | Set to anything: OSD/OS runs as the system's app. Quit offers Power Off, Restart and Exit to Terminal (and Save Logs with `OSDOS_MEDIA_DIR`), and Display Output can be offered |
-| `OSDOS_LAUNCHER_API` | The launcher, `/usr/local/bin/osdos` (`14`) | What the launcher can do, each level adding to those below. Set at all, with the app in `/opt/osdos`: in-app updates. `2`: Restart in Quit. `3`: Display Output. `4`: JAMMA 720x240. `5`: Switch and Power Off, At Next Start. `6`: the JAMMA board's other modes. `7`: Wi-Fi. `8`: renaming the device. `9`: JAMMA 640x480i. `10`: the time zone and the keyboard. `11`: an arcade game's CPU governor. `12`: the firewall. `13`: the keyboard and the Wi-Fi country on a PC, without `raspi-config`. `14`: HDMI's 4:3 modes, and SCART RGB's and the JAMMA board's newer sizes |
+| `OSDOS_LAUNCHER_API` | The launcher, `/usr/local/bin/osdos` (`15`) | What the launcher can do, each level adding to those below. Set at all, with the app in `/opt/osdos`: in-app updates. `2`: Restart in Quit. `3`: Display Output. `4`: JAMMA 720x240. `5`: Switch and Power Off, At Next Start. `6`: the JAMMA board's other modes. `7`: Wi-Fi. `8`: renaming the device. `9`: JAMMA 640x480i. `10`: the time zone and the keyboard. `11`: an arcade game's CPU governor. `12`: the firewall. `13`: the keyboard and the Wi-Fi country on a PC, without `raspi-config`. `14`: HDMI's 4:3 modes, and SCART RGB's and the JAMMA board's newer sizes. `15`: the firewall's This Network and Home Networks |
 | `OSDOS_DRM_DEVICE`, `OSDOS_DRM_CONNECTOR`, `OSDOS_DRM_MODE` | The launcher, on a Pi 5, from the display preset's `# osdos-output:` and `# osdos-mode:` lines | The output OSD/OS draws on and mpv plays on: `--drm-device`, `--drm-connector` and, when set, `--drm-mode` ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv#per-device-decode-profiles)) |
 | `OSDOS_MEDIA_DIR` | The OSD/OS image: `/media/OSD-OS`, in `/etc/systemd/system/osdos.service.d/osdos-media.conf` | The folder the media go in; else `media` in the data folder. Default folders there: Local Files' `Movies`, Playlists' `Movies/Playlists`, the Arcade's `Games/Arcade` |
 | `OSDOS_BOOT_UNITS_FILE` | The OSD/OS image: `/etc/osdos/boot-units` | The services the boot screen follows, as `unit\|LABEL` lines. Unset, there is no boot screen |
@@ -115,6 +115,7 @@ Other variables:
 ├── plex_auth.json              the Plex sign-in            (owner-only)
 ├── plex_key.pem                Plex's key for this device  (owner-only)
 ├── jellyfin_auth.json          the Jellyfin sign-in        (owner-only)
+├── server_certificates.json    which certificate each media server showed (owner-only)
 ├── emby_auth.json              the Emby sign-in            (owner-only)
 ├── tmdb_api_key.txt            you write it, if you like: the TMDB key, where Settings' TMDB Key is empty
 ├── weather_location.txt        you write it, if you like: Weather's places, beside Settings' Location and Other Locations
@@ -153,6 +154,7 @@ A file or folder appears only once something needs it. A module's own files are 
 | `youtube_history.json` | By video id: `{ "pos", "title", "channelName", "lastPlayed" }` |
 | `playlists/` | Each m3u is owner-only, as it may hold a server's token |
 | `plex_auth.json`, `plex_key.pem`, `jellyfin_auth.json`, `emby_auth.json` | Sign-ins and tokens, owner-only. Sign Out deletes a module's own |
+| `server_certificates.json` | The certificate each `https` media server showed first, or that the system vouched for it: no other is taken after. Delete it to start over with the next one shown |
 | `tmdb_api_key.txt` | Its first line that isn't empty or a `#` comment: a TMDB v3 API key, or a v4 read access token |
 | `input.cfg`, `gamecontrollerdb.txt` | Gamepad remapping, read again when it changes; extra SDL mappings, read at start ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls)) |
 | `display-output.json` | `{ "from", "to" }` while a new output waits to be kept, `{ "reverted" }` after one wasn't. Deleted afterwards |
@@ -323,7 +325,7 @@ Three keys have no row and are set by hand:
 ```
 
 - `display_index`: the display the menus open on and mpv plays on, on a Mac or a Linux desktop. Read at start; an index out of range falls back to 0. The log lists the displays: `[main] display index 1: "<name>" 1280x720 at (3840,0)`.
-- `mpv_video_args`: mpv flags, separated by spaces, that replace the video output and decoder flags OSD/OS picks. Read at every video ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv#mpv_video_args)).
+- `mpv_video_args`: mpv flags, separated by spaces, that replace the video output and decoder flags OSD/OS picks; only options for the picture are taken. Read at every video ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv#mpv_video_args)).
 - `auto_crop`: `"On"` reads as Pan & Scan while `video_scaling` isn't set.
 
 ### A module's keys

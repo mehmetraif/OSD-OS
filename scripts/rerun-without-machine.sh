@@ -9,8 +9,8 @@
 # one someone cancelled. So is one of a commit that is no longer its branch's
 # newest, whose jobs would push the newer run's aside.
 #
-# With --branch it does so for every red run of the branch's newest commit
-# among those of the workflows named, side by side.
+# With --branch it does so for every run of the branch's newest commit that is
+# red or not done yet, among those of the workflows named, side by side.
 #
 #   GITHUB_REPOSITORY=<owner>/<repo> scripts/rerun-without-machine.sh <run id>
 #   GITHUB_REPOSITORY=<owner>/<repo> scripts/rerun-without-machine.sh --branch <branch> <workflow file>...
@@ -27,10 +27,11 @@ if [ "${1:-}" = --branch ]; then
         exit 0
     fi
     runs=$(for workflow in "$@"; do
-        gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$newest&status=completed&per_page=100" \
-            --jq '.workflow_runs[] | select(.conclusion | IN("cancelled", "failure")) | .id'
+        gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$newest&per_page=100" \
+            --jq '.workflow_runs[] | select((.status | IN("queued", "in_progress")) or
+                (.conclusion | IN("cancelled", "failure"))) | .id'
     done)
-    [ -n "$runs" ] || echo "No run of $branch's newest commit is red."
+    [ -n "$runs" ] || echo "No run of $branch's newest commit is red or not done yet."
     for run in $runs; do
         bash "$0" "$run" &
     done

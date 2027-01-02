@@ -226,6 +226,13 @@ private slots:
         off.firewall = 1;
         QCOMPARE(setupexport::build(QJsonObject(), form, QJsonObject(), off).value(QStringLiteral("system")).toObject(),
                  json(R"({ "ssh": { "enabled": false, "password_login": false }, "firewall": { "enabled": true } })"));
+        // For every home network; off, its networks are nobody's matter.
+        off.firewallHome = true;
+        QCOMPARE(setupexport::build(QJsonObject(), form, QJsonObject(), off).value(QStringLiteral("system")).toObject()
+                     .value(QStringLiteral("firewall")).toObject(), json(R"({ "enabled": true, "networks": "home" })"));
+        off.firewall = 0;
+        QCOMPARE(setupexport::build(QJsonObject(), form, QJsonObject(), off).value(QStringLiteral("system")).toObject()
+                     .value(QStringLiteral("firewall")).toObject(), json(R"({ "enabled": false })"));
     }
 
     // The time zone, the keyboard and SSH, from Linux's files.
@@ -254,6 +261,13 @@ private slots:
                             root.path() + QStringLiteral("/etc/systemd/system/multi-user.target.wants/osdos-firewall.service")));
         setupexport::readSystem(system, root.path(), home.path());
         QCOMPARE(system.firewall, 1);
+        QVERIFY(!system.firewallHome);
+        writeFile(root.path() + QStringLiteral("/etc/osdos-firewall-networks"), "# home\n192.168.20.0/24\n");
+        setupexport::readSystem(system, root.path(), home.path());
+        QVERIFY(!system.firewallHome);
+        writeFile(root.path() + QStringLiteral("/etc/osdos-firewall-networks"), "home\n192.168.20.0/24\n");
+        setupexport::readSystem(system, root.path(), home.path());
+        QVERIFY(system.firewallHome);
 
         writeFile(root.path() + QStringLiteral("/usr/lib/systemd/system/ssh.service"), "[Unit]\n");
         setupexport::readSystem(system, root.path(), home.path());

@@ -103,6 +103,7 @@ FocusScope {
             color: root.primaryColor
             antialiasing: false
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: "PLAY ►"
                 color: root.surfaceColor

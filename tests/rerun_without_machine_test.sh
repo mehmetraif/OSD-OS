@@ -2,7 +2,7 @@
 # The jobs GitHub found no machine for, started again
 # (scripts/rerun-without-machine.sh), against a stand-in gh that keeps a run
 # of its own: which runs are started again, how often, and which are left,
-# and a branch's red runs found by its workflows.
+# and a branch's runs that are red or not done yet found by its workflows.
 #
 #   rerun_without_machine_test.sh <path to rerun-without-machine.sh>
 set -euo pipefail
@@ -51,13 +51,20 @@ if [ "$(cat "$WORK/mute")" -gt 0 ]; then
 fi
 case $path in
     repos/me/it/actions/runs/7)
-        jq -n --argjson try "$try" --arg ended "$ended" --arg home "${HOME_REPO:-me/it}" \
-            '{status: "completed", conclusion: $ended, run_attempt: $try, head_sha: "abc", head_branch: "a/branch",
-              head_repository: {full_name: $home}}' ;;
-    "repos/me/it/actions/workflows/mac.yml/runs?head_sha=abc&status=completed&per_page=100")
-        jq -n --arg ended "$ended" '{workflow_runs: [{id: 7, conclusion: $ended}, {id: 6, conclusion: "success"}]}' ;;
-    "repos/me/it/actions/workflows/other.yml/runs?head_sha=abc&status=completed&per_page=100")
-        echo '{"workflow_runs": [{"id": 5, "conclusion": "action_required"}]}' ;;
+        # Not done yet for the first $BUSY looks at it.
+        busy=$(cat "$WORK/busy")
+        [ "$busy" -eq 0 ] || echo $((busy - 1)) > "$WORK/busy"
+        jq -n --argjson try "$try" --arg ended "$ended" --arg home "${HOME_REPO:-me/it}" --argjson busy "$busy" \
+            '{status: (if $busy > 0 then "in_progress" else "completed" end),
+              conclusion: (if $busy > 0 then null else $ended end), run_attempt: $try, head_sha: "abc",
+              head_branch: "a/branch", head_repository: {full_name: $home}}' ;;
+    "repos/me/it/actions/workflows/mac.yml/runs?head_sha=abc&per_page=100")
+        jq -n --arg ended "$ended" --argjson busy "$(cat "$WORK/busy")" \
+            '{workflow_runs: [(if $busy > 0 then {id: 7, status: "in_progress", conclusion: null}
+                               else {id: 7, status: "completed", conclusion: $ended} end),
+                              {id: 6, status: "completed", conclusion: "success"}]}' ;;
+    "repos/me/it/actions/workflows/other.yml/runs?head_sha=abc&per_page=100")
+        echo '{"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "action_required"}]}' ;;
     repos/me/it/commits/a%2Fbranch) jq -n --arg sha "${NEWEST:-abc}" '{sha: $sha}' ;;
     "repos/me/it/actions/runs/7/jobs?per_page=100&page=1")
         jq -n --arg mac "$mac" --arg other "${OTHER:-success}" \
@@ -78,6 +85,7 @@ chmod +x "$work/bin/gh"
 tries_of() {
     echo 1 > "$work/try"
     echo "${mute:-0}" > "$work/mute"
+    echo "${busy:-0}" > "$work/busy"
     env PATH="$work/bin:$PATH" WORK="$work" GITHUB_REPOSITORY=me/it PAUSE=0 "$@" \
         timeout 30 bash "$script" "${what[@]}" > "$work/out" 2>&1 || echo "exit $?"
     cat "$work/try"
@@ -101,8 +109,10 @@ check "but not for ever" is "$(mute=99 tries_of NONE=1 THEN=success)" $'exit 1\n
 
 what=(--branch a/branch mac.yml other.yml)
 check "a branch's red run is started again, its other runs left" is "$(tries_of NONE=2 THEN=success)" 3
+check "a run of it that is not done yet is waited for" is "$(busy=3 tries_of NONE=1 THEN=success)" 2
+check "and left once it succeeded" is "$(busy=3 tries_of NONE=0 THEN=success)" 1
 check "a branch with no red run is left" is "$(tries_of NONE=0 THEN=success)" 1
-check "and says so" grep -qx "No run of a/branch's newest commit is red." "$work/out"
+check "and says so" grep -qx "No run of a/branch's newest commit is red or not done yet." "$work/out"
 what=(--branch gone/branch mac.yml)
 check "a branch that is gone is left" is "$(tries_of NONE=2 THEN=success)" 1
 check "and says so" grep -qx "There is no branch gone/branch." "$work/out"

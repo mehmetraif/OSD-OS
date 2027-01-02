@@ -83,6 +83,7 @@ Item {
         height: root.sh * 0.05//24
 
         Text {
+            textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             text: statusBar._date
@@ -91,6 +92,7 @@ Item {
             font.pixelSize: root.sh * 0.0375//18
         }
         Text {
+            textFormat: Text.PlainText
             objectName: "weatherPaused"
             anchors.centerIn: parent
             visible: statusBar.paused
@@ -100,6 +102,7 @@ Item {
             font.pixelSize: root.sh * 0.0375//18
         }
         Text {
+            textFormat: Text.PlainText
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             text: statusBar._time
@@ -111,6 +114,7 @@ Item {
 
     Text {
         id: dataRow
+        textFormat: Text.PlainText
         objectName: "weatherReading"
         anchors.top: dateRow.bottom
         anchors.left: parent.left

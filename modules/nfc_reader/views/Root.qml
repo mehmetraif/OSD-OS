@@ -29,6 +29,7 @@ ModuleRouter {
         spacing: root.sh * 0.02
 
         Text {
+            textFormat: Text.PlainText
             text: "NFC Reader"
             color: root.primaryColor
             font.family: root.globalFont
@@ -38,6 +39,7 @@ ModuleRouter {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: "Not supported on this platform"
             color: root.primaryColor
             font.family: root.globalFont
@@ -47,6 +49,7 @@ ModuleRouter {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: "NFC reader support requires Linux or macOS.\nSee the wiki for details."
             color: root.primaryColor
             font.family: root.globalFont

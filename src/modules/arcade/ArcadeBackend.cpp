@@ -1,4 +1,5 @@
 #include "ArcadeBackend.h"
+#include "CoinKey.h"
 #include "EngineVersions.h"
 #include "../scripts/ScriptLauncher.h"
 #include "../../AppCore.h"
@@ -9,6 +10,7 @@
 #include "../../util/BackgroundWork.h"
 #include "../../util/ChildEnvironment.h"
 #include "../../util/DeviceName.h"
+#include "../../util/Disc.h"
 #include "../../util/DisplayHandoff.h"
 #include "../../util/FileText.h"
 #include "../../util/Flatpak.h"
@@ -2413,7 +2415,15 @@ QVariantMap ArcadeBackend::gameDetails(const QString &set) {
                          { QStringLiteral("roms"), romsDetail(set) } };
     // The engine's name, and whether it is a recomp engine's.
     details.insert(QStringLiteral("engineName"), engineName(engineOf(set)));
-    details.insert(QStringLiteral("recompEngine"), recompOf(engineOf(set)) != nullptr);
+    const QString plays = engineOf(set);
+    const bool byRecomp = recompOf(plays) != nullptr;
+    details.insert(QStringLiteral("recompEngine"), byRecomp);
+    // The coins put in in the game alone, none bought beforehand: a recomp
+    // engine's, or RetroArch's where OSD/OS has no way in but one the network
+    // would have too (feedCoins()).
+    details.insert(QStringLiteral("ownCoins"),
+                   byRecomp || (plays != QLatin1String("mame") && !plays.isEmpty() && !coinkey::kAvailable
+                                && !libretro::privateGamepad(retroarchPath())));
     // A set a recomp engine knows that its check found a file missing or
     // not the one expected of: which, as its launcher says it, after the
     // engine's name.
@@ -4917,8 +4927,11 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     }
     // The credits bought, played alone: put in once the game runs
     // (feedCoins()), through a UDP port free on this machine.
+    // On a RetroArch whose port the network would reach, Windows presses the
+    // coin key instead; elsewhere they are the player's to put in.
     const int coins = netplay == Netplay::None ? std::min(credits, kMaxCredits) : 0;
-    if (coins > 0) {
+    const bool coinKey = coins > 0 && !libretro::privateGamepad(program) && coinkey::kAvailable;
+    if (coins > 0 && libretro::privateGamepad(program)) {
         QUdpSocket probe;
         if (probe.bind(QHostAddress::AnyIPv4, 0))
             launch.coinPort = probe.localPort();
@@ -5201,7 +5214,7 @@ bool ArcadeBackend::playRetroArch(const QString &name, libretro::Launch::Netplay
     m_gameSystem->started(netplay != libretro::Launch::Netplay::None);
     m_padHold->start(controllers::padMappings(), true);
     stopCoins();
-    if (launch.coinPort != 0) {
+    if (launch.coinPort != 0 || coinKey) {
         m_coins = coins;
         m_coinPort = launch.coinPort;
         m_coinLogRead = 0;
@@ -7673,8 +7686,11 @@ void ArcadeBackend::feedCoins() {
     // button in a frame without a message.
     bool done = false;
     const bool down = libretro::coinDown(now - m_coinsFrom, m_coins, &done);
-    m_coinSocket->writeDatagram(libretro::remotePadMessage(libretro::kRetroPadSelect, down), QHostAddress::LocalHost,
-                                m_coinPort);
+    if (m_coinPort != 0)
+        m_coinSocket->writeDatagram(libretro::remotePadMessage(libretro::kRetroPadSelect, down), QHostAddress::LocalHost,
+                                    m_coinPort);
+    else if (down != m_coinKeyDown && (coinkey::press(m_launcher->processId(), down) || !down))
+        m_coinKeyDown = down;
     if (done) {
         qInfo("[Arcade] %s: %d credit(s) put in", qPrintable(m_playing), m_coins);
         stopCoins();
@@ -7682,6 +7698,9 @@ void ArcadeBackend::feedCoins() {
 }
 
 void ArcadeBackend::stopCoins() {
+    if (m_coinKeyDown)
+        coinkey::press(0, false);
+    m_coinKeyDown = false;
     m_coinFeed->stop();
     m_coins = 0;
     m_coinPort = 0;
@@ -8094,7 +8113,11 @@ QVariantMap ArcadeBackend::recompQuestion(const RecompEngine &engine) {
     if (!size.isEmpty())
         size[0] = size.at(0).toUpper();
     return { { QStringLiteral("question"), QStringLiteral("Download %1?").arg(engine.project.name) },
-             { QStringLiteral("about"), QStringLiteral("%1 to download, and up to three times that on the disk")
+             // (in memory, where OSD/OS runs from the disc)
+             { QStringLiteral("about"), (disc::running()
+                                             ? QStringLiteral("%1 to download. OSD/OS runs from the disc now: it is gone"
+                                                              " once the PC is off. Install to Disk keeps it")
+                                             : QStringLiteral("%1 to download, and up to three times that on the disk"))
                                             .arg(size.isEmpty() ? QStringLiteral("Hundreds of megabytes") : size) },
              { QStringLiteral("verb"), QStringLiteral("Download") } };
 }

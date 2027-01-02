@@ -468,7 +468,10 @@ INSTALL_DIR="/opt/osdos"
 #    their own (square pixels on a 4:3 tube, 31 kHz SD, HDMI's 4:3 modes) on
 #    osdos-display.socket, and the launcher asks an HDMI one's mode of a Pi 4
 #    and a Pi 3 too, so Display Output offers them.
-export OSDOS_LAUNCHER_API=14
+# 15: osdos-stop also takes "firewall home" (every home network, not only the
+#    one the device is connected to) on osdos-system.socket, so Settings →
+#    System → Firewall offers This Network and Home Networks.
+export OSDOS_LAUNCHER_API=15
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes
@@ -787,18 +790,24 @@ if network_file osdos-netplay-priority.nft && network_file osdos-netplay-priorit
 else
     echo "Warning: ${TARBALL} has no network game's marking (a release from before it): its packets go unmarked." >&2
 fi
-# The image's inbound filter (osdos-firewall.service: only the home network's
-# addresses may connect), installed but left off: this system is its owner's,
+# The image's inbound filter (osdos-firewall.service: only the network this
+# device is connected to may connect to it), installed but left off: this system is its owner's,
 # who may run services for other networks on it. Settings → System → Firewall
 # turns it on. One turned on before is kept on, its rules read again in place.
-if network_file osdos-firewall.nft && network_file osdos-firewall.service; then
+if network_file osdos-firewall.nft && network_file osdos-firewall.service \
+    && network_file osdos-firewall-networks && network_file osdos-firewall-networks.service; then
+    sudo install -D -m 755 "${NETWORK_DIR}/osdos-firewall-networks" /usr/lib/osdos/firewall-networks
     sudo install -D -m 644 "${NETWORK_DIR}/osdos-firewall.nft" /usr/lib/osdos/firewall.nft
+    sudo install -m 644 "${NETWORK_DIR}/osdos-firewall-networks.service" /etc/systemd/system/osdos-firewall-networks.service
     sudo install -m 644 "${NETWORK_DIR}/osdos-firewall.service" /etc/systemd/system/osdos-firewall.service
     sudo systemctl daemon-reload
     sudo systemctl try-reload-or-restart osdos-firewall.service \
         || echo "Warning: osdos-firewall.service's rules couldn't be read again (journalctl -u osdos-firewall)." >&2
     if sudo systemctl is-enabled --quiet osdos-firewall.service; then
-        echo "The firewall stays on: only the home network can connect."
+        # One turned on by a release from before it followed the network.
+        sudo systemctl start osdos-firewall-networks.service \
+            || echo "Warning: osdos-firewall-networks.service didn't start: nothing on the network can connect to this device (journalctl -u osdos-firewall-networks)." >&2
+        echo "The firewall stays on: only the network this device is connected to can connect to it."
     else
         echo "The firewall is installed and off: Settings → System → Firewall turns it on."
     fi
@@ -1133,8 +1142,10 @@ device_name() {
 # through PAM). The app, which can read its user's ~/.ssh where this unit
 # can't (ProtectHome=), then says nobody can sign in yet without a key.
 # Never the password, nor anything of it.
-# And the firewall, "firewall on" or "firewall off" and nothing else:
-# osdos-firewall.service (only the home network's addresses may connect)
+# And the firewall, "firewall on", "firewall home" or "firewall off" and
+# nothing else: osdos-firewall.service (only the network it is connected to
+# may connect, or with "home" any home network's addresses, which a line
+# "home" in FIREWALL_NETWORKS says, the user's own lines there kept)
 # enabled and started, or disabled and stopped, now and for every start
 # after; refused where its unit or nft isn't there. Only through systemctl:
 # this unit has no network of its own (PrivateNetwork=), and the rules are
@@ -1145,7 +1156,26 @@ SHADOW=/etc/shadow
 SSHD=/usr/sbin/sshd
 SSH_DIR=/etc/ssh
 FIREWALL_UNIT=/etc/systemd/system/osdos-firewall.service
+FIREWALL_NETWORKS=/etc/osdos-firewall-networks
 NFT=/usr/sbin/nft
+# "home" in the firewall's networks or not; 0 where that is another than
+# before, 1 where it was so, 2 where it can't be written.
+firewall_home() {
+    local had=no own=""
+    if [ -f "$FIREWALL_NETWORKS" ]; then
+        grep -qx home "$FIREWALL_NETWORKS" && had=yes
+        own=$(grep -vx home "$FIREWALL_NETWORKS")
+    fi
+    [ "$had" != "$1" ] || return 1
+    if [ "$1" = yes ]; then
+        own="home${own:+$'\n'$own}"
+    elif [ -z "$own" ]; then
+        rm -f "$FIREWALL_NETWORKS" || return 2
+        return 0
+    fi
+    rm -f "$FIREWALL_NETWORKS.new"
+    printf '%s\n' "$own" > "$FIREWALL_NETWORKS.new" && mv -f "$FIREWALL_NETWORKS.new" "$FIREWALL_NETWORKS" || return 2
+}
 # Whether the app's user has a password: its field of /etc/shadow neither
 # empty nor locked (! or *). Taken as yes where the user or the file can't
 # be told, so that nothing is said for want of knowing.
@@ -1279,12 +1309,16 @@ system_setting() {
             ;;
         firewall)
             case "$value" in
-                on|off) ;;
-                *) refuse "the firewall is only on or off"; return ;;
+                on|home|off) ;;
+                *) refuse "the firewall is only on, home or off"; return ;;
             esac
             [ -f "$FIREWALL_UNIT" ] || { refuse "the firewall isn't installed"; return; }
-            if [ "$value" = on ]; then
+            if [ "$value" != off ]; then
                 [ -x "$NFT" ] || { refuse "nftables isn't installed"; return; }
+                local another
+                firewall_home "$([ "$value" = home ] && echo yes || echo no)"
+                another=$?
+                [ "$another" -ne 2 ] || { refuse "its networks couldn't be written"; return; }
                 systemctl enable osdos-firewall.service < /dev/null >&2 || { refuse "systemctl couldn't enable it"; return; }
                 # Not left enabled for the next start when its rules can't be loaded now.
                 if ! systemctl start osdos-firewall.service < /dev/null >&2; then
@@ -1292,7 +1326,16 @@ system_setting() {
                     refuse "its rules couldn't be loaded"
                     return
                 fi
-                echo "osdos-stop $MODE: firewall on: only the home network's addresses can connect" >&2
+                # On already, with other networks: told to its rules now.
+                if [ "$another" -eq 0 ]; then
+                    systemctl restart osdos-firewall-networks.service < /dev/null >&2 \
+                        || { refuse "its networks couldn't be changed"; return; }
+                fi
+                if [ "$value" = home ]; then
+                    echo "osdos-stop $MODE: firewall on: only home networks' addresses can connect" >&2
+                else
+                    echo "osdos-stop $MODE: firewall on: only the network this device is connected to can connect to it" >&2
+                fi
             else
                 systemctl disable osdos-firewall.service < /dev/null >&2 || { refuse "systemctl couldn't disable it"; return; }
                 systemctl stop osdos-firewall.service < /dev/null >&2 || { refuse "it didn't stop"; return; }

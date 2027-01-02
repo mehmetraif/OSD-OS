@@ -5157,6 +5157,11 @@ private slots:
         QCOMPARE(arcade.engineOf(QStringLiteral("kof98")), QStringLiteral("mame"));
         QCOMPARE(arcade.engineChoices(QStringLiteral("kof98")).size(), 2);
         QCOMPARE(arcade.gameDetails(QStringLiteral("sf2")).value(QStringLiteral("engine")).toString(), QStringLiteral("fbneo"));
+        // No credits are bought for it with a RetroArch of the system's or the
+        // user's, whose network gamepad the whole network would reach; MAME
+        // takes them as ever.
+        QVERIFY(arcade.gameDetails(QStringLiteral("sf2")).value(QStringLiteral("ownCoins")).toBool());
+        QVERIFY(!arcade.gameDetails(QStringLiteral("pacman")).value(QStringLiteral("ownCoins")).toBool());
         // Its leaderboard for the Arcade screen once a key is kept, and only
         // for a game FinalBurn Neo plays; the key forgotten before anything
         // is asked, so no test reaches RetroAchievements.
@@ -11221,6 +11226,11 @@ private slots:
         qputenv("PATH", system.path().toLocal8Bit() + ':' + path);
         // The package's first, then the user's own over it.
         QCOMPARE(libretro::programPath(data.path()), packaged);
+        // The package's alone has its network gamepad on this machine alone.
+        QVERIFY(libretro::privateGamepad(packaged));
+        QVERIFY(!libretro::privateGamepad(system.path() + QStringLiteral("/retroarch")));
+        QVERIFY(!libretro::privateGamepad(data.path() + QStringLiteral("/bin/retroarch")));
+        QVERIFY(!libretro::privateGamepad(QString()));
 
         ArcadeBackend arcade(data.path(), data.path(), nullptr, nullptr);
         arcade.setLobbyUrl(QUrl(QStringLiteral("http://127.0.0.1:9/list")));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ServerTrust.h"
+
 #include <QNetworkReply>
 #include <QString>
 #include <QUrl>
@@ -14,9 +16,14 @@ namespace serverlog {
 // (and its phrase for it, where it sent one), else the network's own word
 // (Connection refused, Host nas.local not found). Never the address asked:
 // Qt's text for a request turned down has it whole, the user's id in it.
+// A server whose certificate isn't the one kept of it (ServerTrust.h) says
+// so first.
 // So it is also what the backends' errors say after their prefix ("LOAD
 // SEASONS FAILED: HTTP 404 Not Found"), shown on the screen and logged.
 inline QString why(const QNetworkReply *reply) {
+    const QString refused = reply->property(servertrust::kRefused).toString();
+    if (!refused.isEmpty())
+        return refused;
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status > 0) {
         const QString phrase = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString().trimmed();

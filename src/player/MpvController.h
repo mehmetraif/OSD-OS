@@ -104,6 +104,9 @@ public:
     // where the smoothness-vs-crop trade-off actually exists, and marks it
     // unavailable elsewhere.
     Q_INVOKABLE bool hasSmoothPlaybackTradeoff() const;
+    // What of a Video Arguments line isn't handed to mpv (player/VideoArgs.h),
+    // its words as typed; empty where all of it is.
+    Q_INVOKABLE QString videoArgumentsLeftOut(const QString &line) const;
 
     // The module whose views are open (Main.qml, as its loader changes), for
     // the settings a module can override: its own Scaling.
@@ -120,9 +123,12 @@ public:
     // screen where it is; playing anything else, Main.qml's STOP, a takeover
     // or the setting turned off ends it.
     //
-    // Needs libmpv, opened at run time: embeddedAvailable() says whether it is
-    // there (Settings offers the setting only then).
-    Q_INVOKABLE bool embeddedAvailable() const;
+    // Needs libmpv, opened at run time. embeddedMissing() is whether it is
+    // known not to be there, for the setting's row: opening it, with the two
+    // hundred libraries it brings, takes a good part of a second on a Pi
+    // after a boot, so the first ask opens it off the app's thread and says
+    // false, and embeddedChecked() follows once it is known.
+    Q_INVOKABLE bool embeddedMissing();
     // Whether a value of "transparent_background" asks for it: a solidity, 0
     // to 100, or On or Dim, its first values; Off (the default when unset)
     // and anything else is off. The one reading of it, the app's own here
@@ -231,6 +237,7 @@ public:
     void setScreen(bool tube, const QSize &size);
 
 signals:
+    void embeddedChecked();
     void positionChanged(int ms);
     void durationChanged(int ms);
     void playlistPosChanged(int pos);
@@ -499,6 +506,9 @@ private:
     // while another view (Settings) may be open over a video behind the menus.
     QString         m_sessionModule;
     EmbeddedMpv    *m_embedded     = nullptr;
+    // embeddedMissing()'s look at libmpv: asked for, and over.
+    bool            m_embeddedAsked = false;
+    bool            m_embeddedKnown = false;
     bool            m_background   = false;
     int             m_detachPositionMs = 0;
     // The embedded session's command line, to know it when it is asked for again.

@@ -834,16 +834,24 @@ function systemRows(items) {
     var firewallOn = !!(system && system.firewall)
     var firewallOff = system && system.firewallOff ? String(system.firewallOff) : ""
     var firewallNote = system && system.firewallNote ? String(system.firewallNote) : ""
+    // This Network or Home Networks where the card's rules tell the two apart
+    // (firewallChoice), On where they are from before.
+    var firewallChoice = !!(system && system.firewallChoice)
     items.push({
         type: "list_single",
         key: "firewall",
         systemSetting: true,
         label: "Firewall",
-        options: ["Off", "On"],
-        value: system && system.busy ? "Setting" : firewallOn ? "On" : "Off",
+        options: firewallChoice ? ["Off", "This Network", "Home Networks"] : ["Off", "On"],
+        ask: firewallChoice ? ["off", "on", "home"] : ["off", "on"],
+        value: system && system.busy ? "Setting" : !firewallOn ? "Off"
+               : !firewallChoice ? "On" : system.firewallHome ? "Home Networks" : "This Network",
         description: (firewallOn && firewallNote !== "" ? firewallNote + "\n" : "")
                      + "Which devices can connect to this one, over SSH or to a LAN game it hosts"
-                     + "\n[ON] Only devices on your home network can connect  [OFF] Anything that reaches this device can connect",
+                     + (firewallChoice ? "\n[THIS NETWORK] Only devices on the network it is connected to"
+                                         + "  [HOME NETWORKS] Devices on your other home networks too"
+                                       : "\n[ON] Only devices on your home network can connect")
+                     + "  [OFF] Anything that reaches this device can connect",
         unavailable: systemOff || firewallOff,
         moduleId: ""
     })
@@ -939,8 +947,9 @@ function videoRows(items) {
     // picture, in tenths, and seen at once over a video behind them.
     // SOLID hides the picture, which plays on, sound and all; select turns
     // the setting off and on, as it does a module's toggles. It needs
-    // libmpv: without it the row says so.
-    var embedded = mpvController.embeddedAvailable()
+    // libmpv: without it the row says so, made again once that is known
+    // (followEmbedded()).
+    var embedded = !mpvController.embeddedMissing()
     var backgroundRaw = appSettings["transparent_background"]
     var backgroundOn = embedded && root.backgroundOn(backgroundRaw)
     items.push({
@@ -1054,14 +1063,17 @@ function videoRows(items) {
     // VIDEO ARGUMENTS — mpv's options for how a video is put on the
     // screen and decoded, typed in place of those OSD/OS picks for the
     // device (MpvController's videoArgs): for a setup its own don't
-    // suit. Nothing typed is OSD/OS's own.
+    // suit. Nothing typed is OSD/OS's own. What in it isn't such an option
+    // isn't handed to mpv, and the help line opens with it.
     var videoArgs = String(appSettings["mpv_video_args"] || "").trim()
+    var videoArgsLeftOut = mpvController.videoArgumentsLeftOut(videoArgs)
     items.push({
         type: "submenu",
         key: "mpv_video_args",
         label: "Video Arguments",
         value: videoArgs !== "" ? videoArgs : "Default",
-        description: "For experts: mpv's own options for the video output and decoder, in place of those OSD/OS picks for this device, such as --vo=gpu --hwdec=no. From the next video\n[DEFAULT] Nothing typed: OSD/OS's own",
+        description: (videoArgsLeftOut !== "" ? "Left out, not a picture option: " + videoArgsLeftOut + "\n" : "")
+                     + "For experts: mpv's own options for the video output and decoder, in place of those OSD/OS picks for this device, such as --vo=gpu --hwdec=no. From the next video\n[DEFAULT] Nothing typed: OSD/OS's own",
         moduleId: ""
     })
 }

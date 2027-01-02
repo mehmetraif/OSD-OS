@@ -32,7 +32,7 @@ Out of the box it is plain: two colors, and nothing moving but the cursor. A the
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/orb-look.gif" width="100%" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then a game started, the screen going into the orb" /></td>
+<td width="50%"><img src="docs/images/orb-look.gif" width="100%" alt="Theme: Orb, the Arcade screen in 3D: the games on a glass panel at the right, the selected game's picture in a glass orb at the left and its high scores under it, going through All Games and Favorites, then Blood Bros. started, the screen going into the orb" /></td>
 <td width="50%"><img src="docs/images/theme-cyberspace.gif" width="100%" alt="Theme: Cyberspace" /></td>
 </tr>
 <tr><td align="center">Orb</td><td align="center">Cyberspace</td></tr>
@@ -96,6 +96,6 @@ Tested on a Raspberry Pi 4, a Raspberry Pi 5 (8 GB) and a Windows 11 PC. On anot
 
 OSD/OS grew out of [240-MP](https://github.com/anthonycaccese/240-MP), Anthony Caccese's VCR-style frontend for CRTs and the app it all started from. It is a modified version of 240-MP, by Anthony Caccese and [its contributors](https://github.com/anthonycaccese/240-MP/graphs/contributors), under the same license, the GNU GPL v3.
 
-OSD/OS is developed by mehmet raif tasdemir (darkBLACK). Its changes were written with [Claude Code](https://www.anthropic.com/claude-code), and its logos and the boot screen's cassette were made with [ChatGPT](https://chatgpt.com). The menus' typeface is [VCR OSD Mono](https://www.dafont.com/vcr-osd-mono.font) by Riciery Santos Leal (mrmanet). Everyone else it stands on is in the [credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits), and in Settings → System → About on the device.
+OSD/OS is developed by mehmet raif tasdemir (darkBLACK). Its changes were written with [Claude Code](https://www.anthropic.com/claude-code), and its logos and the boot screen's cassette were made with [ChatGPT](https://chatgpt.com). The menus' typeface is [VCR OSD Mono](https://www.dafont.com/vcr-osd-mono.font) by Riciery Santos Leal (mrmanet). Everyone else it stands on is in the [credits](https://github.com/mehmetraif/OSD-OS/wiki/Credits), and in Settings → System → About on the device. The arcade games' title screens in the pictures here come from [progetto-SNAPS](https://www.progettosnaps.net/) through [ArcadeDB](https://adb.arcadeitalia.net/) and belong to the games' makers.
 
 OSD/OS is free software under the [GNU General Public License v3.0](LICENSE). 240-MP is Copyright (C) 2026 Anthony Caccese and the 240-MP contributors; the modifications, from 2026 on, are Copyright (C) 2026 mehmet raif tasdemir (darkBLACK). The OSD/OS image's other software, each under its own licence, is listed in [os/NOTICE](os/NOTICE). Raspberry Pi, Netflix, Prime Video, YouTube, Plex, Jellyfin and Emby are their owners' trademarks; OSD/OS is not affiliated with or endorsed by any of them.

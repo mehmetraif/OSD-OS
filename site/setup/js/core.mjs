@@ -109,6 +109,41 @@ export function keyLines(text) {
     return String(text || "").split(/\r?\n/).map(k => k.trim()).filter(k => k && !k.startsWith("#"));
 }
 
+// What a setup read in brings that lets someone in, sends what is typed on the
+// device somewhere, or steers a program: said, so that one from someone else
+// isn't taken on trust.
+export function carried(state) {
+    const out = [];
+    if (state.passwordHash)
+        out.push("pi's password");
+    if (state.sshEnabled === true)
+        out.push(state.sshPasswordLogin ? "SSH on, with password login" : "SSH on");
+    if (keyLines(state.sshKeys).length)
+        out.push("SSH keys");
+    if (state.firewallEnabled === false)
+        out.push("the firewall off");
+    else if (state.firewallHome === true)
+        out.push("the firewall open to every home network");
+    if (state.wifiPassword)
+        out.push("a Wi-Fi password");
+    if (state.raPassword)
+        out.push("a RetroAchievements password");
+    if (state.raToken)
+        out.push("a RetroAchievements sign-in");
+    const at = path => String(getPath(state.config, path) ?? "").trim();
+    const videoArguments = at(["app", "mpv_video_args"]);
+    if (videoArguments)
+        out.push(`Video Arguments (${videoArguments})`);
+    for (const [name, id] of [["Jellyfin", "com.osdos.jellyfin"], ["Emby", "com.osdos.emby"]]) {
+        const address = at(["modules", id, "server_url"]);
+        if (address)
+            out.push(`${name}'s server address (${address})`);
+        if (at(["modules", id, "server_certificate"]) === "Any")
+            out.push(`${name}'s server certificate not checked`);
+    }
+    return out;
+}
+
 // --- pi's password: SHA-512 crypt ($6$), as chpasswd -e and /etc/shadow
 // take it (Ulrich Drepper's "Unix crypt using SHA-256 and SHA-512"), with
 // many more rounds than the scheme's 5000, so that a hash that gets out is
@@ -396,7 +431,9 @@ export function withStartupModule(config) {
 //     display: { preset },
 //     wifi:    { country, ssid, password, hidden },
 //     system:  { password_hash, ssh: { enabled, password_login, authorized_keys: [] },
-//                firewall: { enabled },   only the home network may connect, or
+//                firewall: { enabled, networks },   only the network it is
+//                                         connected to may connect (networks
+//                                         "home": every home network), or
 //                                         anything that reaches it
 //                timezone, keyboard },
 //     retroachievements: { user, password, key },   the Arcade's account; or a
@@ -442,7 +479,8 @@ export function buildSetup(state) {
     }
     // On or off only when chosen: unset leaves the card's as it is.
     if (state.firewallEnabled === true || state.firewallEnabled === false)
-        system.firewall = { enabled: state.firewallEnabled };
+        system.firewall = { enabled: state.firewallEnabled,
+                            ...(state.firewallEnabled && state.firewallHome ? { networks: "home" } : {}) };
     for (const key of ["timezone", "keyboard"]) {
         if (state[key])
             system[key] = state[key];
@@ -523,8 +561,10 @@ export function readSetup(text) {
             const keys = Array.isArray(system.ssh.authorized_keys) ? system.ssh.authorized_keys : [];
             state.sshKeys = keys.filter(k => typeof k === "string").join("\n");
         }
-        if (isPlainObject(system.firewall) && typeof system.firewall.enabled === "boolean")
+        if (isPlainObject(system.firewall) && typeof system.firewall.enabled === "boolean") {
             state.firewallEnabled = system.firewall.enabled;
+            state.firewallHome = system.firewall.enabled && system.firewall.networks === "home";
+        }
         for (const key of ["timezone", "keyboard"]) {
             if (typeof system[key] === "string") state[key] = system[key];
         }

@@ -3,7 +3,7 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/DurableFile.h"
 #include "../../util/ServerLog.h"
-#include "../../util/SslErrors.h"
+#include "../../util/ServerTrust.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -40,16 +40,30 @@ constexpr qint64 kKeepBytes = qint64(64) << 20;
 std::atomic<qint64> g_freeSpaceFloor{ kDefaultFreeSpaceFloor };
 
 // What the server's reply says the file is: from its Content-Disposition
-// name, else its type.
+// name, else its type. A video's or a recording's extension and no other,
+// whatever the server calls it: never one the system would run.
 QString extensionOf(QNetworkReply *reply) {
+    static const QSet<QString> kMedia = {
+        QStringLiteral("3gp"),  QStringLiteral("aac"),  QStringLiteral("ac3"),  QStringLiteral("aiff"),
+        QStringLiteral("asf"),  QStringLiteral("avi"),  QStringLiteral("divx"), QStringLiteral("dts"),
+        QStringLiteral("dvr"),  QStringLiteral("flac"), QStringLiteral("flv"),  QStringLiteral("iso"),
+        QStringLiteral("img"),  QStringLiteral("m2ts"), QStringLiteral("m2v"),  QStringLiteral("m4a"),
+        QStringLiteral("m4b"),  QStringLiteral("m4v"),  QStringLiteral("mka"),  QStringLiteral("mkv"),
+        QStringLiteral("mov"),  QStringLiteral("mp3"),  QStringLiteral("mp4"),  QStringLiteral("mpeg"),
+        QStringLiteral("mpg"),  QStringLiteral("mts"),  QStringLiteral("mxf"),  QStringLiteral("nut"),
+        QStringLiteral("ogg"),  QStringLiteral("ogm"),  QStringLiteral("ogv"),  QStringLiteral("opus"),
+        QStringLiteral("rm"),   QStringLiteral("rmvb"), QStringLiteral("ts"),
+        QStringLiteral("vob"),  QStringLiteral("wav"),  QStringLiteral("webm"), QStringLiteral("wma"),
+        QStringLiteral("wmv"),  QStringLiteral("wtv"),
+    };
     static const QRegularExpression kName(
         QStringLiteral("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?"), QRegularExpression::CaseInsensitiveOption);
     const QString disposition = QString::fromUtf8(reply->rawHeader("Content-Disposition"));
     const QRegularExpressionMatch m = kName.match(disposition);
     if (m.hasMatch()) {
-        const QString suffix = QFileInfo(QUrl::fromPercentEncoding(m.captured(1).toUtf8())).suffix();
-        if (!suffix.isEmpty() && suffix.size() <= 5)
-            return suffix.toLower();
+        const QString suffix = QFileInfo(QUrl::fromPercentEncoding(m.captured(1).toUtf8())).suffix().toLower();
+        if (kMedia.contains(suffix))
+            return suffix;
     }
     const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString().toLower();
     if (type.contains(QLatin1String("mp4"))) return QStringLiteral("mp4");
@@ -174,15 +188,9 @@ private:
         m_reply = m_nam->get(request);
         // Lets the socket hold the server back while the card catches up.
         m_reply->setReadBufferSize(4 * 1024 * 1024);
-        connect(m_reply, &QNetworkReply::sslErrors, m_reply, [this](const QList<QSslError> &errors) {
-            // The server's own certificate: self-signed on a LAN, as the
-            // backends allow for it.
-            if (m_reply->url().host() != m_request.url().host())
-                return;
-            const QList<QSslError> allowed = expectedLanSslErrors(errors);
-            if (!allowed.isEmpty())
-                m_reply->ignoreSslErrors(allowed);
-        });
+        // The server's own certificate: self-signed on a LAN, as the
+        // backends allow for it.
+        servertrust::watch(m_reply, m_request.url().host(), servertrust::Way::Use);
         connect(m_reply, &QNetworkReply::readyRead, this, [this]() {
             if (status() < 300)
                 if (!writePending()) m_reply->abort();

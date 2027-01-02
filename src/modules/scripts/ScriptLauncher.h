@@ -41,6 +41,8 @@ public:
     // stays busy through the deferred hand-back after its drain, so a start()
     // in that window cannot be reported finished by the run before it.
     bool    isBusy() const { return isRunning() || drainingGroup() || m_takeoverRun; }
+    // The program's own process, 0 while none runs.
+    qint64  processId() const;
     QString runningName() const     { return m_runningName; }
     QString runningBasename() const { return m_runningBasename; }
     // True when the requested takeover was downgraded to console because the

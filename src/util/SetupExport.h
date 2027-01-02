@@ -68,6 +68,7 @@ struct System {
     // The firewall (osdos-firewall.service) as systemd has it: -1 where it
     // isn't there to be set, 0 off, 1 on. The system's, not config.json's.
     int     firewall = -1;
+    bool    firewallHome = false;   // on, for every home network
 };
 // The time zone, the keyboard, SSH and the firewall as Linux's files under
 // root ("" for /) say, the user's keys in home; the rest is left for the

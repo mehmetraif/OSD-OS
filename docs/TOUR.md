@@ -125,7 +125,7 @@ Once signed in, each opens on the server's Continue Watching and its libraries. 
 <table>
 <tr><th width="50%">The Arcade screen</th><th width="50%">A game started from it</th></tr>
 <tr><td><img src="screenshots/arcade-screen.png" width="100%" alt="The Arcade screen: one genre's games on an arc, Final Fight selected, its picture with Credit 2, and its high scores, maker and play time in the box under it" /></td><td><img src="screenshots/arcade-screen-play.png" width="100%" alt="Play ▶ Final Fight: press COIN + START together to come back to OSD/OS, or Esc on a keyboard; 2 credits go in as the game starts" /></td></tr>
-<tr><td>A cabinet's selection screen, Settings → Arcade → Screen's default: one filter's games at a time, ◄ ► from filter to filter, the selected one's picture, high scores, maker and play time. COIN buys credits; select or START plays. The pictures here are stand-ins.</td><td>How to come back, and the credits going in with the game.</td></tr>
+<tr><td>A cabinet's selection screen, Settings → Arcade → Screen's default: one filter's games at a time, ◄ ► from filter to filter, the selected one's picture, high scores, maker and play time. COIN buys credits; select or START plays. The pictures here are the games' own title screens, from progetto-SNAPS through ArcadeDB, and belong to the games' makers.</td><td>How to come back, and the credits going in with the game.</td></tr>
 </table>
 
 <table>

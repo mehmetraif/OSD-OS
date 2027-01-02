@@ -9,13 +9,15 @@ name: No machine
 # A release published at such a try has the website built for it from here:
 # what a workflow's own token starts may start no other workflow, but by hand.
 # So the runs of the engine raise's pull request (engines.yml's branch,
-# engines/raise) end without a word to this one: it looks for those itself,
-# every three hours.
+# engines/raise) end without a word to this one: engines.yml starts it with
+# them, and it waits for them to end. It looks for them every three hours
+# too, for a run started later.
 
 on:
   workflow_run:
     workflows: [FinalBurn Neo cores, TAD reComp core, Release]
     types: [completed]
+  workflow_dispatch:
   schedule:
     - cron: '23 */3 * * *'
 
@@ -25,7 +27,7 @@ permissions:
   contents: read
 
 # One at a time for a run: its end at a later try may start this again. The
-# schedule's one at a time too.
+# engine raise's one at a time too.
 concurrency:
   group: no-machine-${{ github.event.workflow_run.id || 'raise' }}
   cancel-in-progress: false
@@ -53,7 +55,7 @@ jobs:
 
   raise:
     name: The engine raise's runs
-    if: github.event_name == 'schedule'
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:

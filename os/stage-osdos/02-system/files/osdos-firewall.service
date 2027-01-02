@@ -1,6 +1,6 @@
 [Unit]
-Description=OSD/OS: only the home network may connect to this device
-# Drops what comes in from anywhere but the home network's addresses, on IPv4
+Description=OSD/OS: only the network this device is connected to may connect to it
+# Drops what comes in from anywhere but the network it is connected to, on IPv4
 # and IPv6 (osdos-firewall.nft says what is let in and why). Settings → System
 # → Firewall turns it on and off (osdos-stop system-setting firewall).
 #
@@ -19,6 +19,8 @@ Description=OSD/OS: only the home network may connect to this device
 # Firewall says so on the device.
 DefaultDependencies=no
 Wants=network-pre.target
+# Which network that is: told to the rules while they are loaded.
+Wants=osdos-firewall-networks.service
 Before=network-pre.target
 After=nftables.service
 ConditionPathExists=/usr/sbin/nft
@@ -32,9 +34,14 @@ TimeoutStartSec=30s
 # unit stops or fails: how the app tells "on" from "on, but not loaded".
 RuntimeDirectory=osdos-firewall
 ExecStart=/usr/sbin/nft -f /usr/lib/osdos/firewall.nft
+# The rules as read know no network: told here where there is one already (the
+# firewall turned on, or its rules read again), and by
+# osdos-firewall-networks.service from then on.
+ExecStartPost=-/usr/lib/osdos/firewall-networks once
 # Read again in place: the table is made anew in one transaction, never left
 # open between the two.
 ExecReload=/usr/sbin/nft -f /usr/lib/osdos/firewall.nft
+ExecReload=-/usr/lib/osdos/firewall-networks once
 ExecStop=-/usr/sbin/nft delete table inet osdos_firewall
 
 [Install]

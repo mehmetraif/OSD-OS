@@ -13,7 +13,7 @@ It is off at first: turn it on in **Settings → Arcade → Enabled**.
 <tr><td>How to come back, in player 1's own buttons.</td><td>What the set lacked: here the Neo-Geo BIOS, neogeo.zip.</td></tr>
 <tr><th>The Arcade screen</th><th>A game started from it</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen.png" width="100%" alt="The Arcade screen: ◄ Beat 'em Up ► 1/2 over seven games on an arc, Final Fight selected and marked a favorite; on the right its picture with Credit 2, and in a framed box under it Hi-Score 1ST 116,370 ACD, 2ND 89,760 .Z, 3RD 20,000 NIN, Maker Capcom and Play Time 1H 31M; under the list Final Fight (World, set 1) • 1989 • 2 Players, scrolling through" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-play.png" width="100%" alt="Play ▶ Final Fight (World, set 1): press COIN + START together to come back to OSD/OS, or Esc on a keyboard; 2 credits go in as the game starts" /></td></tr>
-<tr><td>One filter's games, with the selected game's picture, high scores and details. The pictures here are stand-ins.</td><td>How to come back, and the credits going in.</td></tr>
+<tr><td>One filter's games, with the selected game's picture, high scores and details. The pictures here are the games' own title screens, from progetto-SNAPS through ArcadeDB, and belong to the games' makers.</td><td>How to come back, and the credits going in.</td></tr>
 <tr><th>The Arcade screen in the Orb look</th><th>A game starting in it</th></tr>
 <tr><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-orb.png" width="100%" alt="The Arcade screen in the Orb look: the games on a glass panel at the right, the game's picture in a glass orb at the left, its high scores on a panel under it, BACK and PLAY buttons at the foot" /></td><td><img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-orb-start.png" width="100%" alt="The Orb look as a game starts: the panels swung out and the screen going into the orb" /></td></tr>
 <tr><td>The same screen in 3D: Settings → Look → Theme → Orb (<a href="#the-orb-look">The Orb look</a>).</td><td>The screen goes into the orb as the game starts.</td></tr>
@@ -151,7 +151,7 @@ For a game without achievements, the list and the box hold:
 
 ### Screen Adjustment
 
-<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-adjustment.png" width="100%" alt="Screen Adjustment: the Arcade screen inside a frame with an arrow beyond each side, ▲ above, ▼ below, ◄ and ► at the sides; the bar reads SCREEN ADJUSTMENT, the help line The frame's sides go to the screen's edges, and the hint bar [2]:DONE [▲▼◄►]:EXPAND [1]:SHRINK HOLD:RESET" />
+<img src="https://raw.githubusercontent.com/mehmetraif/OSD-OS/main/docs/screenshots/arcade-screen-adjustment.png" width="100%" alt="Screen Adjustment: the Arcade screen inside a frame with an arrow beyond each side, ▲ above, ▼ below, ◄ and ► at the sides; the bar reads SCREEN ADJUSTMENT, the help line The frame's sides go to the screen's edges, and the hint bar [ESC]:DONE [▲▼◄►]:EXPAND [ENTER]:SHRINK HOLD:RESET" />
 
 **Settings → Arcade → Screen Adjustment** opens the Arcade screen inside a frame, to fit it to your screen.
 
@@ -279,6 +279,7 @@ These need a **Web API Key** in **Settings → Arcade → RetroAchievements Acco
 
 COIN puts in a credit, up to 9, shown as `Credit 2` on the picture. The credits go in with the next game played in MAME, FinalBurn Neo or TAD reComp in RetroArch, 5 seconds after it starts.
 
+- On a Mac, the BSDs and a Linux whose RetroArch is the distribution's, a game played in RetroArch takes none: insert a coin in the game. RetroArch has one way in for them, a port that other machines on the network reach too, except in the RetroArch OSD/OS brings on the image and in its Linux packages. On Windows they are put in by pressing the coin key, **5**, for you: keep RetroArch's window in front as the game starts.
 - They are spent once the game starts, even if it then stops with an error.
 - A game still starting up then may not count them all: insert a coin in the game.
 - A game played with others takes none, nor does one a recomp engine plays ([CPS-2 Recomp](#cps-2-recomp) and the rest), on which the screen shows no credits and COIN buys none. Insert a coin in the game; the credits bought before stay for the next game that takes them.
@@ -675,6 +676,7 @@ A recomp engine is a program per game, some 20 to 30 MB each, and every new vers
 - **Room is made first.** Engines an earlier OSD/OS kept whole are packed before the next download starts, in the background and never beside a game: the engine's page says `Starts once there is more room` meanwhile.
 - **The download needs little more than itself**: what it holds is unpacked as it is read, and what has been read is given back to the disk. Where there is still too little, the page says so before the download goes on: `No room on the disk: it needs 1.4 GB free, and 0.9 GB are`. **Remove** an engine you don't play (one that is only off keeps its programs), or make room in the data folder.
 - **A download cut short** by the network, or by OSD/OS closing as it came in, goes on from where it was the next time, within a week. RetroArch's, MAME's and FinalBurn Neo's do too.
+- **Run from the ISO without installing it** (a PC or a virtual machine), OSD/OS is in memory, and has a quarter of it for everything it writes: 1 GB of 4 GB. CPS-2 Recomp and Neogecomp don't fit in that. Choose Settings → System → **Install to Disk** first; the engine's page says so too.
 - **On an OSD/OS card** the engines are on the system's partition, not on the `OSD-OS` one with the films and games. It has 16 GB on a card of 32 GB or more written with an image after 0.0.60, 8 GB on a smaller card or one written before ([The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image)). An update doesn't change it: only writing the image to the card again does.
 
 ## Playing together
@@ -915,7 +917,7 @@ The [Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#
 | `Could not join the game: …` | The line says why, in RetroArch's words: `A netplay peer is running a different core`, another core on the host; `Netplay host full`, no port left. A host on Windows must let the game's ports through Windows Defender Firewall ([INSTALL.md → On Windows](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#on-windows-x64) gives the rules) |
 | `Core does not support netplay`, then `Failed to initialize netplay` | Update OSD/OS on the machines that host and join. `Failed to initialize netplay` alone follows a connection that failed, which the screen names |
 | RetroArch's picture is on the other screen, or none | On a Pi with two screens plugged in, RetroArch opens the first. Unplug the other |
-| A recomp engine's page says `Not updated: …` or `Not downloaded: …` | The reason is after the colon. `No room on the disk`: [Engines and disk space](#engines-and-disk-space). No connection: OSD/OS tries again by itself, or choose **Update to …**. The games play in the version you have, or in FinalBurn Neo or MAME, until then |
+| A recomp engine's page says `Not updated: …` or `Not downloaded: …` | The reason is after the colon. `No room on the disk`: [Engines and disk space](#engines-and-disk-space). `Install OSD/OS to a disk first`: it runs from the ISO, in memory ([Installation](https://github.com/mehmetraif/OSD-OS/wiki/Installation#in-a-virtual-machine)). No connection: OSD/OS tries again by itself, or choose **Update to …**. The games play in the version you have, or in FinalBurn Neo or MAME, until then |
 | A recomp engine's menu or picture is a narrow strip | On a Pi 5 or a PC, leave [Game's Own Mode](#a-games-own-video-mode) on **Auto**. On a Pi 4 or a Pi 3, choose **JAMMA 1920x240** in Settings → Screen → Display Output |
 | A filter isn't among the Arcade screen's | It has no games, or **Menu Filters** has it off |
 

@@ -787,7 +787,14 @@ QStringList YouTubeBackend::playbackArgs(const QVariantMap &settings) const {
     // Without these mpv has yt-dlp list every subtitle the video has, none shown.
     const QString subtitles = settings.value(QStringLiteral("subtitles")).toString();
     if (subtitles == QLatin1String("On") || subtitles == QLatin1String("With Auto")) {
-        const QString language = settings.value(QStringLiteral("subtitleLanguage")).toString().trimmed().toLower();
+        // A language's code alone ("fr", "pt-br"): a comma in it would begin
+        // another of yt-dlp's options, --exec among them, and the setting
+        // may come from a file or a link of OSD/OS Setup's.
+        static const QRegularExpression kLanguage(
+            QRegularExpression::anchoredPattern(QStringLiteral("[a-z]{2,8}(-[a-z0-9]{1,8})*")));
+        QString language = settings.value(QStringLiteral("subtitleLanguage")).toString().trimmed().toLower();
+        if (!kLanguage.match(language).hasMatch())
+            language.clear();
         const bool withAuto = subtitles == QLatin1String("With Auto");
         // Any ("-", or none): the subtitles the video has in whatever
         // language, and with the automatic captions only those in the

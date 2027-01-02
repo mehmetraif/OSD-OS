@@ -399,6 +399,7 @@ FocusScope {
 
     // Loading Indicator
     Text {
+        textFormat: Text.PlainText
         visible: !detail
         text: "LOADING..."
         color: root.primaryColor
@@ -434,6 +435,7 @@ FocusScope {
                 border.width: root.sh * 0.003125 //2
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: (detail && detail.viewOffset > 0) ? "RSUM \u25BA" : "PLAY \u25BA"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
@@ -449,6 +451,7 @@ FocusScope {
 
                 // Name
                 Text {
+                    textFormat: Text.PlainText
                     text: item.title || ""
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -460,6 +463,7 @@ FocusScope {
 
                 // Year & Duration / Episode identifier
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         if (!detail) return ""
                         if (item.type === "episode") {
@@ -496,6 +500,7 @@ FocusScope {
         // Playback Settings
         Text {
             id: pbSettingsLabel
+            textFormat: Text.PlainText
             text: "Playback Settings:"
             color: root.primaryColor
             font.family: root.globalFont
@@ -523,6 +528,7 @@ FocusScope {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: "Audio"
                 color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -540,6 +546,7 @@ FocusScope {
                 spacing: root.sw * 0.00625 //4
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "\u25C4"
                     color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -558,6 +565,7 @@ FocusScope {
                     font.pixelSize: root.sh * 0.0416667 //20
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "\u25BA"
                     color: focusRow === 1 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -582,6 +590,7 @@ FocusScope {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: "Subtitles"
                 color: focusRow === 2 ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -599,6 +608,7 @@ FocusScope {
                 spacing: root.sw * 0.00625 //4
 
                 Text {
+                    textFormat: Text.PlainText
                     text: "\u25C4"
                     color: focusRow === 2 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
@@ -621,6 +631,7 @@ FocusScope {
                     font.pixelSize: root.sh * 0.0416667 //20
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "\u25BA"
                     color: focusRow === 2 ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont

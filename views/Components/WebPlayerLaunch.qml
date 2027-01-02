@@ -275,6 +275,7 @@ FocusScope {
             spacing: root.sw * 0.0125 //8
             Text {
                 id: playLabel
+                textFormat: Text.PlainText
                 text: "PLAY"
                 color: root.primaryColor
                 font.family: root.globalFont
@@ -306,6 +307,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: launchRoot.phase === "preparing"
             width: parent.width
             text: launchRoot.serviceName + " plays with Google's Widevine. It is downloaded from Google once."
@@ -339,6 +341,7 @@ FocusScope {
                         "or press Home on a remote, or Ctrl+W"
                     ])
                     Text {
+                        textFormat: Text.PlainText
                         required property string modelData
                         width: parent.width
                         text: modelData
@@ -353,6 +356,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: launchRoot.phase === "ready" && launchRoot.signInNote !== ""
             width: parent.width
             text: launchRoot.signInNote
@@ -376,6 +380,7 @@ FocusScope {
             wrapMode: Text.WordWrap
         }
         Text {
+            textFormat: Text.PlainText
             visible: launchRoot.downloadFailed
             width: parent.width
             text: "Opened without it, " + launchRoot.serviceName + " may not play"
@@ -388,6 +393,7 @@ FocusScope {
         // How to put the browser on, or its screen without a desktop (cage),
         // for this system (AppCore::installHint()).
         Text {
+            textFormat: Text.PlainText
             readonly property string hint: launchRoot.phase === "error" && !launchRoot.downloadFailed
                 ? appCore.installHint(launchRoot.message === "cage is not installed" ? "cage" : "browser") : ""
             visible: hint !== ""

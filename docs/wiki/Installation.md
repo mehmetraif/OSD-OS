@@ -150,7 +150,7 @@ xz -dc ~/Downloads/OSD-OS-*-raspberry-pi.img.xz | sudo dd of=/dev/sdX bs=4M conv
 - A display output chosen for another kind of Pi is not applied, and the log says so.
 - **pi's Password** has 8 characters at least, and isn't one of the first anyone guesses (`raspberry`, `password`, `12345678`, the user's name…). **Password Login** starts off: a key is the safer way in.
 - SSH stays as the card set it until Settings → System → **SSH** turns it off or on; the password and the keys stay the card's either way, and a later card's SSH setting wins again.
-- **Firewall** (under Logins, after SSH) is left as the card has it unless you set it. On: only devices on your home network can connect. Off: anything that reaches the Pi can, for a network on other addresses (public ones, a carrier's `100.64.x`, a VPN). Settings → System → **Firewall** changes it later, and a later card's setting wins again.
+- **Firewall** (under Logins, after SSH) is left as the card has it unless you set it. **This Network**: only devices on the network the Pi is connected to can connect. **Home Networks**: your other home networks' devices too. **Off**: anything that reaches the Pi can, for a network on other addresses (public ones, a carrier's `100.64.x`). Settings → System → **Firewall** changes it later, and a later card's setting wins again.
 
 [The OSD/OS image](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#osdos-setup) has how each setting is applied. A computer takes part of the settings too ([below](#osdos-setup-on-a-computer)).
 
@@ -267,7 +267,7 @@ Plug the cable in: there is nothing to set up.
 2. Start the machine. OSD/OS comes up from the ISO and offers **Install to Disk**.
 3. Restart it when that is done. The ISO can stay in.
 
-With **Try It First** OSD/OS runs from the ISO, in memory: what you set or download is gone once the machine is off. The rest: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine).
+With **Try It First** OSD/OS runs from the ISO, in memory: what you set or download is gone once the machine is off. So is an update from Settings → System → Update: install OSD/OS to a disk, and it updates itself there from then on, with no new ISO to download. The bigger arcade engines need it installed too: in memory there is no room for them. The rest: [INSTALL.md](https://github.com/mehmetraif/OSD-OS/blob/main/INSTALL.md#in-a-virtual-machine).
 
 ## As an app on Raspberry Pi OS
 
@@ -444,7 +444,7 @@ On the OSD/OS image it asks neither, and keeps the image's own service. The inst
 | A udev rule | `/etc/udev/rules.d/99-osdos-tty.rules`: lets the `tty` group open `/dev/tty0` |
 | The `bluetooth` group | Adds the user OSD/OS runs as |
 | A polkit rule | With a service: `/etc/polkit-1/rules.d/50-osdos-networkmanager.rules`, for Settings → Network → Wi-Fi |
-| The network, as the image has it | The image's own files, from the release's tarball (`share/osdos/system`, checked against GitHub's SHA-256 with the rest of it; nothing of them is downloaded apart): `/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf` (Wi-Fi without power saving, from the next connection), and `osdos-netplay-priority.service` with `/usr/lib/osdos/netplay-priority.nft` and `nftables` (a network game's packets marked CS4 for Wi-Fi's video queue), and the firewall, `osdos-firewall.service` with `/usr/lib/osdos/firewall.nft`, installed but left off: only the home network's addresses may connect once Settings → System → Firewall turns it on, and one turned on stays on. A release whose tarball has none of them (one from before) leaves the system as it is, and says so |
+| The network, as the image has it | The image's own files, from the release's tarball (`share/osdos/system`, checked against GitHub's SHA-256 with the rest of it; nothing of them is downloaded apart): `/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf` (Wi-Fi without power saving, from the next connection), and `osdos-netplay-priority.service` with `/usr/lib/osdos/netplay-priority.nft` and `nftables` (a network game's packets marked CS4 for Wi-Fi's video queue), and the firewall, `osdos-firewall.service` and `osdos-firewall-networks.service` with `/usr/lib/osdos/firewall.nft` and `/usr/lib/osdos/firewall-networks`, installed but left off: only the network it is connected to may connect to it once Settings → System → Firewall turns it on, and one turned on stays on. A release whose tarball has none of them (one from before) leaves the system as it is, and says so |
 | New display outputs | Where the boot partition has Display Output's presets (`osdos-display-*.txt`): those of this release it doesn't have, from the same tarball. The ones it has and the output in force stay as they are |
 | The app | `OSD-OS-<version>-linux-arm64.tar.gz`, checked against its SHA-256, into `/opt/osdos` (`bin`, `lib`, `share`), owned by the user OSD/OS runs as. It needs five times the file's size free, some 410 MB, asked for before the download, which goes to `/var/tmp` where `/tmp` is in memory. A download the network cuts short goes on from where it was, four tries in all |
 | 240-MP | A 240-MP install (`/opt/240mp`, `240mp.service`) is removed. OSD/OS moves its data folder over on its first start |
@@ -715,7 +715,8 @@ sudo rm -f /etc/polkit-1/rules.d/50-osdos-networkmanager.rules
 sudo systemctl disable --now osdos-netplay-priority.service
 sudo rm -f /etc/systemd/system/osdos-netplay-priority.service /usr/lib/osdos/netplay-priority.nft
 sudo systemctl disable --now osdos-firewall.service
-sudo rm -f /etc/systemd/system/osdos-firewall.service /usr/lib/osdos/firewall.nft
+sudo rm -f /etc/systemd/system/osdos-firewall.service /etc/systemd/system/osdos-firewall-networks.service
+sudo rm -f /usr/lib/osdos/firewall.nft /usr/lib/osdos/firewall-networks /etc/osdos-firewall-networks
 sudo rm -f /etc/NetworkManager/conf.d/osdos-wifi-powersave.conf
 sudo systemctl daemon-reload
 sudo rm -rf /opt/osdos

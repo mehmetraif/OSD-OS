@@ -409,6 +409,10 @@ QString packagedProgram() {
 #endif
 }
 
+bool privateGamepad(const QString &program) {
+    return !program.isEmpty() && program == packagedProgram();
+}
+
 void leavePackagedProgram() {
     g_packagedProgramLeft = true;
 }

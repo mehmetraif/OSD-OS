@@ -13,7 +13,7 @@
 #include "OffThread.h"
 #include "RowList.h"
 #include "ServerLog.h"
-#include "SslErrors.h"
+#include "ServerTrust.h"
 #include <QVariantList>
 #include <QVariantMap>
 #include <QDebug>
@@ -55,6 +55,8 @@ EmbyApiBackend::EmbyApiBackend(const QString &moduleId, const char *tag, const Q
     // leaving its view on LOADING..., as Plex's does.
     m_nam->setTransferTimeout(30000);
     loadAuthState();
+    servertrust::open(m_dataRoot);
+    servertrust::setAny(QUrl(m_serverUrl), anyCertificate());
     if (m_deviceId.isEmpty()) {
         m_deviceId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
@@ -123,6 +125,9 @@ void EmbyApiBackend::saveAuthState() {
 }
 
 void EmbyApiBackend::clearAuthState() {
+    // The certificate kept of the server too: signing in again keeps the one
+    // it shows then. The revoke on its way holds to the one kept so far.
+    servertrust::forget(QUrl(m_serverUrl));
     m_serverUrl.clear();
     m_accessToken.clear();
     m_userId.clear();
@@ -243,7 +248,7 @@ QNetworkRequest EmbyApiBackend::serverRequest(const QUrl &url) const {
 
 QNetworkReply *EmbyApiBackend::serverGet(const QUrl &url) {
     auto *reply = m_nam->get(serverRequest(url));
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
@@ -251,27 +256,25 @@ QNetworkReply *EmbyApiBackend::serverPost(const QUrl &url, const QByteArray &bod
     QNetworkRequest req = serverRequest(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     auto *reply = m_nam->post(req, body);
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
-void EmbyApiBackend::ignoreSslErrors(QNetworkReply *reply) const {
-    // The host read now, as the request is issued: the sslErrors callback fires
+void EmbyApiBackend::watchCertificate(QNetworkReply *reply) const {
+    // The host read now, as the request is issued: the certificate comes
     // later, and logout() clears m_serverUrl the moment it has sent its revoke
     // request (Emby's device deauth first), so reading it then would fail the
-    // host match and refuse to relax a self-signed LAN cert.
-    ignoreSslErrors(reply, QUrl(m_serverUrl).host());
+    // host match and refuse a self-signed LAN cert.
+    servertrust::watch(reply, QUrl(m_serverUrl).host(), servertrust::Way::Use);
 }
 
-void EmbyApiBackend::ignoreSslErrors(QNetworkReply *reply, const QString &serverHost) {
-    connect(reply, &QNetworkReply::sslErrors, reply, [reply, serverHost](const QList<QSslError> &errors) {
-        // Only relax for the configured server — typical of self-signed LAN certs
-        if (reply->url().host() != serverHost)
-            return;
-        QList<QSslError> allowed = expectedLanSslErrors(errors);
-        if (!allowed.isEmpty())
-            reply->ignoreSslErrors(allowed);
-    });
+void EmbyApiBackend::watchSignIn(QNetworkReply *reply, const QUrl &server) const {
+    servertrust::setAny(server, anyCertificate());
+    servertrust::watch(reply, server.host(), servertrust::Way::SignIn);
+}
+
+bool EmbyApiBackend::anyCertificate() const {
+    return setting(QStringLiteral("server_certificate")).toString() == QLatin1String("Any");
 }
 
 // ---------------------------------------------------------------------------
@@ -336,9 +339,10 @@ void EmbyApiBackend::logout() {
 void EmbyApiBackend::revokeToken() {
     QUrl url(m_serverUrl + "/Sessions/Logout");
     auto *reply = m_nam->post(serverRequest(url), QByteArray());
-    // A self-signed LAN server takes the revoke too: the host is read here,
-    // before clearAuthState() forgets it.
-    ignoreSslErrors(reply);
+    // A self-signed LAN server takes the revoke too: its host and what was
+    // kept of its certificate are read here, before clearAuthState() forgets
+    // them.
+    servertrust::watch(reply, QUrl(m_serverUrl).host(), servertrust::Way::Leave);
     connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
 }
 
@@ -1474,6 +1478,9 @@ void EmbyApiBackend::onSettingChanged(const QString &moduleId, const QString &ke
     // which is then the one Settings shows and the one signed into. Signed
     // out, nothing here uses the setting: the sign-in screen reads it itself.
     // The same address again (the sign-in saving it) changes nothing.
+    if (key == QLatin1String("server_certificate"))
+        servertrust::setAny(QUrl(m_serverUrl), value.toString() == QLatin1String("Any"));
+
     if (key == QLatin1String("server_url") && has_auth()
         && normalizeServerUrl(value.toString()) != m_serverUrl)
         logout();

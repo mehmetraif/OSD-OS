@@ -42,11 +42,12 @@ install -m 755 files/wait-for-app files/wait-for-display "${LIB}/"
 # Wi-Fi sends from its video queue (the file says why; nftables reads it).
 install -m 644 files/osdos-netplay-priority.nft "${LIB}/netplay-priority.nft"
 install -m 644 files/osdos-netplay-priority.service "${ETC}/systemd/system/"
-# Only the home network may connect: what comes in from any other address is
-# dropped, on IPv4 and IPv6, from before the network comes up (the file says
+# Only the network it is connected to may connect to it (firewall-networks
+# tells the rules which): what comes in from any other address is dropped, on IPv4 and IPv6, from before the network comes up (the file says
 # what is let in and why; Settings → System → Firewall turns it off and on).
 install -m 644 files/osdos-firewall.nft "${LIB}/firewall.nft"
-install -m 644 files/osdos-firewall.service "${ETC}/systemd/system/"
+install -m 755 files/osdos-firewall-networks "${LIB}/firewall-networks"
+install -m 644 files/osdos-firewall.service files/osdos-firewall-networks.service "${ETC}/systemd/system/"
 # osdos.local by IPv4 alone: avahi neither publishes the Pi's IPv6 addresses
 # nor answers over IPv6, so that the name never leads a computer to the global
 # IPv6 address, which the filter above refuses. And without wide-area DNS-SD

@@ -145,7 +145,7 @@ rm -rf "$T/etc" "$T/usr" "$T/opt"
 # off; and a tarball from a release
 # before them leaves the system as it is.
 IMAGE_FILES_DIR="$(cd "$(dirname "$INSTALL_SH")/../os/stage-osdos/02-system/files" && pwd)"
-NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netplay-priority.service osdos-firewall.nft osdos-firewall.service"
+NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netplay-priority.service osdos-firewall.nft osdos-firewall.service osdos-firewall-networks osdos-firewall-networks.service"
 {
     echo 'set -euo pipefail'
     printf 'REPO=owner/repo VERSION=v9.9.9 TARBALL=OSD-OS-v9.9.9-linux-arm64.tar.gz TMP_DIR=%q\n' "$T/tmp"
@@ -187,14 +187,18 @@ install -m 644 $T/tmp/image-files/osdos-netplay-priority.service /etc/systemd/sy
 systemctl daemon-reload
 systemctl enable osdos-netplay-priority.service
 systemctl restart osdos-netplay-priority.service
+install -D -m 755 $T/tmp/image-files/osdos-firewall-networks /usr/lib/osdos/firewall-networks
 install -D -m 644 $T/tmp/image-files/osdos-firewall.nft /usr/lib/osdos/firewall.nft
+install -m 644 $T/tmp/image-files/osdos-firewall-networks.service /etc/systemd/system/osdos-firewall-networks.service
 install -m 644 $T/tmp/image-files/osdos-firewall.service /etc/systemd/system/osdos-firewall.service
 systemctl daemon-reload
 systemctl try-reload-or-restart osdos-firewall.service
-systemctl is-enabled --quiet osdos-firewall.service" "$(cat "$T/sudo")"
-# The firewall installed, never enabled: this system is its owner's.
+systemctl is-enabled --quiet osdos-firewall.service
+systemctl start osdos-firewall-networks.service" "$(cat "$T/sudo")"
+# The firewall installed, never enabled: this system is its owner's. (What
+# tells it the network is started only where the firewall is on, as here.)
 check "network: the firewall is never enabled here" "" \
-      "$(grep -e '^systemctl enable osdos-firewall' -e '^systemctl start osdos-firewall' "$T/sudo")"
+      "$(grep -e '^systemctl enable osdos-firewall' -e '^systemctl start osdos-firewall\.service' "$T/sudo")"
 check "network: the firewall's unit reads the rules where they are put" \
       "ExecStart=/usr/sbin/nft -f /usr/lib/osdos/firewall.nft" \
       "$(grep '^ExecStart=' "$IMAGE_FILES_DIR/osdos-firewall.service")"

@@ -32,6 +32,14 @@
       "description": "Your Emby server, as http://192.168.1.10:8096\nThe sign-in screen fills it in too"
     },
     {
+      "key": "server_certificate",
+      "label": "Server Certificate",
+      "type": "list_single",
+      "options": ["Remembered", "Any"],
+      "default": "Remembered",
+      "description": "For a server at an https address\n[REMEMBERED] The one it showed first, no other after it\n[ANY] Whatever is shown: for a server that changes it often. Another machine could pose as it"
+    },
+    {
       "key": "libraries",
       "label": "Libraries",
       "type": "multiselect_submenu",

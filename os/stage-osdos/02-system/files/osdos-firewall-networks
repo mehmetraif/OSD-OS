@@ -1,0 +1,119 @@
+#!/bin/bash
+# OSD/OS's firewall (osdos-firewall.nft): which networks this device is
+# connected to now, told to the rules, whose sets near4 and near6 hold them.
+#
+#   firewall-networks once     told once (as the rules are read, which empties them)
+#   firewall-networks follow   told again each time an address or a route
+#                              comes or goes, for as long as it runs
+#                              (osdos-firewall-networks.service)
+#
+# A network counts where it is on a link of its own (a route with no gateway,
+# which the kernel makes of each address) of an Ethernet or Wi-Fi interface:
+# never a VPN's, whose far side is no home network's, though its addresses
+# look like one's. The rules take it only as far as it is of the private
+# ranges (home4, home6), so a public or a carrier's one never opens anything.
+#
+# Besides, in /etc/osdos-firewall-networks, a line each, a "#" before a comment:
+# - "home", which Settings → System → Firewall → Home Networks writes: every
+#   address of the private ranges, for a house with several networks;
+# - a network of the user's own ("192.168.20.0/24", a VPN's "10.8.0.0/24"),
+#   taken as it is written (also4, also6).
+#
+# Where the networks can't be asked for (no ip), the private ranges are taken
+# whole too: a LAN game or SSH that stops working for no reason anyone could
+# see is no safer.
+set -u
+
+TABLE="inet osdos_firewall"
+ALSO=${OSDOS_FIREWALL_ALSO:-/etc/osdos-firewall-networks}
+NET=${OSDOS_FIREWALL_SYS:-/sys/class/net}
+told=""
+
+# An Ethernet or a Wi-Fi interface (ARPHRD_ETHER), and no TAP of a VPN's.
+link() { [ "$(cat "$NET/$1/type" 2> /dev/null)" = 1 ] && [ ! -e "$NET/$1/tun_flags" ]; }
+
+# The networks on a link, each once: "192.168.1.0/24", "fd12:3456::/64".
+near() {
+    ip "-$1" route show table main 2> /dev/null | while read -r network rest; do
+        case "$network" in
+            *[!0-9a-fA-F.:/]* | "") continue ;;     # default, unreachable …
+        esac
+        case " $rest " in *" via "* | *" nexthop "*) continue ;; esac
+        dev=${rest#*dev }
+        link "${dev%% *}" && echo "$network"
+    done | sort -u
+}
+
+# The user's own, of one family: what could be a network and nothing else. Or,
+# of "home", whether the file says it.
+also() {
+    [ -r "$ALSO" ] || { [ "$1" != home ]; return; }
+    if [ "$1" = home ]; then
+        sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ALSO" | grep -qx home
+        return
+    fi
+    sed -e 's/#.*//' -e 's/[[:space:]]//g' "$ALSO" | while read -r network; do
+        case "$network" in
+            *[!0-9a-fA-F.:/]* | "") continue ;;
+            *:*) [ "$1" = 6 ] && echo "$network" ;;
+            *.*.*.*) [ "$1" = 4 ] && echo "$network" ;;
+        esac
+    done | sort -u
+}
+
+# The lines nft is given for one set: emptied, then its networks.
+set_lines() {
+    echo "flush set $TABLE $1"
+    while read -r network; do
+        echo "add element $TABLE $1 { $network }"
+    done
+}
+
+tell() {
+    local near4 near6 lines
+    if command -v ip > /dev/null 2>&1 && ! also home; then
+        near4=$(near 4)
+        near6=$(near 6)
+    else
+        near4=$'10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16'
+        near6=fc00::/7
+    fi
+    lines=$(set_lines near4 < <([ -z "$near4" ] || echo "$near4")
+            set_lines near6 < <([ -z "$near6" ] || echo "$near6")
+            set_lines also4 < <(also 4)
+            set_lines also6 < <(also 6))
+    [ "$lines" = "$told" ] && return 0
+    # In one transaction; a line of the user's own that nft won't have doesn't
+    # take the rest with it.
+    if ! nft -f - <<< "$lines"; then
+        echo "$ALSO has a line that isn't a network: its networks are left out" >&2
+        nft -f - <<< "$(grep -v -e "^add element $TABLE also" <<< "$lines")" || return 1
+    fi
+    told=$lines
+    echo "connected to: $(echo "$near4" "$near6" | tr '\n' ' ')" >&2
+}
+
+case "${1:-}" in
+    once)
+        tell
+        ;;
+    follow)
+        # Watched from before they are first told, so that no change falls in
+        # between. Changes come in bursts: told once a burst is over, or has
+        # gone on for five seconds.
+        ip monitor address route | {
+            tell
+            while read -r _; do
+                until=$((SECONDS + 5))
+                while [ "$SECONDS" -lt "$until" ] && read -r -t 0.5 _; do :; done
+                tell
+            done
+        }
+        # ip monitor ended: begun again by the unit.
+        exit 1
+        ;;
+    *)
+        echo "usage: firewall-networks once|follow" >&2
+        exit 2
+        ;;
+esac

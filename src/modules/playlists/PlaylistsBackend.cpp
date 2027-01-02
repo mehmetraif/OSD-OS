@@ -1229,7 +1229,10 @@ void PlaylistsBackend::startServer(const QString &key, const QJsonObject &item) 
     const QString base = folder + QLatin1Char('/')
                          + safeFileName(item.value(QStringLiteral("title")).toString(), QLatin1Char(' '), 80,
                                         QStringLiteral("video"))
-                         + QStringLiteral(" [") + itemId + QLatin1Char(']');
+                         // (the server's word too: no "/" or ".." in it
+                         // leads out of the folder)
+                         + QStringLiteral(" [") + safeFileName(itemId, QLatin1Char('_'), 80, QStringLiteral("item"))
+                         + QLatin1Char(']');
     ServerDownload *download = ServerDownload::start(server->downloadRequest(itemId), base, this);
     m_active.download = download;
     connect(download, &ServerDownload::progress, this, [this, key](int percent) {

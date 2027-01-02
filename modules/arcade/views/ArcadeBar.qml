@@ -49,6 +49,7 @@ Item {
 
         Text {
             id: before
+            textFormat: Text.PlainText
             visible: bar.arrows
             text: "◄"
             color: root.surfaceColor
@@ -85,6 +86,7 @@ Item {
             }
         }
         Text {
+            textFormat: Text.PlainText
             visible: bar.arrows
             text: "►"
             color: root.surfaceColor

@@ -181,6 +181,8 @@ Settings → TV / Movie → Jellyfin. Until you have signed in, every row but En
 |---|---|---|---|---|
 | Enabled | ON, OFF | OFF | Shows Jellyfin on the main menu | `enabled` |
 | Sign In | the user signed in as, or SIGNED OUT | | Opens Jellyfin: its sign-in while signed out, else its libraries | |
+| Server Address | the server's address, typed on the on-screen keyboard | | Where the sign-in looks for the server | `server_url` |
+| Server Certificate | Remembered, Any | Remembered | For a server at an `https` address: only the certificate it showed first, or whatever is shown ([below](#how-the-sign-in-is-stored)) | `server_certificate` |
 | Libraries | each library, ON or OFF | all ON | Which libraries the home screen lists | `libraries` |
 | Video Quality | Direct Play, 1080p, 720p, 576p, 480p | Direct Play | Direct Play, or a transcode capped at that size (576p a PAL CRT's, 480p an NTSC CRT's) | `video_quality` |
 | Resume Playback | Ask, Always, Never | Ask | Whether a video with a resume point asks, carries on, or starts from the beginning | `resume_playback` |
@@ -203,6 +205,7 @@ The keys sit under `modules.com.osdos.jellyfin`, nested as in the fragment [abov
 | `intro_skip`, `outro_skip` | `"Off"`, `"Auto"` or `"Button"` |
 | `video_scaling` | the option's name, such as `"Pan & Scan"` |
 | `server_url` | the server address: Settings → TV / Movie → JELLYFIN → Server Address, and the sign-in screen |
+| `server_certificate` | `"Remembered"` or `"Any"` |
 
 ## How the sign-in is stored
 
@@ -210,7 +213,10 @@ The keys sit under `modules.com.osdos.jellyfin`, nested as in the fragment [abov
 
 - Your password is never asked for.
 - **Sign Out** deletes the file.
-- A self-signed certificate is accepted for the server's own address.
+- **A server's certificate.** One at an `https` address is known by the certificate it showed first: a self-signed one, or one the system can't check, is taken at the sign-in and kept in `server_certificates.json` in the data folder, and no other is taken after it, so no other machine on the network can pose as your server. An expired one isn't taken.
+- **When it changes** (made anew, the server moved), OSD/OS says **The server's certificate has changed**: if that is right, sign out and in again. The sign-in asks for a second try before it takes another certificate than the one it knows.
+- **Server Certificate** → **Any** takes whatever is shown, for a server behind a proxy that changes its certificate often. Then another machine on the network can pose as it.
+- **While a video plays**, mpv checks the certificate too, on the image, Linux and the BSDs: one the system vouches for, or a self-signed one made out to the address you typed. Any other, and mpv on Windows and on a Mac, plays unchecked; so does a playlist's online list.
 
 ## Troubleshooting
 

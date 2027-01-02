@@ -158,6 +158,7 @@ FocusScope {
 
                 Text {
                     id: extraType
+                    textFormat: Text.PlainText
                     text: modelData.extraTypeLabel || ""
                     color: itemList.currentIndex === index ? root.cursorInk : root.primaryColor
                     font.family: root.globalFont

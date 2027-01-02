@@ -140,6 +140,7 @@ FocusScope {
         spacing: root.sh * 0.05 //24
 
         Text {
+            textFormat: Text.PlainText
             text: profilePinRoot.userTitle !== ""
                   ? "Enter the PIN for " + profilePinRoot.userTitle
                   : "Enter your profile PIN"
@@ -166,6 +167,7 @@ FocusScope {
                     border.color: root.primaryColor
 
                     Text {
+                        textFormat: Text.PlainText
                         // The slot under the cursor shows its digit so the spinner
                         // is usable; the rest are masked.
                         text: profilePinRoot.cursor === index
@@ -180,6 +182,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: profilePinRoot.submitting
             text: "Checking..."
             color: root.primaryColor
@@ -191,6 +194,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: profilePinRoot.errorMsg !== "" && !profilePinRoot.submitting
             text: profilePinRoot.errorMsg
             color: root.primaryColor

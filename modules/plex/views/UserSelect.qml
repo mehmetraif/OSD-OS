@@ -188,6 +188,7 @@ FocusScope {
 
                 Text {
                     id: rowText
+                    textFormat: Text.PlainText
                     text: modelData.title || ""
                     color: userList.currentIndex === index ? root.cursorInk : root.primaryColor
                     font.family: root.globalFont
@@ -207,6 +208,7 @@ FocusScope {
     // The switch under way, or why it failed — without this either is invisible
     // in the very view the selection was made from.
     Text {
+        textFormat: Text.PlainText
         visible: text !== ""
         text: userSelectRoot.switchingTo !== "" ? "Switching to " + userSelectRoot.titleFor(userSelectRoot.switchingTo) + "..."
                                                 : userSelectRoot.errorMsg

@@ -87,6 +87,7 @@ FocusScope {
         spacing: root.sh * 0.0333333 //16
         visible: scriptList.count === 0
         Text {
+            textFormat: Text.PlainText
             text: "No scripts found"
             color: root.primaryColor
             font.family: root.globalFont
@@ -96,6 +97,7 @@ FocusScope {
             font.pixelSize: root.sh * 0.05 //24
         }
         Text {
+            textFormat: Text.PlainText
             text: "Add .sh files to the scripts folder"
             color: root.primaryColor
             font.family: root.globalFont
@@ -133,6 +135,7 @@ FocusScope {
             // short of it — a long name must never run underneath the tag.
             Text {
                 id: modeTag
+                textFormat: Text.PlainText
                 visible: root.monitorInk !== true
                 text: (modelData.favorite ? "* " : "")
                       + (modelData.mode === "takeover" ? "TAKEOVER" : "CONSOLE")

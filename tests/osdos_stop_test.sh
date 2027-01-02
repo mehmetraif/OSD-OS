@@ -53,6 +53,8 @@ grep -q "^KEYBOARD_FILE=$T/etc/keyboard\$" "$T/osdos-stop" || { echo "FAIL: osdo
 grep -q "^SHADOW=$T/etc/shadow\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/shadow not found in $INSTALL_SH"; exit 1; }
 grep -q "^SSHD=$T/bin/sshd\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's sshd not found in $INSTALL_SH"; exit 1; }
 grep -q "^SSH_DIR=$T/ssh\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/ssh not found in $INSTALL_SH"; exit 1; }
+sed -i "s#^FIREWALL_NETWORKS=/etc/osdos-firewall-networks\$#FIREWALL_NETWORKS=$T/etc/firewall-networks#" "$T/osdos-stop"
+grep -q "^FIREWALL_NETWORKS=$T/etc/firewall-networks\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's firewall networks not found in $INSTALL_SH"; exit 1; }
 grep -q "^FIREWALL_UNIT=$T/etc/osdos-firewall.service\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's firewall unit not found in $INSTALL_SH"; exit 1; }
 grep -q "^NFT=$T/bin/nft\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's nft not found in $INSTALL_SH"; exit 1; }
 # systemctl names the app's service's user as app-user has it, and fails a
@@ -625,17 +627,43 @@ chmod +x "$T/bin/nft"
 check "firewall on: answers ok" ok "$(ssh_setting 'firewall on')"
 check "firewall on: enabled, then started" $'enable osdos-firewall.service\nstart osdos-firewall.service' "$(changed)"
 check "firewall on: the journal says so" \
-      "osdos-stop system-setting: firewall on: only the home network's addresses can connect" "$(cat "$T/stderr")"
+      "osdos-stop system-setting: firewall on: only the network this device is connected to can connect to it" "$(cat "$T/stderr")"
 check "firewall off: answers ok" ok "$(ssh_setting 'firewall off')"
 check "firewall off: disabled, then stopped" $'disable osdos-firewall.service\nstop osdos-firewall.service' "$(changed)"
 check "firewall off: the journal says so" \
       "osdos-stop system-setting: firewall off: anything that reaches this device can connect" "$(cat "$T/stderr")"
-# Only on or off: nothing else reaches systemctl.
-for bad in '' 'yes' 'ON' 'on off' 'on;reboot' '$(reboot)' 'restart' 'on ' 'mask' 'reload'; do
-    check "firewall: '$bad' isn't on or off" "the firewall is only on or off" "$(ssh_setting "firewall $bad")"
+# For every home network: the line "home" in its networks' file, the user's
+# own lines kept, and what follows the networks told of it. On again: the line
+# gone, and the file with it where there is nothing else in it.
+networks="$T/etc/firewall-networks"
+check "firewall home: answers ok" ok "$(ssh_setting 'firewall home')"
+check "firewall home: enabled, started, its networks read again" \
+      $'enable osdos-firewall.service\nstart osdos-firewall.service\nrestart osdos-firewall-networks.service' "$(changed)"
+check "firewall home: in the file" home "$(cat "$networks")"
+check "firewall home: the journal says so" \
+      "osdos-stop system-setting: firewall on: only home networks' addresses can connect" "$(cat "$T/stderr")"
+check "firewall home again: nothing to read again" $'ok\nenable osdos-firewall.service\nstart osdos-firewall.service' \
+      "$(ssh_setting 'firewall home'; changed)"
+check "firewall on after home: answers ok" ok "$(ssh_setting 'firewall on')"
+check "firewall on after home: its networks read again" \
+      $'enable osdos-firewall.service\nstart osdos-firewall.service\nrestart osdos-firewall-networks.service' "$(changed)"
+check "firewall on after home: no file left" no "$([ -e "$networks" ] && echo yes || echo no)"
+printf '# the cabin\n192.168.20.0/24\n' > "$networks"
+check "firewall home beside the user's own: ok" ok "$(ssh_setting 'firewall home')"
+check "firewall home beside the user's own: kept" $'home\n# the cabin\n192.168.20.0/24' "$(cat "$networks")"
+check "firewall off: the networks left" $'ok\nhome\n# the cabin\n192.168.20.0/24' "$(ssh_setting 'firewall off'; cat "$networks")"
+check "firewall on: the user's own left" $'ok\n# the cabin\n192.168.20.0/24' "$(ssh_setting 'firewall on'; cat "$networks")"
+rm "$networks"
+mkdir "$networks.new"
+check "firewall home: a file that can't be written is a refusal" "its networks couldn't be written" "$(ssh_setting 'firewall home')"
+check "firewall home: not written, systemctl not asked" "" "$(changed)"
+rmdir "$networks.new"
+# Only on, home or off: nothing else reaches systemctl.
+for bad in '' 'yes' 'ON' 'Home' 'home 10.0.0.0/8' 'on off' 'on;reboot' '$(reboot)' 'restart' 'on ' 'mask' 'reload'; do
+    check "firewall: '$bad' isn't one" "the firewall is only on, home or off" "$(ssh_setting "firewall $bad")"
     check "firewall: '$bad': systemctl not asked" "" "$(cat "$T/systemctl")"
 done
-check "firewall alone is neither" "the firewall is only on or off" "$(ssh_setting 'firewall')"
+check "firewall alone is neither" "the firewall is only on, home or off" "$(ssh_setting 'firewall')"
 # Its rules not loaded now: refused, and not left enabled for the next start.
 touch "$T/start-fails"
 check "firewall: rules not loaded is a refusal" "its rules couldn't be loaded" "$(ssh_setting 'firewall on')"

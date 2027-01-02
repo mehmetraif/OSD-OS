@@ -174,6 +174,7 @@ FocusScope {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: "Leave the " + diskRoot.medium + " in and the PC on. You can leave this page: the copy goes on."
                 color: root.primaryColor

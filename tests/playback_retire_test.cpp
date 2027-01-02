@@ -9,6 +9,7 @@
 // what of a session reaches mpv's command line, which any account can read:
 // no token either, which goes in files of the user's own.
 #include "player/MpvController.h"
+#include "player/VideoArgs.h"
 #include "player/EmbeddedMpv.h"
 #include "player/VideoSurface.h"
 #include "audio/MenuMusic.h"
@@ -791,6 +792,72 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
         QVERIFY(!arguments().contains(QStringLiteral("--monitoraspect=4:3")));
         QVERIFY(arguments().contains(QStringLiteral("--monitorpixelaspect=0.5")));
+    }
+
+    // Video Arguments: the options that say how a picture is decoded, scaled
+    // and shown reach mpv as they are; one that runs a program, loads a file
+    // or opens an address is left out, wherever the setting came from, and a
+    // line of nothing else leaves the device's own flags.
+    void videoArgumentsArePictureOptions_data() {
+        QTest::addColumn<QString>("word");
+        QTest::addColumn<bool>("taken");
+        for (const char *word : { "--vo=drm", "--vo=gpu", "--hwdec=no", "--hwdec=v4l2m2m-copy", "--hwdec=drm-copy,v4l2m2m-copy",
+                                  "--gpu-context=drm", "--gpu-api=vulkan", "--drm-device=/dev/dri/card1",
+                                  "--drm-connector=HDMI-A-1", "--drm-mode=720x480@60", "--video-output-levels=full",
+                                  "--panscan=1", "--no-deband", "--deinterlace", "--fs-screen=1", "--profile=fast",
+                                  "--scale=ewa_lanczossharp", "--dscale=hermite", "--target-peak=100", "--tone-mapping=hable",
+                                  "--monitoraspect=4:3", "--vf=crop=640:480:40:0", "--vf-add=bwdif,scale=640:-2", "--vf=",
+                                  "--vf=@d:yadif=1,!format=yuv420p", "--glsl-shaders=/home/pi/crt.glsl",
+                                  "--video-sync=display-resample", "--vd-lavc-threads=4", "--sws-scaler=bilinear" })
+            QTest::newRow(word) << QString::fromLatin1(word) << true;
+        for (const char *word : { "--script=/tmp/x.lua", "--scripts=/tmp/x.lua", "--include=memory://input-commands=quit",
+                                  "--config-dir=/tmp", "--input-commands=run,sh", "--input-ipc-server=/tmp/s",
+                                  "--input-conf=memory://x", "--log-file=/home/pi/.profile", "--dump-stats=/tmp/x",
+                                  "--stream-record=/tmp/x", "--stream-dump=/tmp/x", "--o=/tmp/x", "--ytdl-raw-options=exec=x",
+                                  "--script-opts=ytdl_hook-ytdl_path=/tmp/x", "--ytdl-format=x", "--http-proxy=http://x",
+                                  "--gpu-shader-cache-dir=/tmp", "--icc-cache-dir=/tmp", "--screenshot-dir=/tmp",
+                                  "--lavfi-complex=amovie=/etc/passwd", "--af=lavfi=[x]", "--ao=pcm", "--tls-verify=no",
+                                  "--vf=lavfi=[movie=/etc/passwd]", "--vf=scale=640:480,lavfi=x", "--vf=vapoursynth=/tmp/x.py",
+                                  "--vf=%20%a", "--vf=format='x'", "--glsl-shader=http://x/y", "--glsl-shader=memory://x",
+                                  "--osd-msg1=x", "--sub-file=/tmp/x", "--audio-file=/tmp/x", "http://x/y", "/etc/passwd",
+                                  "memory://x", "-", "--", "--{", "--}", "--=x", "-vo=drm", "vo=drm", "--Script=/tmp/x",
+                                  "--vo=image", "--vo=null,image" })
+            QTest::newRow(word) << QString::fromLatin1(word) << false;
+    }
+    void videoArgumentsArePictureOptions() {
+        QFETCH(QString, word);
+        QFETCH(bool, taken);
+        QStringList refused;
+        const QStringList args = videoargs::of(QStringLiteral("  --hwdec=no ") + word + QStringLiteral(" --vo=null"), &refused);
+        QCOMPARE(args, taken ? QStringList({ QStringLiteral("--hwdec=no"), word, QStringLiteral("--vo=null") })
+                             : QStringList({ QStringLiteral("--hwdec=no"), QStringLiteral("--vo=null") }));
+        QCOMPARE(refused, taken ? QStringList() : QStringList(word));
+    }
+    void videoArgumentsReachMpv() {
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        AppCore core(data.path(), data.path());
+        const auto set = [&core](const char *line) {
+            return core.save_setting(QString(), QStringLiteral("mpv_video_args"), QString::fromLatin1(line));
+        };
+        delete m_mpv;
+        m_mpv = new MpvController(m_dir.path(), data.path(), &core);
+        const auto end = qScopeGuard([this] { delete m_mpv; m_mpv = nullptr; });
+        QVERIFY(set("--vo=null --script=/tmp/x.lua --hwdec=no"));
+        QTest::ignoreMessage(QtWarningMsg,
+                             "[MpvController] Video Arguments: left out, not a picture option: --script=/tmp/x.lua");
+        play("A");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start A"), 5000);
+        QVERIFY(arguments().contains(QStringLiteral("--vo=null")));
+        QVERIFY(!arguments().contains(QStringLiteral("--script=/tmp/x.lua")));
+        QCOMPARE(arguments().filter(QStringLiteral("--hwdec")), QStringList(QStringLiteral("--hwdec=no")));
+        QVERIFY(set("--script=/tmp/x.lua"));
+        QTest::ignoreMessage(QtWarningMsg,
+                             "[MpvController] Video Arguments: left out, not a picture option: --script=/tmp/x.lua");
+        play("B");
+        QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
+        QVERIFY(!arguments().contains(QStringLiteral("--script=/tmp/x.lua")));
+        QCOMPARE(arguments().filter(QStringLiteral("--hwdec=")).size(), 1);   // the device's own
     }
 
     // The window's own session draws on square pixels in the tube's shape:
@@ -2151,6 +2218,30 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(happened("start B"), 5000);
         QVERIFY(arguments().filter(QStringLiteral("--subs-with-matching-audio")).isEmpty());
         QCOMPARE(events().count(QStringLiteral("options old")), 1);
+    }
+
+    // Settings' row for Transparent Background asks whether there is a
+    // libmpv, which is opened off the app's thread: nothing waits, it counts
+    // as there until the answer is, and the answer comes once. A player gone
+    // meanwhile is told nothing.
+    void libmpvIsLookedForOffTheAppsThread() {
+        QSignalSpy checked(m_mpv, &MpvController::embeddedChecked);
+        QVERIFY(!m_mpv->embeddedMissing());
+        QVERIFY(!m_mpv->embeddedMissing());
+        QVERIFY(checked.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(checked.count(), 1, 10000);
+        QCOMPARE(m_mpv->embeddedMissing(), !EmbeddedMpv::available());
+        QTest::qWait(50);
+        QCOMPARE(checked.count(), 1);
+
+        QTemporaryDir data;
+        QVERIFY(data.isValid());
+        AppCore core(data.path(), data.path());
+        auto *gone = new MpvController(m_dir.path(), data.path(), &core);
+        QVERIFY(!gone->embeddedMissing());
+        delete gone;
+        QThreadPool::globalInstance()->waitForDone();
+        QCoreApplication::processEvents();
     }
 
     // The next run asks nothing: the answer in the data folder stands for

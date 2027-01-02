@@ -40,6 +40,7 @@ FocusScope {
         spacing: root.sh * 0.0333333 //16
         visible: tree.rootEmpty
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: "No high scores yet"
             color: root.primaryColor
@@ -49,6 +50,7 @@ FocusScope {
             font.pixelSize: root.sh * 0.05 //24
         }
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: scoresRoot.problem !== "" ? scoresRoot.problem
                   : "Play a game in Arcade: its table shows here once MAME has kept it"

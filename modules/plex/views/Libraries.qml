@@ -123,6 +123,7 @@ FocusScope {
 
     // Error message
     Text {
+        textFormat: Text.PlainText
         visible: browseRoot.errorMsg !== ""
         text: browseRoot.errorMsg
         color: root.primaryColor

@@ -132,6 +132,7 @@ FocusScope {
     }
 
     Text {
+        textFormat: Text.PlainText
         visible: isLoading
         text: "LOADING..."
         color: root.primaryColor
@@ -166,6 +167,7 @@ FocusScope {
                 border.width: root.sh * 0.003125 //2
 
                 Text {
+                    textFormat: Text.PlainText
                     anchors.centerIn: parent
                     text: Episodes.anyStarted(seasonRoot.episodes) ? "RSUM ►" : "PLAY ►"
                     color: focusRow === 0 ? root.surfaceColor : root.primaryColor
@@ -180,6 +182,7 @@ FocusScope {
                 spacing: root.sh * 0.0166667 //8
 
                 Text {
+                    textFormat: Text.PlainText
                     text: showTitle
                     color: root.primaryColor
                     font.family: root.globalFont
@@ -190,6 +193,7 @@ FocusScope {
                 }
 
                 Text {
+                    textFormat: Text.PlainText
                     text: {
                         var parts = []
                         if (item.index === 0) parts.push("Specials")
@@ -210,6 +214,7 @@ FocusScope {
         // Episodes
         Text {
             id: episodeListLabel
+            textFormat: Text.PlainText
             anchors.top: seasonDetails.bottom
             text: "Episodes:"
             color: root.primaryColor

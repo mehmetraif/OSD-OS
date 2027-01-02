@@ -106,8 +106,8 @@ ModuleRouter {
     // game started (startGame()), as many as ArcadeBackend puts in
     // (kMaxCredits), MAME's and FinalBurn Neo's alike. With Settings → Arcade
     // → Play Mode on Free Play every game starts with the most, and COIN
-    // buys none. A game that takes none (over the network, or in a recomp
-    // engine, whose program has its own coins) leaves them for the next.
+    // buys none. A game that takes none (over the network, or one whose coins
+    // go in in the game alone, ownCoins) leaves them for the next.
     property int credits: 0
     readonly property int maxCredits: 9
     property bool freePlay: false
@@ -154,7 +154,7 @@ ModuleRouter {
         var password = netplayPassword
         netplayPassword = ""
         arcadeBackend.setMenuSelect(playerOneSelect())
-        var takesCredits = !online && !arcadeBackend.gameDetails(set).recompEngine
+        var takesCredits = !online && !arcadeBackend.gameDetails(set).ownCoins
         var started = online && online.code ? arcadeBackend.joinCode(online.engine, online.code)
                     : online && online.room !== undefined
                       ? (lan ? arcadeBackend.joinLanRoom(online.room, password)

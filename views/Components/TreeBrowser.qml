@@ -1193,6 +1193,7 @@ FocusScope {
         }
 
         Text {
+            textFormat: Text.PlainText
             visible: col.folderPath !== "" && col.items.length === 0
             y: tree.spine - height / 2
             text: col.entries.pending ? "loading\u2026" : "(empty)"
