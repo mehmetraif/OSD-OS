@@ -3,7 +3,7 @@
 #include "../../util/AtomicFile.h"
 #include "../../util/DurableFile.h"
 #include "../../util/ServerLog.h"
-#include "../../util/SslErrors.h"
+#include "../../util/ServerTrust.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -188,15 +188,9 @@ private:
         m_reply = m_nam->get(request);
         // Lets the socket hold the server back while the card catches up.
         m_reply->setReadBufferSize(4 * 1024 * 1024);
-        connect(m_reply, &QNetworkReply::sslErrors, m_reply, [this](const QList<QSslError> &errors) {
-            // The server's own certificate: self-signed on a LAN, as the
-            // backends allow for it.
-            if (m_reply->url().host() != m_request.url().host())
-                return;
-            const QList<QSslError> allowed = expectedLanSslErrors(errors);
-            if (!allowed.isEmpty())
-                m_reply->ignoreSslErrors(allowed);
-        });
+        // The server's own certificate: self-signed on a LAN, as the
+        // backends allow for it.
+        servertrust::watch(m_reply, m_request.url().host(), servertrust::Way::Use);
         connect(m_reply, &QNetworkReply::readyRead, this, [this]() {
             if (status() < 300)
                 if (!writePending()) m_reply->abort();

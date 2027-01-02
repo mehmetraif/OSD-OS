@@ -2,6 +2,7 @@
 #include "../../AppCore.h"
 #include "../../util/AtomicFile.h"
 #include "../../util/ServerLog.h"
+#include "../../util/ServerTrust.h"
 #include "../../util/OffThread.h"
 #include "../../util/PlaybackOptions.h"
 #include "../../util/RowList.h"
@@ -104,6 +105,7 @@ PlexBackend::PlexBackend(const QString &, const QString &dataRoot, AppCore *appC
     // A reply the server stops sending (a sleeping NAS, Wi-Fi gone) fails
     // after this long without a byte, instead of leaving its view on LOADING.
     m_nam->setTransferTimeout(30000);
+    servertrust::open(dataRoot);
 }
 
 // ---------------------------------------------------------------------------
@@ -170,49 +172,38 @@ QNetworkRequest PlexBackend::plexRequest(const QUrl &url, const QString &token) 
     return req;
 }
 
-void PlexBackend::ignoreSslErrors(QNetworkReply *reply) {
-    connect(reply, &QNetworkReply::sslErrors, reply,
-            [reply](const QList<QSslError> &errors) {
-        // Only relax verification for Plex's LAN direct addresses. The *.plex.direct
-        // wildcard cert is Let's Encrypt-signed but may fail on systems with an
-        // incomplete CA bundle (e.g. RPi OS Lite without ca-certificates). Suppress
-        // only the chain-verification errors we expect for that host — not globally.
-        if (!reply->url().host().endsWith(QStringLiteral(".plex.direct")))
-            return;
-        static const QSet<QSslError::SslError> kExpected = {
-            QSslError::UnableToGetLocalIssuerCertificate,
-            QSslError::UnableToVerifyFirstCertificate,
-            QSslError::SelfSignedCertificateInChain,
-        };
-        QList<QSslError> allowed;
-        for (const QSslError &e : errors)
-            if (kExpected.contains(e.error())) allowed.append(e);
-        if (!allowed.isEmpty())
-            reply->ignoreSslErrors(allowed);
-    });
+void PlexBackend::watchCertificate(QNetworkReply *reply) {
+    // Only Plex's LAN direct addresses are let off anything. The *.plex.direct
+    // wildcard cert is Let's Encrypt-signed but may fail on systems with an
+    // incomplete CA bundle (e.g. RPi OS Lite without ca-certificates): then the
+    // chain-verification errors we expect for that host are, and no more once
+    // the system has checked it (util/ServerTrust.h).
+    const QString host = reply->request().url().host();
+    if (host.endsWith(QStringLiteral(".plex.direct")))
+        servertrust::watch(reply, host, servertrust::Way::Plex);
 }
 
 QNetworkReply *PlexBackend::plexGet(const QUrl &url, const QString &token) {
     auto *reply = m_nam->get(plexRequest(url, token));
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
 QNetworkReply *PlexBackend::plexPost(const QUrl &url, const QString &token) {
     auto *reply = m_nam->post(plexRequest(url, token), QByteArray{});
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
 QNetworkReply *PlexBackend::plexPut(const QUrl &url, const QString &token) {
     auto *reply = m_nam->put(plexRequest(url, token), QByteArray{});
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
 QNetworkReply *PlexBackend::plexDelete(const QUrl &url, const QString &token) {
     auto *reply = m_nam->deleteResource(plexRequest(url, token));
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
@@ -221,7 +212,7 @@ QNetworkReply *PlexBackend::plexPostJson(const QUrl &url, const QString &token,
     QNetworkRequest req = plexRequest(url, token);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     auto *reply = m_nam->post(req, body);
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 
@@ -3049,7 +3040,7 @@ QNetworkReply *PlexBackend::startTranscode(const QUrlQuery &query, const QString
     QNetworkRequest req = plexRequest(url, token);
     req.setRawHeader("X-Plex-Platform", "Chrome");
     auto *reply = m_nam->get(req);
-    ignoreSslErrors(reply);
+    watchCertificate(reply);
     return reply;
 }
 

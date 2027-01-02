@@ -133,7 +133,7 @@ A C++ test (`<name>_test.cpp`) is added with `osdos_cpp_test(<name> SOURCES … 
   - On the screen each art pixel is a square block from the top left, the last row and column cut short by the edge.
   - Each runs only in a window, visible, with a size and `running`, the noise drawing a frame at once; the selector effect only with an effect and a box to play round, and once it stops what it drew is cleared. `pixel` is never under 1.
   - Their properties are the ones QML sets (`OSDOS.Video`).
-- **media_servers** (`media_servers_test.cpp`): the Jellyfin, Emby and Plex backends against a stand-in network, whose replies the test completes when it chooses; and the lists they keep (`src/util/KeptLists.h`) on their own.
+- **media_servers** (`media_servers_test.cpp`): the Jellyfin, Emby and Plex backends against a stand-in network, whose replies the test completes when it chooses; and the lists they keep (`src/util/KeptLists.h`) on their own. A server's certificate (`src/util/ServerTrust.h`), against a TLS server of the test's own: its first one kept and taken again, another refused and said, taken at the second sign-in or after signing out, whatever is shown with Server Certificate on Any, and what mpv is told to check by.
   - Resume Playback Ask, Always, Never, and Video Quality Direct Play then 1080p down to 480p, on all three servers, each saved as before.
   - SIGN IN's value: no name while no one is signed in, the user signed in as on Jellyfin, Plex's profile in use.
   - Signed in to Emby or Jellyfin without the user's name, whose one request can fail as Emby Connect signs in: the name is asked for again as the settings or the module are opened, then kept.

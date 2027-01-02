@@ -68,7 +68,7 @@ void JellyfinBackend::quick_connect_initiate(const QString &serverUrl) {
     // A self-signed LAN certificate let go for the server Quick Connect was
     // started on, and for no other host (a redirect), as for every request
     // to a server once signed in.
-    ignoreSslErrors(reply, QUrl(m_quickConnectServerUrl).host());
+    watchSignIn(reply, QUrl(m_quickConnectServerUrl));
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
@@ -119,7 +119,7 @@ void JellyfinBackend::quick_connect_poll(const QString &secret) {
     authorize(req, QString());
 
     auto *reply = m_nam->get(req);
-    ignoreSslErrors(reply, QUrl(m_quickConnectServerUrl).host());
+    watchSignIn(reply, QUrl(m_quickConnectServerUrl));
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, secret]() {
         reply->deleteLater();
@@ -167,7 +167,7 @@ void JellyfinBackend::quick_connect_authenticate(const QString &secret) {
     authorize(req, QString());
 
     auto *reply = m_nam->post(req, payload);
-    ignoreSslErrors(reply, QUrl(m_quickConnectServerUrl).host());
+    watchSignIn(reply, QUrl(m_quickConnectServerUrl));
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
@@ -218,7 +218,7 @@ void JellyfinBackend::quick_connect_cancel() {
     QUrl url(m_quickConnectServerUrl + "/QuickConnect/Connect?secret=" + m_quickConnectSecret);
     QNetworkRequest req(url);
     auto *reply = m_nam->deleteResource(req);
-    ignoreSslErrors(reply, url.host());
+    watchSignIn(reply, url);
     // Nothing is waited for from it: freed once it is over.
     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     m_quickConnectSecret.clear();

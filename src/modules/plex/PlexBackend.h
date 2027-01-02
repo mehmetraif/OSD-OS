@@ -257,7 +257,7 @@ private:
     static QString transcodeStreamUrl(QNetworkReply *reply);
 
     // Convenience SSL-ignore connect
-    void ignoreSslErrors(QNetworkReply *reply);
+    void watchCertificate(QNetworkReply *reply);
 
     // Auth state accessors (read from in-memory / file)
     QString serverUrl() const;

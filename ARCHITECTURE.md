@@ -71,7 +71,7 @@ osd-os/
       FileNames.h                   # safeFileName(): a name every filesystem takes (exFAT's rules)
       PositionHistory.h             # where a module's videos were stopped (Local Files', the NFC Reader's, YouTube's)
       PlaybackOptions.h             # the playback settings' choices Local Files and the NFC Reader share
-      SslErrors.h                   # expectedLanSslErrors(): a LAN server's own certificate
+      ServerTrust.h                 # servertrust::watch(): a media server's own certificate, the one it showed first and no other
       EmbyApi.h                     # the Emby API's URLs that Jellyfin shares (browse, download, stream)
       EmbyApiBackend.h/.cpp         # what JellyfinBackend and EmbyBackend share, their base class: sign-in kept, requests, browsing, playback, settings
       ServerLog.h                   # serverlog::loadFailed(): a media server's failed load, one line in the log

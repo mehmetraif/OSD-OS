@@ -18,6 +18,7 @@
 #include "../util/Diagnostics.h"
 #include "../util/InstallHint.h"
 #include "../util/RedactSecrets.h"
+#include "../util/ServerTrust.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QImageReader>
@@ -954,10 +955,18 @@ QStringList MpvController::trackArgs(const PlaybackRequest &request, bool embedd
         args << QString("--http-header-fields=Authorization:MediaBrowser Token=\"%1\"").arg(request.jellyfinToken);
     }
 
-    // plex.direct certs are Let's Encrypt-signed but ffmpeg's bundled CA bundle
-    // may not trust the full chain (same reason Qt needs ignoreSslErrors for these
-    // hosts). Disable TLS verification only for plex.direct playback URLs.
-    if (QUrl(request.url).host().endsWith(QStringLiteral(".plex.direct")))
+    // A media server's stream: its certificate checked as the backend checked
+    // it (util/ServerTrust.h), where mpv can. plex.direct certs are Let's
+    // Encrypt-signed but ffmpeg's bundled CA bundle may not trust the full
+    // chain: unchecked where the system couldn't either.
+    const QUrl stream(request.url);
+    const bool plexDirect = stream.host().endsWith(QStringLiteral(".plex.direct"));
+    const QStringList checked = plexDirect || !request.jellyfinToken.isEmpty()
+        ? servertrust::mpvArgs(stream, runtimefiles::path(QStringLiteral("osdos-authorities.pem")))
+        : QStringList();
+    if (!checked.isEmpty())
+        args << checked;
+    else if (plexDirect)
         args << QStringLiteral("--tls-verify=no");
     return args;
 }
@@ -2206,6 +2215,12 @@ MpvController::VideoProfile MpvController::detectVideoProfile() const {
     return VideoProfile::Generic;
 }
 
+QString MpvController::videoArgumentsLeftOut(const QString &line) const {
+    QStringList refused;
+    videoargs::of(line, &refused);
+    return refused.join(QLatin1Char(' '));
+}
+
 void MpvController::appendVideoArgs(QStringList &args) const {
     // App-level "mpv_video_args" override replaces the auto-detected vo/hwdec
     // flags: its picture options as they are, and nothing else in it
@@ -2220,12 +2235,6 @@ void MpvController::appendVideoArgs(QStringList &args) const {
                      qPrintable(refused.join(QLatin1Char(' '))));
         if (!own.isEmpty()) {
             args << own;
-QString MpvController::videoArgumentsLeftOut(const QString &line) const {
-    QStringList refused;
-    videoargs::of(line, &refused);
-    return refused.join(QLatin1Char(' '));
-}
-
             return;
         }
     }

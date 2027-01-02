@@ -2,17 +2,28 @@
 #include "modules/emby/EmbyBackend.h"
 #include "modules/jellyfin/JellyfinBackend.h"
 #include "modules/plex/PlexBackend.h"
+#include "util/ServerLog.h"
+#include "util/ServerTrust.h"
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QRandomGenerator>
 #include <QSignalSpy>
+#include <QSslKey>
+#include <QSslServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <QUrlQuery>
 #include <QtTest>
 #include <cstring>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
 
 // The Jellyfin, Emby and Plex backends against a stand-in network, whose
 // replies the test completes when it chooses: a list asked for after another
@@ -87,15 +98,7 @@ public:
     }
     qint64 bytesAvailable() const override { return m_body.size() + QNetworkReply::bytesAvailable(); }
     QByteArray sent;    // the body the request sent (a POST's)
-    // A certificate that isn't trusted, the server's own or, after a
-    // redirect, another host's: the errors the backend let go are kept.
-    void untrusted(const QUrl &at) {
-        setUrl(at);
-        emit sslErrors({ QSslError(QSslError::SelfSignedCertificate) });
-    }
-    QList<QSslError> ignored;
 protected:
-    void ignoreSslErrorsImplementation(const QList<QSslError> &errors) override { ignored += errors; }
     qint64 readData(char *data, qint64 max) override {
         const qint64 size = qMin(max, qint64(m_body.size()));
         if (!size) return -1;
@@ -118,8 +121,74 @@ protected:
     }
 };
 
+// A machine with a certificate of its own, as a server at home has one:
+// made here, self-signed, for these names. A request answered by its
+// path: a redirect for /elsewhere, else the body.
+struct TlsServer {
+    explicit TlsServer(const char *name) {
+        EVP_PKEY *key = nullptr;   // EVP_EC_gen() would do, which LibreSSL (OpenBSD's) hasn't
+        EVP_PKEY_CTX *making = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr);
+        EVP_PKEY_keygen_init(making);
+        EVP_PKEY_CTX_set_ec_paramgen_curve_nid(making, NID_X9_62_prime256v1);
+        EVP_PKEY_CTX_set_ec_param_enc(making, OPENSSL_EC_NAMED_CURVE);
+        EVP_PKEY_keygen(making, &key);
+        EVP_PKEY_CTX_free(making);
+        X509 *x509 = X509_new();
+        X509_set_version(x509, 2);
+        ASN1_INTEGER_set(X509_get_serialNumber(x509), 1 + int(QRandomGenerator::global()->bounded(1 << 30)));
+        X509_gmtime_adj(X509_getm_notBefore(x509), -3600);
+        X509_gmtime_adj(X509_getm_notAfter(x509), 86400);
+        X509_set_pubkey(x509, key);
+        X509_NAME *subject = X509_get_subject_name(x509);
+        X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>(name), -1, -1, 0);
+        X509_set_issuer_name(x509, subject);
+        X509_sign(x509, key, EVP_sha256());
+        const auto pem = [](auto write) {
+            BIO *bio = BIO_new(BIO_s_mem());
+            write(bio);
+            char *data = nullptr;
+            const long size = BIO_get_mem_data(bio, &data);
+            const QByteArray text(data, int(size));
+            BIO_free(bio);
+            return text;
+        };
+        certificate = QSslCertificate(pem([x509](BIO *bio) { PEM_write_bio_X509(bio, x509); }));
+        const QSslKey own(pem([key](BIO *bio) { PEM_write_bio_PrivateKey(bio, key, nullptr, nullptr, 0, nullptr, nullptr); }),
+                          QSsl::Ec);
+        X509_free(x509);
+        EVP_PKEY_free(key);
+        QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
+        configuration.setLocalCertificate(certificate);
+        configuration.setPrivateKey(own);
+        server.setSslConfiguration(configuration);
+        QObject::connect(&server, &QTcpServer::pendingConnectionAvailable, &server, [this] {
+            while (QTcpSocket *socket = server.nextPendingConnection()) {
+                QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                    const QByteArray request = socket->readAll();
+                    asked << request;
+                    const bool away = request.contains("elsewhere");
+                    socket->write(away ? "HTTP/1.1 302 Found\r\nLocation: " + elsewhere + "\r\nContent-Length: 0\r\n"
+                                       : "HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n");
+                    socket->write("Connection: close\r\n\r\n" + (away ? QByteArray() : body));
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+    }
+    bool listen(quint16 port = 0) { return server.listen(QHostAddress::LocalHost, port); }
+    QString url() const { return QStringLiteral("https://127.0.0.1:%1").arg(server.serverPort()); }
+    QSslServer server;
+    QSslCertificate certificate;
+    QByteArrayList asked;
+    QByteArray body = R"({"Secret": "s", "Code": "123456", "Items": [], "ServerName": "Home"})";
+    QByteArray elsewhere;
+};
+
 class MediaServersTest : public QObject {
     Q_OBJECT
+
+    // The certificates kept in the data folder are read as the app starts.
+    static void forgetKept() { servertrust::store() = servertrust::Store(); }
 
     // A backend signed in to a server that is the stand-in network.
     template <typename Backend> static Network *signIn(Backend &backend) {
@@ -2332,37 +2401,197 @@ private slots:
         QCOMPARE(body["DeviceProfile"].toObject()["MaxStreamingBitrate"].toInt(), 2000000000);
     }
 
-    // Quick Connect lets a self-signed certificate go for the server it was
-    // started on, as every other request to a server does, and for no other
-    // host a request is sent on to; its cancel's reply is freed.
-    void jellyfinQuickConnectTrustsOnlyItsServer() {
+    // The certificate a server showed first is the only one taken after it:
+    // another machine at its address gets nothing, the token least of all,
+    // and the user is told. A sign-in finding another says so once and takes
+    // it the second time; signing out forgets it; Any takes whatever is
+    // shown. Kept over a restart.
+    void aServersCertificateIsKept() {
+        if (QSslSocket::activeBackend() != QLatin1String("openssl"))
+            QSKIP("A server with a key made here needs OpenSSL");
+        QTemporaryDir tmp;
+        const QString file = tmp.path() + QStringLiteral("/server_certificates.json");
+        forgetKept();
+        TlsServer home("home.lan");
+        TlsServer stranger("home.lan");
+        QVERIFY(home.listen());
+        const quint16 port = home.server.serverPort();
+        const QString address = home.url();
+        const auto newcomer = [&] {
+            home.server.close();
+            return stranger.listen(port);
+        };
+        const auto back = [&] {
+            stranger.server.close();
+            return home.listen(port);
+        };
+
+        auto backend = std::make_unique<JellyfinBackend>(tmp.path());
+        QSignalSpy code(backend.get(), &JellyfinBackend::quickConnectCodeReady);
+        QSignalSpy failed(backend.get(), &JellyfinBackend::quickConnectFailed);
+        backend->quick_connect_initiate(address);
+        QTRY_COMPARE(code.size(), 1);
+        QVERIFY(QFile::exists(file));
+        QCOMPARE(QFileInfo(file).permissions() & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());
+        QCOMPARE(servertrust::entryOf(QUrl(address)).certificate, home.certificate);
+
+        // Another machine in its place, after a restart: a sign-in is told,
+        // nothing sent, and once more takes it.
+        QVERIFY(newcomer());
+        const auto restart = [&] {
+            forgetKept();
+            backend = std::make_unique<JellyfinBackend>(tmp.path());
+            backend->m_serverUrl = address;
+            backend->m_accessToken = QStringLiteral("SecretToken123");
+            backend->m_userId = QStringLiteral("user");
+        };
+        const auto get = [&](QString *why) {
+            QNetworkReply *reply = backend->serverGet(QUrl(backend->m_serverUrl + QStringLiteral("/Items")));
+            QSignalSpy finished(reply, &QNetworkReply::finished);
+            const bool over = finished.wait(5000);
+            *why = reply->error() == QNetworkReply::NoError ? QString() : serverlog::why(reply);
+            reply->deleteLater();
+            return over;
+        };
+        restart();
+        QString why;
+        QVERIFY(get(&why));
+        QCOMPARE(why, QStringLiteral("The server's certificate has changed: sign out and in again if that is right"));
+        QVERIFY(stranger.asked.isEmpty());
+        QCOMPARE(servertrust::entryOf(QUrl(address)).certificate, home.certificate);
+
+        // The server itself, as before.
+        QVERIFY(back());
+        restart();
+        QVERIFY(get(&why));
+        QCOMPARE(why, QString());
+        QVERIFY(home.asked.last().contains("SecretToken123"));
+
+        // Any: whatever is shown, and nothing kept of it.
+        QVERIFY(newcomer());
+        restart();
+        servertrust::setAny(QUrl(backend->m_serverUrl), true);
+        QVERIFY(get(&why));
+        QCOMPARE(why, QString());
+        QCOMPARE(servertrust::entryOf(QUrl(address)).certificate, home.certificate);
+
+        // Signing in to it again: told once, taken the second time.
+        stranger.asked.clear();
+        restart();
+        QSignalSpy newCode(backend.get(), &JellyfinBackend::quickConnectCodeReady);
+        QSignalSpy newFailed(backend.get(), &JellyfinBackend::quickConnectFailed);
+        backend->quick_connect_initiate(address);
+        QTRY_COMPARE(newFailed.size(), 1);
+        QCOMPARE(newFailed.last().at(0).toString(),
+                 QStringLiteral("CONNECTION FAILED: The server's certificate has changed since the last time: "
+                                "sign in once more if that is right"));
+        QVERIFY(stranger.asked.isEmpty());
+        backend->quick_connect_initiate(address);
+        QTRY_COMPARE(newCode.size(), 1);
+        QCOMPARE(servertrust::entryOf(QUrl(address)).certificate, stranger.certificate);
+
+        // Signed out of the stranger's: its token's revoke goes to it, held
+        // to what was kept, and the next first connection is the server's.
+        backend->logout();
+        QVERIFY(!servertrust::entryOf(QUrl(address)).known());
+        QTRY_VERIFY(stranger.asked.last().contains("/Sessions/Logout"));
+        QVERIFY(!servertrust::entryOf(QUrl(address)).known());
+        QVERIFY(back());
+        restart();
+        QVERIFY(get(&why));
+        QCOMPARE(why, QString());
+        QCOMPARE(servertrust::entryOf(QUrl(address)).certificate, home.certificate);
+        // A revoke finds another machine: nothing is sent to it.
+        stranger.asked.clear();
+        QVERIFY(newcomer());
+        restart();
+        backend->logout();
+        QTest::qWait(300);
+        QVERIFY(stranger.asked.isEmpty());
+
+        // A host the server sends a request on to is checked as any other.
+        QVERIFY(back());
+        TlsServer other("localhost");
+        QVERIFY(other.listen());
+        home.elsewhere = "https://localhost:" + QByteArray::number(other.server.serverPort()) + "/Items";
+        restart();
+        QNetworkReply *sentOn = backend->serverGet(QUrl(backend->m_serverUrl + QStringLiteral("/elsewhere")));
+        QSignalSpy finished(sentOn, &QNetworkReply::finished);
+        QVERIFY(finished.wait(5000));
+        QVERIFY(sentOn->error() != QNetworkReply::NoError);
+        QVERIFY(other.asked.isEmpty());
+        delete sentOn;
+        forgetKept();
+    }
+
+    // What is taken of a server by how its certificate fails, and a server the
+    // system vouched for held to that; what mpv is told of each.
+    void certificatesJudged() {
+        using servertrust::Way;
+        forgetKept();
+        const QList<QSslError> own{ QSslError(QSslError::SelfSignedCertificate), QSslError(QSslError::HostNameMismatch) };
+        QVERIFY(servertrust::mayBeTaken(own, Way::Use));
+        QVERIFY(!servertrust::mayBeTaken(own, Way::Plex));
+        QVERIFY(!servertrust::mayBeTaken({}, Way::Use));
+        QVERIFY(!servertrust::mayBeTaken(own + QList<QSslError>{ QSslError(QSslError::CertificateExpired) }, Way::Use));
+        QVERIFY(!servertrust::mayBeTaken({ QSslError(QSslError::CertificateRevoked) }, Way::SignIn));
+        QVERIFY(servertrust::mayBeTaken({ QSslError(QSslError::UnableToGetLocalIssuerCertificate) }, Way::Plex));
+
+        const TlsServer one("nas.lan"), two("nas.lan");
+        const QUrl nas(QStringLiteral("https://NAS.lan:8920/x"));
+        QVERIFY(servertrust::judge(nas, servertrust::entryOf(nas), one.certificate, Way::Use).isEmpty());
+        QCOMPARE(servertrust::entryOf(QUrl(QStringLiteral("https://nas.lan:8920"))).certificate, one.certificate);
+        QVERIFY(!servertrust::entryOf(QUrl(QStringLiteral("https://nas.lan"))).known());   // another port's
+        QVERIFY(!servertrust::judge(nas, servertrust::entryOf(nas), two.certificate, Way::Use).isEmpty());
+        QVERIFY(!servertrust::judge(nas, servertrust::entryOf(nas), two.certificate, Way::Leave).isEmpty());
+        QVERIFY(!servertrust::judge(nas, servertrust::entryOf(nas), QSslCertificate(), Way::Use).isEmpty());
+        servertrust::keep(servertrust::keyOf(nas), { true, QSslCertificate() });
+        QVERIFY(!servertrust::judge(nas, servertrust::entryOf(nas), one.certificate, Way::Use).isEmpty());
+
+        // A plex.direct server by its own part of the address.
+        const QUrl plex(QStringLiteral("https://192-168-1-5.0123abcd.plex.direct:32400/"));
+        const QUrl moved(QStringLiteral("https://192-168-1-9.0123abcd.plex.direct:32400/"));
+        QVERIFY(servertrust::judge(plex, servertrust::entryOf(plex), one.certificate, Way::Plex).isEmpty());
+        QVERIFY(!servertrust::entryOf(plex).known());
+        servertrust::keep(servertrust::keyOf(plex), { true, QSslCertificate() });
+        QVERIFY(!servertrust::judge(moved, servertrust::entryOf(moved), one.certificate, Way::Plex).isEmpty());
+
+#if defined(Q_OS_LINUX)
+        QTemporaryDir tmp;
+        const QString pem = tmp.path() + QStringLiteral("/a.pem");
+        const QStringList checks{ QStringLiteral("--tls-verify=yes"), QStringLiteral("--tls-ca-file=") + pem };
+        const QUrl stranger(QStringLiteral("https://stranger.lan/x")), named(QStringLiteral("https://nas.lan/x")),
+            other(QStringLiteral("https://192.168.1.5/x"));
+        QCOMPARE(servertrust::mpvArgs(stranger, pem), QStringList());
+        servertrust::keep(servertrust::keyOf(named), { false, one.certificate });
+        QCOMPARE(servertrust::mpvArgs(named, pem), checks);
+        QCOMPARE(QSslCertificate::fromPath(pem), QList<QSslCertificate>{ one.certificate });
+        QCOMPARE(servertrust::mpvArgs(QUrl(QStringLiteral("http://nas.lan/x")), pem), QStringList());
+        servertrust::setAny(named, true);
+        QCOMPARE(servertrust::mpvArgs(named, pem), QStringList());
+        // Made out to another name than its address: mpv couldn't check it.
+        servertrust::keep(servertrust::keyOf(other), { false, one.certificate });
+        QCOMPARE(servertrust::mpvArgs(other, pem), QStringList());
+        if (!QSslConfiguration::systemCaCertificates().isEmpty()) {
+            QCOMPARE(servertrust::mpvArgs(plex, pem), checks);
+            QVERIFY(QSslCertificate::fromPath(pem).size() >= QSslConfiguration::systemCaCertificates().size() / 2);
+        }
+#endif
+        forgetKept();
+    }
+
+    // Quick Connect's cancel frees its reply.
+    void jellyfinQuickConnectCancelFreesItsReply() {
         QTemporaryDir tmp;
         JellyfinBackend backend(tmp.path());
         delete backend.m_nam;
         auto *network = new Network(&backend);
         backend.m_nam = network;
-        const QUrl own(QStringLiteral("https://jellyfin.lan:8920/QuickConnect"));
-        const QUrl other(QStringLiteral("https://elsewhere.example/QuickConnect"));
-        const QList<std::function<void()>> asks = {
-            [&] { backend.quick_connect_initiate(QStringLiteral("https://jellyfin.lan:8920")); },
-            [&] { backend.quick_connect_poll(QStringLiteral("secret")); },
-            [&] { backend.quick_connect_authenticate(QStringLiteral("secret")); },
-        };
-        for (const auto &ask : asks) {
-            ask();
-            network->last()->untrusted(own);
-            QCOMPARE(network->last()->ignored.size(), 1);
-            ask();
-            network->last()->untrusted(other);
-            QVERIFY(network->last()->ignored.isEmpty());
-        }
-
+        backend.m_quickConnectServerUrl = QStringLiteral("https://jellyfin.lan:8920");
         backend.m_quickConnectSecret = QStringLiteral("secret");
         backend.quick_connect_cancel();
         QPointer<Reply> cancel = network->last();
         QVERIFY(cancel->url().path().endsWith(QLatin1String("/QuickConnect/Connect")));
-        cancel->untrusted(own);
-        QCOMPARE(cancel->ignored.size(), 1);
         cancel->complete(QByteArray());
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(cancel.isNull());

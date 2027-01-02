@@ -27,7 +27,7 @@ class QThread;
 // so does one that runs more than a megabyte past the size the server
 // announced, or that would leave less than 200 MB free on the folder's volume
 // (checked as it starts and every 16 MB written): those two keep nothing. The
-// server's own TLS allowances apply (SslErrors.h). Reports on the app's
+// server's own TLS allowances apply (ServerTrust.h). Reports on the app's
 // thread; deletes itself once it has.
 //
 //     auto *download = ServerDownload::start(server->downloadRequest(id), base, this);

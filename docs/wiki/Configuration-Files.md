@@ -115,6 +115,7 @@ Other variables:
 ├── plex_auth.json              the Plex sign-in            (owner-only)
 ├── plex_key.pem                Plex's key for this device  (owner-only)
 ├── jellyfin_auth.json          the Jellyfin sign-in        (owner-only)
+├── server_certificates.json    which certificate each media server showed (owner-only)
 ├── emby_auth.json              the Emby sign-in            (owner-only)
 ├── tmdb_api_key.txt            you write it, if you like: the TMDB key, where Settings' TMDB Key is empty
 ├── weather_location.txt        you write it, if you like: Weather's places, beside Settings' Location and Other Locations
@@ -153,6 +154,7 @@ A file or folder appears only once something needs it. A module's own files are 
 | `youtube_history.json` | By video id: `{ "pos", "title", "channelName", "lastPlayed" }` |
 | `playlists/` | Each m3u is owner-only, as it may hold a server's token |
 | `plex_auth.json`, `plex_key.pem`, `jellyfin_auth.json`, `emby_auth.json` | Sign-ins and tokens, owner-only. Sign Out deletes a module's own |
+| `server_certificates.json` | The certificate each `https` media server showed first, or that the system vouched for it: no other is taken after. Delete it to start over with the next one shown |
 | `tmdb_api_key.txt` | Its first line that isn't empty or a `#` comment: a TMDB v3 API key, or a v4 read access token |
 | `input.cfg`, `gamecontrollerdb.txt` | Gamepad remapping, read again when it changes; extra SDL mappings, read at start ([Controls](https://github.com/mehmetraif/OSD-OS/wiki/Controls)) |
 | `display-output.json` | `{ "from", "to" }` while a new output waits to be kept, `{ "reverted" }` after one wasn't. Deleted afterwards |
