@@ -25,6 +25,9 @@ FocusScope {
     readonly property string errorMessage: updateManager ? updateManager.errorMessage : ""
     readonly property string applyHint: updateManager ? updateManager.applyHint : ""
     readonly property bool canApply: updateManager ? updateManager.canApply : false
+    // Run from the ISO, in the PC's memory (os/pc/iso.sh): an update goes
+    // with the rest once the PC is off. Installed to a disk, it stays.
+    readonly property bool onDisc: !!diskInstall && diskInstall.live
 
     // A release's notes as the box shows them: what changed, without
     // Markdown's own signs, a heading in capitals. The table of downloads
@@ -73,6 +76,9 @@ FocusScope {
             return "Dev build — self-update is disabled."
         if (!canApply && applyHint && (updState === "updateAvailable" || updState === "readyToApply"))
             return applyHint
+        if (onDisc)
+            return "OSD/OS runs from the disc now: an update is gone once the PC is off. "
+                 + "Settings → System → Install to Disk keeps it."
         return ""
     }
 
@@ -185,7 +191,8 @@ FocusScope {
                 font.pixelSize: root.sh * 0.05 //24
             }
 
-            // Contextual hint (dev build / old launcher / non-standard install)
+            // Contextual hint (dev build / old launcher / non-standard install /
+            // run from the ISO)
             Text {
                 visible: updateRoot.hintText !== ""
                 width: parent.width

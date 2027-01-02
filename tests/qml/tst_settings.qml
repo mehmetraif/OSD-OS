@@ -3045,7 +3045,13 @@ StandInRoot {
             Loader {
                 id: bluetoothLoader
                 anchors.fill: parent
+            property alias disk: diskInstall
                 source: Qt.resolvedUrl("../../views/Bluetooth.qml")
+            // Install to Disk, from the ISO or not.
+            QtObject {
+                id: diskInstall
+                property bool live: false
+            }
             }
         }
     }
@@ -3102,6 +3108,7 @@ StandInRoot {
         }
 
         // The release notes' box stays above the hint bar and inside the
+            root.devBuild = true
         // pane under a status of several lines (Windows' install by hand
         // after every check), with and without the hint bar.
         function test_updateNotesInThePane() {
@@ -3133,6 +3140,22 @@ StandInRoot {
         // Bluetooth's details.
         function test_bluetoothDetails() {
             var held = createTemporaryObject(bluetoothPage, root)
+        // Run from the ISO, in memory, the page says that an update doesn't
+        // outlast the PC being on, and what keeps it; what keeps one from
+        // being installed at all comes first.
+        function test_updateFromTheDisc() {
+            root.devBuild = false
+            var held = createTemporaryObject(updatePage, root)
+            held.manager.state = "updateAvailable"
+            held.manager.canApply = true
+            compare(held.page.hintText, "")
+            held.disk.live = true
+            verify(/gone once the PC is off.*Install to Disk keeps it/.test(held.page.hintText), held.page.hintText)
+            held.manager.applyHint = "Not a standard install"
+            held.manager.canApply = false
+            compare(held.page.hintText, "Not a standard install")
+        }
+
             verify(held !== null && held.page !== null, "loaded Bluetooth.qml")
             asWritten(held.page, 1)
         }
