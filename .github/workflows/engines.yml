@@ -31,12 +31,15 @@ name: Engines
 #   reviewer adds it to the row in the pull request, and OSD/OS stops
 #   unpacking such sets for it (ARCHITECTURE.md, A set played from a copy).
 #
-# GitHub starts no workflow for a push or a pull request made with this
-# workflow's own token, so the branch's checks (those four, retroarch.yml and
+# GitHub starts no workflow for a push made with this workflow's own token,
+# and has one for its pull request wait for someone to let it run, so the
+# branch's checks (those four, retroarch.yml and
 # the regression tests, regression-tests.yml; sdl3.yml when the SDL rises,
 # tadrecomp.yml when TADRECOMP_COMMIT does)
 # are started here by hand, on the branch, once it is pushed: their results
-# are the pull request's, as its head commit's. The pull request's
+# are the pull request's, as its head commit's, and the runs that wait have
+# nothing left to do (they skip this workflow's own pull request). The jobs
+# GitHub finds no machine for are started again meanwhile (no-machine.yml). The pull request's
 # description gives the reviewer FinalBurn Neo's range of commits and what
 # changed in the parts OSD/OS leans on, and each recomp release taken.
 #
@@ -718,6 +721,8 @@ jobs:
           for workflow in "${workflows[@]}"; do
             gh workflow run "$workflow" --ref engines/raise
           done
+          # Sees to the jobs of theirs that GitHub finds no machine for.
+          gh workflow run no-machine.yml --ref "${{ github.event.repository.default_branch }}"
 
       # FinalBurn Neo was raised without Debian's versions: the run fails
       # here, after it, so that a source gone wrong doesn't pass unseen.

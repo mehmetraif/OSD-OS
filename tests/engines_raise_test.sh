@@ -107,4 +107,22 @@ before=$(tip same)
 check "a raise to the same engines goes through" raise same 2
 check "the branch and its checks stay" test "$(tip same)" = "$before"
 
+# The checks started on the branch are the pull request's: each of those
+# workflows skips the pull request itself, in every job that waits for no
+# other, or it would be built a second time.
+folder=$(dirname "$workflow")
+started=$(sed -n 's/^ *workflows+\{0,1\}=(\(.*\))$/\1/p' "$workflow" | tr ' ' '\n' | sort -u)
+check "the workflows started are found" grep -qx fbneo.yml <<< "$started"
+skips() { # <workflow file>
+    awk '/^jobs:/ { on = 1; next }
+         on && /^  [a-z0-9-]+:$/ { if (job && !fine) exit 1; job = $1; fine = 0 }
+         on && /^    (needs:|if: github\.event_name != .pull_request. \|\| github\.actor != .github-actions\[bot\].$)/ { fine = 1 }
+         END { exit !(job && fine) }' "$folder/$1"
+}
+for name in $started; do
+    check "$name skips the raise's own pull request" skips "$name"
+done
+check "the jobs without a machine are seen to" grep -q 'gh workflow run no-machine.yml' "$workflow"
+check "which that workflow can be started for" grep -q '^  workflow_dispatch:$' "$folder/no-machine.yml"
+
 [ "$failures" -eq 0 ]

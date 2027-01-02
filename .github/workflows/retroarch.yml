@@ -45,6 +45,9 @@ concurrency:
 jobs:
   build:
     name: Linux arm64
+    # Not for the engine raise's pull request, whose checks engines.yml starts
+    # on its branch: built once, whoever lets the pull request's own run.
+    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
 

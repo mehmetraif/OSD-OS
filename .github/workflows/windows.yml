@@ -56,6 +56,9 @@ concurrency:
 jobs:
   build-windows-x64:
     name: Windows x64
+    # Not for the engine raise's pull request, whose checks engines.yml starts
+    # on its branch: built once, whoever lets the pull request's own run.
+    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: windows-2022
     timeout-minutes: 180
 
