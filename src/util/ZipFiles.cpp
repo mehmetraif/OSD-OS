@@ -66,6 +66,7 @@ struct Info {
     qint64 size = 0;
     quint32 crc = 0;
     unsigned mode = 0;
+    unsigned method = 0;    // 0 stored, 8 deflated
     bool folder = false;
 };
 
@@ -83,6 +84,7 @@ bool currentInfo(unzFile zip, Info *info) {
     info->name = (raw.flag & (1 << 11)) ? QString::fromUtf8(bytes) : QString::fromLatin1(bytes);
     info->size = qint64(raw.uncompressed_size);
     info->crc = quint32(raw.crc);
+    info->method = unsigned(raw.compression_method);
     // Made on Unix (version made by's high byte 3): the mode in the top half
     // of the external attributes.
     info->mode = (raw.version >> 8) == 3 ? unsigned(raw.external_fa >> 16) : 0;
@@ -176,6 +178,37 @@ void read(const QString &archive, const QStringList &names, qint64 mostBytes,
             take(info.name, data);
         return true;
     });
+}
+
+QString check(const QString &archive, qint64 mostTotalBytes) {
+    QString error;
+    QString why;
+    qint64 total = 0;
+    QByteArray buffer(1 << 18, '\0');
+    const bool listed = each(archive, &error, [&](unzFile zip, const Info &info) {
+        if (info.folder)
+            return true;
+        if (info.size > mostTotalBytes - total) {
+            why = QStringLiteral("The archive is bigger unpacked than it can be");
+            return false;
+        }
+        total += info.size;
+        if (info.method != 0 && info.method != Z_DEFLATED)
+            return true;
+        bool whole = unzOpenCurrentFile(zip) == UNZ_OK;
+        if (whole) {
+            qint64 at = 0;
+            int got = 0;
+            while (at <= info.size && (got = unzReadCurrentFile(zip, buffer.data(), unsigned(buffer.size()))) > 0)
+                at += got;
+            // A wrong CRC-32: unzCloseCurrentFile() says so.
+            whole = unzCloseCurrentFile(zip) == UNZ_OK && got == 0 && at == info.size;
+        }
+        if (!whole)
+            why = QStringLiteral("The archive is damaged: %1").arg(info.name);
+        return whole;
+    });
+    return listed ? QString() : why.isEmpty() ? error : why;
 }
 
 QString extract(const QString &archive, const QString &folder, qint64 mostTotalBytes,
@@ -280,6 +313,10 @@ QList<Entry> entries(const QString &, QString *error) {
 }
 
 void read(const QString &, const QStringList &, qint64, const std::function<void(const QString &, const QByteArray &)> &) {}
+
+QString check(const QString &, qint64) {
+    return QStringLiteral("This build of OSD/OS can't read a zip (no minizip)");
+}
 
 QString extract(const QString &, const QString &, qint64, const std::function<bool(qint64, qint64)> &) {
     return QStringLiteral("This build of OSD/OS can't unpack a zip (no minizip)");

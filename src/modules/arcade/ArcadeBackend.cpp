@@ -6161,6 +6161,62 @@ QList<lanfiles::File> ArcadeBackend::lanGameFiles(const libretro::Room &room) co
     return own ? files : QList<lanfiles::File>();
 }
 
+LanFetch::RomsOf ArcadeBackend::lanGameRoms(const libretro::Room &room) const {
+    const bool tad = room.engine.isEmpty() && libretro::coreNamed(room.core) == libretro::Core::Tad;
+    if (!room.engine.isEmpty() || tad) {
+        // The files the engine's programs read, of each set it plays: a set
+        // beside them it doesn't (a hack's original) has names of theirs with
+        // contents of its own, and is asked to be whole alone. So is a mod of
+        // TAD's.
+        QHash<QString, lanfiles::Roms> sets;
+        const recomp::Catalog &catalog = recompCatalog(tad ? QStringLiteral("tadprograms") : room.engine);
+        for (const QString &set : lanGameSets(room)) {
+            const recomp::Game *game = catalog.gameOf(set);
+            if (!game)
+                continue;
+            lanfiles::Roms &roms = sets[set];
+            QSet<QString> anything;
+            const auto add = [&roms, &anything](const QList<recomp::File> &files) {
+                for (const recomp::File &file : files) {
+                    const QString name = file.name.toLower();
+                    if (file.crc == 0)
+                        anything.insert(name);
+                    else
+                        roms[name].insert(file.crc);
+                }
+            };
+            QList<recomp::Variant> variants = game->others;
+            variants << game->own;
+            for (const recomp::Variant &variant : std::as_const(variants)) {
+                add(variant.program);
+                add(variant.key);
+                add(variant.graphics);
+            }
+            add(game->graphics);
+            add(game->soundProgram);
+            add(game->samples);
+            for (const QString &name : std::as_const(anything))
+                roms.remove(name);
+        }
+        return [sets](const QString &set) { return sets.value(set); };
+    }
+    // FinalBurn Neo's: each set's own, and those of the sets it takes ROMs
+    // from, as one archive may hold them all. Read once for the game's files,
+    // which come one after another.
+    return [dat = libretro::datPath(m_dataRoot), family = fbneoFamily(room.game),
+            read = std::make_shared<std::optional<lanfiles::Roms>>()](const QString &) {
+        if (!*read) {
+            *read = lanfiles::Roms();
+            const QHash<QString, romcheck::DatSet> sets = romcheck::readDat(dat);
+            for (const QString &set : family) {
+                for (const romcheck::Rom &rom : sets.value(set).roms)
+                    (**read)[rom.name.toLower()].insert(rom.crc);
+            }
+        }
+        return **read;
+    };
+}
+
 QString ArcadeBackend::lanTitle(const libretro::Room &room) const {
     // As the lists here would name it, else as its host does.
     const auto known = [&room](const QHash<QString, mame::Machine> &machines) {
@@ -6372,7 +6428,7 @@ void ArcadeBackend::goOnLanGame() {
     m_lanGetSaid.invalidate();
     const QString address = room.joinAddress.section(QLatin1Char('|'), 0, 0);
     qInfo("[Arcade] %s from its host at %s: %s", qPrintable(room.game), qPrintable(address), qPrintable(getSays(files)));
-    m_lanFetch->start(address, m_lan->claimPort(), files, m_gamesFolder);
+    m_lanFetch->start(address, m_lan->claimPort(), files, m_gamesFolder, lanGameRoms(room));
     emit lanGameChanged();
 }
 

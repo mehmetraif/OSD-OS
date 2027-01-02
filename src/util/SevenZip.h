@@ -46,6 +46,13 @@ QList<Entry> entries(const QString &archive, QString *error = nullptr);
 void read(const QString &archive, const QStringList &names, qint64 mostBlockBytes,
           const std::function<void(const QString &name, const QByteArray &data)> &take);
 
+// "" for an archive that is whole: every file of it decoded, nothing written,
+// to the size and CRC-32 its table gives it. Else why not, one whose files
+// come to more than mostTotalBytes too. What can't be told here is passed
+// over: a file in a method the SDK's decoder leaves out, or in a solid block
+// bigger than mostBlockBytes, which it would take in memory.
+QString check(const QString &archive, qint64 mostTotalBytes, qint64 mostBlockBytes);
+
 // Every file of the archive at that path, under folder (made where it isn't
 // there, as the files' own are), a file already there written over; an
 // entry whose name safeRelativePath() refuses is skipped. "" once all are

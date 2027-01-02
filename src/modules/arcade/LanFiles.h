@@ -6,6 +6,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -20,7 +21,8 @@ class QTcpSocket;
 // else, over plain HTTP at the claim port's number (libretro::kLanClaimPort),
 // TCP; the machine joining asks and downloads (LanFetch). Which of a host's
 // archives it takes is its own list's say, never the host's
-// (ArcadeBackend::lanGameSets()).
+// (ArcadeBackend::lanGameSets()), and what is in them is gone over before
+// they go in the folder (wrongIn()).
 namespace lanfiles {
 
 struct File {
@@ -48,6 +50,19 @@ bool isArchiveName(const QString &name);
 QString setOf(const QString &name);
 // The host's file at path, as name; one of no size for one that isn't there.
 File fileAt(const QString &path, const QString &name);
+
+// What a set's archive is to hold, as this machine's own list says: each
+// ROM's name, in lower case, to the CRC-32s it may have. A name the list
+// knows no CRC-32 of has none there.
+using Roms = QHash<QString, QSet<quint32>>;
+// Why the archive at path, a set's, isn't to go in the games folder: it isn't
+// whole, or a ROM of the set's in it has other contents than the set's; "" for
+// one that may. A file the list doesn't know, by its name or by its CRC-32,
+// is none of the set's, and one in a folder of the archive another version's
+// (a merged set's): neither is held against it, nor is a ROM it lacks, which
+// the game's own check says. Reads the whole archive: not for the app's
+// thread.
+QString wrongIn(const QString &path, const Roms &roms);
 
 // What a host says of its game (JSON), and that read back: its title made
 // printable; nothing for an answer that isn't one, or that names a file that
@@ -107,12 +122,15 @@ public:
     void ask(const QString &address, quint16 port);
 
     // files downloaded from the host at address into folder, one after
-    // another, each as <name>.part until it is whole, checked for being the
-    // archive its name says and on the disk; one already there is left as it
-    // is. progressChanged() as they come, then finished(), with why not
-    // where one couldn't be had. A download cut short goes on from where it
-    // was the next time (util/PartialDownload.h).
-    void start(const QString &address, quint16 port, const QList<lanfiles::File> &files, const QString &folder);
+    // another, each as <name>.part until it is whole, found to be its set's
+    // (lanfiles::wrongIn(), by what romsOf says the set is to hold, asked off
+    // the app's thread) and on the disk; one already there is left as it is.
+    // progressChanged() as they come, then finished(), with why not where one
+    // couldn't be had. A download cut short goes on from where it was the
+    // next time (util/PartialDownload.h).
+    using RomsOf = std::function<lanfiles::Roms(const QString &set)>;
+    void start(const QString &address, quint16 port, const QList<lanfiles::File> &files, const QString &folder,
+               const RomsOf &romsOf = {});
     // Given up on: nothing more is said of it.
     void stop();
     bool active() const { return m_run != nullptr; }
