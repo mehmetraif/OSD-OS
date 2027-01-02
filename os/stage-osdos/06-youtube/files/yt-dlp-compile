@@ -9,8 +9,8 @@ rebuilds the zip with a .pyc beside every .py, compiled by the Python that runs
 it, with the hash-based "unchecked" invalidation mode: imported as they are,
 with no look at the source's time (which a zip keeps only to two seconds). The
 sources stay, so a different Python (whose .pyc files would not match) falls
-back to them, and yt-dlp's --update, which only compares versions and writes
-the new build over the file, keeps working on it.
+back to them, and yt-dlp's own --update by hand, which only compares versions
+and writes the new build over the file, keeps working on it.
 
 All or nothing: the new zip is built in a folder of its own beside the file,
 checked (it opens, and runs --version), and only then put in the file's place
@@ -19,7 +19,8 @@ zip already compiled for this Python is left alone, so a run after an update
 that found nothing new costs one look at the zip's index.
 
     yt-dlp-compile [--force] [--python PYTHON] [--stop-if PATH] FILE
-    yt-dlp-compile --update [--wait SECONDS] [--python PYTHON] [--stop-if PATH] FILE
+    yt-dlp-compile --update [--wait SECONDS] [--python PYTHON] [--stop-if PATH]
+                   [--from URL] [--key FILE]... FILE
 
 --python  the Python to compile with: by default the one the zip's first line
           names (python3 on the PATH for "env python3").
@@ -27,16 +28,24 @@ that found nothing new costs one look at the zip's index.
           exit 0): /run/osdos-game/playing, so that it never competes with an
           arcade game started meanwhile.
 
---update: the update and the compile, without changing the file under a
-yt-dlp that runs from it. Python's zip importer reads a zip's index once, as
-the process starts, and opens the file again by its path for every later
-import; yt-dlp imports most of its modules as it needs them. A file replaced
+--update: the latest nightly build, where it is newer than the file, and the
+compile. A build is taken only with yt-dlp's own signature: the release's
+SHA2-256SUMS is signed (SHA2-256SUMS.sig) by yt-dlp's signing key, which the
+image carries (--key, more than one may be named: the image's own, and the one
+OSD/OS's updates bring, should yt-dlp change its key), and the build's SHA-256
+is the one there. yt-dlp's own --update compares the SHA-256 alone, which
+whoever can change the release's files can change with them. Nor is an older
+build taken, signed as it is, under a newer name. sqv, which apt checks its
+own downloads with, checks the signature. --from: where the releases are.
+
+It never changes the file under a yt-dlp that runs from it. Python's zip
+importer reads a zip's index once, as the process starts, and opens the file
+again by its path for every later import; yt-dlp imports most of its modules as it needs them. A file replaced
 while a search, an Info Screen or mpv's hook runs from it makes that process
 fail at its next import ("bad local file header"). So the update works on a
-copy beside the file (.yt-dlp-update): the copy's own --update (which writes
-the new build over the file it runs from, whatever its name), then the
-compile, then --version. A copy the same as the file (no new build, compiled
-already) is removed, and nothing is swapped. Otherwise the copy is kept as the
+copy beside the file (.yt-dlp-update): the new build written over the copy,
+then the compile, then --version. A copy the same as the file (no new build,
+compiled already) is removed, and nothing is swapped. Otherwise the copy is kept as the
 spare, .yt-dlp-ready, and takes the file's place by one rename once no process
 runs from the file (its command line names the file: the interpreter with the
 zip as its argument, as the kernel starts a "#!" file, or the file itself),
@@ -57,13 +66,19 @@ which.
 """
 
 import fcntl
+import hashlib
+import http.client
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
 
 # Each .pyc starts with the magic number of its Python's bytecode (4 bytes),
@@ -80,6 +95,12 @@ CHECK_TIMEOUT = 300
 # "yt-dlp", so that nothing runs either as the real one.
 PART_NAME = ".yt-dlp-update"
 READY_NAME = ".yt-dlp-ready"
+# yt-dlp's nightly builds, and the key their checksums are signed with: the
+# image's, and the one OSD/OS's own updates bring.
+RELEASES = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases"
+KEYS = ("/usr/lib/osdos/yt-dlp.asc", "/opt/osdos/share/osdos/system/osdos-yt-dlp.asc")
+# A build is some 3 MB.
+MOST_BYTES = 64 * 1024 * 1024
 UPDATE_TIMEOUT = 600
 # How long --update waits for the processes that run from the file to end. A
 # search, an Info Screen or mpv's hook runs yt-dlp for a few seconds, so a
@@ -379,18 +400,132 @@ def spare_unusable(ready, st, python):
     return None
 
 
-def make_spare(path, part, ready, st, python, stop_if):
+def version_of(path, python, stop_if):
+    """The build at path, as numbers ("2026.12.22.233317"); none for one that
+    doesn't run or says something else, which any build is newer than."""
+    code, out = run([python, "-I", path, "--version"], stop_if, CHECK_TIMEOUT)
+    return numbers(out.strip()) if code == 0 else ()
+
+
+def numbers(version):
+    return tuple(map(int, version.split("."))) if re.fullmatch(r"[0-9]+(\.[0-9]+)+", version) else ()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+class Redirects(urllib.request.HTTPRedirectHandler):
+    """Followed, but never from https to anything else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.full_url.startswith("https:") and not newurl.startswith("https:"):
+            raise urllib.error.URLError(f"{req.full_url} leads to {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def asked(url):
+    return urllib.request.Request(url, headers={"User-Agent": "yt-dlp-compile"})
+
+
+def latest_build(releases):
+    """The latest release's name, from where its checksums' address leads
+    (.../download/<name>/SHA2-256SUMS): one request with a one-line answer,
+    and not GitHub's API, which answers an address only so often."""
+    try:
+        with urllib.request.build_opener(NoRedirect).open(asked(f"{releases}/latest/download/SHA2-256SUMS"), timeout=60):
+            leads = ""
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        leads = e.headers.get("Location", "")
+    name = urllib.parse.urlsplit(leads).path.split("/")[-2:-1]
+    if not name or not numbers(name[0]):
+        raise UpdateFailed(f"{releases} names no latest build ({leads})")
+    return name[0]
+
+
+def fetch(url, stop_if, deadline, most=MOST_BYTES):
+    """What is at url."""
+    opener = urllib.request.build_opener(Redirects)
+    with opener.open(asked(url), timeout=60) as answer:
+        data = bytearray()
+        while True:
+            if stop_if and os.path.exists(stop_if):
+                raise Stopped()
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{url} took longer than {UPDATE_TIMEOUT} s")
+            piece = answer.read(1 << 16)
+            if not piece:
+                return bytes(data)
+            data += piece
+            if len(data) > most:
+                raise RuntimeError(f"{url} is bigger than {most} bytes")
+
+
+def signed(directory, sums, signature, keys, stop_if):
+    """Whether one of the keys made the signature of sums."""
+    checker = shutil.which("sqv")
+    if not checker:
+        raise RuntimeError("there is no sqv here to check yt-dlp's signature with")
+    work = tempfile.mkdtemp(prefix=TMP_PREFIX, dir=directory)
+    try:
+        names = [os.path.join(work, name) for name in ("sums.sig", "sums")]
+        for name, data in zip(names, (signature, sums)):
+            with open(name, "wb") as f:
+                f.write(data)
+        return any(run([checker, "--keyring", key, *names], stop_if, 60)[0] == 0
+                   for key in keys if os.path.isfile(key))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def new_build(directory, have, releases, keys, stop_if):
+    """The latest build where it is newer than have, signed and whole, with
+    its version; None for nothing newer."""
+    deadline = time.monotonic() + UPDATE_TIMEOUT
+    tag = latest_build(releases)
+    if numbers(tag) <= have:
+        log(f"yt-dlp is up to date ({'.'.join(map(str, have))}, the latest {tag})")
+        return None
+    files = f"{releases}/download/{tag}"
+    sums = fetch(f"{files}/SHA2-256SUMS", stop_if, deadline, 1 << 16)
+    signature = fetch(f"{files}/SHA2-256SUMS.sig", stop_if, deadline, 1 << 16)
+    if not signed(directory, sums, signature, keys, stop_if):
+        raise UpdateFailed(f"yt-dlp {tag} isn't signed with yt-dlp's key")
+    found = re.search(rb"^([0-9a-f]{64}) [ *]yt-dlp$", sums, re.MULTILINE)
+    if not found:
+        raise UpdateFailed(f"yt-dlp {tag} has no SHA-256 for its zip")
+    build = fetch(f"{files}/yt-dlp", stop_if, deadline)
+    if hashlib.sha256(build).hexdigest() != found[1].decode():
+        raise UpdateFailed(f"yt-dlp {tag} isn't the build its signature is for")
+    return tag, build
+
+
+def make_spare(path, part, ready, st, python, stop_if, releases, keys):
     """The copy, updated, compiled and checked, kept as the spare. False when
     it is the same as the file (nothing to swap)."""
     shutil.copy2(path, part)
     if os.geteuid() == 0:
         os.chown(part, st.st_uid, st.st_gid)
-    code, out = run([python, "-I", part, "--update"], stop_if, UPDATE_TIMEOUT)
-    sys.stderr.write(out)
-    sys.stderr.flush()
-    if code != 0:
-        raise UpdateFailed(f"yt-dlp --update failed ({code}); {path} left as it was")
-    updated = not same_file_content(part, path)
+    have = version_of(part, python, stop_if)
+    try:
+        build = new_build(os.path.dirname(path), have, releases, keys, stop_if)
+    except UpdateFailed as e:
+        raise UpdateFailed(f"{e}; {path} left as it was")
+    except (OSError, RuntimeError, http.client.HTTPException) as e:
+        raise UpdateFailed(f"the update failed: {e}; {path} left as it was")
+    updated = build is not None
+    if updated:
+        # Over the copy, its mode and owner the file's.
+        with open(part, "wb") as f:
+            f.write(build[1])
+        said = version_of(part, python, stop_if)
+        if said <= have:
+            raise UpdateFailed(f"the build of yt-dlp {build[0]} says it is {'.'.join(map(str, said)) or 'none'}, "
+                               f"no newer than the file's; {path} left as it was")
+        log(f"yt-dlp {build[0]} downloaded, its signature checked")
     try:
         rebuild(part, python, stop_if, named=path)
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as e:
@@ -415,7 +550,7 @@ def make_spare(path, part, ready, st, python, stop_if):
     return True
 
 
-def update(path, python, stop_if, wait):
+def update(path, python, stop_if, wait, releases, keys):
     path = os.path.realpath(path)
     directory = os.path.dirname(path)
     part = os.path.join(directory, PART_NAME)
@@ -442,7 +577,7 @@ def update(path, python, stop_if, wait):
             log(f"{ready}, made ready by an earlier run, takes the file's place")
     if not have_spare:
         try:
-            if not make_spare(path, part, ready, st, python, stop_if):
+            if not make_spare(path, part, ready, st, python, stop_if, releases, keys):
                 return
         finally:
             if os.path.lexists(part):
@@ -486,9 +621,10 @@ FORCE = False
 def main(argv):
     global FORCE
     usage = ("usage: yt-dlp-compile [--force] [--python PYTHON] [--stop-if PATH] FILE\n"
-             "       yt-dlp-compile --update [--wait SECONDS] [--python PYTHON] [--stop-if PATH] FILE")
+             "       yt-dlp-compile --update [--wait SECONDS] [--python PYTHON] [--stop-if PATH]\n"
+             "                      [--from URL] [--key FILE]... FILE")
     python = stop_if = path = None
-    updating, wait = False, WAIT_SECONDS
+    updating, wait, releases, keys = False, WAIT_SECONDS, RELEASES, []
     args = list(argv)
     while args:
         arg = args.pop(0)
@@ -502,6 +638,10 @@ def main(argv):
             python = args.pop(0)
         elif arg == "--stop-if" and args:
             stop_if = args.pop(0)
+        elif arg == "--from" and args:
+            releases = args.pop(0).rstrip("/")
+        elif arg == "--key" and args:
+            keys.append(args.pop(0))
         elif path is None and not arg.startswith("--"):
             path = arg
         else:
@@ -515,7 +655,7 @@ def main(argv):
             log(f"another run is at work on {path}; left to it")
             return 0
         if updating:
-            update(path, python, stop_if, wait)
+            update(path, python, stop_if, wait, releases, keys or KEYS)
         else:
             rebuild(path, python, stop_if)
     except Stopped:

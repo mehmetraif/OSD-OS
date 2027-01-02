@@ -7,6 +7,9 @@
 # downloads one for an offline playlist: above 360p YouTube sends them apart.
 # os/build.sh skips all of it with OSDOS_YOUTUBE=0.
 python3 python3-pycryptodome python3-requests python3-brotli ffmpeg
+# sqv checks yt-dlp's signature, here and at each update (yt-dlp-compile). apt
+# brings it on both images' machines; named so it stays.
+sqv
 # unzip unpacks Deno's zip in the image (00-run.sh). Raspberry Pi OS Lite has
 # it already; named so it stays.
 unzip

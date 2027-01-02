@@ -568,6 +568,7 @@ else()
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall.service"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall-networks"
             "${CMAKE_SOURCE_DIR}/os/stage-osdos/02-system/files/osdos-firewall-networks.service"
+            "${CMAKE_SOURCE_DIR}/os/stage-osdos/06-youtube/files/osdos-yt-dlp.asc"
             ${OSDOS_DISPLAY_PRESETS}
             DESTINATION "${OSDOS_INSTALL_DATADIR}/system"
             COMPONENT Runtime)

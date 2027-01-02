@@ -10,8 +10,11 @@
 # a second stand-in with a module it imports late: a yt-dlp running from the
 # file meanwhile finishes, the new build goes in once it has ended, a spare
 # outliving the wait is put in place by the next run, leftovers of a run cut
-# short are removed, nothing is swapped when nothing changed. Then the stage
-# and the update unit running it. Needs Python 3; no network.
+# short are removed, nothing is swapped when nothing changed. The new build
+# comes from a stand-in of GitHub's releases on this machine, and only with a
+# good signature (a stand-in sqv checks it), the SHA-256 that was signed and a
+# newer version than the file's. Then the stage and the update unit running
+# it. Needs Python 3; no network.
 #   yt_dlp_compile_test.sh <os/stage-osdos/06-youtube>
 set -u
 
@@ -198,10 +201,10 @@ out=$(compile "$APP" 2>&1) || fail "the rebuild after a run cut short failed: $o
 [ "$(leftovers "$WORK/bin")" = 0 ] || fail "an old run's folder wasn't cleared"
 
 # The update (--update): never a change to the file under a yt-dlp running
-# from it. A second stand-in, as yt-dlp's zip is in this: its --update writes
-# the "latest build" (upstream/yt-dlp, its version in upstream/version) over
-# the file it runs from, whatever its name, as yt-dlp's zip does, and fails
-# while upstream/fail is there (no network); "slow FLAG" imports a module
+# from it. A second stand-in, as yt-dlp's zip is in this: its own --update
+# writes the "latest build" (upstream/yt-dlp, its version in upstream/version)
+# over the file it runs from, whatever its name, as yt-dlp's zip does (the old
+# steps below run it; yt-dlp-compile never does); "slow FLAG" imports a module
 # only once FLAG appears, as yt-dlp imports most of its own as it needs them.
 U="$WORK/upd"
 mkdir -p "$U/upstream" "$U/bin"
@@ -226,11 +229,8 @@ def run():
     if args == ["--version"]:
         print(VERSION)
     elif args == ["--update"]:
-        with open(os.path.join(UPSTREAM, "calls"), "a") as f:
+        with open(os.path.join(UPSTREAM, "ran"), "a") as f:
             f.write(own_file() + "\n")
-        if os.path.exists(os.path.join(UPSTREAM, "fail")):
-            print("ERROR: Unable to obtain version info")
-            sys.exit(1)
         with open(os.path.join(UPSTREAM, "version")) as f:
             latest = f.read().strip()
         if latest == VERSION:
@@ -257,10 +257,79 @@ standin 2026.11.20 "$U/v1" 10
 standin 2026.11.26 "$U/upstream/yt-dlp" 30000
 echo 2026.11.26 > "$U/upstream/version"
 chmod 751 "$U/v1"
+# The releases, as GitHub has them: /latest/download/<file> leads to the
+# latest one's, whose address names it, and /download/<version>/ has its
+# files, each on another host's address in the end (here /files/). Each
+# request is written to upstream/calls; while upstream/fail is there, each is
+# refused. Its signature is the stand-in sqv's: the key's text and the
+# SHA-256 of what is signed.
+cat > "$U/releases.py" << 'PY'
+import http.server, os, sys
+upstream = sys.argv[1]
+class Releases(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        with open(os.path.join(upstream, "calls"), "a") as f:
+            f.write(self.path + "\n")
+        with open(os.path.join(upstream, "version")) as f:
+            latest = f.read().strip()
+        parts = self.path.strip("/").split("/")
+        if os.path.exists(os.path.join(upstream, "fail")):
+            self.send_error(503)
+        elif parts[:2] == ["latest", "download"]:
+            self.leads_to(f"http://{self.headers['Host']}/download/{latest}/{parts[2]}")
+        elif parts[:2] == ["download", latest]:
+            self.leads_to(f"http://{self.headers['Host']}/files/{latest}/{parts[2]}")
+        elif parts[:2] == ["files", latest] and parts[2:] in (["yt-dlp"], ["SHA2-256SUMS"], ["SHA2-256SUMS.sig"]):
+            with open(os.path.join(upstream, parts[2]), "rb") as f:
+                self.answer(f.read())
+        else:
+            self.send_error(404)
+    def leads_to(self, where):
+        self.send_response(302)
+        self.send_header("Location", where)
+        self.end_headers()
+    def answer(self, body):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Releases)
+with open(os.path.join(upstream, "port.new"), "w") as f:
+    f.write(f"{server.server_port}\n")
+os.rename(os.path.join(upstream, "port.new"), os.path.join(upstream, "port"))
+server.serve_forever()
+PY
+mkdir -p "$U/tools"
+cat > "$U/tools/sqv" << 'SH'
+#!/bin/sh
+# sqv --keyring KEY SIGNATURE FILE
+[ "$1" = --keyring ] && [ "$(cat "$3")" = "$(cat "$2") $(sha256sum < "$4" | cut -d' ' -f1)" ]
+SH
+chmod 755 "$U/tools/sqv"
+echo "yt-dlp's key" > "$U/key"
+echo "another key" > "$U/other-key"
+sign() {   # sign [key]: the checksums of the latest build, signed
+    (cd "$U/upstream" && sha256sum yt-dlp > SHA2-256SUMS
+        echo "$(cat "${1:-$U/key}") $(sha256sum < SHA2-256SUMS | cut -d' ' -f1)" > SHA2-256SUMS.sig)
+}
+sign
+"$PY" -I "$U/releases.py" "$U/upstream" &
+tries=0
+until [ -s "$U/upstream/port" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 100 ] || { echo "FAIL: the stand-in releases didn't start"; exit 1; }
+    sleep 0.1
+done
+RELEASES="http://127.0.0.1:$(cat "$U/upstream/port")"
 FILE="$U/bin/yt-dlp"
 spares() { find "$U/bin" -mindepth 1 -maxdepth 1 ! -name yt-dlp | wc -l; }
 ino() { stat -c %i "$1"; }
-update() { compile --update "$@" "$FILE"; }
+update() {
+    PATH="$U/tools:$PATH" no_proxy=127.0.0.1 NO_PROXY=127.0.0.1 \
+        compile --update --from "$RELEASES" --key "$U/key" "$@" "$FILE"
+}
 # Waits (up to 30 s) for a line in a file.
 until_line() {
     local n=0
@@ -303,14 +372,15 @@ compile "$FILE" > /dev/null 2>&1 || fail "the first compile failed"
 was=$(sum "$FILE")
 start_user "$U/go" "$U/user.out"
 : > "$U/upstream/calls"
+: > "$U/upstream/ran"
 update --wait 30 > "$U/update.log" 2>&1 &
 update_pid=$!
 until_line "waiting for process $user_pid" "$U/update.log" || fail "the update didn't wait for the process: $(cat "$U/update.log")"
 [ "$(sum "$FILE")" = "$was" ] || fail "the file changed while a process ran from it"
 [ -f "$U/bin/.yt-dlp-ready" ] || fail "no spare made ready while it waits"
 [ "$(spares)" = 1 ] || fail "$(spares) spares while it waits, not 1"
-grep -qx "$U/bin/.yt-dlp-update" "$U/upstream/calls" || fail "--update didn't run on the copy: $(cat "$U/upstream/calls")"
-grep -qx "$FILE" "$U/upstream/calls" && fail "--update ran on the file itself"
+grep -qx /download/2026.11.26/SHA2-256SUMS.sig "$U/upstream/calls" || fail "the signature wasn't fetched: $(cat "$U/upstream/calls")"
+[ -s "$U/upstream/ran" ] && fail "yt-dlp's own --update ran, which checks no signature: $(cat "$U/upstream/ran")"
 touch "$U/go"
 wait "$user_pid" || fail "the running yt-dlp failed: $(cat "$U/user.out")"
 [ "$(tail -n 1 "$U/user.out")" = "lazy ok" ] || fail "the running yt-dlp printed: $(cat "$U/user.out")"
@@ -323,7 +393,9 @@ out=$(check_pyc "$FILE" 5 2>&1) || fail "the new build: $out"
 
 # Nothing new, compiled already: nothing swapped (the same inode), no spare.
 was=$(sum "$FILE"); was_ino=$(ino "$FILE")
+: > "$U/upstream/calls"
 out=$(update 2>&1) || fail "an update with nothing new failed: $out"
+grep -q '^/download/' "$U/upstream/calls" && fail "an update with nothing new downloaded: $(cat "$U/upstream/calls")"
 case "$out" in *"nothing to swap"*) ;; *) fail "an update with nothing new: no word of it: $out" ;; esac
 { [ "$(sum "$FILE")" = "$was" ] && [ "$(ino "$FILE")" = "$was_ino" ]; } || fail "an update with nothing new replaced the file"
 [ "$(spares)" = 0 ] || fail "an update with nothing new left $(spares) files"
@@ -343,6 +415,57 @@ out=$(update 2>&1); code=$?
 [ "$(sum "$FILE")" = "$was" ] || fail "a failed update changed the file"
 [ "$(spares)" = 0 ] || fail "a failed update left $(spares) files"
 rm -f "$U/upstream/fail"
+
+# What isn't yt-dlp's is never taken: the file as it was, no copy, exit 1, and
+# never run (its --version writes that it ran).
+refused() {   # refused <what> <word of its reason>
+    out=$(update 2>&1); code=$?
+    [ "$code" = 1 ] || fail "$1: exit $code, not 1 ($out)"
+    case "$out" in *"$2"*) ;; *) fail "$1: its reason isn't '$2': $out" ;; esac
+    [ "$(sum "$FILE")" = "$was" ] || fail "$1: the file changed"
+    [ "$(spares)" = 0 ] || fail "$1: $(spares) files left"
+}
+# Signed by another's key, or not for these checksums; no sqv to check with.
+sign "$U/other-key"
+refused "another's signature" "isn't signed with yt-dlp's key"
+sign
+cp "$U/upstream/SHA2-256SUMS" "$U/sums"
+echo "$(printf '%064d' 0)  yt-dlp.exe" >> "$U/upstream/SHA2-256SUMS"
+refused "checksums changed after they were signed" "isn't signed with yt-dlp's key"
+cp "$U/sums" "$U/upstream/SHA2-256SUMS"
+if ! command -v sqv > /dev/null 2>&1; then
+    mv "$U/tools/sqv" "$U/tools/away"
+    refused "no sqv" "there is no sqv here"
+    mv "$U/tools/away" "$U/tools/sqv"
+fi
+# Another build than the one that was signed; signed checksums without it.
+cp "$U/upstream/yt-dlp" "$U/latest"
+cp "$U/v1" "$U/upstream/yt-dlp"
+refused "a build that isn't the signed one" "isn't the build its signature is for"
+cp "$U/latest" "$U/upstream/yt-dlp"
+(cd "$U/upstream" && sed -i 's/yt-dlp$/yt-dlp_linux/' SHA2-256SUMS
+    echo "$(cat "$U/key") $(sha256sum < SHA2-256SUMS | cut -d' ' -f1)" > SHA2-256SUMS.sig)
+refused "checksums without the build" "has no SHA-256 for its zip"
+sign
+# An old build under a newer name, signed as it was when it was new.
+echo 2026.12.31 > "$U/upstream/version"
+cp "$U/v1" "$U/upstream/yt-dlp"
+sign
+refused "an old build under a newer name" "no newer than the file's"
+cp "$U/latest" "$U/upstream/yt-dlp"
+echo 2026.11.26 > "$U/upstream/version"
+sign
+# An older latest than the file (a build taken back): left as it is.
+echo 2026.10.01 > "$U/upstream/version"
+out=$(update 2>&1) || fail "an older latest failed: $out"
+case "$out" in *"is up to date"*) ;; *) fail "an older latest was taken: $out" ;; esac
+echo 2026.11.26 > "$U/upstream/version"
+# A second key, as a later OSD/OS may bring: either will do.
+cp -p "$U/v1" "$FILE"
+sign "$U/other-key"
+out=$(update --key "$U/missing" --key "$U/other-key" 2>&1) || fail "a second key failed: $out"
+[ "$("$PY" -I "$FILE" --version)" = 2026.11.26 ] || fail "a second key: the new build wasn't taken: $out"
+sign
 
 # A process outliving the bound, by a symbolic link and a relative path: the
 # file as it was, the spare kept; the next run swaps it with no update and no
@@ -448,6 +571,29 @@ chown_line=$(grep -n '^chown -R ' "$STAGE/00-run.sh" | cut -d: -f1)
 [ -n "$run_line" ] || fail "00-run.sh doesn't compile the image's yt-dlp"
 if [ -n "$run_line" ] && [ -n "$chown_line" ] && [ "$run_line" -gt "$chown_line" ]; then
     fail "00-run.sh compiles after giving the folder to the user"
+fi
+# The image's copy is checked with the same key before it goes in, and both
+# keys yt-dlp-compile looks for are the one file, here and in the app's
+# package.
+# shellcheck disable=SC2016
+grep -q '^install -D -m 644 files/osdos-yt-dlp.asc "${ROOTFS_DIR}/usr/lib/osdos/yt-dlp.asc"$' "$STAGE/00-run.sh" \
+    || fail "00-run.sh doesn't install yt-dlp's key"
+verify_line=$(grep -n '^sqv --keyring /usr/lib/osdos/yt-dlp.asc ' "$STAGE/00-run.sh" | cut -d: -f1)
+# shellcheck disable=SC2016
+zip_line=$(grep -n '^install .*"${DOWNLOADS}/yt-dlp"' "$STAGE/00-run.sh" | cut -d: -f1)
+{ [ -n "$verify_line" ] && [ -n "$zip_line" ] && [ "$verify_line" -lt "$zip_line" ]; } \
+    || fail "00-run.sh doesn't check yt-dlp's signature before the copy goes in ($verify_line, $zip_line)"
+grep -q '^KEYS = ("/usr/lib/osdos/yt-dlp.asc", "/opt/osdos/share/osdos/system/osdos-yt-dlp.asc")$' "$COMPILE" \
+    || fail "yt-dlp-compile looks for other keys"
+grep -q 'os/stage-osdos/06-youtube/files/osdos-yt-dlp.asc"' "$STAGE/../../../CMakeLists.txt" \
+    || fail "the app's package doesn't carry yt-dlp's key"
+grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$STAGE/files/osdos-yt-dlp.asc" || fail "yt-dlp's key isn't a key"
+if command -v gpg > /dev/null 2>&1; then
+    mkdir -m 700 "$WORK/gpg"
+    # Every key in the file, by its fingerprint: yt-dlp's signing key alone.
+    out=$(gpg --homedir "$WORK/gpg" --batch --quiet --with-colons --show-keys "$STAGE/files/osdos-yt-dlp.asc" 2> /dev/null \
+        | awk -F: '$1 == "pub" { next_is = 1 } $1 == "fpr" && next_is { print $10; next_is = 0 }')
+    [ "$out" = AC0CBBE6848D6A873464AF4E57CF65933B5A7581 ] || fail "the key is $out, not yt-dlp's"
 fi
 # The update and the compile in one step, on a copy (--update): no bare
 # "yt-dlp --update" over the file, nothing after it that replaces the file.

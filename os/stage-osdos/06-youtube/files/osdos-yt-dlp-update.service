@@ -29,11 +29,11 @@ ExecCondition=/usr/bin/nm-online -q -t 300
 # file, so that the file a yt-dlp runs from (mpv's hook, a search, the Info
 # Screen) never changes under it: Python reads a zip's index as it starts and
 # opens the file again by its path for each later import, so a file replaced
-# meanwhile fails that process at its next import. The copy runs its own
-# --update (yt-dlp replaces itself with the latest nightly build when there is
-# one), gets its bytecode put in (a zip of sources is compiled again at every
-# run, which costs each YouTube video, search and Info Screen a second or two
-# on a Pi), and is checked with --version; then it takes the file's place by
+# meanwhile fails that process at its next import. The latest nightly build,
+# when it is newer and signed with yt-dlp's own key (/usr/lib/osdos/yt-dlp.asc),
+# goes over the copy, which gets its bytecode put in (a zip of sources is
+# compiled again at every run, which costs each YouTube video, search and Info
+# Screen a second or two on a Pi), and is checked with --version; then it takes the file's place by
 # one rename, once no process runs from the file, waited for up to ten
 # minutes. Still in use then, it is kept as the spare (.yt-dlp-ready) for the
 # next run to put in place. Nothing new and compiled already: nothing changes.
