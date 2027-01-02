@@ -526,7 +526,10 @@ INSTALL_DIR="/opt/osdos"
 # 15: osdos-stop also takes "firewall home" (every home network, not only the
 #    one the device is connected to) on osdos-system.socket, so Settings →
 #    System → Firewall offers This Network and Home Networks.
-export OSDOS_LAUNCHER_API=15
+# 16: osdos-stop also turns the image's security updates
+#    (osdos-security-updates.timer) on and off through osdos-system.socket,
+#    so Settings → System offers Security Updates.
+export OSDOS_LAUNCHER_API=16
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes
@@ -1225,6 +1228,12 @@ device_name() {
 # after; refused where its unit or nft isn't there. Only through systemctl:
 # this unit has no network of its own (PrivateNetwork=), and the rules are
 # the service's to load. The journal says what the system now lets in.
+# And the image's security updates, "security-updates on" or
+# "security-updates off" and nothing else: osdos-security-updates.timer
+# enabled and started, or disabled and stopped, now and for every start
+# after; refused where it isn't there, as on a system set up with this
+# script. Off, a run under way is told to end, and not waited for: it
+# finishes the package it is at, which can take minutes, and begins no other.
 ZONES=/usr/share/zoneinfo
 LAYOUTS=/usr/share/X11/xkb/symbols
 SHADOW=/etc/shadow
@@ -1232,6 +1241,7 @@ SSHD=/usr/sbin/sshd
 SSH_DIR=/etc/ssh
 FIREWALL_UNIT=/etc/systemd/system/osdos-firewall.service
 FIREWALL_NETWORKS=/etc/osdos-firewall-networks
+SECURITY_TIMER=/etc/systemd/system/osdos-security-updates.timer
 NFT=/usr/sbin/nft
 # "home" in the firewall's networks or not; 0 where that is another than
 # before, 1 where it was so, 2 where it can't be written.
@@ -1416,6 +1426,27 @@ system_setting() {
                 systemctl stop osdos-firewall.service < /dev/null >&2 || { refuse "it didn't stop"; return; }
                 echo "osdos-stop $MODE: firewall off: anything that reaches this device can connect" >&2
             fi
+            ;;
+        security-updates)
+            case "$value" in
+                on|off) ;;
+                *) refuse "security updates are only on or off"; return ;;
+            esac
+            [ -f "$SECURITY_TIMER" ] || { refuse "they aren't on this system"; return; }
+            if [ "$value" = on ]; then
+                systemctl enable osdos-security-updates.timer < /dev/null >&2 || { refuse "systemctl couldn't enable them"; return; }
+                # Not left enabled for the next start when it can't run now.
+                if ! systemctl start osdos-security-updates.timer < /dev/null >&2; then
+                    systemctl disable osdos-security-updates.timer < /dev/null >&2
+                    refuse "they didn't start"
+                    return
+                fi
+            else
+                systemctl disable osdos-security-updates.timer < /dev/null >&2 || { refuse "systemctl couldn't disable them"; return; }
+                systemctl stop osdos-security-updates.timer < /dev/null >&2 || { refuse "they didn't stop"; return; }
+                systemctl stop --no-block osdos-security-updates.service < /dev/null >&2 || { refuse "they didn't stop"; return; }
+            fi
+            echo "osdos-stop $MODE: security updates $value" >&2
             ;;
         *)
             refuse "nothing this sets"
@@ -1731,7 +1762,7 @@ STOP_HELPER
         "display|next-start|display output for the next start|Settings → Screen → Display Output"
         "wifi|wifi-country|Wi-Fi country|Settings → Network → Wi-Fi"
         "name|device-name|device name|Settings → System → System Information"
-        "system|system-setting|time zone, keyboard, SSH and firewall|Settings → System"
+        "system|system-setting|time zone, keyboard, SSH, firewall and security updates|Settings → System"
         "game|game|CPU governor for a game|Arcade"
     )
     # A request's socket, osdos-<name>.socket, from its line: @OSDOS_GROUP@ is

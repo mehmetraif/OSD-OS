@@ -10,7 +10,7 @@
 #include <QTest>
 #include <QVariantMap>
 
-// Settings → System's Time Zone, Keyboard, SSH and Firewall (SystemSettings),
+// Settings → System's Time Zone, Keyboard, SSH, Firewall and Security Updates (SystemSettings),
 // on a stand-in for the system's files (OSDOS_SYSTEM_ROOT) and for
 // osdos-system.socket: what the system has, the zones and layouts offered,
 // and a new one, or SSH or the firewall on or off, sent as osdos-stop takes
@@ -663,6 +663,105 @@ private slots:
         QVERIFY(QFile::remove(m_root.path() + QStringLiteral("/etc/osdos-firewall-networks")));
 
         server.close();
+        qunsetenv("OSDOS_LAUNCHER_API");
+        qunsetenv("OSDOS_RUN_DIR");
+    }
+
+    // The image's security updates: on when systemd starts their timer (its
+    // link in timers.target.wants), only where the helper is, from launcher
+    // API 16; dimmed with why under it, where the system hasn't the timer and
+    // from the PC's ISO; "security-updates on" or "security-updates off" sent.
+    void securityUpdates() {
+        const QString unit = QStringLiteral("/etc/systemd/system/osdos-security-updates.timer");
+        const QString wants = m_root.path() + QStringLiteral("/etc/systemd/system/timers.target.wants/osdos-security-updates.timer");
+        write(unit, "[Timer]\nOnBootSec=5min\n");
+        QVERIFY(QDir().mkpath(QFileInfo(wants).path()));
+        const auto enable = [this, &wants, &unit](bool on) {
+            QFile::remove(wants);
+            if (on)
+                QFile::link(m_root.path() + unit, wants);
+        };
+        enable(true);
+        {
+            SystemSettings settings;
+            QVERIFY(!settings.available());
+            QVERIFY(!settings.securityUpdates());
+            QCOMPARE(settings.securityUpdatesOff(), QString());
+            QVERIFY(!settings.setSecurityUpdates(true));
+            QVERIFY(!settings.setSecurityUpdates(false));
+        }
+
+        QTemporaryDir run;
+        QVERIFY(run.isValid());
+        qputenv("OSDOS_RUN_DIR", run.path().toUtf8());
+        QLocalServer server;
+        QVERIFY(server.listen(run.path() + QStringLiteral("/osdos-system.sock")));
+        const auto refused = [&server](const QString &why) {
+            SystemSettings settings;
+            QVERIFY(settings.available());
+            QVERIFY2(settings.securityUpdatesOff().startsWith(why), qPrintable(settings.securityUpdatesOff()));
+            QVERIFY(!settings.setSecurityUpdates(!settings.securityUpdates()));
+            QCoreApplication::processEvents();
+            QVERIFY(!server.hasPendingConnections());
+        };
+        qputenv("OSDOS_LAUNCHER_API", "15");
+        refused(QStringLiteral("The card's system is older than the app"));
+        qputenv("OSDOS_LAUNCHER_API", "16");
+        // A system set up with install.sh.
+        QVERIFY(QFile::rename(m_root.path() + unit, m_root.path() + unit + QStringLiteral(".away")));
+        enable(false);
+        refused(QStringLiteral("Only with a newer OSD/OS image"));
+        QVERIFY(QFile::rename(m_root.path() + unit + QStringLiteral(".away"), m_root.path() + unit));
+        enable(true);
+        // From the PC's ISO, which keeps nothing.
+        const QString disc = run.path() + QStringLiteral("/osdos-iso");
+        QVERIFY(QDir().mkpath(disc + QStringLiteral("/osdos")));
+        QFile system(disc + QStringLiteral("/osdos/system.squashfs"));
+        QVERIFY(system.open(QIODevice::WriteOnly));
+        system.close();
+        refused(QStringLiteral("OSD/OS runs from the disc"));
+        QVERIFY(QDir(disc).removeRecursively());
+
+        QByteArrayList asked;
+        QByteArray reply = "ok\n";
+        connect(&server, &QLocalServer::newConnection, &server, [&server, &asked, &reply, &enable] {
+            QLocalSocket *socket = server.nextPendingConnection();
+            connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QLocalSocket::readyRead, socket, [socket, &asked, &reply, &enable] {
+                if (!socket->canReadLine())
+                    return;
+                asked << socket->readLine();
+                if (reply.startsWith("ok"))
+                    enable(asked.last() == "security-updates on\n");
+                socket->write(reply);
+                socket->flush();
+                socket->disconnectFromServer();
+            });
+        });
+        SystemSettings settings;
+        QCOMPARE(settings.securityUpdatesOff(), QString());
+        QVERIFY(settings.securityUpdates());
+        QVERIFY(!settings.setSecurityUpdates(true));
+        QVERIFY(settings.setSecurityUpdates(false));
+        QVERIFY(settings.busy());
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(!settings.securityUpdates());
+        QCOMPARE(settings.message(), QStringLiteral("Security updates off"));
+        QVERIFY(!settings.setSecurityUpdates(false));
+        QVERIFY(settings.setSecurityUpdates(true));
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(settings.securityUpdates());
+        QCOMPARE(settings.message(), QStringLiteral("Security updates on"));
+        reply = "they didn't stop\n";
+        QVERIFY(settings.setSecurityUpdates(false));
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(settings.securityUpdates());
+        QCOMPARE(settings.message(), QStringLiteral("Security updates not turned off: they didn't stop"));
+        QCOMPARE(asked, QByteArrayList({ "security-updates off\n", "security-updates on\n", "security-updates off\n" }));
+
+        server.close();
+        QFile::remove(wants);
+        QVERIFY(QFile::remove(m_root.path() + unit));
         qunsetenv("OSDOS_LAUNCHER_API");
         qunsetenv("OSDOS_RUN_DIR");
     }

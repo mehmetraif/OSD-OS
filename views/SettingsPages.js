@@ -717,7 +717,8 @@ function startModuleThere() {
 }
 
 // SYSTEM: the update, this device's System Information, the system's
-// time zone and keyboard layout, SSH and the firewall, OSD/OS Setup's settings, About, and the
+// time zone and keyboard layout, SSH, the firewall and the security updates,
+// OSD/OS Setup's settings, About, and the
 // modules of no group, each a page.
 function systemRows(items) {
     items.push({
@@ -853,6 +854,23 @@ function systemRows(items) {
                                        : "\n[ON] Only devices on your home network can connect")
                      + "  [OFF] Anything that reaches this device can connect",
         unavailable: systemOff || firewallOff,
+        moduleId: ""
+    })
+    // SECURITY UPDATES — the image's own, of the system's packages, on or off
+    // as the system has it (systemSettings.securityUpdates), set through its
+    // root helper as SSH is (setSecurityUpdates()). Dimmed with why where
+    // the system hasn't them or its helper is older (securityUpdatesOff).
+    items.push({
+        type: "list_single",
+        key: "security_updates",
+        systemSetting: true,
+        label: "Security Updates",
+        options: ["Off", "On"],
+        value: system && system.busy ? "Setting" : system && system.securityUpdates ? "On" : "Off",
+        description: "Fixes for holes in the system under OSD/OS (its network, video and browser packages)."
+                     + " OSD/OS itself is updated on Update"
+                     + "\n[ON] Looked for daily, put in while nothing plays  [OFF] They come with a new image",
+        unavailable: systemOff || (system && system.securityUpdatesOff ? String(system.securityUpdatesOff) : ""),
         moduleId: ""
     })
     // EXPORT TO OSD/OS SETUP — this device's settings as QR codes, which

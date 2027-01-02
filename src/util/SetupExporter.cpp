@@ -121,6 +121,8 @@ void SetupExporter::finish(const QVariantMap &joined, int maxVersion, int run) {
         m_carried << QStringLiteral("SSH keys");
     if (system.firewall == 0)
         m_carried << QStringLiteral("the firewall off");
+    if (system.securityUpdates == 0)
+        m_carried << QStringLiteral("security updates off");
 
     m_links = setupexport::links(setup, setupexport::capacity(std::clamp(maxVersion, 1, 40)));
     if (m_links.isEmpty())

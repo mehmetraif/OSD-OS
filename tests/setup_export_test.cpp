@@ -178,6 +178,7 @@ private slots:
         system.ssh = 1;
         system.sshKeys = { QStringLiteral("ssh-ed25519 AAAAC3Nza me@pc") };
         system.firewall = 0;
+        system.securityUpdates = 0;
         const QJsonObject account = json(R"({ "user": "player", "token": "tok123", "key": "Key9" })");
 
         const QJsonObject setup = setupexport::build(config, form, account, system);
@@ -191,7 +192,7 @@ private slots:
                  json(R"({ "timezone": "Europe/Istanbul", "keyboard": "tr",
                            "ssh": { "enabled": true, "password_login": false,
                                     "authorized_keys": ["ssh-ed25519 AAAAC3Nza me@pc"] },
-                           "firewall": { "enabled": false } })"));
+                           "firewall": { "enabled": false }, "security_updates": { "enabled": false } })"));
         QCOMPARE(setup.value(QStringLiteral("retroachievements")).toObject(), account);
         // At their defaults (On, and ON for true, a list with no lines), not
         // on the form (volume, engines), or a module the page hasn't: left
@@ -233,6 +234,9 @@ private slots:
         off.firewall = 0;
         QCOMPARE(setupexport::build(QJsonObject(), form, QJsonObject(), off).value(QStringLiteral("system")).toObject()
                      .value(QStringLiteral("firewall")).toObject(), json(R"({ "enabled": false })"));
+        off.securityUpdates = 1;
+        QCOMPARE(setupexport::build(QJsonObject(), form, QJsonObject(), off).value(QStringLiteral("system")).toObject()
+                     .value(QStringLiteral("security_updates")).toObject(), json(R"({ "enabled": true })"));
     }
 
     // The time zone, the keyboard and SSH, from Linux's files.
@@ -268,6 +272,16 @@ private slots:
         writeFile(root.path() + QStringLiteral("/etc/osdos-firewall-networks"), "home\n192.168.20.0/24\n");
         setupexport::readSystem(system, root.path(), home.path());
         QVERIFY(system.firewallHome);
+        // The image's security updates, where their timer is there.
+        QCOMPARE(system.securityUpdates, -1);
+        const QString timer = QStringLiteral("/etc/systemd/system/osdos-security-updates.timer");
+        writeFile(root.path() + timer, "[Timer]\n");
+        setupexport::readSystem(system, root.path(), home.path());
+        QCOMPARE(system.securityUpdates, 0);
+        QVERIFY(QDir().mkpath(root.path() + QStringLiteral("/etc/systemd/system/timers.target.wants")));
+        QVERIFY(QFile::link(timer, root.path() + QStringLiteral("/etc/systemd/system/timers.target.wants/osdos-security-updates.timer")));
+        setupexport::readSystem(system, root.path(), home.path());
+        QCOMPARE(system.securityUpdates, 1);
 
         writeFile(root.path() + QStringLiteral("/usr/lib/systemd/system/ssh.service"), "[Unit]\n");
         setupexport::readSystem(system, root.path(), home.path());

@@ -10,7 +10,7 @@
 #include <QStringList>
 #include <algorithm>
 
-// The system's time zone, keyboard layout, SSH and firewall, as the files say: read by
+// The system's time zone, keyboard layout, SSH, firewall and security updates, as the files say: read by
 // Settings → System's rows (SystemSettings) and by the export to OSD/OS Setup
 // (util/SetupExport). `root` stands before every path, for tests.
 namespace systemlocale {
@@ -86,6 +86,17 @@ inline bool firewallHome(const QString &root = QString()) {
 // RuntimeDirectory=, is there from its start until it stops or fails.
 inline bool firewallLoaded(const QString &root = QString()) {
     return QFileInfo(root + QStringLiteral("/run/osdos-firewall")).isDir();
+}
+
+// The image's security updates (osdos-security-updates.timer): -1 where the
+// system hasn't them (an image from before them, or a system set up with
+// install.sh, which has its own way of updating), else 1 when systemd starts
+// the timer (its link in timers.target.wants), 0 when it doesn't.
+inline int securityUpdates(const QString &root = QString()) {
+    if (!QFileInfo::exists(root + QStringLiteral("/etc/systemd/system/osdos-security-updates.timer")))
+        return -1;
+    const QFileInfo wanted(root + QStringLiteral("/etc/systemd/system/timers.target.wants/osdos-security-updates.timer"));
+    return wanted.exists() || wanted.isSymLink() ? 1 : 0;
 }
 
 // The public keys in home's ~/.ssh/authorized_keys that log in, each as its

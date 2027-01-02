@@ -76,6 +76,7 @@ The journal has the same lines: `journalctl -u osdos-setup-app -u osdos-setup`. 
 | `pi`'s password | `chpasswd -e`, with the SHA-512 crypt hash (100,000 rounds) the page made |
 | SSH | `ssh.service` on or off; keys in `pi`'s `~/.ssh/authorized_keys`; password login in `/etc/ssh/sshd_config.d/00-osdos-setup.conf` |
 | The firewall | `osdos-stop system-setting`, `firewall on`, `firewall home` or `firewall off`, as Settings → System → Firewall has it done, after SSH. Left as it is when the file doesn't say. The log says `Firewall: on`, `Firewall: on, for every home network` or `Firewall: off`, or why not |
+| The security updates | `osdos-stop system-setting`, `security-updates on` or `security-updates off`, as Settings → System → Security Updates has it done, after the firewall. Left as they are (on, on a new card) when the file doesn't say. The log says `Security updates: on` or `Security updates: off`, or why not |
 | The time zone, the keyboard | `timedatectl set-timezone`; `raspi-config nonint do_configure_keyboard` |
 | OSD/OS's settings | Merged into `~/.local/share/OSD-OS/config.json` |
 | The RetroAchievements account | `~/.local/share/OSD-OS/arcade/retroachievements-setup.json`. RetroArch signs in once the network is up, tried every 30 seconds, ten times at most |
@@ -198,7 +199,7 @@ The `[boot]` lines give the first frame's time and when each service settled, in
 | `osdos-display.socket` | Enabled. Display Output's At Next Start |
 | `osdos-wifi.socket` | Enabled. The Wi-Fi country |
 | `osdos-name.socket` | Enabled. The device's name |
-| `osdos-system.socket` | Enabled. The time zone, the keyboard, SSH on or off and the firewall on or off |
+| `osdos-system.socket` | Enabled. The time zone, the keyboard, and SSH, the firewall and the security updates on or off |
 | `osdos-game.socket` | Enabled. An arcade game's CPU governor, and the flag the timers wait on ([The game's socket](#the-games-socket)) |
 | `osdos-terminal.service` | Not enabled. Started by Exit to Terminal |
 | `getty@tty1.service`, `autovt@.service` | Masked. `/etc/systemd/logind.conf.d/osdos.conf` sets `NAutoVTs=0`, `ReserveVT=0` |
@@ -554,8 +555,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
 | 14 | The presets with no exit code of their own, by name through `osdos-display.socket`: HDMI's 4:3 modes, SCART RGB's and the JAMMA board's other sizes. An HDMI one's mode asked for on a Pi 4 and a Pi 3 too |
 | 15 | `firewall home` through `osdos-system.socket`: Settings → System → Firewall offers This Network and Home Networks |
+| 16 | `security-updates on` and `security-updates off` through `osdos-system.socket`: Settings → System offers Security Updates |
 
-The image's launcher is level 14, as `install.sh`'s is.
+The image's launcher is level 16, as `install.sh`'s is.
 
 ### At Next Start's socket
 
@@ -664,7 +666,7 @@ The image takes security updates by itself (`osdos-security-updates.timer`, `/us
 - A package's settings changed on the device stay as they are. What already runs has the old version until the next start.
 - It needs 1 GB free on the system's partition, and stops below that.
 - `journalctl -u osdos-security-updates` shows what was updated, what was left and why. `sudo /usr/lib/osdos/security-updates --user pi --now` runs it at once (`--user osdos` on a PC), whatever plays.
-- To turn it off: `sudo systemctl disable --now osdos-security-updates.timer`.
+- To turn it off, or on again: Settings → System → **Security Updates** ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#security-updates)). A card starts with it off when its [OSD/OS Setup](#osdos-setup) file says so (`system.security_updates`).
 
 It came with a newer image: an in-app update doesn't add it to a card written before. A system installed by `install.sh` keeps its own way of updating.
 

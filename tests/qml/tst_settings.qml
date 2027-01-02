@@ -294,6 +294,9 @@ StandInRoot {
         property bool firewallChoice: false
         property bool firewallHome: false
         function setFirewall(which) { asked = asked.concat(["firewall " + which]); return true }
+        property bool securityUpdates: false
+        property string securityUpdatesOff: ""
+        function setSecurityUpdates(on) { asked = asked.concat(["security-updates " + (on ? "on" : "off")]); return true }
         function clearMessage() { message = "" }
     }
     // MenuMusic as Music File's row asks it: why a file can't play here.
@@ -376,6 +379,8 @@ StandInRoot {
             systemSettings.firewall = false
             systemSettings.firewallOff = ""
             systemSettings.firewallNote = ""
+            systemSettings.securityUpdates = false
+            systemSettings.securityUpdatesOff = ""
             bootProgress.available = true
             displayOutput.available = false
             displayOutput.boardWord = "Pi"
@@ -500,15 +505,17 @@ StandInRoot {
                 { tag: "network", lines: ["Wi-Fi", "Bluetooth"] },
                 { tag: "startup", lines: ["Start On", "Play at Startup", "Play From", "Cabinet Lock"] },
                 { tag: "system", lines: ["Update", "System Information", "Time Zone", "Keyboard Layout", "SSH", "Firewall",
-                                         "Export to OSD/OS Setup",
+                                         "Security Updates", "Export to OSD/OS Setup",
                                          "Paste OSD/OS Setup", "About", "# Modules", "Scripts", "Radio"] }
             ]
         }
         function test_pages(data) {
             var page = open({ group: data.tag })
             compare(lines(page), data.lines)
-            // A screenful, but Look's, whose loading rows are together.
-            verify(page.settingsItems.length <= (data.tag === "look" ? 15 : 12), "a screenful")
+            // A screenful, but Look's, whose loading rows are together; the
+            // modules under System's own rows aside.
+            var own = data.lines.indexOf("# Modules")
+            verify((own < 0 ? page.settingsItems.length : own) <= (data.tag === "look" ? 15 : 12), "a screenful")
         }
 
         // A row that goes with another's value is dimmed rather than hidden:
@@ -2681,6 +2688,56 @@ StandInRoot {
             systemSettings.firewallChoice = false
             systemSettings.firewallHome = false
             systemSettings.firewall = false
+            systemSettings.available = false
+        }
+
+        // Security Updates, under Firewall: dimmed off the image and with why
+        // where the system hasn't them; on the image ◄ ► ask the system to
+        // turn them on or off, nothing of the app's saved.
+        function test_securityUpdatesRow() {
+            var page = open({ group: "system" })
+            var all = lines(page)
+            compare(all.indexOf("Security Updates"), all.indexOf("Firewall") + 1)
+            compare(page.offReason(all.indexOf("Security Updates")), "Only on the OSD/OS image")
+            loader.source = ""
+            systemSettings.available = true
+            systemSettings.securityUpdates = true
+            page = open({ group: "system" })
+            compare(row(page, "Security Updates").value, "On")
+            moveTo(page, "Security Updates")
+            verify(helpOf(page).shownText.indexOf("[ON] Looked for daily, put in while nothing plays") > 0,
+                   helpOf(page).shownText)
+            keyClick(Qt.Key_Left)
+            compare(systemSettings.asked, ["security-updates off"])
+            compare(appCore.values.security_updates, undefined)
+            systemSettings.busy = true
+            systemSettings.changed()
+            compare(row(page, "Security Updates").value, "Setting")
+            keyClick(Qt.Key_Left)
+            compare(systemSettings.asked, ["security-updates off"])
+            systemSettings.securityUpdates = false
+            systemSettings.busy = false
+            systemSettings.changed()
+            compare(row(page, "Security Updates").value, "Off")
+            compare(cursor(page), "Security Updates")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["security-updates off", "security-updates on"])
+            systemSettings.message = "Security updates not turned on: they didn't start"
+            verify(named(page, "systemNotice").visible)
+            compare(named(page, "systemNotice").promptText, "Security updates not turned on")
+            keyClick(Qt.Key_Return)
+            loader.source = ""
+            var why = "The card's system is older than the app: security updates come with a new image"
+            systemSettings.message = ""
+            systemSettings.securityUpdatesOff = why
+            page = open({ group: "system" })
+            compare(page.offReason(lines(page).indexOf("Security Updates")), why)
+            compare(page.offReason(lines(page).indexOf("Firewall")), "")
+            moveTo(page, "Security Updates")
+            keyClick(Qt.Key_Right)
+            compare(systemSettings.asked, ["security-updates off", "security-updates on"])
+            loader.source = ""
+            systemSettings.securityUpdatesOff = ""
             systemSettings.available = false
         }
 

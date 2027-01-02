@@ -1,5 +1,6 @@
 #include "SystemSettings.h"
 #include "SystemLocale.h"
+#include "util/Disc.h"
 #include "util/FileText.h"
 #include "util/LegacyNames.h"
 #include "util/RootRequest.h"
@@ -28,6 +29,9 @@ constexpr int kSshApi = 11;
 constexpr int kFirewallApi = 12;
 // Launcher API 15: and takes the network connected to, or every home network.
 constexpr int kFirewallNetworksApi = 15;
+// Launcher API 16: its osdos-stop turns the image's security updates on and
+// off too.
+constexpr int kSecurityUpdatesApi = 16;
 // timedatectl, or raspi-config writing the console's keyboard.
 constexpr int kTimeoutMs = 30 * 1000;
 
@@ -59,6 +63,13 @@ SystemSettings::SystemSettings(QObject *parent)
     else if (m_available && systemlocale::firewall(systemRoot()) < 0)
         m_firewallOff = QStringLiteral("The firewall isn't installed on this system: install.sh installs it");
     m_firewallChoice = m_available && legacy::envInt("LAUNCHER_API") >= kFirewallNetworksApi;
+    if (m_available && disc::running())
+        m_securityUpdatesOff = QStringLiteral("OSD/OS runs from the disc, which keeps no update: Install to Disk first");
+    else if (m_available && legacy::envInt("LAUNCHER_API") < kSecurityUpdatesApi)
+        m_securityUpdatesOff = QStringLiteral("The card's system is older than the app: security updates come with a"
+                                              " new image");
+    else if (m_available && systemlocale::securityUpdates(systemRoot()) < 0)
+        m_securityUpdatesOff = QStringLiteral("Only with a newer OSD/OS image: this system has its own way of updating");
     refresh();
 }
 
@@ -81,8 +92,9 @@ void SystemSettings::refresh() {
                                      ? QStringLiteral("Its rules aren't loaded: anything can connect for now"
                                                       " (journalctl -u osdos-firewall)")
                                      : QString();
+    const bool securityUpdates = m_available && systemlocale::securityUpdates(systemRoot()) == 1;
     if (zone == m_timeZone && layout == m_keyboard && ssh == m_ssh && note == m_sshNote && firewall == m_firewall
-        && firewallHome == m_firewallHome && firewallNote == m_firewallNote)
+        && firewallHome == m_firewallHome && firewallNote == m_firewallNote && securityUpdates == m_securityUpdates)
         return;
     m_timeZone = zone;
     m_keyboard = layout;
@@ -91,6 +103,7 @@ void SystemSettings::refresh() {
     m_firewall = firewall;
     m_firewallHome = firewallHome;
     m_firewallNote = firewallNote;
+    m_securityUpdates = securityUpdates;
     emit changed();
 }
 
@@ -203,6 +216,15 @@ bool SystemSettings::setFirewall(const QString &which) {
         return send(QStringLiteral("firewall"), which, QStringLiteral("Firewall on"),
                     m_firewall ? QStringLiteral("Firewall not changed") : QStringLiteral("Firewall not turned on"));
     return false;
+}
+
+bool SystemSettings::setSecurityUpdates(bool on) {
+    if (!m_securityUpdatesOff.isEmpty() || on == m_securityUpdates)
+        return false;
+    return on ? send(QStringLiteral("security-updates"), QStringLiteral("on"), QStringLiteral("Security updates on"),
+                     QStringLiteral("Security updates not turned on"))
+              : send(QStringLiteral("security-updates"), QStringLiteral("off"), QStringLiteral("Security updates off"),
+                     QStringLiteral("Security updates not turned off"));
 }
 
 // osdos-stop system-setting, as root, behind the socket: which and its value

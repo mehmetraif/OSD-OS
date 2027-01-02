@@ -3,8 +3,8 @@ Description=OSD/OS Setup: the settings from osdos-setup.json on the boot partiti
 # The second of OSD/OS Setup's two stages (/usr/local/sbin/osdos-setup), once
 # the app is on screen: its boot screen shows it as SETTINGS, and holds it
 # back until then as it does the services in /etc/osdos/boot-units. The
-# device's name, the Wi-Fi, the password, SSH, the firewall, the time zone,
-# the keyboard and the display output, from what osdos-setup-app.service took
+# device's name, the Wi-Fi, the password, SSH, the firewall, the security
+# updates, the time zone, the keyboard and the display output, from what osdos-setup-app.service took
 # off the boot partition; then osdos-setup.log goes there. Ahead of the
 # services that take the device's name, the Wi-Fi and SSH as they start;
 # after basic.target (the default dependencies), so that D-Bus is there for

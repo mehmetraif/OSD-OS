@@ -188,6 +188,7 @@ void readSystem(System &system, const QString &root, const QString &home) {
     // too, or nothing but the TV reaches the device there.
     system.firewall = systemlocale::firewall(root);
     system.firewallHome = systemlocale::firewallHome(root);
+    system.securityUpdates = systemlocale::securityUpdates(root);
 }
 
 QJsonObject build(const QJsonObject &config, const Form &form, const QJsonObject &account, const System &system,
@@ -230,6 +231,9 @@ QJsonObject build(const QJsonObject &config, const Form &form, const QJsonObject
             firewall.insert(QStringLiteral("networks"), QStringLiteral("home"));
         sys.insert(QStringLiteral("firewall"), firewall);
     }
+    if (system.securityUpdates >= 0)
+        sys.insert(QStringLiteral("security_updates"),
+                   QJsonObject{ { QStringLiteral("enabled"), system.securityUpdates == 1 } });
     if (!system.timezone.isEmpty())
         sys.insert(QStringLiteral("timezone"), system.timezone);
     if (!system.keyboard.isEmpty())

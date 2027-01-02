@@ -14,9 +14,9 @@ stages, each a service of its own:
   --stage system  osdos-setup.service, once the app is on screen, whose boot
                   screen shows it as SETTINGS. Sets the rest: the device's
                   name, the Wi-Fi and its country, the app user's password,
-                  SSH, the firewall, the time zone, the keyboard, and the
-                  display output, last, with a restart when the picture has
-                  to change. Then
+                  SSH, the firewall, the security updates, the time zone,
+                  the keyboard, and the display output, last, with a restart
+                  when the picture has to change. Then
                   the pending file goes, overwritten with zeros first (as
                   each copy of it is once a new one replaces it), and
                   osdos-setup.log on bootfs says what was done and why
@@ -221,6 +221,7 @@ class Setup:
                            ("Password", lambda: self.password(system)),
                            ("SSH", lambda: self.ssh(system)),
                            ("Firewall", lambda: self.firewall(system)),
+                           ("Security updates", lambda: self.security_updates(system)),
                            ("Time zone", lambda: self.timezone(system)),
                            ("Keyboard", lambda: self.keyboard(system)),
                            ("Display output", lambda: self.display(part("display")))):
@@ -448,6 +449,23 @@ class Setup:
             self.fail(f"Firewall: not set: {why}")
         else:
             self.say(f"Firewall: {word}" + (", for every home network" if home else ""))
+
+    def security_updates(self, system):
+        """The system's security updates (osdos-security-updates.timer) on or
+        off, through osdos-stop, as Settings → System → Security Updates has
+        it done; nothing unless the file says which."""
+        updates = system.get("security_updates")
+        if not isinstance(updates, dict) or not isinstance(updates.get("enabled"), bool):
+            return
+        word = "on" if updates["enabled"] else "off"
+        why = self.ask("system-setting", f"security-updates {word}")
+        if why == "nothing this sets":
+            # A helper from before them (launcher API under 16).
+            self.fail("Security updates: not set: this card's system can't set them")
+        elif why:
+            self.fail(f"Security updates: not set: {why}")
+        else:
+            self.say(f"Security updates: {word}")
 
     def timezone(self, system):
         zone = system.get("timezone")
