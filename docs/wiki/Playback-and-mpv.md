@@ -225,7 +225,8 @@ Settings → TV / Movie → **Video Arguments** (`mpv_video_args` in `config.jso
 - **It replaces the whole line.** Without a display server, give `--vo` as well as `--hwdec`.
 - **On a Pi 5** with an output named by its preset, add `--drm-device`, `--drm-connector` and `--drm-mode` yourself. The connector is the name after `cardN-` in `/sys/class/drm`, such as `HDMI-A-1`.
 - **The process only**: Transparent Background ignores it.
-- **Only video output and decoder flags belong here.** It overrides anything before it, Video Levels included.
+- **Only options for the picture are taken**: the output and decoder (`--vo`, `--hwdec`, `--gpu-*`, `--drm-*`, `--vd-*` and the like), the screen (`--fs-screen`, `--panscan`, `--monitoraspect`), and the picture's scaling, colours, fields, shaders and filters (`--scale`, `--target-*`, `--tone-mapping`, `--deinterlace`, `--glsl-shaders`, `--vf` with a filter by its plain name). They override anything before them, Video Levels included.
+- **Anything else is left out**, and the row's help line says which: an option that runs a program or a script, loads a configuration, writes a file or opens an address (`--script`, `--include`, `--input-*`, `--log-file`, `--vf=lavfi=[…]`). The setting may come from a link or a file of someone else's ([OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot)), and mpv has options that run commands. Your own `mpv.conf` takes every option of mpv's. The log says `[MpvController] Video Arguments: left out, not a picture option: …`.
 - **To go back** to the device's own flags, delete the key or set it to `""`.
 
 | Value | When |

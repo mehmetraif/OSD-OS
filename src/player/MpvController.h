@@ -104,6 +104,9 @@ public:
     // where the smoothness-vs-crop trade-off actually exists, and marks it
     // unavailable elsewhere.
     Q_INVOKABLE bool hasSmoothPlaybackTradeoff() const;
+    // What of a Video Arguments line isn't handed to mpv (player/VideoArgs.h),
+    // its words as typed; empty where all of it is.
+    Q_INVOKABLE QString videoArgumentsLeftOut(const QString &line) const;
 
     // The module whose views are open (Main.qml, as its loader changes), for
     // the settings a module can override: its own Scaling.

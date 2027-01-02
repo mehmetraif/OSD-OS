@@ -1055,16 +1055,19 @@ function videoRows(items) {
     // VIDEO ARGUMENTS — mpv's options for how a video is put on the
     // screen and decoded, typed in place of those OSD/OS picks for the
     // device (MpvController's videoArgs): for a setup its own don't
-    // suit. Nothing typed is OSD/OS's own.
+    // suit. Nothing typed is OSD/OS's own. What in it isn't such an option
+    // isn't handed to mpv, and the help line opens with it.
     var videoArgs = String(appSettings["mpv_video_args"] || "").trim()
     items.push({
         type: "submenu",
         key: "mpv_video_args",
         label: "Video Arguments",
         value: videoArgs !== "" ? videoArgs : "Default",
-        description: "For experts: mpv's own options for the video output and decoder, in place of those OSD/OS picks for this device, such as --vo=gpu --hwdec=no. From the next video\n[DEFAULT] Nothing typed: OSD/OS's own",
+        description: (videoArgsLeftOut !== "" ? "Left out, not a picture option: " + videoArgsLeftOut + "\n" : "")
+                     + "For experts: mpv's own options for the video output and decoder, in place of those OSD/OS picks for this device, such as --vo=gpu --hwdec=no. From the next video\n[DEFAULT] Nothing typed: OSD/OS's own",
         moduleId: ""
     })
+    var videoArgsLeftOut = mpvController.videoArgumentsLeftOut(videoArgs)
 }
 
 // The installed modules with settings of a group ("" for none, as a

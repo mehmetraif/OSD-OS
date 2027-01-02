@@ -171,6 +171,7 @@ StandInRoot {
         // A Raspberry Pi 3's decode profile, whose smooth 1080p can't crop.
         property bool pi3: false
         function hasSmoothPlaybackTradeoff() { return pi3 }
+        function videoArgumentsLeftOut(line) { return line.split(" ").filter(w => w.indexOf("--script") === 0).join(" ") }
         // libmpv there, for Transparent Background; known only once looked for.
         property bool embedded: true
         property bool looked: true
@@ -1026,12 +1027,18 @@ StandInRoot {
             compare(cursor(page), "Video Arguments")
             // Opened again on what is saved; back keeps it.
             keyClick(Qt.Key_Right)
+            verify(helpOf(page).shownText.indexOf("For experts") === 0, helpOf(page).shownText)
             verify(keyboard.visible)
             compare(keyboard.text, "--vo=gpu --hwdec=no")
             keyboard.canceled()
             compare(appCore.values.mpv_video_args, "--vo=gpu --hwdec=no")
             keyClick(Qt.Key_Return)
             keyboard.accepted("")
+            // What mpv isn't given is said first.
+            keyClick(Qt.Key_Return)
+            keyboard.accepted("--vo=gpu --script=/tmp/x.lua")
+            verify(helpOf(page).shownText.indexOf("Left out, not a picture option: --script=/tmp/x.lua\n") === 0,
+                   helpOf(page).shownText)
             compare(appCore.values.mpv_video_args, "")
             compare(row(page, "Video Arguments").value, "Default")
         }

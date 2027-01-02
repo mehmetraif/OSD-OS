@@ -421,7 +421,7 @@ The key levers are which decoder and which DRM plane the frames land on:
 - **Pi 5** 
     - boots Full KMS, so plain `--vo=drm` direct-renders. when testing `auto-safe` I found no working VA-API/V4L2 path (the V3D VA-API driver fails to open) and it selects FFmpeg's Vulkan video decoder (`vulkan-copy`) on the V3D GPU for both H264 and HEVC. HEVC reaches the Pi5's hardware HEVC block this way — ~15% for 1080p, ~45% for 4K; H.264 goes through the same Vulkan path and stays light (~20–27% for 1080p). Because it's a `-copy` decoder the frames land on the primary draw plane, so I found this path is smooth and supports crop.
 
-Advanced users can override the auto-detected flags with the app-level `mpv_video_args` setting (Settings → TV / Movie → Video Arguments, a space-separated flag string under `"app"` in `config.json`); it is read at each launch, so changes apply on the next playback without a rebuild — useful for on-hardware tuning.
+Advanced users can override the auto-detected flags with the app-level `mpv_video_args` setting (Settings → TV / Movie → Video Arguments, a space-separated flag string under `"app"` in `config.json`); it is read at each launch, so changes apply on the next playback without a rebuild — useful for on-hardware tuning. The setting also comes from a link or a file of OSD/OS Setup's, which anyone can make, so only options for the picture are taken of it (`src/player/VideoArgs.h`, a list of the options taken rather than of those refused); the rest is left out, logged and named on the row's help line.
 
 ### How mpv flags are layered (the precedence cascade)
 

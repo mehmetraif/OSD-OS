@@ -233,6 +233,20 @@ test("a file read back as the card would read it", () => {
         system: { ssh: { enabled: "false", authorized_keys: "ssh-ed25519 AAAA" } },
     }));
     assert.equal(read.wifiHidden, false, "hidden as a true alone");
+test("what a setup of someone else's brings is named", () => {
+    assert.deepEqual(core.carried({ config: {} }), []);
+    assert.deepEqual(core.carried({
+        passwordHash: "$6$ab$x", sshEnabled: true, sshPasswordLogin: true, sshKeys: "# a note\nssh-ed25519 AAAA",
+        firewallEnabled: false, wifiPassword: "x", raPassword: "x", raToken: "x",
+        config: { app: { mpv_video_args: " --vo=gpu " },
+                  modules: { "com.osdos.jellyfin": { server_url: "https://nas.lan:8920", server_certificate: "Any" },
+                             "com.osdos.emby": { server_url: "", server_certificate: "Remembered" } } },
+    }), ["pi's password", "SSH on, with password login", "SSH keys", "the firewall off", "a Wi-Fi password",
+         "a RetroAchievements password", "a RetroAchievements sign-in", "Video Arguments (--vo=gpu)",
+         "Jellyfin's server address (https://nas.lan:8920)", "Jellyfin's server certificate not checked"]);
+    assert.deepEqual(core.carried({ firewallEnabled: true, firewallHome: true }), ["the firewall open to every home network"]);
+});
+
     assert.equal(read.sshEnabled, undefined, "SSH as a true or a false alone");
     const keys = core.readSetup(JSON.stringify({ osdos_setup: 1, system: { ssh: { enabled: true, authorized_keys: "x" } } }));
     assert.equal(keys.sshKeys, "", "keys as a list alone");

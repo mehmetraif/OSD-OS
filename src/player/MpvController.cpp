@@ -1,4 +1,5 @@
 #include "MpvController.h"
+#include "VideoArgs.h"
 #include <QThreadPool>
 #include "EmbeddedMpv.h"
 #include "../AppCore.h"
@@ -2207,13 +2208,24 @@ MpvController::VideoProfile MpvController::detectVideoProfile() const {
 
 void MpvController::appendVideoArgs(QStringList &args) const {
     // App-level "mpv_video_args" override replaces the auto-detected vo/hwdec
-    // flags verbatim. Read here (not cached) so edits to config.json take effect
-    // on the next playback without a rebuild — handy for per-device HW tuning.
+    // flags: its picture options as they are, and nothing else in it
+    // (player/VideoArgs.h). Read here (not cached) so edits to config.json take
+    // effect on the next playback without a rebuild — handy for per-device HW
+    // tuning. One with no such option in it leaves the device's own.
     if (m_appCore) {
-        const QString override =
-            m_appCore->get_setting(QString(), "mpv_video_args").toString().trimmed();
-        if (!override.isEmpty()) {
-            args << override.split(' ', Qt::SkipEmptyParts);
+        QStringList refused;
+        const QStringList own = videoargs::of(m_appCore->get_setting(QString(), "mpv_video_args").toString(), &refused);
+        if (!refused.isEmpty())
+            qWarning("[MpvController] Video Arguments: left out, not a picture option: %s",
+                     qPrintable(refused.join(QLatin1Char(' '))));
+        if (!own.isEmpty()) {
+            args << own;
+QString MpvController::videoArgumentsLeftOut(const QString &line) const {
+    QStringList refused;
+    videoargs::of(line, &refused);
+    return refused.join(QLatin1Char(' '));
+}
+
             return;
         }
     }

@@ -109,6 +109,41 @@ export function keyLines(text) {
     return String(text || "").split(/\r?\n/).map(k => k.trim()).filter(k => k && !k.startsWith("#"));
 }
 
+// What a setup read in brings that lets someone in, sends what is typed on the
+// device somewhere, or steers a program: said, so that one from someone else
+// isn't taken on trust.
+export function carried(state) {
+    const out = [];
+    if (state.passwordHash)
+        out.push("pi's password");
+    if (state.sshEnabled === true)
+        out.push(state.sshPasswordLogin ? "SSH on, with password login" : "SSH on");
+    if (keyLines(state.sshKeys).length)
+        out.push("SSH keys");
+    if (state.firewallEnabled === false)
+        out.push("the firewall off");
+    else if (state.firewallHome === true)
+        out.push("the firewall open to every home network");
+    if (state.wifiPassword)
+        out.push("a Wi-Fi password");
+    if (state.raPassword)
+        out.push("a RetroAchievements password");
+    if (state.raToken)
+        out.push("a RetroAchievements sign-in");
+    const at = path => String(getPath(state.config, path) ?? "").trim();
+    const videoArguments = at(["app", "mpv_video_args"]);
+    if (videoArguments)
+        out.push(`Video Arguments (${videoArguments})`);
+    for (const [name, id] of [["Jellyfin", "com.osdos.jellyfin"], ["Emby", "com.osdos.emby"]]) {
+        const address = at(["modules", id, "server_url"]);
+        if (address)
+            out.push(`${name}'s server address (${address})`);
+        if (at(["modules", id, "server_certificate"]) === "Any")
+            out.push(`${name}'s server certificate not checked`);
+    }
+    return out;
+}
+
 // --- pi's password: SHA-512 crypt ($6$), as chpasswd -e and /etc/shadow
 // take it (Ulrich Drepper's "Unix crypt using SHA-256 and SHA-512"), with
 // many more rounds than the scheme's 5000, so that a hash that gets out is

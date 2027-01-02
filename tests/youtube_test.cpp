@@ -117,6 +117,10 @@ private slots:
         QCOMPARE(raw("On", "-"), QStringLiteral("write-subs=,sub-langs=all,-live_chat"));
         QCOMPARE(raw("On", ""), QStringLiteral("write-subs=,sub-langs=all,-live_chat"));
         QCOMPARE(raw("With Auto", "-"), QStringLiteral("write-subs=,sub-langs=.*-orig,write-auto-subs="));
+        QCOMPARE(raw("On", "pt-BR"), QStringLiteral("write-subs=,sub-langs=pt-br.*"));
+        // A setting that isn't a language's code begins no option of yt-dlp's.
+        for (const char *bad : { "fr,exec=touch /tmp/x", "fr,", "%3%a,b", "fr\nexec=x", "../fr", "f" })
+            QCOMPARE(raw("On", QString::fromLatin1(bad)), QStringLiteral("write-subs=,sub-langs=all,-live_chat"));
     }
 
     // SIGN IN's state: signed in while SIGN IN's browser keeps its profile,

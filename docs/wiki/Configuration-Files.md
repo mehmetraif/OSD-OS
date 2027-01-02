@@ -323,7 +323,7 @@ Three keys have no row and are set by hand:
 ```
 
 - `display_index`: the display the menus open on and mpv plays on, on a Mac or a Linux desktop. Read at start; an index out of range falls back to 0. The log lists the displays: `[main] display index 1: "<name>" 1280x720 at (3840,0)`.
-- `mpv_video_args`: mpv flags, separated by spaces, that replace the video output and decoder flags OSD/OS picks. Read at every video ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv#mpv_video_args)).
+- `mpv_video_args`: mpv flags, separated by spaces, that replace the video output and decoder flags OSD/OS picks; only options for the picture are taken. Read at every video ([Playback and mpv](https://github.com/mehmetraif/OSD-OS/wiki/Playback-and-mpv#mpv_video_args)).
 - `auto_crop`: `"On"` reads as Pan & Scan while `video_scaling` isn't set.
 
 ### A module's keys

@@ -761,27 +761,6 @@ async function copySetup() {
     say(`Copied: ${counted(await made)}. In OSD/OS on a computer, Settings → System → Paste OSD/OS Setup sets it.`, true);
 }
 
-// What a file read in brings that gets a card in: said, so that one from
-// someone else isn't taken on trust.
-function carried(read) {
-    const out = [];
-    if (read.passwordHash)
-        out.push("pi's password");
-    if (read.sshEnabled === true)
-        out.push(read.sshPasswordLogin ? "SSH on, with password login" : "SSH on");
-    if (core.keyLines(read.sshKeys).length)
-        out.push("SSH keys");
-    if (read.firewallEnabled === false)
-        out.push("the firewall off");
-    if (read.wifiPassword)
-        out.push("a Wi-Fi password");
-    if (read.raPassword)
-        out.push("a RetroAchievements password");
-    if (read.raToken)
-        out.push("a RetroAchievements sign-in");
-    return out;
-}
-
 async function importFile(file) {
     importText(await file.text(), file.name);
 }
@@ -796,11 +775,11 @@ function importText(textRead, name, { codes = false } = {}) {
             // One of the page's own: the whole form from it.
             const { from, ...rest } = values;
             state = { ...fresh(), ...rest, passwordPlain: "" };
-            const what = carried(state);
+            const what = core.carried(state);
             notes.push(codes ? "Read the device's settings from its codes: change what you need, then download them for the card."
                              : `Read ${name}: change what you need, then download it again.`);
             if (what.length)
-                notes.push(codes ? `They set ${what.join(", ")}: keep the file they make to yourself.`
+                notes.push(codes ? `They set ${what.join(", ")}: keep those only from a device of your own, and the file they make to yourself.`
                                  : `It sets ${what.join(", ")}: keep those only from a file of your own.`);
         } else {
             // Its Start On the file's own, whatever the device.
