@@ -28,6 +28,8 @@ function fresh() {
         // The firewall left as the card has it until chosen.
         firewallEnabled: null,
         firewallHome: false,
+        // The system's security updates likewise: on, on a new card.
+        securityUpdates: null,
         timezone: "", keyboard: "",
         // raToken: a device's sign-in, its token, brought by its Export to
         // OSD/OS Setup in place of the password it doesn't keep.
@@ -70,6 +72,8 @@ let THEME_PARTS = [];
 const TV_GROUP = "TV / Movie";
 // Settings → System → Firewall's choices, under its own names.
 const FIREWALL = [["This Network", "on"], ["Home Networks", "home"], ["Off", "off"]];
+// And Security Updates'.
+const SECURITY_UPDATES = [["On", "on"], ["Off", "off"]];
 
 // --- Small builders.
 // A line: the label, dots, then its control against the line's end, and its
@@ -331,8 +335,8 @@ function markChanged(id, changed) {
 
 // Time zones as the card has them: the zone list's names (build-site.py
 // reads them from the time zone database), not a browser's older ones. pi's
-// password, SSH and the firewall in Logins, the time zone in Basic, the
-// keyboard in Advanced alone.
+// password, SSH, the firewall and the security updates in Logins, the time
+// zone in Basic, the keyboard in Advanced alone.
 function system() {
     const logins = shows("logins"), basic = shows("basic"), keyboard = shows("advanced");
     if (!logins && !basic && !keyboard)
@@ -371,6 +375,13 @@ function system() {
                    help: "Which devices can connect to it. This Network: only those on the network it is connected to."
                          + " Home Networks: your other home networks' too. Off: anything that reaches it.",
                    onReset: () => { state.firewallEnabled = null; state.firewallHome = false; render(); } }),
+            line("Security Updates", select(SECURITY_UPDATES, state.securityUpdates === null ? "" : state.securityUpdates ? "on" : "off",
+                                            value => { state.securityUpdates = value ? value === "on" : null; render(); },
+                                            { id: "security-updates", leave: "Leave as it is" }),
+                 { id: "security-updates", changed: state.securityUpdates !== null,
+                   help: "Fixes for holes in the system under OSD/OS, looked for daily and put in while nothing plays."
+                         + " A new card has them on. Off: they come only with a new image. OSD/OS itself is updated on its Update page.",
+                   onReset: () => { state.securityUpdates = null; render(); } }),
         ] : null,
         basic ? line("Time Zone", select(zones, state.timezone, value => { state.timezone = value; render(); },
                                          { id: "timezone", leave: "Leave as it is" }),

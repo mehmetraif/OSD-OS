@@ -370,7 +370,7 @@ To turn the lock off from outside (forgotten buttons, a pad that is gone), eithe
 
 ## System
 
-`SETTINGS | SYSTEM`: Update, System Information, the time zone, the keyboard layout, SSH and the firewall, OSD/OS Setup and About, then under **MODULES** the modules of no group ([Modules](#modules)). The page opens on Update; off the OSD/OS image the image's rows are dimmed, saying **Only on the OSD/OS image**.
+`SETTINGS | SYSTEM`: Update, System Information, the time zone, the keyboard layout, SSH, the firewall and the security updates, OSD/OS Setup and About, then under **MODULES** the modules of no group ([Modules](#modules)). The page opens on Update; off the OSD/OS image the image's rows are dimmed, saying **Only on the OSD/OS image**.
 
 | Setting | Values | Default | What it does | Config key |
 |---|---|---|---|---|
@@ -380,6 +380,7 @@ To turn the lock off from outside (forgotten buttons, a pad that is gone), eithe
 | Keyboard Layout | A list of layouts; ◄ ► step by letter | The system's | The keyboard's layout at Exit to Terminal, where a name and a password are typed. As Time Zone; on a PC, which has no `raspi-config`, from a launcher at level 13, else dimmed with why until `install.sh` is run again | None: `/etc/default/keyboard` |
 | SSH | On, Off | The image's | Lets a computer on your network sign in to the device over SSH; its password and keys are set with [OSD/OS Setup](https://osdos.tv/setup/). While on, the help line says why no one could sign in yet, if so. On the OSD/OS image; elsewhere dimmed, and dimmed with the reason on a card whose system is older than the app ([below](#ssh)) | None: the system's SSH service |
 | Firewall | Off, This Network, Home Networks | This Network on the image, Off on a Pi set up with `install.sh` | Which devices can connect to this one (SSH, a LAN game it hosts). **This Network**: only those on the network it is connected to. **Home Networks**: your other home networks' too. **Off**: anything that reaches this device. While on with its rules not in force, the help line says so. On the OSD/OS image and `install.sh`'s Pi; elsewhere dimmed, and dimmed with the reason on a card whose system is older than the app or that lacks nftables ([below](#firewall)) | None: the system's `osdos-firewall.service` |
+| Security Updates | On, Off | On | Fixes for holes in the system under OSD/OS (its network, video and browser packages), looked for daily and put in while nothing plays. On the OSD/OS image; elsewhere dimmed, and dimmed with the reason on a card whose system is older than the app and from the PC's ISO ([below](#security-updates)) | None: the system's `osdos-security-updates.timer` |
 | Export to OSD/OS Setup | A page | | This device's settings as QR codes for a phone ([below](#export-to-osdos-setup)) | None |
 | Paste OSD/OS Setup | An action | | Sets the settings copied on [OSD/OS Setup](https://osdos.tv/setup/) ([below](#paste-osdos-setup)). Only where there is a clipboard, so not on the image | Those it sets |
 | About | A page | | What OSD/OS is made of and its licenses | None |
@@ -398,13 +399,25 @@ Turns `ssh.service` on and starts it, or turns it off and stops it, through the 
 
 Turns `osdos-firewall.service` on and starts it, or turns it off and stops it, through the stop helper, as SSH ([The OSD/OS image → Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)).
 
-- **This Network** lets in only the network the device is connected to, by cable or Wi-Fi, and the answers to what the device itself asked for: streams, updates, the media servers and online games are untouched. Everything else that tries to connect is dropped, on IPv4 and IPv6. It follows the device: on another Wi-Fi, that one is its network.
+- **This Network** lets in only the network the device is connected to, by cable or Wi-Fi, for SSH, LAN Play and its name (`osdos.local`), and the answers to what the device itself asked for: streams, updates, the media servers and online games are untouched. Everything else that tries to connect is dropped, on IPv4 and IPv6. It follows the device: on another Wi-Fi, that one is its network.
 - **Home Networks** lets in every private address besides (`10.x`, `172.16`–`172.31`, `192.168.x`, IPv6's `fc00::`–`fdff::`): for a house with a second router or a guest network whose machines should reach the device. On a network shared with strangers (a hotel's, a dormitory's) keep This Network; those on that very network can connect with either.
 - **On** and **Off** alone show on a card whose system is older than these two: its On is Home Networks. Write a new image, or run `install.sh` again.
 - **Off** where your home network uses other addresses (public ones, or a provider's `100.64.x`), or to reach the device over its global IPv6 address. A VPN's network, or any one network, can be named instead ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
-- On the OSD/OS image it is on from the first start. On a Raspberry Pi OS set up with `install.sh` it is installed and left off: that system is its owner's, who may run other services on it.
+- On the OSD/OS image it is on from the first start. On a Raspberry Pi OS set up with `install.sh`, which asks whether to turn it on, it is as you answered.
+- **A program of your own** that others on the network connect to (a file share, a web page) needs its port named in a file ([Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)). `install.sh` names those that are running when it turns the firewall on.
 - What the row shows is the system's, read from it, not from `config.json`. **Its rules aren't loaded** opens the help line where it is on but its rules failed to load: anything can connect until they do (`journalctl -u osdos-firewall`).
 - **The card's system is older than the app** shows, the row dimmed and reading what the system has, on a card whose stop helper is older than the firewall (launcher API under 12); **nftables isn't installed on this system** where `nft` is missing. As for SSH: a new image, or `install.sh` run again.
+
+### Security Updates
+
+The image takes the security updates of its own packages by itself: which ones, from where and when is in [The OSD/OS image → The system's packages](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#the-systems-packages). This row turns that on or off.
+
+- **On** looks for them a few minutes after a start and daily, and puts them in one at a time while no game, film, browser or script runs. Turned on, it looks at once, unless it did within the last 20 hours.
+- **Off** takes none: the system stays as it is until the next image. An update being put in at that moment is finished first.
+- **OSD/OS itself** is updated on **Update**, whatever this row says.
+- What the row shows is the system's, read from it, not from `config.json`.
+- A new card can start with them off: [OSD/OS Setup](https://osdos.tv/setup/) has the same row, under Logins.
+- The updates came with a newer image. On a card written before, and on a system set up with `install.sh`, which has its own way of updating, the row is dimmed and says so.
 
 ### Paste OSD/OS Setup
 
@@ -418,7 +431,7 @@ Turns `osdos-firewall.service` on and starts it, or turns it off and stops it, t
 
 This device's settings as QR codes. A phone's camera opens [OSD/OS Setup](https://osdos.tv/setup/) from them with its form filled in, to change and make a card's file of.
 
-- **What goes**: every setting on the form that isn't at its default; the Arcade's favorites; the RetroAchievements user name, Web API key and sign-in token. On an OSD/OS card also the device's name, the display output, Wi-Fi with its password, the time zone, the keyboard, and SSH with its keys: on or off as it is now, the SSH row's say included.
+- **What goes**: every setting on the form that isn't at its default; the Arcade's favorites; the RetroAchievements user name, Web API key and sign-in token. On an OSD/OS card also the device's name, the display output, Wi-Fi with its password, the time zone, the keyboard, SSH with its keys, the firewall and the security updates: on or off as they are now.
 - **What can't go**: pi's password, of which only the hash is kept.
 - **Show the codes?** is asked first: anyone who sees the screen can read them.
 - **Several codes** (**1/3**, **2/3**…) come where one can't hold the settings; ◄ ► go through them. The page takes them in any order.

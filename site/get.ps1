@@ -220,15 +220,15 @@
         if ($name -cnotmatch '^[A-Za-z0-9_+][A-Za-z0-9._+-]*$') {
             throw "the release's file has a name get.ps1 doesn't save: $name"
         }
-        # Checked when GitHub keeps a SHA-256 for it, as it does for every
-        # file a release has had since June 2025.
-        $hex = ''
-        if ("$($asset.digest)" -cmatch '^sha256:([0-9a-f]{64})$') {
-            $hex = $Matches[1]
+        # Checked against the SHA-256 GitHub keeps for it, as it does for every
+        # file a release has had since June 2025: none comes unchecked.
+        if ("$($asset.digest)" -cnotmatch '^sha256:([0-9a-f]{64})$') {
+            throw "GitHub keeps no SHA-256 for $name, so it can't be checked."
         }
+        $hex = $Matches[1]
         $file = Join-Path $here $name
 
-        if ($hex -and (Test-Path -LiteralPath $file -PathType Leaf) -and (Get-Sha256 $file) -eq $hex) {
+        if ((Test-Path -LiteralPath $file -PathType Leaf) -and (Get-Sha256 $file) -eq $hex) {
             Write-Host "$name is here already, and matches the SHA-256 GitHub keeps for it."
         } else {
             Write-Host "Downloading $name ($(Format-Size $asset.size)), OSD/OS $tag..."
@@ -246,14 +246,10 @@
                     }
                     throw "the download of $name didn't finish. ($($why.Message))"
                 }
-                if ($hex) {
-                    if ((Get-Sha256 $part) -ne $hex) {
-                        throw "$name doesn't match the SHA-256 GitHub keeps for it, so it is deleted again."
-                    }
-                    Write-Host 'Checked: it matches the SHA-256 GitHub keeps for it.'
-                } else {
-                    Write-Host "GitHub keeps no SHA-256 for $name, so it isn't checked."
+                if ((Get-Sha256 $part) -ne $hex) {
+                    throw "$name doesn't match the SHA-256 GitHub keeps for it, so it is deleted again."
                 }
+                Write-Host 'Checked: it matches the SHA-256 GitHub keeps for it.'
                 Move-Item -LiteralPath $part -Destination $file -Force
             } finally {
                 if (Test-Path -LiteralPath $part) {

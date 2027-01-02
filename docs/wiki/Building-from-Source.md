@@ -281,7 +281,7 @@ CMAKE_PREFIX_PATH=/path/to/Qt/6.8.x/gcc_64 scripts/build-appimage.sh --configure
 ```
 
 - `--configure` configures and builds a Release first; leave it out if `build/` is built already. The result is `OSD-OS-linux-x86_64.AppImage` in the repository's folder.
-- The first run downloads `linuxdeploy`, `linuxdeploy-plugin-qt` and `appimagetool` into `.appimage-tools/`.
+- The first run downloads `linuxdeploy`, `linuxdeploy-plugin-qt` and `appimagetool` into `.appimage-tools/`, each pinned in the script by its version and SHA-256.
 - Environment: `BUILD_DIR` (default `build`), `APPDIR` (default `AppDir`), `VERSION` (default `git describe`), `MPV_BIN` (the mpv to bundle, default the one on the `PATH`), `QMAKE`, `CMAKE_PREFIX_PATH`.
 - The build fails if a library is neither bundled nor allowed from the host. `ALLOW_HOST_LIBS_EXTRA="soname …"` lets one through.
 - A Qt with Qt Quick 3D needs **Qt Quick Timeline** too, or that check fails. The release workflow's Qt has `qtshadertools qtquick3d qtquicktimeline`.

@@ -343,6 +343,39 @@ void read(const QString &archivePath, const QStringList &names, qint64 mostBlock
     }
 }
 
+QString check(const QString &archivePath, qint64 mostTotalBytes, qint64 mostBlockBytes) {
+    Archive archive;
+    if (const QString problem = archive.open(archivePath); !problem.isEmpty())
+        return problem;
+    archive.memory.most += mostBlockBytes + kMethodMostBytes;
+    const CSzArEx &db = archive.db;
+    UInt32 blockIndex = 0xFFFFFFFF;
+    Byte *outBuffer = nullptr;
+    size_t outBufferSize = 0;
+    const auto freeBlock = qScopeGuard([&] { ISzAlloc_Free(&archive.alloc, outBuffer); });
+    UInt64 total = 0;
+    for (UInt32 i = 0; i < db.NumFiles; ++i) {
+        if (SzArEx_IsDir(&db, i) || SzArEx_GetFileSize(&db, i) == 0)
+            continue;
+        const UInt64 size = SzArEx_GetFileSize(&db, i);
+        if (size > UInt64(mostTotalBytes) - total)
+            return QStringLiteral("The archive is bigger unpacked than it can be");
+        total += size;
+        const UInt32 block = db.FileToFolder[i];
+        if (block >= db.db.NumFolders)
+            return describe(SZ_ERROR_ARCHIVE);
+        if (SzAr_GetFolderUnpackSize(&db.db, block) > UInt64(mostBlockBytes))
+            continue;
+        size_t offset = 0;
+        size_t got = 0;
+        const SRes res = SzArEx_Extract(&db, &archive.look.vt, i, &blockIndex, &outBuffer, &outBufferSize, &offset, &got,
+                                        &archive.alloc, &archive.alloc);
+        if (res != SZ_OK && res != SZ_ERROR_UNSUPPORTED)
+            return describe(res);
+    }
+    return QString();
+}
+
 QString extract(const QString &archivePath, const QString &folder, qint64 mostTotalBytes, qint64 mostBlockBytes,
                 const std::function<bool(qint64, qint64)> &progress) {
     Archive archive;

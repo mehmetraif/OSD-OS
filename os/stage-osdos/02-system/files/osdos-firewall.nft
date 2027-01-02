@@ -1,5 +1,6 @@
 #!/usr/sbin/nft -f
-# OSD/OS image: only the network this device is connected to may connect to it.
+# OSD/OS image: only the network this device is connected to may connect to it,
+# and only to what OSD/OS answers there: SSH, LAN Play and its name.
 #
 # Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when
 # it is on, a LAN game's host (RetroArch's netplay, TCP and UDP 55435,
@@ -23,15 +24,15 @@
 #   router advertisements) and which says "too big" and "unreachable";
 # - a DHCP or DHCPv6 server's answer, wherever it comes from (a lease
 #   renewed, or one offered by a relay);
-# - anything from the home network: an address of the networks this device is
-#   on a cable or on Wi-Fi with now (near4, near6, which
+# - from the home network, to the ports below (the home chain): an address of
+#   the networks this device is on a cable or on Wi-Fi with now (near4, near6, which
 #   osdos-firewall-networks tells, and tells again at each change), and then
 #   only of a home network's kinds: the private IPv4 networks (RFC 1918) and
 #   IPv6's unique local addresses (fc00::/7); and the link-local ones of both
 #   (169.254/16, fe80::/10), which no router passes on. Another private
 #   network behind a router, the provider's or a neighbour's side of it or a
 #   VPN's far end, has such addresses too, and isn't taken;
-# - anything from the networks the user names besides, in
+# - the same from the networks the user names besides, in
 #   /etc/osdos-firewall-networks (also4, also6), or with Settings → System →
 #   Firewall → Home Networks from any home network (near4 and near6 are then
 #   the whole of home4 and home6).
@@ -39,15 +40,24 @@
 # ICMP's redirects are never taken: with one, any machine on the network could
 # have this one send its traffic through it.
 #
-# By source rather than by port, on purpose: a LAN game's room query, the
-# room's answer and mDNS's answers are unicast replies to a broadcast or a
-# multicast, which connection tracking does not match, and every one of
-# them comes from a home address. So a recomp engine's LAN game, UDP 7845,
-# is taken from the home network alone, with no rule of its own: no rule
-# names a port but DHCP's, and its host's program, told --net-service off
-# on the local network, asks the home router to forward no port. Online,
-# the other side's packets are taken as answers once the program has sent
-# to that side (connection tracking), which its service has both sides do.
+# By source and by port both. The ports are those above (lan_tcp, lan_udp),
+# the same on every OSD/OS; what else listens here, a program installed later
+# or one turned on by mistake, isn't reached. One that should be has its port
+# named in /etc/osdos-firewall-networks ("tcp 8080": also_tcp, also_udp),
+# where the port sshd's own configuration names is taken from that too.
+# - A LAN game's room query goes out as a broadcast from a port the system
+#   picks, and each room's answer comes back to it as a unicast packet that
+#   connection tracking doesn't match: taken by the port it comes from,
+#   RetroArch's or OSD/OS's, to the ports the system picks from. mDNS's
+#   answers come to its own port.
+# - IGMP, with which the router asks who still listens to a multicast: a
+#   switch or an access point that gets no answer stops passing mDNS on.
+# - A recomp engine's LAN game, UDP 7845, is taken from the home network alone:
+#   its host's program, told --net-service off on the local network, asks the
+#   home router to forward no port. Online, the other side's packets are taken
+#   as answers once the program has sent to that side (connection tracking),
+#   which its service has both sides do.
+#
 # A home network on other addresses (public ones, or a carrier's
 # 100.64/10), another network of the house, or a computer reaching the Pi over
 # its global IPv6 address or a VPN, is refused unless the user names it:
@@ -95,6 +105,34 @@ table inet osdos_firewall {
 		auto-merge
 	}
 
+	set lan_tcp {
+		type inet_service
+		elements = { 22, 55435, 55436 }
+	}
+	set lan_udp {
+		type inet_service
+		elements = { 5353, 7845, 55435, 55436 }
+	}
+	set also_tcp {
+		type inet_service
+		flags interval
+		auto-merge
+	}
+	set also_udp {
+		type inet_service
+		flags interval
+		auto-merge
+	}
+
+	chain home {
+		tcp dport @lan_tcp accept
+		udp dport @lan_udp accept
+		udp sport { 55435, 55436 } udp dport 32768-60999 accept
+		meta l4proto igmp accept
+		tcp dport @also_tcp accept
+		udp dport @also_udp accept
+	}
+
 	chain input {
 		type filter hook input priority filter; policy drop;
 
@@ -105,11 +143,11 @@ table inet osdos_firewall {
 		meta l4proto { icmp, ipv6-icmp } accept
 		meta nfproto ipv4 udp sport 67 udp dport 68 accept
 		meta nfproto ipv6 udp sport 547 udp dport 546 accept
-		ip saddr 169.254.0.0/16 accept
-		ip6 saddr fe80::/10 accept
-		ip saddr @home4 ip saddr @near4 accept
-		ip6 saddr @home6 ip6 saddr @near6 accept
-		ip saddr @also4 accept
-		ip6 saddr @also6 accept
+		ip saddr 169.254.0.0/16 jump home
+		ip6 saddr fe80::/10 jump home
+		ip saddr @home4 ip saddr @near4 jump home
+		ip6 saddr @home6 ip6 saddr @near6 jump home
+		ip saddr @also4 jump home
+		ip6 saddr @also6 jump home
 	}
 }

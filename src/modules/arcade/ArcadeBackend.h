@@ -2170,6 +2170,9 @@ private:
     // what its host offers, the files that are those and aren't here.
     QSet<QString> lanGameSets(const libretro::Room &room) const;
     QList<lanfiles::File> lanGameFiles(const libretro::Room &room) const;
+    // What each of those sets' archives is to hold (lanfiles::wrongIn()), for
+    // a thread of its own: FinalBurn Neo's list is read there.
+    LanFetch::RomsOf lanGameRoms(const libretro::Room &room) const;
     // The engine a room's game needs that isn't here, where it can be
     // installed from here (downloadRecomp(), downloadRetroArch(),
     // downloadFbneo()) and is then one that plays with its host's: a recomp

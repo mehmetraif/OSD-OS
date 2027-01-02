@@ -950,7 +950,7 @@ private slots:
 
     // A release's name becomes part of a file's name and of an address: one
     // that isn't a version's is no release, a package with a path in its name
-    // isn't taken, nor one the website's record has no SHA-256 for.
+    // isn't taken, nor one GitHub's record or the website's has no SHA-256 for.
     void updateTakesAReleaseByItsName() {
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
         const QString running = QCoreApplication::applicationVersion();
@@ -976,16 +976,15 @@ private slots:
             QCOMPARE(state(tag, "OSD-OS", digest, true), error);
         for (const char *prefix : { "../OSD-OS", "a/OSD-OS", "a\\OSD-OS", ".OSD-OS", "OSD OS" })
             QCOMPARE(state("v0.1.0", prefix, digest, false), error);
-        QCOMPARE(state("v0.1.0", "OSD-OS", QString(), false), available);
-        QCOMPARE(state("v0.1.0", "OSD-OS", QString(), true), error);
+        for (const bool copy : { false, true })
+            QCOMPARE(state("v0.1.0", "OSD-OS", QString(), copy), error);
 #else
         QSKIP("This system's packages are named rather than downloaded");
 #endif
     }
 
     // The package for this platform is picked by its name's ending, with
-    // the SHA-256 GitHub keeps for it; a release without one is checked by
-    // its size alone.
+    // the SHA-256 GitHub keeps for it; a release without one isn't taken.
     void updateTakesTheAssetsDigest() {
         QCOMPARE(UpdateManager::assetDigest("sha256:" + QString(64, 'a')), QString(64, 'a'));
         QCOMPARE(UpdateManager::assetDigest("sha256:" + QString(64, 'A')), QString(64, 'a'));
@@ -1032,10 +1031,14 @@ private slots:
         QCOMPARE(manager.state(), QString("updateAvailable"));
         QVERIFY2(manager.m_assetName.startsWith("OSD-OS-"), qPrintable(manager.m_assetName));
         QCOMPARE(manager.m_expectedSha256, sha);
-        manager.handleReleaseInfo(release(QString()));
-        QCOMPARE(manager.state(), QString("updateAvailable"));
-        QCOMPARE(manager.m_expectedSha256, QString());
 #endif
+        // One that can't be checked is never offered.
+        manager.handleReleaseInfo(release(QString()));
+        QCOMPARE(manager.state(), QString("error"));
+#if !defined(Q_OS_BSD4) || defined(Q_OS_DARWIN)
+        QVERIFY2(manager.errorMessage().contains("can't be checked"), qPrintable(manager.errorMessage()));
+#endif
+        QVERIFY(manager.m_assetUrl.isEmpty());
 #if defined(Q_OS_LINUX)
         // Each arch's tarball, for an install of install.sh's (a Pi's, a
         // PC's); x86_64's AppImage only for an AppImage running.

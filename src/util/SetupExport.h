@@ -69,10 +69,12 @@ struct System {
     // isn't there to be set, 0 off, 1 on. The system's, not config.json's.
     int     firewall = -1;
     bool    firewallHome = false;   // on, for every home network
+    // The image's security updates (osdos-security-updates.timer), likewise.
+    int     securityUpdates = -1;
 };
-// The time zone, the keyboard, SSH and the firewall as Linux's files under
-// root ("" for /) say, the user's keys in home; the rest is left for the
-// caller.
+// The time zone, the keyboard, SSH, the firewall and the security updates as
+// Linux's files under root ("" for /) say, the user's keys in home; the rest
+// is left for the caller.
 void readSystem(System &system, const QString &root, const QString &home);
 
 // The page's file (osdos_setup 1) of config.json's settings on the form, the

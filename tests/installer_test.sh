@@ -137,25 +137,70 @@ touch "$T/etc/systemd/system/osdos.service"
 check "...the console left to OSD/OS's service where there is one" 0 "$(replaced | grep -c unmask)"
 rm -rf "$T/etc" "$T/usr" "$T/opt"
 
+# The firewall's question: asked but on the image and where it is on already,
+# yes unless said otherwise, with the ports the owner's own programs answer at
+# found (what the firewall lets in, DHCP's client, this machine's own alone and
+# a port a program asks from left out); no the answer offered to someone here
+# over SSH from another network, and the answer of a script with nobody to ask.
+{
+    echo 'set -euo pipefail'
+    printf 'ss() { cat %q; }\n' "$T/listening"
+    printf 'systemctl() { [ -n "${FIREWALL_ON:-}" ]; }\n'
+    printf 'ip() { case "$3" in 10.*) echo "$3 dev eth0 src 10.0.0.2" ;; *) echo "$3 via 10.0.0.1 dev eth0" ;; esac; }\n'
+    awk '/^# FIREWALL_QUESTION_BEGIN$/ { on = 1; next }
+         /^# FIREWALL_QUESTION_END$/   { exit }
+         on                            { print }' "$INSTALL_SH"
+    echo 'echo "${FIREWALL_REPLY}|$(paste -sd, <<< "${OWN_PORTS}")"'
+} > "$T/firewall.sh"
+grep -q 'Turn it on' "$T/firewall.sh" || { echo "FAIL: the firewall's question not found in $INSTALL_SH"; exit 1; }
+cat > "$T/listening" << 'EOF'
+udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:*
+udp UNCONN 0 0 0.0.0.0:41234 0.0.0.0:*
+udp UNCONN 0 0 192.168.1.20%wlan0:68 0.0.0.0:*
+udp UNCONN 0 0 0.0.0.0:137 0.0.0.0:*
+udp UNCONN 0 0 [fe80::1]%eth0:546 [::]:*
+tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*
+tcp LISTEN 0 128 [::]:22 [::]:*
+tcp LISTEN 0 50 0.0.0.0:445 0.0.0.0:*
+tcp LISTEN 0 50 [::]:445 [::]:*
+tcp LISTEN 0 50 *:139 *:*
+tcp LISTEN 0 50 127.0.0.1:631 0.0.0.0:*
+tcp LISTEN 0 50 [::1]:631 [::]:*
+tcp LISTEN 0 50 127.0.0.53%lo:53 0.0.0.0:*
+EOF
+firewall_asked() {  # answers, then VAR=value ...
+    local answers="$1"
+    shift
+    printf '%b' "$answers" | env -u SSH_CONNECTION IMAGE_SERVICE= "$@" bash "$T/firewall.sh" 2> /dev/null | tail -n 1
+}
+check "the firewall: yes unless said otherwise, the owner's own programs found" "y|tcp 139,tcp 445,udp 137" "$(firewall_asked '\n')"
+check "...no" "n|tcp 139,tcp 445,udp 137" "$(firewall_asked 'n\n')"
+check "...nobody to ask: no" "n|tcp 139,tcp 445,udp 137" "$(firewall_asked '')"
+check "...over SSH from this network: yes" "y" "$(firewall_asked '\n' SSH_CONNECTION='10.0.0.9 5 10.0.0.2 22' | cut -d'|' -f1)"
+check "...over SSH from another: no" "n" "$(firewall_asked '\n' SSH_CONNECTION='192.0.2.9 5 10.0.0.2 22' | cut -d'|' -f1)"
+check "...on already, not asked" "n|" "$(firewall_asked 'y\n' FIREWALL_ON=1)"
+check "...on the image, not asked" "n|" "$(firewall_asked 'y\n' IMAGE_SERVICE=1)"
+
 # The image's network settings (its "network settings for games and streams"
 # block): the image's own files taken from the release's tarball, a stand-in
 # made of this repository's files as CMakeLists.txt installs them
 # (./usr/local/share/osdos/system), never from the network, and put where the
-# image has them, the marking's unit enabled and the firewall's installed but left
-# off; and a tarball from a release
+# image has them, the marking's unit enabled and the firewall's installed, on
+# or off as answered; and a tarball from a release
 # before them leaves the system as it is.
 IMAGE_FILES_DIR="$(cd "$(dirname "$INSTALL_SH")/../os/stage-osdos/02-system/files" && pwd)"
 NETWORK_FILES="osdos-wifi-powersave.conf osdos-netplay-priority.nft osdos-netplay-priority.service osdos-firewall.nft osdos-firewall.service osdos-firewall-networks osdos-firewall-networks.service"
 {
     echo 'set -euo pipefail'
     printf 'REPO=owner/repo VERSION=v9.9.9 TARBALL=OSD-OS-v9.9.9-linux-arm64.tar.gz TMP_DIR=%q\n' "$T/tmp"
-    printf 'sudo() { echo "$*" >> %q; }\n' "$T/sudo"
+    # In the folder of its own the script writes as root, as the download's is.
+    printf 'sudo() { case "$1" in mkdir|tar|tee) "$@"; return ;; esac; echo "$*" >> %q; [[ ! "$2 ${3:-}" =~ ^(${REFUSED:-none})$ ]]; }\n' "$T/sudo"
     # Nothing is downloaded: a curl or a wget asked for is a failure.
     printf 'curl() { echo "curl $*" >> %q; return 22; }\n' "$T/sudo"
     printf 'wget() { echo "wget $*" >> %q; return 1; }\n' "$T/sudo"
     awk '/# NETWORK_FILES_BEGIN$/ { on = 1; next }
          /# NETWORK_FILES_END$/   { exit }
-         on                       { print }' "$INSTALL_SH"
+         on                       { print }' "$INSTALL_SH" | sed "s#/etc/osdos-firewall-networks#$T/firewall-networks#g"
 } > "$T/network.sh"
 grep -q 'osdos-netplay-priority.nft' "$T/network.sh" \
     || { echo "FAIL: the network settings' block not found in $INSTALL_SH"; exit 1; }
@@ -172,6 +217,7 @@ tarball() {  # with the image's files or not (yes|no)
 }
 tarball yes
 : > "$T/sudo"
+export FIREWALL_REPLY=n OWN_PORTS=""
 bash "$T/network.sh" > /dev/null 2>&1
 for f in $NETWORK_FILES; do
     check "network: $f is the image's own, from the tarball" same \
@@ -195,10 +241,26 @@ systemctl daemon-reload
 systemctl try-reload-or-restart osdos-firewall.service
 systemctl is-enabled --quiet osdos-firewall.service
 systemctl start osdos-firewall-networks.service" "$(cat "$T/sudo")"
-# The firewall installed, never enabled: this system is its owner's. (What
-# tells it the network is started only where the firewall is on, as here.)
-check "network: the firewall is never enabled here" "" \
+# The firewall installed and, one on already, as it was. (What tells it the
+# network is started only where the firewall is on, as here.) One that is off is
+# turned on only when its owner said so, the ports of the owner's own programs
+# named first, each once; and not left on where its rules can't be loaded.
+check "network: a firewall on already isn't turned on again" "" \
       "$(grep -e '^systemctl enable osdos-firewall' -e '^systemctl start osdos-firewall\.service' "$T/sudo")"
+turned_on() { grep -E '^systemctl (enable|start|disable) osdos-firewall' "$T/sudo" | sed 's/^systemctl //; s/ osdos-firewall.service//' | paste -sd' '; }
+printf 'home\ntcp 445\n' > "$T/firewall-networks"
+: > "$T/sudo"
+REFUSED="is-enabled .*" bash "$T/network.sh" > /dev/null 2>&1
+check "network: the firewall left off where its owner said no" "|home,tcp 445" "$(turned_on)|$(paste -sd, "$T/firewall-networks")"
+: > "$T/sudo"
+REFUSED="is-enabled .*" FIREWALL_REPLY=y OWN_PORTS=$'tcp 139\ntcp 445' bash "$T/network.sh" > /dev/null 2>&1
+check "network: ...turned on where yes, the owner's own programs' ports named" "enable start|home,tcp 445,tcp 139" \
+      "$(turned_on)|$(paste -sd, "$T/firewall-networks")"
+rm "$T/firewall-networks"
+: > "$T/sudo"
+REFUSED="is-enabled .*|start osdos-firewall.service" FIREWALL_REPLY=y bash "$T/network.sh" > /dev/null 2>&1
+check "network: ...and off again where its rules can't be loaded" "enable start disable" "$(turned_on)"
+check "network: ...no port named where there is none" no "$([ -e "$T/firewall-networks" ] && echo yes || echo no)"
 check "network: the firewall's unit reads the rules where they are put" \
       "ExecStart=/usr/sbin/nft -f /usr/lib/osdos/firewall.nft" \
       "$(grep '^ExecStart=' "$IMAGE_FILES_DIR/osdos-firewall.service")"
@@ -323,7 +385,7 @@ cat > "$T/curl-bin/curl" << 'EOF'
 for url; do :; done
 echo "$url" >> "$ASKED"
 case " $ANSWERS " in
-    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "size": 81943475, "digest": "sha256:abc"}]}' ;;
+    *" $url "*) echo '{"tag_name": "v1.2.3", "assets": [{"name": "install.sh", "digest": "sha256:no"}, {"name": "OSD-OS-v1.2.3-linux-arm64.tar.gz", "size": 81943475, "digest": "'"$DIGEST_SAID"'"}]}' ;;
     *) exit 22 ;;
 esac
 EOF
@@ -332,13 +394,14 @@ release_of() {  # the addresses that answer, the installer's arguments
     local answers="$1" out
     shift
     : > "$T/asked"
-    out=$(ANSWERS="$answers" ASKED="$T/asked" PATH="$T/curl-bin:$PATH" \
+    out=$(ANSWERS="$answers" DIGEST_SAID="${DIGEST_SAID-$SHA}" ASKED="$T/asked" PATH="$T/curl-bin:$PATH" \
           bash -c 'set -euo pipefail; script="$1"; shift; . "$script"' _ "$T/release.sh" "$@" 2> /dev/null) || { echo refused; return; }
     echo "${out##*$'\n'}"
 }
 API=https://api.github.com/repos/mehmetraif/OSD-OS/releases
 COPY=https://osdos.tv/release.json
-FOUND="v1.2.3|sha256:abc|82|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
+SHA="sha256:$(printf 'release' | sha256sum | cut -d' ' -f1)"
+FOUND="v1.2.3|$SHA|82|https://github.com/mehmetraif/OSD-OS/releases/download/v1.2.3/OSD-OS-v1.2.3-linux-arm64.tar.gz"
 check "the latest release, from GitHub's API" "$FOUND" "$(release_of "$API/latest $COPY")"
 check "...which alone is asked" "$API/latest" "$(paste -sd' ' "$T/asked")"
 check "the website's record when the API refuses" "$FOUND" "$(release_of "$COPY")"
@@ -347,6 +410,9 @@ check "neither answering ends it" refused "$(release_of "")"
 check "a release named, from the API" "$FOUND" "$(release_of "$API/tags/v1.2.3" v1.2.3)"
 check "...never the latest in its place" refused "$(release_of "$COPY" v1.2.3)"
 check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
+for said in "" sha256: sha256:abc "sha1:${SHA#sha256:}" "${SHA} "; do
+    check "a tarball without its SHA-256 (\"$said\") ends it" refused "$(DIGEST_SAID="$said" release_of "$API/latest")"
+done
 
 # The tarball's download (its "Download tarball" block), with stand-ins for df
 # (the MB free on each disk), stat (which of them is in memory) and curl (which
@@ -356,7 +422,9 @@ check "...the website not asked" "$API/tags/v1.2.3" "$(paste -sd' ' "$T/asked")"
 {
     echo 'set -euo pipefail'
     echo 'sleep() { :; }'
-    awk '/^fetch\(\) \{/ { on = 1 } on { print } on && /^}/ { exit }' "$INSTALL_SH"
+    # Root's work is the test's own user's here, each command of it noted.
+    echo 'sudo() { echo "$*" >> "$T/sudo"; "$@"; }'
+    awk '/^(fetch|as_owner)\(\) \{/ { on = 1 } on { print } on && /^}/ { on = 0 }' "$INSTALL_SH"
     awk '/^# ── Download tarball/        { on = 1; next }
          /^# ── Put the release in place/ { exit }
          on' "$INSTALL_SH" | sed "s#/var/tmp#$T/disk#g"
@@ -380,17 +448,22 @@ echo "/dev/x 99999999 1 $((free * 1000000 / 1024 + 1)) 1% $mount"
 EOF
 cat > "$T/download-bin/stat" << 'EOF'
 #!/bin/sh
-case "$4" in "$T"/ram*) echo tmpfs ;; *) echo ext2/ext3 ;; esac
+# The file system a folder is on; whose it is ($OWNER_UID, root's unless
+# said); and a file's size, as it is.
+case "$1 $2" in
+    "-f -c") case "$4" in "$T"/ram*) echo tmpfs ;; *) echo ext2/ext3 ;; esac ;;
+    "-c %u") echo "${OWNER_UID:-0}" ;;
+    *) [ -e "$3" ] && wc -c < "$3" ;;
+esac
 EOF
 cat > "$T/download-bin/curl" << 'EOF'
 #!/bin/sh
+# The release from where -C says, on standard output.
 echo "$*" >> "$ASKED"
 while [ $# -gt 1 ]; do
-    [ "$1" = -o ] && out="$2"
+    [ "$1" = -C ] && here="$2"
     shift
 done
-here=0
-[ -e "$out" ] && here=$(wc -c < "$out")
 cuts=$(cat "$T/cuts")
 if [ "$cuts" = refused ] && [ "$here" -gt 0 ]; then
     echo 0 > "$T/cuts"
@@ -398,10 +471,10 @@ if [ "$cuts" = refused ] && [ "$here" -gt 0 ]; then
 fi
 if [ "$cuts" != 0 ]; then
     [ "$cuts" = refused ] || echo $((cuts - 1)) > "$T/cuts"
-    tail -c +$((here + 1)) "$T/release.tar.gz" | head -c 9 >> "$out"
+    tail -c +$((here + 1)) "$T/release.tar.gz" | head -c 9
     exit 28
 fi
-tail -c +$((here + 1)) "$T/release.tar.gz" >> "$out"
+tail -c +$((here + 1)) "$T/release.tar.gz"
 EOF
 chmod +x "$T/download-bin/df" "$T/download-bin/stat" "$T/download-bin/curl"
 # download_with <times cut short> [VAR=value ...]: where it went, or why not.
@@ -409,6 +482,7 @@ download_with() {
     echo "$1" > "$T/cuts"
     shift
     : > "$T/asked"
+    : > "$T/sudo"
     rm -f "$T/opt/osdos.got"
     env T="$T" ASKED="$T/asked" TMPDIR="$T/ram" RAM_MB=900 DISK_MB=5000 OPT_MB=5000 \
         PATH="$T/download-bin:$PATH" INSTALL_DIR="$T/opt/osdos" TARBALL=release.tar.gz TARBALL_MB=82 \
@@ -419,6 +493,12 @@ download_with() {
 got() { if cmp -s "$T/release.tar.gz" "$T/opt/osdos.got"; then echo whole; else echo not; fi; }
 check "the tarball goes to a disk, not to memory" "/disk" "$(download_with 0)"
 check "...whole" whole "$(got)"
+# What root installs is read from that folder later: root's, which the user
+# installing, who may be the one the app runs as, can't write.
+check "...into a folder made, written and removed by root" "mktemp -d -p|tee -a|rm -rf" \
+      "$(grep -v '^chmod ' "$T/sudo" | sed "s# $T/.*##" | paste -sd'|')"
+check "...curl itself not run as root" "" "$(grep curl "$T/sudo")"
+check "...never in a temporary folder of the user's own" "/tmp" "$(download_with 0 OWNER_UID=1000)"
 check "...into memory where only that has room" "/ram" "$(download_with 0 DISK_MB=50)"
 check "...and to the disk where df can't say" "/disk" "$(download_with 0 DISK_MB=- OPT_MB=- RAM_MB=-)"
 check "with room in neither, it says so" \
@@ -434,7 +514,8 @@ check "...and with the tarball on another disk" "/disk" "$(download_with 0 OPT_M
 check "a download cut short three times goes on" "/disk" "$(download_with 3)"
 check "...whole" whole "$(got)"
 check "...asked four times, each giving up on a line that stalls" 4 \
-      "$(grep -c -- '--connect-timeout 30 --speed-limit 1000 --speed-time 60 -C - ' "$T/asked")"
+      "$(grep -c -- '--connect-timeout 30 --speed-limit 1000 --speed-time 60 -C [0-9]* https' "$T/asked")"
+check "...each from where the one before was" "0|9|18|27" "$(sed 's/.* -C \([0-9]*\) .*/\1/' "$T/asked" | paste -sd'|')"
 check "one from a server that can't go on starts again" "/disk" "$(download_with refused)"
 check "...whole" whole "$(got)"
 check "one that never ends is said" \

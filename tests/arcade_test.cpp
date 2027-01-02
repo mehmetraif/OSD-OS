@@ -20,6 +20,8 @@
 #include "util/DisplayHandoff.h"
 #include "util/Flatpak.h"
 #include "util/RowList.h"
+#include "util/SevenZip.h"
+#include "util/ZipFiles.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -10448,8 +10450,8 @@ private slots:
         const QString from = data.path() + QStringLiteral("/host");
         const QString to = data.path() + QStringLiteral("/here");
         QVERIFY(QDir().mkpath(to));
-        const QByteArray big = QByteArray("PK\x03\x04", 4) + QByteArray(32 * 1024 * 1024, 'x') + "end";
-        const QByteArray small = QByteArray("7z\xBC\xAF", 4) + "bios";
+        const QByteArray big = zipOf({ { "201-p1.p1", QByteArray(32 * 1024 * 1024, 'x') } });
+        const QByteArray small = fixture("other.7z");
         writeFile(from + QStringLiteral("/MSLUG.ZIP"), big);
         writeFile(from + QStringLiteral("/bios/neogeo.7z"), small);
         writeFile(from + QStringLiteral("/secret.zip"), big);
@@ -10562,7 +10564,7 @@ private slots:
         QVERIFY(!finished.first().first().toString().isEmpty());
         QVERIFY(!QFileInfo::exists(to + QStringLiteral("/mslug.zip")));
         // One that isn't the archive its name says: not put in the folder.
-        writeFile(from + QStringLiteral("/bios/neogeo.7z"), "no 7z at");
+        writeFile(from + QStringLiteral("/bios/neogeo.7z"), QByteArray(small.size(), 'n'));
         QVERIFY(QFile::remove(to + QStringLiteral("/neogeo.7z")));
         finished.clear();
         fetch.start(address, port, { offer->files.last() }, to);
@@ -10581,14 +10583,62 @@ private slots:
         QVERIFY(!finished.first().first().toString().isEmpty());
     }
 
+    // What a host sends gone over before it goes in the folder: an archive
+    // that isn't whole refused, and one with a ROM of the set's under its name
+    // with other contents; a file the list doesn't know, one of the set's under
+    // another list's name, another version's in a folder of its own and a ROM
+    // that isn't there are not.
+    void lanFilesChecked() {
+        QTemporaryDir data;
+        const QString path = data.path() + QStringLiteral("/mslug.zip.part");
+        const lanfiles::Roms roms{ { QStringLiteral("201-p1.p1"), { crc32Of("program"), crc32Of("revision") } },
+                                   { QStringLiteral("201-s1.s1"), { crc32Of("text") } } };
+        const auto wrong = [this, &path, &roms](const QByteArray &archive) {
+            writeFile(path, archive);
+            return lanfiles::wrongIn(path, roms);
+        };
+#ifdef OSDOS_MINIZIP
+        QCOMPARE(wrong(zipOf({ { "201-p1.p1", "program" }, { "201-s1.s1", "text" } })), QString());
+        QCOMPARE(wrong(zipOf({ { "201-P1.P1", "revision" } })), QString());
+        QCOMPARE(wrong(zipOf({ { "readme.txt", "hello" }, { "p1.bin", "program" }, { "mslughb/201-p1.p1", "hack" } })), QString());
+        QCOMPARE(wrong(zipOf({ { "201-p1.p1", "text" } })), QString());
+        QCOMPARE(wrong(zipOf({ { "201-p1.p1", "program" }, { "201-s1.s1", "textt" } })),
+                 QStringLiteral("its 201-s1.s1 isn't the game's"));
+        // Its table says the right CRC-32 of other contents.
+        QByteArray forged = zipOf({ { "201-p1.p1", "program" } });
+        forged.replace(forged.indexOf("program"), 7, "PROGRAM");
+        QCOMPARE(wrong(forged), QStringLiteral("The archive is damaged: 201-p1.p1"));
+        // Cut short, its table with it.
+        QVERIFY(!wrong(zipOf({ { "201-p1.p1", "program" } }).left(40)).isEmpty());
+        // More than it may come to unpacked.
+        writeFile(path, zipOf({ { "a", "12345" }, { "b", "12345" } }));
+        QCOMPARE(zipfiles::check(path, 10), QString());
+        QCOMPARE(zipfiles::check(path, 9), QStringLiteral("The archive is bigger unpacked than it can be"));
+#endif
+        // A 7z the same way, whatever its name says it is.
+        const QByteArray seven = fixture("other.7z");
+        QCOMPARE(wrong(seven), QString());
+        const lanfiles::Roms readme{ { QStringLiteral("something/readme.txt"), { 1 } } };
+        QCOMPARE(lanfiles::wrongIn(path, readme), QStringLiteral("its Something/readme.txt isn't the game's"));
+        QCOMPARE(sevenzip::check(path, 1, 1 << 20), QStringLiteral("The archive is bigger unpacked than it can be"));
+        // Its packed contents, which come after its 32 bytes of header.
+        QByteArray damaged = seven;
+        for (int i = 32; i < 40; ++i)
+            damaged[i] = char(~damaged.at(i));
+        QVERIFY(!wrong(damaged).isEmpty());
+        QVERIFY(!wrong("neither").isEmpty());
+    }
+
     // LAN Games of a game FinalBurn Neo plays that isn't in the folder,
     // hosted by a RetroArch on this machine's own network beside an OSD/OS's
     // files (LanFileServer), or without: listed to download where they are
     // sent, those files its list says the game is made of that aren't here,
     // and no other the host offers; then had, the folder read again, and
     // joined. One whose BIOS alone is missing, found so by Check ROMs, gets
-    // that. A game hosted here is sent from its archives, its BIOS out of
-    // the bios folder too, while it runs.
+    // that; one whose host's has a ROM of the game's with other contents is
+    // refused, and had from a host whose is the game's. A game hosted here is
+    // sent from its archives, its BIOS out of the bios folder too, while it
+    // runs.
     void lanPlayGetsGame() {
         QTemporaryDir data;
         const QString games = data.path() + QStringLiteral("/media/Games/Arcade");
@@ -10600,7 +10650,13 @@ private slots:
             QVERIFY(QFile::setPermissions(data.path() + QLatin1String(program),
                                           QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         writeFile(libretro::downloadedCore(data.path()));
-        writeFile(libretro::downloadedDat(data.path()), fixture("fbneo-arcade.dat"));
+        // The list with a ROM of the game's.
+        QByteArray dat = fixture("fbneo-arcade.dat");
+        dat.replace("<description>Metal Slug (homebrew stage hack)",
+                    "<rom name=\"201-p1.p1\" size=\"7\" crc=\"" + QByteArray::number(crc32Of("program"), 16)
+                        + "\"/><description>Metal Slug (homebrew stage hack)");
+        QVERIFY(dat.contains("201-p1.p1"));
+        writeFile(libretro::downloadedDat(data.path()), dat);
         qputenv("OSDOS_MEDIA_DIR", (data.path() + QStringLiteral("/media")).toUtf8());
         const auto restore = qScopeGuard([this] {
             qputenv("OSDOS_MEDIA_DIR", (m_data.path() + QStringLiteral("/media")).toUtf8());
@@ -10617,7 +10673,7 @@ private slots:
                     hosts.writeDatagram(answer, query.senderAddress(), query.senderPort());
             }
         });
-        const QByteArray archive("PK\x03\x04 an archive", 15);
+        const QByteArray archive = zipOf({ { "201-p1.p1", "program" } });
         const QString there = data.path() + QStringLiteral("/there/");
         for (const char *name : { "mslughb.zip", "mslug.zip", "neogeo.zip", "kof98.zip" })
             writeFile(there + QLatin1String(name), archive);
@@ -10671,6 +10727,19 @@ private slots:
         QVERIFY(arcade.lanGame(id).value(QStringLiteral("again")).toBool());
         arcade.stopLanGame();
         QCOMPARE(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("offered"));
+#ifdef OSDOS_MINIZIP
+        // Another ROM under the game's name: not put in the folder.
+        writeFile(there + QStringLiteral("mslughb.zip"), zipOf({ { "201-p1.p1", "another" } }));
+        QVERIFY(host.start(offer(QStringLiteral("mslughb"), { QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip") }), port));
+        QVERIFY(arcade.getLanGame(id));
+        QTRY_COMPARE_WITH_TIMEOUT(arcade.lanGame(id).value(QStringLiteral("state")).toString(), QStringLiteral("failed"), 10000);
+        QCOMPARE(arcade.lanGame(id).value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Its host's mslughb.zip can't be used: its 201-p1.p1 isn't the game's"));
+        QCOMPARE(QDir(games).entryList({ QStringLiteral("mslug*") }, QDir::Files), QStringList());
+        arcade.stopLanGame();
+        host.stop();
+        writeFile(there + QStringLiteral("mslughb.zip"), archive);
+#endif
         QVERIFY(host.start(offer(QStringLiteral("mslughb"), { QStringLiteral("mslughb.zip"), QStringLiteral("mslug.zip"),
                                                               QStringLiteral("neogeo.zip") }), port));
         QVERIFY(arcade.getLanGame(id));
@@ -10760,7 +10829,7 @@ private slots:
                     hosts.writeDatagram(lanAnswer("ann", "mslug", 55435), query.senderAddress(), query.senderPort());
             }
         });
-        const QByteArray archive("PK\x03\x04 an archive", 15);
+        const QByteArray archive = zipOf({ { "game.bin", "an archive" } });
         const QString there = data.path() + QStringLiteral("/there/");
         lanfiles::Game game{ QStringLiteral("mslug"), QStringLiteral("As its host has it"), {} };
         for (const char *name : { "mslug.zip", "neogeo.zip", "kof98.zip" }) {

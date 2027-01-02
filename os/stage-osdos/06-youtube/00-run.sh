@@ -37,6 +37,19 @@ fetch() {
 
 fetch "${DOWNLOADS}/yt-dlp" "${YTDLP_URL}/yt-dlp"
 fetch "${DOWNLOADS}/SHA2-256SUMS" "${YTDLP_URL}/SHA2-256SUMS"
+fetch "${DOWNLOADS}/SHA2-256SUMS.sig" "${YTDLP_URL}/SHA2-256SUMS.sig"
+# Signed with yt-dlp's own key (files/osdos-yt-dlp.asc, its repository's
+# public.key: AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581), as each update
+# on the device must be (yt-dlp-compile): checked by the image's sqv, which its
+# apt has for its own downloads. In /usr/local/src for the reason Deno is, below.
+install -D -m 644 files/osdos-yt-dlp.asc "${ROOTFS_DIR}/usr/lib/osdos/yt-dlp.asc"
+SIGNED=/usr/local/src/osdos-yt-dlp
+rm -rf "${ROOTFS_DIR}${SIGNED}"
+install -D -m 644 -t "${ROOTFS_DIR}${SIGNED}" "${DOWNLOADS}/SHA2-256SUMS" "${DOWNLOADS}/SHA2-256SUMS.sig"
+on_chroot << CHROOT || { rm -rf "${ROOTFS_DIR}${SIGNED}"; echo "yt-dlp isn't signed with its key" >&2; exit 1; }
+sqv --keyring /usr/lib/osdos/yt-dlp.asc "${SIGNED}/SHA2-256SUMS.sig" "${SIGNED}/SHA2-256SUMS"
+CHROOT
+rm -rf "${ROOTFS_DIR}${SIGNED}"
 ( cd "${DOWNLOADS}" && grep ' yt-dlp$' SHA2-256SUMS | sha256sum -c - )
 
 fetch "${DOWNLOADS}/deno.zip" \

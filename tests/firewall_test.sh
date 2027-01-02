@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # The image's inbound filter (osdos-firewall: the rules nft reads and the
 # unit that has it read them): an input chain that drops by default and
-# takes only answers, the loopback, ICMP, DHCP's answers and the home
-# network's addresses; no forward chain; a table of its own made anew as it
+# takes only answers, the loopback, ICMP, DHCP's answers and, from the home
+# network's addresses, SSH, LAN Play's ports and mDNS; those ports the ones
+# the app and its games use, every one; no forward chain; a table of its own made anew as it
 # is read; the unit loading it before the network, reading it where the
 # stage puts it, and the stage enabling it; avahi made to answer by IPv4
 # alone; LAN Play's sockets on IPv4, which the home addresses cover; and,
 # the recomp engines' LAN games (recomp-projects.json's lan), UDP 7845,
-# taken from the home network alone, with no rule of a port of their own,
-# their hosts asking the home router to forward none; and, where nft is here
+# taken from the home network alone, their hosts asking the home router to
+# forward no port; and, where nft is here
 # and may ask the kernel (root), the rules themselves are ones it takes, and
 # loading them twice in a network namespace of the test's own leaves one
 # table, which the unit's stop takes away.
@@ -32,9 +33,11 @@ has() { rules | grep -qxF -- "$1" || fail "no line '$1'"; }
 [ "$(rules | head -n 2)" = $'table inet osdos_firewall\ndelete table inet osdos_firewall' ] \
     || fail "the table isn't made anew as the rules are read"
 [ "$(rules | grep -c '^table ')" = 2 ] || fail "the rules make another table"
-# One chain, the input's, dropping what nothing takes; nothing forwarded.
+# The input's chain, dropping what nothing takes, and the home network's
+# ports', which only it jumps to; nothing forwarded.
 has "type filter hook input priority filter; policy drop;"
-[ "$(rules | grep -c '^chain ')" = 1 ] || fail "a chain other than the input's"
+[ "$(rules | grep '^chain ' | tr '\n' ' ')" = "chain home { chain input { " ] || fail "chains other than the two"
+[ "$(rules | grep -c ' hook ')" = 1 ] || fail "a chain of its own beside the input's"
 rules | grep -q 'hook forward\|hook output\|hook prerouting' && fail "a hook other than input"
 # What it takes, and nothing more.
 has "ct state established,related accept"
@@ -42,12 +45,19 @@ has 'iif "lo" accept'
 has "meta l4proto { icmp, ipv6-icmp } accept"
 has "meta nfproto ipv4 udp sport 67 udp dport 68 accept"
 has "meta nfproto ipv6 udp sport 547 udp dport 546 accept"
-has "ip saddr 169.254.0.0/16 accept"
-has "ip6 saddr fe80::/10 accept"
-has "ip saddr @home4 ip saddr @near4 accept"
-has "ip6 saddr @home6 ip6 saddr @near6 accept"
-has "ip saddr @also4 accept"
-has "ip6 saddr @also6 accept"
+has "ip saddr 169.254.0.0/16 jump home"
+has "ip6 saddr fe80::/10 jump home"
+has "ip saddr @home4 ip saddr @near4 jump home"
+has "ip6 saddr @home6 ip6 saddr @near6 jump home"
+has "ip saddr @also4 jump home"
+has "ip6 saddr @also6 jump home"
+[ "$(rules | grep -c 'jump\|goto')" = 6 ] || fail "$(rules | grep -c 'jump\|goto') rules lead to the ports, not 6"
+has "tcp dport @lan_tcp accept"
+has "udp dport @lan_udp accept"
+has "udp sport { 55435, 55436 } udp dport 32768-60999 accept"
+has "meta l4proto igmp accept"
+has "tcp dport @also_tcp accept"
+has "udp dport @also_udp accept"
 [ "$(rules | grep -c 'accept$')" = 11 ] || fail "$(rules | grep -c 'accept$') rules accept, not 11"
 # A redirect never, ahead of the answers it would pass for.
 [ "$(rules | grep -A 3 '^type filter hook')" = $'type filter hook input priority filter; policy drop;\nicmp type redirect drop\nicmpv6 type nd-redirect drop\nct state established,related accept' ] \
@@ -56,10 +66,30 @@ has "ip6 saddr @also6 accept"
 # (100.64/10), no global ones.
 has "elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }"
 has "elements = { fc00::/7 }"
-[ "$(rules | grep -c '^elements = ')" = 2 ] || fail "a set other than the two with something in it"
-# The networks connected to and the user's own: empty until told.
-[ "$(rules | grep '^set ' | sort | tr '\n' ' ')" = "set also4 { set also6 { set home4 { set home6 { set near4 { set near6 { " ] \
-    || fail "the sets aren't the six"
+[ "$(rules | grep -c '^elements = ')" = 4 ] || fail "a set other than the four with something in it"
+# The networks connected to, the user's own and the user's own ports: empty
+# until told.
+[ "$(rules | grep '^set ' | sort | tr '\n' ' ')" = "set also4 { set also6 { set also_tcp { set also_udp { set home4 { set home6 { set lan_tcp { set lan_udp { set near4 { set near6 { " ] \
+    || fail "the sets aren't the ten"
+# The ports let in, each from where the app has it: RetroArch's game and its
+# answer, the seats', rooms' and files' (Libretro.h), the recomp engines'
+# (recomp-projects.json), SSH and mDNS. One added there and not here would be a
+# game nobody could join.
+port_set() { rules | sed -n "/^set $1 {/,/^}/p" | sed -n 's/^elements = { \(.*\) }$/\1/p' | tr -d ' ' | tr ',' '\n' | sort -n | paste -sd' '; }
+LIBRETRO="$(dirname "$LANROOMS")/Libretro.h"
+constant() { sed -n "s/^constexpr quint16 $1 = \([0-9]*\);.*/\1/p" "$LIBRETRO"; }
+game=$(constant kLanPort) seats=$(constant kLanClaimPort)
+[ -n "$game" ] && [ -n "$seats" ] || fail "Libretro.h names no LAN port"
+recomps=$(grep -A 1 '"lan": *{' "$PROJECTS" | sed -n 's/.*"port": *\([0-9]*\).*/\1/p' | sort -u)
+[ "$(port_set lan_tcp)" = "$(printf '%s\n' 22 "$game" "$seats" | sort -n | paste -sd' ')" ] || fail "the TCP ports let in: $(port_set lan_tcp)"
+[ "$(port_set lan_udp)" = "$(printf '%s\n' 5353 "$game" "$seats" $recomps | sort -n | paste -sd' ')" ] || fail "the UDP ports let in: $(port_set lan_udp)"
+[ "$(rules | sed -n 's/^udp sport { \(.*\) } udp dport.*/\1/p')" = "$game, $seats" ] || fail "the rooms' answers aren't taken from their ports"
+# Nothing else in the app listens on the network: a new listener is looked at
+# here. (ArcadeBackend's asks whether a port is free, and answers nothing.)
+SRC="$(cd "$(dirname "$LANROOMS")/../.." && pwd)"
+[ "$(grep -rlE '(->|\.)(bind|listen)\(QHostAddress' "$SRC" --include=*.cpp --include=*.h | sed "s#^$SRC/##" | sort | tr '\n' ' ')" \
+    = "modules/arcade/ArcadeBackend.cpp modules/arcade/LanFiles.cpp modules/arcade/LanRooms.cpp " ] \
+    || fail "something else in the app listens on the network: see what osdos-firewall.nft lets in"
 # The only interface it names is the loopback, which is there before any
 # other: the rules load before the network's interfaces exist.
 [ "$(rules | grep -c 'iif\|oif')" = 1 ] || fail "the rules name an interface other than the loopback"
@@ -132,19 +162,17 @@ grep -q 'QHostAddress::AnyIPv6\|QHostAddress::Any)' "$LANROOMS" \
 
 # The recomp engines' LAN games: each project's lan port (UDP), its host's
 # program's, taken from the home network's addresses alone, as every LAN
-# game's is, by the source rules above. The rules' own words name each port,
-# so that one added to the table is looked at here; no rule names it, nor
-# any port but DHCP's, which would take it from anywhere; and every host's
-# arguments turn the project's service off, without which its program asks
-# the home router to forward the port to the internet (UPnP or NAT-PMP).
+# game's is (above). No rule outside the home network's names a port but
+# DHCP's, which would take it from anywhere; and every host's arguments turn
+# the project's service off, without which its program asks the home router to
+# forward the port to the internet (UPnP or NAT-PMP).
 lan() { awk '/"lan": *\{/ { on = 1 } on { print } on && /\}/ { on = 0 }' "$PROJECTS"; }
 ports=$(lan | grep '"port"' | sed 's/[^0-9]//g' | sort -u)
 [ -n "$ports" ] || fail "recomp-projects.json names no LAN port"
 for port in $ports; do
     grep -q "UDP[[:space:]#]*$port\b" "$RULES" || fail "osdos-firewall.nft doesn't say what it does with UDP $port"
-    rules | grep -qw -- "$port" && fail "a rule of UDP $port's own: it is the home network's, by the source rules"
 done
-[ "$(rules | grep -c 'dport')" = 2 ] || fail "a rule names a port other than DHCP's"
+[ "$(rules | sed -n '/^chain input {/,$p' | grep -c 'dport\|sport')" = 2 ] || fail "a rule outside the home network's names a port other than DHCP's"
 blocks=$(lan | grep -c '"lan": *{')
 hosts=$(lan | grep '"host"')
 [ "$(grep -c . <<< "$hosts")" = "$blocks" ] || fail "a project's lan has no host arguments"
@@ -192,7 +220,13 @@ fd12:3456::/64 dev eth0 proto ra metric 100 pref medium
 fe80::/64 dev eth0 proto kernel metric 1024 pref medium
 default via fe80::1 dev eth0 proto ra metric 100 pref medium
 R
-printf '%s\n' '# the other house' '192.168.20.0/24   # by the router' ' fd77::/64' '' '10.1.0.0/16; drop' '$(touch x)' > "$T/also"
+printf '%s\n' '# the other house' '192.168.20.0/24   # by the router' ' fd77::/64' '' '10.1.0.0/16; drop' '$(touch x)' \
+    'tcp 8080   # a page of its own' ' udp 5000-5010' 'tcp 1; drop' 'tcp 123456' 'sctp 9' > "$T/also"
+# SSH where its configuration has it, a comment's and another word's left out.
+mkdir -p "$T/ssh/sshd_config.d"
+printf '#Port 22\nPort 2222\nX11Forwarding no\nPortable 7\n' > "$T/ssh/sshd_config"
+printf 'port 2200\n' > "$T/ssh/sshd_config.d/own.conf"
+export OSDOS_FIREWALL_SSHD="$T/ssh"
 tell() { PATH="$T/bin:$PATH" OSDOS_FIREWALL_SYS="$T/net" OSDOS_FIREWALL_ALSO="$T/also" bash "$TELL" "$@" 2>> "$T/said"; }
 rm -f "$T/nft"
 tell once || fail "the networks aren't told"
@@ -207,6 +241,12 @@ $(flush also4)
 add element inet osdos_firewall also4 { 192.168.20.0/24 }
 $(flush also6)
 add element inet osdos_firewall also6 { fd77::/64 }
+$(flush also_tcp)
+add element inet osdos_firewall also_tcp { 2200 }
+add element inet osdos_firewall also_tcp { 2222 }
+add element inet osdos_firewall also_tcp { 8080 }
+$(flush also_udp)
+add element inet osdos_firewall also_udp { 5000-5010 }
 --"
 [ "$(cat "$T/nft")" = "$want" ] || fail "told: $(cat "$T/nft")"
 # A line of the user's own nft won't have: the rest all the same.
@@ -245,7 +285,7 @@ rm -f "$T/nft"; mkdir "$T/noip"
 for tool in bash cat grep sed sort tr; do ln -s "$(command -v $tool)" "$T/noip/"; done
 cp "$T/bin/nft" "$T/noip/nft"
 PATH="$T/noip" OSDOS_FIREWALL_SYS="$T/net" OSDOS_FIREWALL_ALSO=/nowhere "$(command -v bash)" "$TELL" once 2> /dev/null
-[ "$(grep -c 'add element' "$T/nft")" = 4 ] && grep -qF '{ 192.168.0.0/16 }' "$T/nft" || fail "without ip the private ranges aren't taken: $(cat "$T/nft")"
+[ "$(grep -c 'add element.* near' "$T/nft")" = 4 ] && grep -qF '{ 192.168.0.0/16 }' "$T/nft" || fail "without ip the private ranges aren't taken: $(cat "$T/nft")"
 
 # The rules themselves, where nft can be asked: a check that changes nothing,
 # then, in a network namespace of the test's own, read twice and taken away.

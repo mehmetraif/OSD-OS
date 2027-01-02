@@ -53,6 +53,8 @@ awk -v marker=STOP_HELPER '
 grep -q "$T/run/osdos-display-boot.txt" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop not found in $INSTALL_SH"; exit 1; }
 sed -i "s#^FIREWALL_NETWORKS=/etc/osdos-firewall-networks\$#FIREWALL_NETWORKS=$T/etc/osdos-firewall-networks#" "$T/bin/osdos-stop"
 grep -q "^FIREWALL_NETWORKS=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's firewall networks not found in $INSTALL_SH"; exit 1; }
+sed -i "s#^SECURITY_TIMER=/etc/systemd/system/osdos-security-updates.timer\$#SECURITY_TIMER=$T/etc/systemd/system/osdos-security-updates.timer#" "$T/bin/osdos-stop"
+grep -q "^SECURITY_TIMER=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's security updates not found in $INSTALL_SH"; exit 1; }
 grep -q "^FIREWALL_UNIT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's firewall unit not found in $INSTALL_SH"; exit 1; }
 grep -q "^NFT=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's nft not found in $INSTALL_SH"; exit 1; }
 grep -q "^KEYBOARD_FILE=$T/" "$T/bin/osdos-stop" || { echo "FAIL: osdos-stop's keyboard file not found in $INSTALL_SH"; exit 1; }
@@ -305,6 +307,34 @@ apply
 check "no firewall unit: said why" "1" "$(logged "Firewall: not set: the firewall isn't installed")"
 check "no firewall unit: the system stage fails" "0 1" "$status"
 mv "$T/firewall.away" "$T/etc/systemd/system/osdos-firewall.service"
+# The system's security updates, after the firewall, the same way.
+timer=osdos-security-updates.timer
+printf '[Timer]\nOnBootSec=5min\n' > "$T/etc/systemd/system/$timer"
+printf '{ "osdos_setup": 1, "system": { "security_updates": { "enabled": false }, "firewall": { "enabled": true } } }\n' \
+    > "$BOOT/osdos-setup.json"
+apply
+check "security updates off: disabled, then stopped, and a run with them" \
+    "systemctl disable $timer"$'\n'"systemctl stop $timer"$'\nsystemctl stop --no-block osdos-security-updates.service' \
+    "$(grep osdos-security-updates "$T/asked")"
+check "security updates off: said so, after the firewall" $'Firewall: on\nSecurity updates: off' \
+    "$(grep -e '^Firewall' -e '^Security' "$BOOT/osdos-setup.log")"
+check "security updates off: content" "0 0" "$status"
+printf '{ "osdos_setup": 1, "system": { "security_updates": { "enabled": true } } }\n' > "$BOOT/osdos-setup.json"
+apply
+check "security updates on: enabled, then started" "systemctl enable $timer"$'\n'"systemctl start $timer" \
+    "$(grep osdos-security-updates "$T/asked")"
+check "security updates on: said so" "1" "$(logged "Security updates: on")"
+for nothing in '{}' '{ "enabled": "no" }' '{ "enabled": 0 }' '"off"' 'false' 'null'; do
+    printf '{ "osdos_setup": 1, "system": { "security_updates": %s, "timezone": "UTC" } }\n' "$nothing" > "$BOOT/osdos-setup.json"
+    apply
+    check "security updates $nothing: nothing asked" "0" "$(grep -c osdos-security-updates "$T/asked")"
+    check "security updates $nothing: nothing said" "0" "$(grep -c '^Security' "$BOOT/osdos-setup.log")"
+done
+# A system without them: said why.
+rm "$T/etc/systemd/system/$timer"
+printf '{ "osdos_setup": 1, "system": { "security_updates": { "enabled": false } } }\n' > "$BOOT/osdos-setup.json"
+apply
+check "no security updates here: said why" "1" "$(logged "Security updates: not set: they aren't on this system")"
 # A card whose helper is older than the firewall answers "nothing this
 # sets": said so, and the rest set all the same.
 cp "$T/bin/osdos-stop" "$T/osdos-stop.new"

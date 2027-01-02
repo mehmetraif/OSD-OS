@@ -5,11 +5,12 @@
 
 #include <optional>
 
-// Settings → System's Time Zone, Keyboard, SSH and Firewall.
+// Settings → System's Time Zone, Keyboard, SSH, Firewall and Security Updates.
 // - What the system has is read from its files (system/SystemLocale.h):
 //   /etc/localtime's zone, /etc/default/keyboard's layout, the console's,
 //   in which a name and a password are typed at Exit to Terminal, and
-//   whether systemd starts ssh.service and osdos-firewall.service.
+//   whether systemd starts ssh.service, osdos-firewall.service and
+//   osdos-security-updates.timer.
 // - On the OSD/OS image a new one goes to osdos-system.socket, where
 //   osdos-stop (scripts/install.sh) sets it as root (launcher API 10):
 //   "time-zone <zone>", "keyboard <layout>", "ssh on" or "ssh off" on a
@@ -18,11 +19,13 @@
 //   place over an older image has one that doesn't know it; there the row
 //   shows what systemd has and says why it can't be changed (sshOff).
 //   The firewall, "firewall on" or "firewall off", from launcher API 12
-//   alone, likewise (firewallOff). The keyboard where the system has no
+//   alone, likewise (firewallOff), and the image's security updates,
+//   "security-updates on" or "security-updates off", from launcher API 16
+//   alone (securityUpdatesOff). The keyboard where the system has no
 //   raspi-config (a PC) from launcher API 13 alone, whose helper sets it
 //   without; there one before leaves the row dimmed (keyboardOff).
-//   Elsewhere the rows only show what the system has, and SSH and the
-//   firewall are off.
+//   Elsewhere the rows only show what the system has, and SSH, the firewall
+//   and the security updates are off.
 // - timeZones is every zone the system's time zone database lists by country
 //   (zone.tab) and UTC, by name: [{ name, region }], the region what stands
 //   before the first slash. keyboards is OSD/OS Setup's list of layouts
@@ -77,6 +80,14 @@ class SystemSettings : public QObject {
     // On, but its rules aren't in force (the unit failed to load them), in a
     // line, or empty.
     Q_PROPERTY(QString firewallNote READ firewallNote NOTIFY changed)
+    // The image's security updates on (osdos-security-updates.timer, which
+    // takes them daily while the device is idle), as systemd has it.
+    Q_PROPERTY(bool securityUpdates READ securityUpdates NOTIFY changed)
+    // Why they can't be turned on or off from here although the rest can, in
+    // a line, or empty: the helper is older than them (launcher API under
+    // 16), the system hasn't them (one set up with install.sh), or it runs
+    // from the PC's ISO, which keeps nothing. Empty off the image, as sshOff.
+    Q_PROPERTY(QString securityUpdatesOff READ securityUpdatesOff CONSTANT)
     // A change on its way.
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     // How the last change went, in a line, for the help line.
@@ -99,6 +110,8 @@ public:
     bool firewallChoice() const { return m_firewallChoice; }
     QString firewallOff() const { return m_firewallOff; }
     QString firewallNote() const { return m_firewallNote; }
+    bool securityUpdates() const { return m_securityUpdates; }
+    QString securityUpdatesOff() const { return m_securityUpdatesOff; }
     bool busy() const { return m_busy; }
     QString message() const { return m_message; }
 
@@ -117,6 +130,10 @@ public:
     // "home" (for every home network, where firewallChoice) or "off"
     // (disabled and stopped), sent to the helper, as setSsh().
     Q_INVOKABLE bool setFirewall(const QString &which);
+    // The security updates on (their timer enabled and started) or off
+    // (disabled and stopped, a run under way told to end after the package
+    // it is at), sent to the helper, as setSsh().
+    Q_INVOKABLE bool setSecurityUpdates(bool on);
     Q_INVOKABLE void clearMessage();
 
 signals:
@@ -148,6 +165,8 @@ private:
     bool m_firewallChoice = false;
     QString m_firewallOff;
     QString m_firewallNote;
+    bool m_securityUpdates = false;
+    QString m_securityUpdatesOff;
     bool m_busy = false;
     QString m_message;
     mutable std::optional<QVariantList> m_timeZones;

@@ -1,0 +1,27 @@
+[Unit]
+Description=Security updates for OSD/OS's system packages
+# What is taken from which archive, what is left, and when, is
+# /usr/lib/osdos/security-updates' own. Started by osdos-security-updates.timer.
+#
+# Not from the ISO or a USB stick's live system, which keeps nothing.
+ConditionPathExists=!/run/osdos-iso
+After=osdos.service NetworkManager.service
+
+[Service]
+# Not oneshot: it may wait hours for a film to end, and nothing is to wait
+# for it.
+Type=exec
+# Waits up to five minutes for a connection. Without one the run is skipped,
+# not failed: a player that only plays its own films may never be online.
+ExecCondition=/usr/bin/nm-online -q -t 300
+TimeoutStartSec=6min
+ExecStart=/usr/lib/osdos/security-updates --user @FIRST_USER_NAME@
+# As the device powers off, the program alone is told, which lets the package
+# under way finish and begins no other: dpkg stopped half-way is what this is
+# to avoid. Five minutes at most, for a Chromium on a slow card.
+KillMode=mixed
+TimeoutStopSec=5min
+# Behind everything else that wants the processor or the card.
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle

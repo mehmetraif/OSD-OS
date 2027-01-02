@@ -30,8 +30,9 @@
 #                  usr/ as well (default: none, the AppImage without it)
 #
 # Requires: cmake, a C++ toolchain, mpv (to bundle), and network access on first
-# run to fetch linuxdeploy + linuxdeploy-plugin-qt + appimagetool (cached under
-# .appimage-tools/). On CI these can be pre-provisioned on PATH.
+# run to fetch linuxdeploy + linuxdeploy-plugin-qt + appimagetool and the
+# AppImage runtime (pinned and checked, cached under .appimage-tools/). On CI
+# these can be pre-provisioned on PATH.
 # ──────────────────────────────────────────────────────────────────────────────
 set -euo pipefail
 
@@ -63,28 +64,63 @@ log() { printf '\033[1;36m==>\033[0m %s\n' "$*" >&2; }
 
 # ── 1. Fetch the AppImage tooling (cached) ────────────────────────────────────
 # linuxdeploy bundles the app's libraries and patches rpaths; the qt plugin adds
-# the Qt runtime + QML modules + plugins; appimagetool packs the finished AppDir.
+# the Qt runtime + QML modules + plugins; appimagetool packs the finished AppDir
+# behind the runtime, the small program an AppImage starts with.
+# All of them run on the build host or end up in what users run, so each is a
+# release of its project, by its version and its file's SHA-256, never the
+# "continuous" build its last commit made: that one's file changes under its
+# name, and nothing would say by whom. Raise one deliberately: its new version
+# and the SHA-256 of its file, then build an AppImage and compare what is in it.
+LD_VERSION=1-alpha-20251107-1
+LD_SHA256=c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+LDQT_VERSION=1-alpha-20250213-1
+LDQT_SHA256=15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
+AT_VERSION=1.9.1
+AT_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+RUNTIME_VERSION=20251108
+RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+
+# TOOLS_BEGIN
+is_sum() { [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$2" ]; }
+
+# fetch_tool <name> <sha256> <url>: the file's path. One cached by an earlier
+# build is checked too, and fetched again when it is another version's.
 fetch_tool() {
-    local name="$1" url="$2" dest="$TOOLS_DIR/$1"
-    if command -v "$name" >/dev/null 2>&1; then echo "$(command -v "$name")"; return; fi
-    if [ ! -x "$dest" ]; then
+    local name="$1" sum="$2" url="$3" dest="$TOOLS_DIR/$1"
+    if command -v "$name" >/dev/null 2>&1 && [ "$(command -v "$name")" != "$dest" ]; then
+        log "Using the $name on PATH"
+        command -v "$name"
+        return
+    fi
+    if ! is_sum "$dest" "$sum"; then
         mkdir -p "$TOOLS_DIR"
         log "Downloading $name"
         # Tried again on a passing error (a 5xx, a dropped connection): one
         # must not fail the release.
-        curl -fL# --retry 3 --retry-all-errors "$url" -o "$dest"
-        chmod +x "$dest"
+        curl -fL# --retry 3 --retry-all-errors "$url" -o "$dest.part" || return 1
+        if ! is_sum "$dest.part" "$sum"; then
+            echo "ERROR: $url isn't the file this script knows:" >&2
+            echo "       its SHA-256 is $(sha256sum < "$dest.part" | cut -d' ' -f1), not $sum" >&2
+            rm -f "$dest.part"
+            return 1
+        fi
+        mv -f "$dest.part" "$dest"
     fi
+    chmod +x "$dest"
     echo "$dest"
 }
+# TOOLS_END
 
-LD_BASE="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous"
-LDQT_BASE="https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous"
-AT_BASE="https://github.com/AppImage/appimagetool/releases/download/continuous"
-
-LINUXDEPLOY="$(fetch_tool linuxdeploy-x86_64.AppImage       "$LD_BASE/linuxdeploy-x86_64.AppImage")"
-fetch_tool linuxdeploy-plugin-qt-x86_64.AppImage "$LDQT_BASE/linuxdeploy-plugin-qt-x86_64.AppImage" >/dev/null
-APPIMAGETOOL="$(fetch_tool appimagetool-x86_64.AppImage     "$AT_BASE/appimagetool-x86_64.AppImage")"
+LINUXDEPLOY="$(fetch_tool linuxdeploy-x86_64.AppImage "$LD_SHA256" \
+    "https://github.com/linuxdeploy/linuxdeploy/releases/download/$LD_VERSION/linuxdeploy-x86_64.AppImage")"
+fetch_tool linuxdeploy-plugin-qt-x86_64.AppImage "$LDQT_SHA256" \
+    "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/$LDQT_VERSION/linuxdeploy-plugin-qt-x86_64.AppImage" >/dev/null
+APPIMAGETOOL="$(fetch_tool appimagetool-x86_64.AppImage "$AT_SHA256" \
+    "https://github.com/AppImage/appimagetool/releases/download/$AT_VERSION/appimagetool-x86_64.AppImage")"
+# Without --runtime-file, appimagetool would fetch the runtime's "continuous"
+# build itself, unchecked.
+RUNTIME="$(fetch_tool runtime-x86_64 "$RUNTIME_SHA256" \
+    "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_VERSION/runtime-x86_64")"
 # linuxdeploy discovers plugins by name on PATH.
 export PATH="$TOOLS_DIR:$PATH"
 
@@ -299,7 +335,9 @@ printf '%s\n' "$audit" | sed -n 's/^OK\t//p' | sort | sed 's/^/  host must provi
 
 # ── 9. Install the AppRun ─────────────────────────────────────────────────────
 # Overwrites the symlink linuxdeploy generated. Must land after the deploy step
-# and before packaging.
+# and before packaging. What the qt plugin would have its own do first (a GTK
+# look on GNOME) goes with it.
+rm -rf "$APPDIR/AppRun.wrapped" "$APPDIR/apprun-hooks"
 install -Dm755 "$SRC_ROOT/packaging/linux/AppRun" "$APPDIR/AppRun"
 
 # ── 10. Package ───────────────────────────────────────────────────────────────
@@ -308,5 +346,5 @@ install -Dm755 "$SRC_ROOT/packaging/linux/AppRun" "$APPDIR/AppRun"
 install -Dm644 "$SRC_ROOT/packaging/linux/tv.osdos.osdos.appdata.xml" \
     "$APPDIR/usr/share/metainfo/tv.osdos.osdos.appdata.xml"
 log "Packaging $OUTPUT"
-ARCH=x86_64 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
+ARCH=x86_64 "$APPIMAGETOOL" --runtime-file "$RUNTIME" "$APPDIR" "$OUTPUT"
 log "Done: $OUTPUT"

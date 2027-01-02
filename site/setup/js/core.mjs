@@ -124,6 +124,8 @@ export function carried(state) {
         out.push("the firewall off");
     else if (state.firewallHome === true)
         out.push("the firewall open to every home network");
+    if (state.securityUpdates === false)
+        out.push("security updates off");
     if (state.wifiPassword)
         out.push("a Wi-Fi password");
     if (state.raPassword)
@@ -404,7 +406,7 @@ export const VIEWS = [
     { id: "basic", name: "Basic",
       about: "How it starts: the device, the Pi and its display output, the time zone, the theme, the module it opens on, the modules on, and the arcade's Online Play and LAN Play." },
     { id: "logins", name: "Logins",
-      about: "What it signs in with: Wi-Fi, pi's password, SSH and the firewall, the media servers' addresses, the RetroAchievements account and the online name." },
+      about: "What it signs in with: Wi-Fi, pi's password, SSH, the firewall and security updates, the media servers' addresses, the RetroAchievements account and the online name." },
     { id: "advanced", name: "Advanced", about: "Every setting." },
 ];
 // Whether a view shows a line of the form that is in `part` ("basic" or
@@ -435,6 +437,7 @@ export function withStartupModule(config) {
 //                                         connected to may connect (networks
 //                                         "home": every home network), or
 //                                         anything that reaches it
+//                security_updates: { enabled },   the system's own, by itself
 //                timezone, keyboard },
 //     retroachievements: { user, password, key },   the Arcade's account; or a
 //                        token for the password, as OSD/OS's Export to
@@ -481,6 +484,8 @@ export function buildSetup(state) {
     if (state.firewallEnabled === true || state.firewallEnabled === false)
         system.firewall = { enabled: state.firewallEnabled,
                             ...(state.firewallEnabled && state.firewallHome ? { networks: "home" } : {}) };
+    if (state.securityUpdates === true || state.securityUpdates === false)
+        system.security_updates = { enabled: state.securityUpdates };
     for (const key of ["timezone", "keyboard"]) {
         if (state[key])
             system[key] = state[key];
@@ -565,6 +570,8 @@ export function readSetup(text) {
             state.firewallEnabled = system.firewall.enabled;
             state.firewallHome = system.firewall.enabled && system.firewall.networks === "home";
         }
+        if (isPlainObject(system.security_updates) && typeof system.security_updates.enabled === "boolean")
+            state.securityUpdates = system.security_updates.enabled;
         for (const key of ["timezone", "keyboard"]) {
             if (typeof system[key] === "string") state[key] = system[key];
         }

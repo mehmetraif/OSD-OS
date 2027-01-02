@@ -567,6 +567,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME apprun COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/apprun_test.sh
                                   ${CMAKE_CURRENT_SOURCE_DIR}/../packaging/linux/AppRun)
 
+    # The tools the AppImage is made with (scripts/build-appimage.sh): pinned by
+    # version and SHA-256, and anything else refused.
+    add_test(NAME appimage_tools COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/appimage_tools_test.sh
+                                         ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/build-appimage.sh)
+
     # The web player (scripts/web-player.sh) with stand-ins for uname and
     # the browsers: the browser's version in the user agent on Arm, asked once
     # and kept in the data folder until the browser changes; Flathub's
@@ -683,7 +688,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # kept; sudo never without a password; and the boot partition's switches
     # for SSH and a user masked.
     add_test(NAME image_logins COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/image_logins_test.sh
-                                       ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system)
+                                       ${CMAKE_CURRENT_SOURCE_DIR}/../os/stage-osdos/02-system
+                                       ${CMAKE_CURRENT_SOURCE_DIR}/../scripts/install.sh)
 
     # The launcher (scripts/install.sh) on a stand-in install: a staged update
     # applied, or one cut short by a power cut put right, and a Pi 5 waiting
@@ -719,6 +725,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # disk's system from the stick's. Needs Python 3.
     add_test(NAME pc_disk_install COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/pc_disk_install_test.py
                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os/pc)
+    # Its questions wait for an answer in real time.
+    set_tests_properties(pc_disk_install PROPERTIES TIMEOUT 180)
+
+    # The image's security updates (security-updates), on a made-up system with
+    # stand-ins for apt-get and dpkg: what is taken and what is left, one
+    # package at a time, only while the device is idle; a stop and a power cut;
+    # its units and where the stage has it take them from. Needs Python 3.
+    add_test(NAME security_updates COMMAND python3 -B ${CMAKE_CURRENT_SOURCE_DIR}/security_updates_test.py
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/../os)
 
     # The driver of a PC's NVIDIA card (os/pc/files/gpu), on a system of its
     # own with stand-ins for modprobe, mokutil, openssl and sign-file: which

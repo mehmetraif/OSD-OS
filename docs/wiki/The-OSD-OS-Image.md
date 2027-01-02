@@ -76,6 +76,7 @@ The journal has the same lines: `journalctl -u osdos-setup-app -u osdos-setup`. 
 | `pi`'s password | `chpasswd -e`, with the SHA-512 crypt hash (100,000 rounds) the page made |
 | SSH | `ssh.service` on or off; keys in `pi`'s `~/.ssh/authorized_keys`; password login in `/etc/ssh/sshd_config.d/00-osdos-setup.conf` |
 | The firewall | `osdos-stop system-setting`, `firewall on`, `firewall home` or `firewall off`, as Settings → System → Firewall has it done, after SSH. Left as it is when the file doesn't say. The log says `Firewall: on`, `Firewall: on, for every home network` or `Firewall: off`, or why not |
+| The security updates | `osdos-stop system-setting`, `security-updates on` or `security-updates off`, as Settings → System → Security Updates has it done, after the firewall. Left as they are (on, on a new card) when the file doesn't say. The log says `Security updates: on` or `Security updates: off`, or why not |
 | The time zone, the keyboard | `timedatectl set-timezone`; `raspi-config nonint do_configure_keyboard` |
 | OSD/OS's settings | Merged into `~/.local/share/OSD-OS/config.json` |
 | The RetroAchievements account | `~/.local/share/OSD-OS/arcade/retroachievements-setup.json`. RetroArch signs in once the network is up, tried every 30 seconds, ten times at most |
@@ -187,6 +188,7 @@ The `[boot]` lines give the first frame's time and when each service settled, in
 | `osdos-cloud-init-once.service` | After the first boot, takes `NOPASSWD` out of cloud-init's sudoers rule, then writes `/etc/cloud/cloud-init.disabled`. Delete that file to run cloud-init again |
 | `osdos-setup-app.service`, `osdos-setup.service` | Run only with an `osdos-setup.json` on the boot partition |
 | `osdos-yt-dlp-update.timer` | Updates yt-dlp two minutes after each boot and once a day, unless an arcade game plays |
+| `osdos-security-updates.timer` | Security updates for the image's packages, five minutes after each boot and daily, put in while the device is idle ([The system's packages](#the-systems-packages)) |
 | `osdos-usb-mount@<device>.service` | One per USB drive plugged in |
 | `osdos-media-check.service` | Checks the film partition before it is mounted, only when it was left untidy ([How it is mounted](#how-it-is-mounted)) |
 | `osdos-media-folders.service` | Makes **Movies** on the film partition as it is mounted |
@@ -197,7 +199,7 @@ The `[boot]` lines give the first frame's time and when each service settled, in
 | `osdos-display.socket` | Enabled. Display Output's At Next Start |
 | `osdos-wifi.socket` | Enabled. The Wi-Fi country |
 | `osdos-name.socket` | Enabled. The device's name |
-| `osdos-system.socket` | Enabled. The time zone, the keyboard, SSH on or off and the firewall on or off |
+| `osdos-system.socket` | Enabled. The time zone, the keyboard, and SSH, the firewall and the security updates on or off |
 | `osdos-game.socket` | Enabled. An arcade game's CPU governor, and the flag the timers wait on ([The game's socket](#the-games-socket)) |
 | `osdos-terminal.service` | Not enabled. Started by Exit to Terminal |
 | `getty@tty1.service`, `autovt@.service` | Masked. `/etc/systemd/logind.conf.d/osdos.conf` sets `NAutoVTs=0`, `ReserveVT=0` |
@@ -225,6 +227,8 @@ Type=simple
 User=pi
 SupplementaryGroups=tty video input
 AmbientCapabilities=CAP_SYS_TTY_CONFIG
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
 Environment=QT_QPA_EGLFS_KMS_ATOMIC=1
@@ -253,6 +257,7 @@ WantedBy=multi-user.target
 ```
 
 - **`OSDOS_AUTOSTART=1`**: Quit offers Power Off, Restart and Exit to Terminal, and Settings offers Display Output.
+- **`NoNewPrivileges=yes`** and **`CapabilityBoundingSet=`**: nothing OSD/OS starts, a script of the Scripts module's among them, can become root through `sudo` or another setuid program. What needs root goes through the helpers' sockets, which take a few fixed requests. Nor can OSD/OS trace a shell its user logs in to (`/etc/sysctl.d/90-osdos-ptrace.conf`, `kernel.yama.ptrace_scope = 1`).
 - **`LimitNICE=-5`**: an arcade game's RetroArch or MAME runs at nice -5, ahead of OSD/OS itself and the system's services, so that a busy moment of theirs (NetworkManager, the journal) waits for the game rather than the other way round. No real-time priority, which could starve them. The `osdos.service` `install.sh` writes has it too; without it the game runs at OSD/OS's own priority and the log says so (`runs at the app's priority`). `ps -o pid,ni,cls,rtprio,comm -C retroarch` shows it during a game.
 - **A crash** starts OSD/OS again after five seconds. When the third start in two minutes fails too, a login prompt comes up (`osdos-terminal.service`). The Pi stays on.
 - **The drop-in** `/etc/systemd/system/osdos.service.d/osdos-media.conf` sets `OSDOS_MEDIA_DIR=/media/OSD-OS`. Local Files then opens **Movies** there and the Arcade module **Games/Arcade**, while their folder settings are unset.
@@ -395,16 +400,18 @@ The network is NetworkManager's, as on Raspberry Pi OS.
 
 ### Firewall
 
-Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when it is on, a hosted LAN game (RetroArch on TCP and UDP 55435, with no password; OSD/OS's seat claims on UDP 55436), avahi. Where the Pi has a global IPv6 address behind a router that doesn't filter it, a forwarded port, a DMZ or a public IPv4 address, the internet could reach all of them; and so could every other private network a router leads to. So only the network the Pi is connected to may connect to it:
+Every listener on the Pi answers on every address, IPv4 and IPv6: SSH when it is on, a hosted LAN game (RetroArch on TCP and UDP 55435, with no password; OSD/OS's seat claims on UDP 55436), avahi. Where the Pi has a global IPv6 address behind a router that doesn't filter it, a forwarded port, a DMZ or a public IPv4 address, the internet could reach all of them; and so could every other private network a router leads to. So only the network the Pi is connected to may connect to it, and only to what OSD/OS answers there:
 
 - **`osdos-firewall.service`** has nftables read `/usr/lib/osdos/firewall.nft` before the network comes up (`Before=network-pre.target`, which NetworkManager starts after), and takes its table away once the network's services have stopped. Its table, `inet osdos_firewall`, has an input chain whose policy is drop.
-- **What it lets in**: answers to what the Pi sent (connection tracking: DNS, NTP, updates, streams, the media servers, an online game through its relay); the loopback; ICMP and ICMPv6 (neighbour discovery and router advertisements); a DHCP server's answer (UDP from port 67 to 68) and a DHCPv6 server's (547 to 546), wherever they come from; and everything from the network the Pi is connected to, where that is on a home network's kind of address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), and from link-local addresses (`169.254.0.0/16`, `fe80::/10`), which no router passes on.
+- **What it lets in**: answers to what the Pi sent (connection tracking: DNS, NTP, updates, streams, the media servers, an online game through its relay); the loopback; ICMP and ICMPv6 (neighbour discovery and router advertisements); a DHCP server's answer (UDP from port 67 to 68) and a DHCPv6 server's (547 to 546), wherever they come from; and the ports below from the network the Pi is connected to, where that is on a home network's kind of address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), and from link-local addresses (`169.254.0.0/16`, `fe80::/10`), which no router passes on.
+- **The ports**: TCP 22 (SSH); TCP and UDP 55435 (RetroArch's game and its answer to the network's question), UDP 55436 (the seats, and a recomp engine's game's answer), TCP 55436 (a hosted game's files) and UDP 7845 (a recomp engine's game); UDP 5353 (mDNS: `osdos.local`) and IGMP. The same on every device. Anything else that listens on the Pi, a program you installed or one turned on by mistake, isn't reached.
+- **A port of your own program**: a line in `/etc/osdos-firewall-networks`, `tcp 8080` or `udp 5000-5010`, then `sudo systemctl restart osdos-firewall-networks`. The networks let in reach it as they do SSH. sshd on another port needs no line: its `Port` is read from its configuration.
 - **Which network that is**: `osdos-firewall-networks.service` (`/usr/lib/osdos/firewall-networks`) reads the networks on the cable and on Wi-Fi from the routes, a VPN's left out, puts them in the rules' sets, and does it again at each change (`ip monitor`). Until the Pi has an address, only link-local ones and answers come in.
 - **Other networks**: **Home Networks** writes the line `home` in `/etc/osdos-firewall-networks`, and every address of the kinds above is let in. A network of your own, a VPN's or a house's second one, goes in the same file, one a line (`10.8.0.0/24`, `#` before a comment), then `sudo systemctl restart osdos-firewall-networks`. Named so, it needs no kind: `100.64.0.0/10` is Tailscale's.
 - **ICMP redirects are dropped**, IPv4's and IPv6's: with one, any machine on the network could have the Pi send its traffic through it.
-- **By source, not by port**: a LAN game's room query and the rooms' answers, the seats' claims and mDNS's answers are unicast replies to a broadcast or a multicast, which connection tracking doesn't match. Every one of them comes from a home address.
+- **A LAN game's room query** goes out as a broadcast, and connection tracking doesn't match the unicast answers to it: they are taken from UDP 55435 and 55436 to the ports the system asks from (32768–60999), from the same networks alone.
 - **No forward chain**: the Pi shares no connection and makes no hotspot.
-- **What it refuses**: anything from another address. Another network of the house needs Home Networks; a home network on public addresses or a carrier's `100.64.0.0/10`, and a VPN, need their line in the file, or Firewall off, as does a computer that reaches the Pi over its global IPv6 address ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
+- **What it refuses**: any other port, and anything from another address. Another network of the house needs Home Networks; a home network on public addresses or a carrier's `100.64.0.0/10`, and a VPN, need their line in the file, or Firewall off, as does a computer that reaches the Pi over its global IPv6 address ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
 - **Off and on**: Settings → System → **Firewall** ([The time zone's, the keyboard's and SSH's socket](#the-time-zones-the-keyboards-and-sshs-socket)), or an [OSD/OS Setup](#osdos-setup) card with **Firewall** set (`system.firewall`), before anything can reach the Pi. From a shell, `sudo systemctl disable --now osdos-firewall` turns it off and `sudo systemctl enable --now osdos-firewall` on.
 - **When it can't load**: OSD/OS starts all the same, the network comes up unfiltered, and the row's help line says **Its rules aren't loaded**. Without nft the unit doesn't run.
 - **`install.sh`** installs it on Raspberry Pi OS and leaves it off: that system is its owner's. The row turns it on.
@@ -548,8 +555,9 @@ The launcher exports `OSDOS_LAUNCHER_API`. OSD/OS offers only what the launcher 
 | 13 | The keyboard and the Wi-Fi country set without `raspi-config`: on a PC, Settings offers them too |
 | 14 | The presets with no exit code of their own, by name through `osdos-display.socket`: HDMI's 4:3 modes, SCART RGB's and the JAMMA board's other sizes. An HDMI one's mode asked for on a Pi 4 and a Pi 3 too |
 | 15 | `firewall home` through `osdos-system.socket`: Settings → System → Firewall offers This Network and Home Networks |
+| 16 | `security-updates on` and `security-updates off` through `osdos-system.socket`: Settings → System offers Security Updates |
 
-The image's launcher is level 14, as `install.sh`'s is.
+The image's launcher is level 16, as `install.sh`'s is.
 
 ### At Next Start's socket
 
@@ -639,16 +647,30 @@ The image carries yt-dlp's latest nightly build in `~/.local/share/OSD-OS/bin/yt
 - It is also skipped without a connection within five minutes, and while an arcade game plays (`/run/osdos-game/playing`, [The game's socket](#the-games-socket)).
 - The YouTube module starts the update itself the first time it opens, and waits for it, three minutes at most, where yt-dlp is two weeks old or more ([YouTube](https://github.com/mehmetraif/OSD-OS/wiki/YouTube#on-the-osdos-image)).
 - A run that fails (GitHub out of reach, or asked too often from this address) is tried again every ten minutes (`Restart=on-failure`), five runs at most in three hours, then left to the timer. A run skipped is no failure.
+- A build is taken only with yt-dlp's own signature. yt-dlp signs each release's checksums with its key, `AC0C BBE6 848D 6A87 3464 AF4E 57CF 6593 3B5A 7581` (`/usr/lib/osdos/yt-dlp.asc`); `sqv` checks it, then the build's SHA-256 is compared with the signed one. Anything else is left alone, with `isn't signed with yt-dlp's key` in the journal, and the copy there stays as it was. Nor is a build older than the copy taken. An update by hand (below) is yt-dlp's own, which compares the checksum and looks at no signature.
 - `journalctl -u osdos-yt-dlp-update` shows each run, and why one was skipped.
 - It runs as `pi` with no way to more privileges and the system out of its reach (`NoNewPrivileges`, `ProtectSystem=full`, the kernel's settings, modules and control groups protected, no setuid, `LockPersonality`): it writes only its own folder. `systemctl show osdos-yt-dlp-update -p NoNewPrivileges -p ProtectSystem` shows them.
 - Each run, new build or not, also puts the bytecode into the zip (`/usr/lib/osdos/yt-dlp-compile`), so that yt-dlp starts without compiling its sources first: about 0.4 s sooner on a PC by measure, an estimated 1.5 to 2 s on a Pi 4, for every video, search and Info Screen. A zip compiled already for this Python is left alone; a game started meanwhile stops the run, the file as it was. If the compile fails, a new build goes in uncompiled and runs from its sources, as before.
-- The file never changes under a yt-dlp that runs from it: Python opens the zip again by its path for each module it imports after starting, and a yt-dlp whose file was replaced fails at its next import (`zipimport.ZipImportError: bad local file header`), so a video wouldn't start or a search would fail. The run (`yt-dlp-compile --update`) works on a copy beside the file: the copy's own `--update`, the compile, a check that it runs; then one rename puts it in place, once no process's command line names the file (mpv's hook, the app's searches, the Info Screen), looked for each second for up to ten minutes. Still in use then, it stays as `~/.local/share/OSD-OS/bin/.yt-dlp-ready`, and the next run puts it in place without a download or a compile. With nothing new and the file compiled already, nothing is swapped. A copy left by a run cut short (`.yt-dlp-update`) is removed by the next, as is a spare older than the file.
+- The file never changes under a yt-dlp that runs from it: Python opens the zip again by its path for each module it imports after starting, and a yt-dlp whose file was replaced fails at its next import (`zipimport.ZipImportError: bad local file header`), so a video wouldn't start or a search would fail. The run (`yt-dlp-compile --update`) works on a copy beside the file: the new build over the copy, the compile, a check that it runs; then one rename puts it in place, once no process's command line names the file (mpv's hook, the app's searches, the Info Screen), looked for each second for up to ten minutes. Still in use then, it stays as `~/.local/share/OSD-OS/bin/.yt-dlp-ready`, and the next run puts it in place without a download or a compile. With nothing new and the file compiled already, nothing is swapped. A copy left by a run cut short (`.yt-dlp-update`) is removed by the next, as is a spare older than the file.
 - The journal has a line for each step: `up to date and compiled already: nothing to swap`, `the new build is ready`, `waiting for process … to end`, `replaced by the new build`, `still in use after 600 s`, or `left as it was:` and why.
 - After an update by hand (`~/.local/share/OSD-OS/bin/yt-dlp --update`, which writes the new build over the file at once, as upstream's does: run it while nothing plays from YouTube), `sudo systemctl start osdos-yt-dlp-update` compiles it at once, by the steps above; otherwise the next run of the timer does.
 
 ### The system's packages
 
-Nothing updates the system's packages by itself. A newer image brings newer packages. To update by hand, with `sudo`:
+The image takes security updates by itself (`osdos-security-updates.timer`, `/usr/lib/osdos/security-updates`), so that what meets the network, such as OpenSSL, FFmpeg, NetworkManager and BlueZ, gets its holes mended.
+
+- **What it takes**: updates of packages the image has, from Debian's security archive. On a Raspberry Pi, OpenSSL, the C library, FFmpeg, NetworkManager, `wpa_supplicant`, BlueZ and Chromium are Raspberry Pi's own builds, and come from Raspberry Pi's archive; nothing else is taken from there. Chromium is updated only while Netflix, Prime Video or YouTube is on, as each new one is a large download. No package is added and none is removed.
+- **What it leaves for the next image**: the kernel, firmware, GRUB and every package whose installation makes the initramfs anew (`udev` and `e2fsprogs` among them), as a power cut half-way could leave the card unable to start; NVIDIA's driver; and every other package of Raspberry Pi's own build (`+rpt` or `rpi` in its version), among them Mesa and libcamera.
+- **When**: five minutes after a boot and daily, at most one run in 20 hours, with a connection. It waits until the device has been idle for two looks a minute apart: no game, no film, no browser or script. The menus' music doesn't count. It looks again before each package, so a film started meanwhile waits for one package at most.
+- **Turning the device off** is safe: the package under way is finished first, and one a power cut left half-way is finished at the next run.
+- A package's settings changed on the device stay as they are. What already runs has the old version until the next start.
+- It needs 1 GB free on the system's partition, and stops below that.
+- `journalctl -u osdos-security-updates` shows what was updated, what was left and why. `sudo /usr/lib/osdos/security-updates --user pi --now` runs it at once (`--user osdos` on a PC), whatever plays.
+- To turn it off, or on again: Settings → System → **Security Updates** ([Settings](https://github.com/mehmetraif/OSD-OS/wiki/Settings#security-updates)). A card starts with it off when its [OSD/OS Setup](#osdos-setup) file says so (`system.security_updates`).
+
+It came with a newer image: an in-app update doesn't add it to a card written before. A system installed by `install.sh` keeps its own way of updating.
+
+To bring every package up to date by hand, with `sudo`:
 
 ```sh
 sudo apt update && sudo apt full-upgrade
@@ -688,6 +710,9 @@ cp /media/OSD-OS/config.json /media/OSD-OS/lists.json ~/.local/share/OSD-OS/
 | `/etc/systemd/system/osdos-firewall-networks.service`, `/usr/lib/osdos/firewall-networks` | Which network that is, told to its rules; `/etc/osdos-firewall-networks` has the others let in, where there are any |
 | `/etc/avahi/avahi-daemon.conf` | `osdos.local` by IPv4 alone (`use-ipv6=no`, `publish-aaaa-on-ipv4=no`), wide-area DNS-SD off (`enable-wide-area=no`) |
 | `/usr/lib/osdos/wait-for-app`, `wait-for-display`, `usb-mount`, `media-check`, `yt-dlp-wanted`, `yt-dlp-compile` | The image's helpers |
+| `/usr/lib/osdos/security-updates`, `security.sources`, `raspberrypi.sources` | The system's security updates, and the archives they come from |
+| `/var/lib/osdos-updates/` | Their lists of packages, and when the last run finished |
+| `/usr/lib/osdos/yt-dlp.asc` | The key yt-dlp signs its releases with, which each of its updates is checked against |
 | `/etc/osdos/boot-units` | What the boot screen follows |
 | `/etc/polkit-1/rules.d/50-osdos-networkmanager.rules` | Lets OSD/OS's user use NetworkManager for Wi-Fi |
 | `/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf` | Wi-Fi power saving off |
@@ -727,6 +752,7 @@ journalctl -u osdos -b | grep '\[boot\]'   # the boot screen's timings
 journalctl -u 'osdos-usb-mount@*'         # USB drives
 journalctl -b -u osdos-media-check        # the film partition's check
 journalctl -u osdos-yt-dlp-update         # yt-dlp's updates
+journalctl -u osdos-security-updates      # the system's security updates
 journalctl -u osdos-jamma                 # a JAMMA board's controls
 journalctl -u 'osdos-display@*'           # Display Output's At Next Start
 journalctl -u 'osdos-wifi@*'              # Settings → Network → Wi-Fi's country

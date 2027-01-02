@@ -28,6 +28,12 @@ if [ "$(id -u)" -eq 0 ] && ! command -v sudo > /dev/null; then
         fi
     }
 fi
+# What is done in ${INSTALL_DIR} is done as the user the app runs as, who owns
+# it, never as root: that user can put a link there under any name, and root
+# would move, give away or delete what it leads to.
+as_owner() {
+    sudo -u "${OWNER_USER}" "$@"
+}
 
 # ── Verify architecture ────────────────────────────────────────────────────────
 # Each has a tarball of its own: arm64's (a Raspberry Pi, an arm64 PC) and
@@ -100,6 +106,12 @@ import sys, json
 for asset in json.load(sys.stdin).get('assets', []):
     if asset.get('name') == sys.argv[1]:
         print(asset.get('digest') or '')" "${TARBALL}")
+# GitHub keeps a SHA-256 for every file a release has had since June 2025:
+# root installs from this one, so it is never taken unchecked.
+if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    echo "Error: the release ${VERSION} has no SHA-256 for ${TARBALL}, so it can't be checked; nothing was installed." >&2
+    exit 1
+fi
 # Its size in MB, rounded up; 0 where the record has none.
 TARBALL_MB=$(printf '%s' "${RELEASE_JSON}" | python3 -c "
 import sys, json
@@ -209,6 +221,44 @@ if [[ "${AUTOSTART_REPLY}" =~ ^[Yy]$ ]] && [ -z "${IMAGE_SERVICE}" ] \
     fi
 fi
 
+# ── The firewall ──────────────────────────────────────────────────────────────
+# The image's inbound filter (osdos-firewall.service, installed below), asked
+# about here with the other questions: on the image it is on from the start,
+# while this system is its owner's, who may run programs on it that others
+# connect to. Those that answer the network now are found and kept reachable
+# from it (their ports named in /etc/osdos-firewall-networks), so that saying
+# yes stops nothing that works. An owner here over SSH from another network,
+# whom it would shut out, is told so and offered no. Not asked where it is on.
+# FIREWALL_QUESTION_BEGIN
+FIREWALL_REPLY=n
+OWN_PORTS=""
+if [ -z "${IMAGE_SERVICE}" ] && ! systemctl is-enabled --quiet osdos-firewall.service 2> /dev/null; then
+    # What listens beyond this machine itself, but for what the firewall lets
+    # in already, DHCP's own and the ports a program asks from: "tcp 445".
+    OWN_PORTS=$(ss -Hltun 2> /dev/null | awk '
+        { port = $5; sub(/.*:/, "", port); from = $5; sub(/:[^:]*$/, "", from) }
+        from ~ /^(127\.|\[::1\])/ || from ~ /%lo$/ || port !~ /^[0-9]+$/ { next }
+        $1 == "tcp" && port !~ /^(22|55435|55436)$/ { print "tcp " port }
+        $1 == "udp" && port !~ /^(68|546|5353|7845|55435|55436)$/ && port < 32768 { print "udp " port }' \
+        | sort -u -k1,1 -k2,2n) || true
+    SSH_FROM="${SSH_CONNECTION:-}"
+    SSH_FROM="${SSH_FROM%% *}"
+    echo ""
+    echo "OSD/OS's firewall lets only devices on this network connect to this one, for SSH, LAN Play and its name."
+    if [ -n "${OWN_PORTS}" ]; then
+        echo "Your own programs that answer the network now stay reachable from it: $(echo "${OWN_PORTS}" | paste -sd, | sed 's/,/, /g')."
+    fi
+    if [ -n "${SSH_FROM}" ] && [[ "$(ip route get "${SSH_FROM}" 2> /dev/null)" == *" via "* ]]; then
+        echo "You are here from another network (${SSH_FROM}), which it would shut out."
+        read -r -p "Turn it on? Settings → System → Firewall changes it later. [y/N] " FIREWALL_REPLY || true
+        FIREWALL_REPLY="${FIREWALL_REPLY:-n}"
+    else
+        read -r -p "Turn it on? Settings → System → Firewall changes it later. [Y/n] " FIREWALL_REPLY || FIREWALL_REPLY=n
+        FIREWALL_REPLY="${FIREWALL_REPLY:-y}"
+    fi
+fi
+# FIREWALL_QUESTION_END
+
 # Settings → Network → Bluetooth talks to BlueZ as the user the app runs as, which
 # BlueZ's D-Bus policy lets in through the bluetooth group.
 if getent group bluetooth > /dev/null; then
@@ -250,7 +300,8 @@ fi
 # The room first. The release takes some three and a half times the tarball
 # unpacked, beside the one there. The tarball goes to a disk rather than to a
 # /tmp kept in memory, as Debian 13's is, where that has room for it: a small
-# machine's memory is needed for the rest.
+# machine's memory is needed for the rest. A temporary folder of the user's own
+# ($TMPDIR) isn't taken: what root installs below is read from there.
 disk_of() {  # the MB free on the disk a folder is on, or would be, and where it is mounted
     local place="$1"
     while [ ! -d "$place" ]; do place=$(dirname "$place"); done
@@ -263,7 +314,9 @@ enough_in() {  # a folder and the MB it needs; so where df can't say
     [ "${disk:-$2}" -ge "$2" ]
 }
 DOWNLOAD_TO=""
-for dir in "${TMPDIR:-/tmp}" /var/tmp; do
+TEMP="${TMPDIR:-/tmp}"
+[ "$(stat -c %u "${TEMP}" 2> /dev/null)" = 0 ] || TEMP=/tmp
+for dir in "${TEMP}" /var/tmp; do
     if [ -w "$dir" ] && enough_in "$dir" "${TARBALL_MB}"; then
         DOWNLOAD_TO="$dir"
         [ "$(stat -f -c %T "$dir" 2> /dev/null)" = tmpfs ] || break
@@ -288,18 +341,28 @@ echo "Downloading ${TARBALL}..."
 # The release's folders unpacked for the swap go too, should the script end
 # before the swap begins: the launcher, which runs as the app's user, finds
 # none left in its way.
-TMP_DIR=$(mktemp -d -p "${DOWNLOAD_TO}")
+#
+# The download's folder is root's, which only root writes: the system's own
+# files below are installed from this tarball once it is checked, and the user
+# running this may be the one the app runs as. curl runs as that user, root
+# only keeps what it reads.
+TMP_DIR=$(sudo mktemp -d -p "${DOWNLOAD_TO}")
 APP_WAS_RUNNING=""
 UNPACKED=""
-trap 'rm -rf "$TMP_DIR"
-      if [ -n "$UNPACKED" ]; then sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" || true; fi
+trap 'sudo rm -rf "$TMP_DIR"
+      if [ -n "$UNPACKED" ]; then as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" || true; fi
       if [ -n "$APP_WAS_RUNNING" ]; then sudo systemctl start osdos.service; fi' EXIT
 
 # Each try goes on from where the one before was cut short, or from the start
 # where the server can't (curl's 33).
+sudo chmod 755 "${TMP_DIR}"
 for try in 1 2 3 4; do
-    fetch -C - -o "${TMP_DIR}/${TARBALL}" "${DOWNLOAD_URL}" && break
-    if [ $? = 33 ]; then rm -f "${TMP_DIR}/${TARBALL}"; fi
+    have=$(stat -c %s "${TMP_DIR}/${TARBALL}" 2> /dev/null || echo 0)
+    came=(0)
+    fetch -C "${have}" "${DOWNLOAD_URL}" | sudo tee -a "${TMP_DIR}/${TARBALL}" > /dev/null || came=("${PIPESTATUS[@]}")
+    sudo chmod 644 "${TMP_DIR}/${TARBALL}"
+    if [ "${came[*]}" = 0 ]; then break; fi
+    if [ "${came[0]}" = 33 ]; then sudo rm -f "${TMP_DIR}/${TARBALL}"; fi
     if [ "$try" = 4 ]; then
         echo "Error: ${TARBALL} couldn't be downloaded; nothing was installed. Check the network, then run this again." >&2
         exit 1
@@ -307,16 +370,11 @@ for try in 1 2 3 4; do
     echo "The download was cut short; trying again in 5 seconds..."
     sleep 5
 done
-# Checked against the SHA-256 GitHub keeps for it before anything changes; a
-# release with none is taken as it came.
-case "${DIGEST}" in
-    sha256:*)
-        if ! echo "${DIGEST#sha256:}  ${TMP_DIR}/${TARBALL}" | sha256sum -c --status -; then
-            echo "Error: ${TARBALL} doesn't match the SHA-256 GitHub keeps for it; nothing was installed." >&2
-            exit 1
-        fi
-        ;;
-esac
+# Checked against the SHA-256 GitHub keeps for it before anything changes.
+if ! echo "${DIGEST#sha256:}  ${TMP_DIR}/${TARBALL}" | sha256sum -c --status -; then
+    echo "Error: ${TARBALL} doesn't match the SHA-256 GitHub keeps for it; nothing was installed." >&2
+    exit 1
+fi
 
 # ── Put the release in place ───────────────────────────────────────────────────
 # The tarball holds ./usr/local/bin/osdos and ./usr/local/share/osdos/...; with
@@ -328,10 +386,12 @@ esac
 # from .old, never on half of each; and a file a release dropped (a module's
 # folder) doesn't live on under the new one. The app, if it runs, stops for the
 # swap rather than run on as half of each.
-# It is a copy of the launcher's, apart from it where root is needed: the
-# leftovers of a swap cut short are cleared whoever owns them (the launcher
-# can only say it can't); the folders are made, and the whole of
-# $INSTALL_DIR given, to the app's user, who may not own it yet; a tarball
+# It is a copy of the launcher's, and as the app's user throughout, as that is
+# (as_owner, above). Root only makes $INSTALL_DIR and gives the whole of it to
+# that user first, who may not own it yet: an install for another user, or the
+# leftovers of a swap an older installer was cut short in, which the launcher
+# can only say it can't clear. Nothing a link there leads to changes hands
+# (-h). What else differs: a tarball
 # without bin/osdos ends the script rather than being noted in
 # staged.sha256.failed; the tarball is the download checked against GitHub's
 # digest, not a stage; and the service is stopped and started around it.
@@ -345,34 +405,29 @@ if [ -f "${SYSTEMD_SERVICE}" ]; then
     sudo systemctl stop osdos.service
 fi
 sudo mkdir -p "${INSTALL_DIR}"
+sudo chown -R -h "${OWNER_USER}:" "${INSTALL_DIR}"
 # A swap cut short before and not put right since: the release before back
 # whole from .old first, as the launcher does.
-if [ -d "${INSTALL_DIR}/.old" ]; then
+if [ -d "${INSTALL_DIR}/.old" ] && [ ! -L "${INSTALL_DIR}/.old" ]; then
     for d in "${INSTALL_DIR}"/.old/*; do
         [ -e "$d" ] || continue
         name=$(basename "$d")
-        sudo rm -rf "${INSTALL_DIR:?}/${name}"
-        sudo mv "$d" "${INSTALL_DIR}/${name}"
+        as_owner rm -rf "${INSTALL_DIR:?}/${name}"
+        as_owner mv "$d" "${INSTALL_DIR}/${name}"
     done
 fi
-sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
-# The swap's folders the user's the app runs as from the start, and the
-# release unpacked into them as that user: an install cut short as it
-# unpacks (a power cut) leaves nothing the launcher, which applies in-app
-# updates as that user, can't clear. The tarball is read by this script, in
-# a folder of its own.
+as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
+# Unpacked by that user from what this script reads: an install cut short as
+# it unpacks (a power cut) leaves nothing the launcher, which applies in-app
+# updates as that user, can't clear.
 UNPACKED=1
-sudo install -d -o "${OWNER_USER}" -g "$(id -gn "${OWNER_USER}")" "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old"
-sudo -u "${OWNER_USER}" tar -xzf - --strip-components=3 --no-same-owner -C "${INSTALL_DIR}/.new" \
+as_owner mkdir "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.old"
+as_owner tar -xzf - --strip-components=3 --no-same-owner -C "${INSTALL_DIR}/.new" \
     < "${TMP_DIR}/${TARBALL}"
 if [ ! -x "${INSTALL_DIR}/.new/bin/osdos" ]; then
     echo "Error: ${TARBALL} has no bin/osdos; nothing was installed." >&2
     exit 1
 fi
-# All of it the user's the app runs as, the release there too: the launcher
-# swaps in staged in-app updates without root, and puts the release before
-# back should the swap below be cut short.
-sudo chown -R "${OWNER_USER}:" "${INSTALL_DIR}"
 sync -f "${INSTALL_DIR}" 2> /dev/null || sync
 # From here .old holds the release before, which the launcher puts back
 # should the swap be cut short: kept.
@@ -380,20 +435,20 @@ UNPACKED=""
 for d in "${INSTALL_DIR}"/.new/*; do
     name=$(basename "$d")
     if [ -e "${INSTALL_DIR}/${name}" ]; then
-        sudo mv "${INSTALL_DIR}/${name}" "${INSTALL_DIR}/.old/${name}"
+        as_owner mv "${INSTALL_DIR}/${name}" "${INSTALL_DIR}/.old/${name}"
     fi
-    sudo mv "$d" "${INSTALL_DIR}/${name}"
+    as_owner mv "$d" "${INSTALL_DIR}/${name}"
 done
-sudo mv "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
+as_owner mv "${INSTALL_DIR}/.old" "${INSTALL_DIR}/.discard"
 sync -f "${INSTALL_DIR}" 2> /dev/null || sync
-sudo rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.discard"
+as_owner rm -rf "${INSTALL_DIR}/.new" "${INSTALL_DIR}/.discard"
 # An in-app update the app had staged and armed goes, with what the launcher
 # said of one before: the launcher would otherwise put it in place over this
 # release at the next start. The app sweeps its download.
 OWNER_UPDATES="$(getent passwd "${OWNER_USER}" | cut -d: -f6)/.local/share/OSD-OS/updates"
-sudo -u "${OWNER_USER}" rm -f "${OWNER_UPDATES}/staged.sha256" "${OWNER_UPDATES}/staged.json" \
+as_owner rm -f "${OWNER_UPDATES}/staged.sha256" "${OWNER_UPDATES}/staged.json" \
     "${OWNER_UPDATES}/staged.sha256.failed"
-if ! sudo -u "${OWNER_USER}" test -w "${INSTALL_DIR}"; then
+if ! as_owner test -w "${INSTALL_DIR}"; then
     echo "Warning: ${OWNER_USER} can't write ${INSTALL_DIR}, so in-app updates won't apply." >&2
 fi
 
@@ -471,7 +526,10 @@ INSTALL_DIR="/opt/osdos"
 # 15: osdos-stop also takes "firewall home" (every home network, not only the
 #    one the device is connected to) on osdos-system.socket, so Settings →
 #    System → Firewall offers This Network and Home Networks.
-export OSDOS_LAUNCHER_API=15
+# 16: osdos-stop also turns the image's security updates
+#    (osdos-security-updates.timer) on and off through osdos-system.socket,
+#    so Settings → System offers Security Updates.
+export OSDOS_LAUNCHER_API=16
 
 # ── Apply a staged in-app update ───────────────────────────────────────────────
 # The app downloads the release tarball to DATA_ROOT/updates and writes
@@ -752,7 +810,7 @@ sudo chmod +x "${LAUNCHER}"
 # Wi-Fi without power saving (NetworkManager's osdos-wifi-powersave.conf), and
 # a network game's packets marked CS4 for Wi-Fi's video queue
 # (osdos-netplay-priority.service, with the rules nft reads), as the OSD/OS
-# image has them, and the image's inbound filter, installed but off (below):
+# image has them, and the image's inbound filter, on or off as answered above:
 # the image's own files (os/stage-osdos/02-system/files),
 # never a copy of their text here, taken from the release's tarball
 # (share/osdos/system, CMakeLists.txt), which was checked against GitHub's
@@ -762,11 +820,12 @@ sudo chmod +x "${LAUNCHER}"
 # as it is, and says so.
 # NETWORK_FILES_BEGIN
 NETWORK_DIR="${TMP_DIR}/image-files"
-mkdir -p "${NETWORK_DIR}"
+sudo mkdir -p -m 755 "${NETWORK_DIR}"
 # The tarball's own members, ./usr/local/share/osdos/system/<file>, read
 # from the checked download, not from what was unpacked into INSTALL_DIR,
-# which the app's user can write.
-tar -xzf "${TMP_DIR}/${TARBALL}" -C "${NETWORK_DIR}" --no-same-owner --strip-components=6 \
+# which the app's user can write; into a folder that is root's, as the
+# download's is.
+sudo tar -xzf "${TMP_DIR}/${TARBALL}" -C "${NETWORK_DIR}" --no-same-owner --strip-components=6 \
     --wildcards './usr/local/share/osdos/system/*' 2> /dev/null || true
 network_file() {
     [ -f "${NETWORK_DIR}/$1" ] && [ ! -L "${NETWORK_DIR}/$1" ] && [ -s "${NETWORK_DIR}/$1" ]
@@ -791,9 +850,10 @@ else
     echo "Warning: ${TARBALL} has no network game's marking (a release from before it): its packets go unmarked." >&2
 fi
 # The image's inbound filter (osdos-firewall.service: only the network this
-# device is connected to may connect to it), installed but left off: this system is its owner's,
-# who may run services for other networks on it. Settings → System → Firewall
-# turns it on. One turned on before is kept on, its rules read again in place.
+# device is connected to may connect to it, and only to what OSD/OS answers
+# there), turned on or left off as its owner said above; Settings → System →
+# Firewall changes it. One turned on before is kept on, its rules read again
+# in place.
 if network_file osdos-firewall.nft && network_file osdos-firewall.service \
     && network_file osdos-firewall-networks && network_file osdos-firewall-networks.service; then
     sudo install -D -m 755 "${NETWORK_DIR}/osdos-firewall-networks" /usr/lib/osdos/firewall-networks
@@ -808,6 +868,18 @@ if network_file osdos-firewall.nft && network_file osdos-firewall.service \
         sudo systemctl start osdos-firewall-networks.service \
             || echo "Warning: osdos-firewall-networks.service didn't start: nothing on the network can connect to this device (journalctl -u osdos-firewall-networks)." >&2
         echo "The firewall stays on: only the network this device is connected to can connect to it."
+    elif [[ "${FIREWALL_REPLY}" =~ ^[Yy]$ ]]; then
+        while read -r port; do
+            [ -n "${port}" ] && ! grep -qxF "${port}" /etc/osdos-firewall-networks 2> /dev/null || continue
+            echo "${port}" | sudo tee -a /etc/osdos-firewall-networks > /dev/null
+        done <<< "${OWN_PORTS}"
+        # Not left enabled for the next start when its rules can't be loaded now.
+        if sudo systemctl enable osdos-firewall.service && sudo systemctl start osdos-firewall.service; then
+            echo "The firewall is on: only the network this device is connected to can connect to it."
+        else
+            sudo systemctl disable osdos-firewall.service || true
+            echo "Warning: the firewall's rules couldn't be loaded: it is left off (journalctl -u osdos-firewall)." >&2
+        fi
     else
         echo "The firewall is installed and off: Settings → System → Firewall turns it on."
     fi
@@ -871,6 +943,12 @@ Type=simple
 User=${SERVICE_USER}
 SupplementaryGroups=${SERVICE_GROUPS}
 AmbientCapabilities=CAP_SYS_TTY_CONFIG
+# The app plays what comes from the network, as a user who may use sudo:
+# neither it nor anything it starts can become root, through sudo or any other
+# setuid program. A script of yours (the Scripts module) that needs sudo needs
+# a drop-in with both of these undone: see the wiki's Scripts page.
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_TTY_CONFIG
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
 Environment=QT_QPA_EGLFS_KMS_ATOMIC=1
@@ -1150,6 +1228,12 @@ device_name() {
 # after; refused where its unit or nft isn't there. Only through systemctl:
 # this unit has no network of its own (PrivateNetwork=), and the rules are
 # the service's to load. The journal says what the system now lets in.
+# And the image's security updates, "security-updates on" or
+# "security-updates off" and nothing else: osdos-security-updates.timer
+# enabled and started, or disabled and stopped, now and for every start
+# after; refused where it isn't there, as on a system set up with this
+# script. Off, a run under way is told to end, and not waited for: it
+# finishes the package it is at, which can take minutes, and begins no other.
 ZONES=/usr/share/zoneinfo
 LAYOUTS=/usr/share/X11/xkb/symbols
 SHADOW=/etc/shadow
@@ -1157,6 +1241,7 @@ SSHD=/usr/sbin/sshd
 SSH_DIR=/etc/ssh
 FIREWALL_UNIT=/etc/systemd/system/osdos-firewall.service
 FIREWALL_NETWORKS=/etc/osdos-firewall-networks
+SECURITY_TIMER=/etc/systemd/system/osdos-security-updates.timer
 NFT=/usr/sbin/nft
 # "home" in the firewall's networks or not; 0 where that is another than
 # before, 1 where it was so, 2 where it can't be written.
@@ -1341,6 +1426,27 @@ system_setting() {
                 systemctl stop osdos-firewall.service < /dev/null >&2 || { refuse "it didn't stop"; return; }
                 echo "osdos-stop $MODE: firewall off: anything that reaches this device can connect" >&2
             fi
+            ;;
+        security-updates)
+            case "$value" in
+                on|off) ;;
+                *) refuse "security updates are only on or off"; return ;;
+            esac
+            [ -f "$SECURITY_TIMER" ] || { refuse "they aren't on this system"; return; }
+            if [ "$value" = on ]; then
+                systemctl enable osdos-security-updates.timer < /dev/null >&2 || { refuse "systemctl couldn't enable them"; return; }
+                # Not left enabled for the next start when it can't run now.
+                if ! systemctl start osdos-security-updates.timer < /dev/null >&2; then
+                    systemctl disable osdos-security-updates.timer < /dev/null >&2
+                    refuse "they didn't start"
+                    return
+                fi
+            else
+                systemctl disable osdos-security-updates.timer < /dev/null >&2 || { refuse "systemctl couldn't disable them"; return; }
+                systemctl stop osdos-security-updates.timer < /dev/null >&2 || { refuse "they didn't stop"; return; }
+                systemctl stop --no-block osdos-security-updates.service < /dev/null >&2 || { refuse "they didn't stop"; return; }
+            fi
+            echo "osdos-stop $MODE: security updates $value" >&2
             ;;
         *)
             refuse "nothing this sets"
@@ -1656,7 +1762,7 @@ STOP_HELPER
         "display|next-start|display output for the next start|Settings → Screen → Display Output"
         "wifi|wifi-country|Wi-Fi country|Settings → Network → Wi-Fi"
         "name|device-name|device name|Settings → System → System Information"
-        "system|system-setting|time zone, keyboard, SSH and firewall|Settings → System"
+        "system|system-setting|time zone, keyboard, SSH, firewall and security updates|Settings → System"
         "game|game|CPU governor for a game|Arcade"
     )
     # A request's socket, osdos-<name>.socket, from its line: @OSDOS_GROUP@ is

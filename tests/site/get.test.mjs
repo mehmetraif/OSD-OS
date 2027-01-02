@@ -389,16 +389,16 @@ test("get.sh refuses a system OSD/OS has no app for, downloading nothing", async
         assert.match(usage.stderr, new RegExp(`sh -s -- ${image} `));
 });
 
-test("get.sh deletes a file that doesn't match its digest, and keeps one GitHub has none for", async () => {
+test("get.sh deletes a file that doesn't match its digest, and downloads none GitHub has none for", async () => {
     const bad = await getSh({ variant: "bad-digest" });
     assert.equal(bad.code, 1);
     assert.match(bad.stderr, /doesn't match the SHA-256 GitHub keeps for it, so it is deleted again/);
     assert.deepEqual(bad.listing, [], "neither the file nor its .part");
 
     const none = await getSh({ variant: "no-digest" });
-    assert.equal(none.code, 0, none.stderr);
-    assert.match(none.stdout, /GitHub keeps no SHA-256 for OSD-OS-linux-x86_64\.AppImage, so it isn't checked\./);
-    assert.deepEqual(none.listing, ["OSD-OS-linux-x86_64.AppImage"]);
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /GitHub keeps no SHA-256 for OSD-OS-linux-x86_64\.AppImage, so it can't be checked\./);
+    assert.deepEqual(none.listing, []);
 });
 
 test("get.sh says so when the release has no file for the system, GitHub no release, or the file doesn't come", async () => {
@@ -639,6 +639,7 @@ test("get.ps1 deletes a file that doesn't match its digest, and says what went w
     assert.deepEqual(bad.listing, [], "neither the zip, its .part nor osdos");
     for (const [command, variant, says] of [["irm BASE/get.ps1 | iex", "gone", /Error: GitHub didn't answer/],
                                             ["irm BASE/get.ps1 | iex", "no-windows", /Error: OSD\/OS v9\.8\.7 has no app for Windows\./],
+                                            ["irm BASE/get.ps1 | iex", "no-digest", /Error: GitHub keeps no SHA-256 for OSD-OS-v9\.8\.7-windows-x64\.zip, so it can't be checked\./],
                                             ["& ([scriptblock]::Create((irm BASE/get.ps1))) everything", "pretty", /Error: get\.ps1 downloads/],
                                             // What went wrong, from under .NET's wrappers.
                                             ["irm BASE/get.ps1 | iex", "lost", /Error: the download of .+ didn't finish\. \(.+ 404 \(Not Found\)\.\)/]]) {

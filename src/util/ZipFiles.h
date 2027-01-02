@@ -47,6 +47,12 @@ QList<Entry> entries(const QString &archive, QString *error = nullptr);
 void read(const QString &archive, const QStringList &names, qint64 mostBytes,
           const std::function<void(const QString &name, const QByteArray &data)> &take);
 
+// "" for an archive that is whole: every file of it inflated, nothing
+// written, to the size and CRC-32 its table gives it. Else why not, one whose
+// files come to more than mostTotalBytes too. A file in a method minizip
+// hasn't (Zstandard, LZMA) is passed over.
+QString check(const QString &archive, qint64 mostTotalBytes);
+
 // Every file and folder of the archive under folder (made where it isn't
 // there), a file already there written over. "" once all are written, else
 // why not, what was written left where it is. The archive is refused before

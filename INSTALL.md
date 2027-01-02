@@ -190,7 +190,7 @@ However, if you already have Raspberry Pi OS set up and working for your TV then
 
     This will install all of the needed dependencies (note: over WiFi it will take about 20 mins to complete) 
 
-    It also sets up the network as the OSD/OS image has it, from the image's own files, which the release's tarball carries (checked against GitHub's SHA-256 with the rest of it): Wi-Fi without power saving (`/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf`), and a network game's packets marked for Wi-Fi's video queue (`osdos-netplay-priority.service`, with `nftables`). On a desktop Pi too, whose Wi-Fi then stays awake as well. It also installs the image's firewall (`osdos-firewall.service`: only the network it is connected to may connect to it), but leaves it off, as this is your own system and may run services for other networks: **Settings → System → Firewall** turns it on (and off again). Once on, it stays on when `install.sh` is run again. With it on, a computer reaching the Pi from another network, over a VPN or over its global IPv6 address is refused, unless **Home Networks** is chosen or its network named ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
+    It also sets up the network as the OSD/OS image has it, from the image's own files, which the release's tarball carries (checked against GitHub's SHA-256 with the rest of it): Wi-Fi without power saving (`/etc/NetworkManager/conf.d/osdos-wifi-powersave.conf`), and a network game's packets marked for Wi-Fi's video queue (`osdos-netplay-priority.service`, with `nftables`). On a desktop Pi too, whose Wi-Fi then stays awake as well. It also installs the image's firewall (`osdos-firewall.service`: only the network it is connected to may connect to it, for SSH, LAN Play and its name) and asks whether to turn it on, as this is your own system: the programs of yours that answer the network at that moment are listed and stay reachable from it. **Settings → System → Firewall** changes it later. Once on, it stays on when `install.sh` is run again. With it on, a computer reaching the Pi from another network, over a VPN or over its global IPv6 address is refused, unless **Home Networks** is chosen or its network named ([Troubleshooting](https://github.com/mehmetraif/OSD-OS/wiki/Troubleshooting#a-computer-cant-reach-the-pi)).
 
     **Optional** 
     - You will get an option at the end of the install script that asks: `Install systemd autostart service? [y/N]` 
@@ -354,7 +354,7 @@ The first time one of them opens, OSD/OS downloads Widevine, the content protect
 
 ### Put it on the PC's disk
 
-Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
+Settings → System → **Install to Disk**, with the PC started from the stick. **It erases the whole disk you choose**, Windows included. Where there is something on it, the screen then asks once more in plain letters: hold any button of the remote, pad or keyboard for three seconds. A short press, or a minute without one, erases nothing. OSD/OS then comes back and shows how far it is. Your settings, Wi-Fi networks and games come along, and the films on the stick where they fit. When it is done, turn the PC off, take the stick out and switch it on again.
 
 ### In a virtual machine
 

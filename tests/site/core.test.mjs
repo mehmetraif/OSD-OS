@@ -233,17 +233,33 @@ test("the firewall: in the file only when set, and read back the same way", () =
     assert.equal(core.readSetup(JSON.stringify({ osdos_setup: 1 })).firewallEnabled, undefined);
 });
 
+test("the security updates: in the file only when set, and read back the same way", () => {
+    for (const unset of [null, undefined])
+        assert.deepEqual(core.buildSetup({ securityUpdates: unset }), { osdos_setup: 1 }, String(unset));
+    for (const enabled of [true, false]) {
+        const setup = core.buildSetup({ securityUpdates: enabled, firewallEnabled: true });
+        assert.deepEqual(setup.system, { firewall: { enabled: true }, security_updates: { enabled } });
+        const back = core.readSetup(JSON.stringify(setup));
+        assert.equal(back.securityUpdates, enabled);
+        assert.deepEqual(core.buildSetup(back), setup, "made again, the same file");
+    }
+    for (const security_updates of [true, "off", { enabled: "false" }, { enabled: 0 }, {}, null])
+        assert.equal(core.readSetup(JSON.stringify({ osdos_setup: 1, system: { security_updates } })).securityUpdates, undefined,
+                     JSON.stringify(security_updates));
+});
+
 test("what a setup of someone else's brings is named", () => {
     assert.deepEqual(core.carried({ config: {} }), []);
     assert.deepEqual(core.carried({
         passwordHash: "$6$ab$x", sshEnabled: true, sshPasswordLogin: true, sshKeys: "# a note\nssh-ed25519 AAAA",
-        firewallEnabled: false, wifiPassword: "x", raPassword: "x", raToken: "x",
+        firewallEnabled: false, securityUpdates: false, wifiPassword: "x", raPassword: "x", raToken: "x",
         config: { app: { mpv_video_args: " --vo=gpu " },
                   modules: { "com.osdos.jellyfin": { server_url: "https://nas.lan:8920", server_certificate: "Any" },
                              "com.osdos.emby": { server_url: "", server_certificate: "Remembered" } } },
-    }), ["pi's password", "SSH on, with password login", "SSH keys", "the firewall off", "a Wi-Fi password",
+    }), ["pi's password", "SSH on, with password login", "SSH keys", "the firewall off", "security updates off", "a Wi-Fi password",
          "a RetroAchievements password", "a RetroAchievements sign-in", "Video Arguments (--vo=gpu)",
          "Jellyfin's server address (https://nas.lan:8920)", "Jellyfin's server certificate not checked"]);
+    assert.deepEqual(core.carried({ securityUpdates: true }), []);
     assert.deepEqual(core.carried({ firewallEnabled: true, firewallHome: true }), ["the firewall open to every home network"]);
 });
 

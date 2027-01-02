@@ -3,6 +3,8 @@
 #include "Libretro.h"
 #include "RecompNet.h"
 #include "../../util/DurableFile.h"
+#include "../../util/SevenZip.h"
+#include "../../util/ZipFiles.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -28,6 +30,10 @@ namespace lanfiles {
 namespace {
 const QLatin1String kGamePath("/osdos/1/game");
 const QLatin1String kFilePath("/osdos/1/file/");
+// A game's archive unpacked: more than any's, and a 7z's block as much as is
+// decoded in memory here.
+constexpr qint64 kMostUnpacked = qint64(8) * 1024 * 1024 * 1024;
+constexpr qint64 kMostBlock = qint64(512) * 1024 * 1024;
 
 QUrl urlOf(const QString &address, quint16 port, const QString &path) {
     QUrl url;
@@ -92,6 +98,41 @@ std::optional<Game> read(const QByteArray &data) {
     }
     // The set is its first file's.
     return game.set == setOf(game.files.constFirst().name) ? std::optional(game) : std::nullopt;
+}
+
+QString wrongIn(const QString &path, const Roms &roms) {
+    const auto other = [&roms](const QString &name, quint32 crc) {
+        const auto known = roms.constFind(name.toLower());
+        if (known == roms.constEnd() || known->contains(crc))
+            return false;
+        // One of the set's other ROMs under that name: another list's names.
+        return std::none_of(roms.cbegin(), roms.cend(), [crc](const QSet<quint32> &crcs) { return crcs.contains(crc); });
+    };
+    const auto said = [](const QString &name) {
+        return QStringLiteral("its %1 isn't the game's").arg(recompnet::printable(name, 48));
+    };
+    // The start says which it is, whatever its name does.
+    QFile file(path);
+    const QByteArray start = file.open(QIODevice::ReadOnly) ? file.read(4) : QByteArray();
+    file.close();
+    QString error;
+    if (start == QByteArray("7z\xBC\xAF", 4)) {
+        for (const sevenzip::Entry &entry : sevenzip::entries(path, &error)) {
+            if (entry.hasCrc && other(entry.name, entry.crc))
+                return said(entry.name);
+        }
+        return error.isEmpty() ? sevenzip::check(path, kMostUnpacked, kMostBlock) : error;
+    }
+#ifdef OSDOS_MINIZIP
+    for (const zipfiles::Entry &entry : zipfiles::entries(path, &error)) {
+        if (other(entry.name, entry.crc))
+            return said(entry.name);
+    }
+    return error.isEmpty() ? zipfiles::check(path, kMostUnpacked) : error;
+#else
+    // Nothing here to read a zip with: its engine reads it.
+    return QString();
+#endif
 }
 
 QUrl gameUrl(const QString &address, quint16 port) {
@@ -313,9 +354,10 @@ constexpr int kStalledMs = 20000;
 // Left free on the disk beside the files.
 constexpr qint64 kSpare = qint64(64) * 1024 * 1024;
 
-// A file downloaded whole put in its place: "" once it is, else why not. Off
-// the app's thread: flushing it to a card takes a while.
-QString putInPlace(const QString &part, const QString &path, qint64 size) {
+// A file downloaded whole put in its place, once it is found to be its set's:
+// "" once it is, else why not. Off the app's thread: reading it through and
+// flushing it to a card take a while.
+QString putInPlace(const QString &part, const QString &path, qint64 size, const LanFetch::RomsOf &romsOf) {
     const QString name = QFileInfo(path).fileName();
     QFile file(part);
     if (!file.open(QIODevice::ReadOnly))
@@ -328,6 +370,11 @@ QString putInPlace(const QString &part, const QString &path, qint64 size) {
     if (!whole) {
         QFile::remove(part);
         return QStringLiteral("%1 isn't the archive it should be").arg(name);
+    }
+    if (const QString why = lanfiles::wrongIn(part, romsOf ? romsOf(lanfiles::setOf(name)) : lanfiles::Roms());
+        !why.isEmpty()) {
+        QFile::remove(part);
+        return QStringLiteral("Its host's %1 can't be used: %2").arg(name, why);
     }
     if (const QString why = syncPath(part); !why.isEmpty())
         return QStringLiteral("%1 could not be written: %2").arg(name, why);
@@ -350,6 +397,7 @@ struct LanFetch::Run {
     quint16 port = 0;
     QList<lanfiles::File> files;
     QString folder;
+    LanFetch::RomsOf romsOf;
     qsizetype at = 0;         // the file under way
     qint64 before = 0;        // of the files before it
     qint64 here = 0;          // of it
@@ -382,13 +430,15 @@ void LanFetch::ask(const QString &address, quint16 port) {
     });
 }
 
-void LanFetch::start(const QString &address, quint16 port, const QList<lanfiles::File> &files, const QString &folder) {
+void LanFetch::start(const QString &address, quint16 port, const QList<lanfiles::File> &files, const QString &folder,
+                     const RomsOf &romsOf) {
     stop();
     m_run = std::make_shared<Run>();
     m_run->address = address;
     m_run->port = port;
     m_run->files = files;
     m_run->folder = folder;
+    m_run->romsOf = romsOf;
     // Once this call is done with: what came of it is never said before it
     // returns.
     QTimer::singleShot(0, this, [this, run = std::weak_ptr<Run>(m_run)] {
@@ -473,7 +523,7 @@ void LanFetch::next() {
                 else
                     done();
             });
-            watcher->setFuture(QtConcurrent::run(putInPlace, part, path, file.size));
+            watcher->setFuture(QtConcurrent::run(putInPlace, part, path, file.size, run->romsOf));
         },
         [file](qint64 size, qint64) {
             return size == file.size ? QString() : QStringLiteral("Its host's %1 has changed").arg(file.name);

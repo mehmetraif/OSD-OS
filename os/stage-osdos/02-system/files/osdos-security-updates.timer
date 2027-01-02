@@ -1,0 +1,12 @@
+[Unit]
+Description=Look for security updates for OSD/OS's system packages after each boot and daily
+
+# In place of Debian's own apt timers, which the image switches off: they
+# update mid-film. This one's service waits for the device to be idle, and
+# leaves it at one run a day, whatever the restarts.
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=1d
+
+[Install]
+WantedBy=timers.target

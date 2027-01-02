@@ -6,7 +6,8 @@
 # The sockets the app asks root through (00-run.sh): all of them.
 sockets=(/etc/systemd/system/osdos-*.socket)
 systemctl enable osdos.service osdos-cloud-init-once.service osdos-jamma.service "${sockets[@]##*/}" \
-	osdos-setup-app.service osdos-setup.service osdos-netplay-priority.service osdos-firewall.service
+	osdos-setup-app.service osdos-setup.service osdos-netplay-priority.service osdos-firewall.service \
+	osdos-security-updates.timer
 
 # Built without a password (os/build.sh): the app still runs as this user, but
 # nobody logs in as it. Raspberry Pi Imager's OS customisation creates the
@@ -82,8 +83,23 @@ if dpkg -s rpi-connect-lite > /dev/null 2>&1; then
 	apt-get purge -y rpi-connect-lite
 fi
 
+# Where security-updates looks for them: Debian's security archive, as the
+# image's own list of archives has it, with its key, and no other; and on a
+# Raspberry Pi its own archive, for the few packages security-updates names.
+archive_of() {
+	awk -v RS= -v address="$1" '$0 ~ "(^|\n)URIs:[^\n]*" address { print; exit }' \
+		/etc/apt/sources.list.d/*.sources | grep -v '^#'
+}
+archive_of debian-security > /usr/lib/osdos/security.sources \
+	|| { echo "The image takes nothing from Debian's security archive: nowhere to update it from" >&2; exit 1; }
+if [ "${OSDOS_TARGET:-pi}" = "pi" ]; then
+	archive_of 'archive\.raspberrypi\.' > /usr/lib/osdos/raspberrypi.sources \
+		|| { echo "The image takes nothing from Raspberry Pi's archive: nowhere to update its builds from" >&2; exit 1; }
+fi
+
 # Periodic jobs that wake the CPU and the SD card at random times, mid-movie
-# included. Updating the system is the image's business, not a timer's.
+# included. Debian's own updates among them: osdos-security-updates.timer's
+# wait for the device to be idle.
 # fstrim.timer too: its weekly trim, caught up soon after a boot that missed
 # it (Persistent=true), can hold the card's writes for seconds, as a game
 # starts; `sudo fstrim -av` trims by hand.

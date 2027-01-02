@@ -43,11 +43,18 @@ install -m 755 files/wait-for-app files/wait-for-display "${LIB}/"
 install -m 644 files/osdos-netplay-priority.nft "${LIB}/netplay-priority.nft"
 install -m 644 files/osdos-netplay-priority.service "${ETC}/systemd/system/"
 # Only the network it is connected to may connect to it (firewall-networks
-# tells the rules which): what comes in from any other address is dropped, on IPv4 and IPv6, from before the network comes up (the file says
-# what is let in and why; Settings → System → Firewall turns it off and on).
+# tells the rules which): what comes in from any other address is dropped, on
+# IPv4 and IPv6, from before the network comes up (the file says what is let in
+# and why; Settings → System → Firewall turns it off and on).
 install -m 644 files/osdos-firewall.nft "${LIB}/firewall.nft"
 install -m 755 files/osdos-firewall-networks "${LIB}/firewall-networks"
 install -m 644 files/osdos-firewall.service files/osdos-firewall-networks.service "${ETC}/systemd/system/"
+# Security updates for the image's packages, put in while the device is idle
+# (the file says which, and what is left for the next image;
+# 01-run-chroot.sh writes where from).
+install -m 755 files/security-updates "${LIB}/security-updates"
+install -m 644 files/osdos-security-updates.service files/osdos-security-updates.timer "${ETC}/systemd/system/"
+sed -i "s/@FIRST_USER_NAME@/${FIRST_USER_NAME}/g" "${ETC}/systemd/system/osdos-security-updates.service"
 # osdos.local by IPv4 alone: avahi neither publishes the Pi's IPv6 addresses
 # nor answers over IPv6, so that the name never leads a computer to the global
 # IPv6 address, which the filter above refuses. And without wide-area DNS-SD
@@ -70,6 +77,8 @@ fi
 # address, so that a game meant for the cable never comes over Wi-Fi
 # (osdos-arp.conf says why).
 install -D -m 644 files/osdos-arp.conf "${ETC}/sysctl.d/90-osdos-arp.conf"
+# The app can't trace the shell its user logs in to (the file says why).
+install -D -m 644 files/osdos-ptrace.conf "${ETC}/sysctl.d/90-osdos-ptrace.conf"
 
 # OSD/OS Setup: the settings made on its page, from osdos-setup.json on the
 # boot partition, applied once as the card starts: OSD/OS's own before the

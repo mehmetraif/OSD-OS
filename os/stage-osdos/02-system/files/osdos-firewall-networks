@@ -17,7 +17,12 @@
 # - "home", which Settings → System → Firewall → Home Networks writes: every
 #   address of the private ranges, for a house with several networks;
 # - a network of the user's own ("192.168.20.0/24", a VPN's "10.8.0.0/24"),
-#   taken as it is written (also4, also6).
+#   taken as it is written (also4, also6);
+# - a port of a program of the user's own, which those networks may connect to
+#   as they may to SSH and LAN Play ("tcp 8080", "udp 5000-5010": also_tcp,
+#   also_udp).
+# The ports sshd's own configuration names are taken without a line: on a
+# system set up by hand SSH may not be at 22.
 #
 # Where the networks can't be asked for (no ip), the private ranges are taken
 # whole too: a LAN game or SSH that stops working for no reason anyone could
@@ -27,6 +32,7 @@ set -u
 TABLE="inet osdos_firewall"
 ALSO=${OSDOS_FIREWALL_ALSO:-/etc/osdos-firewall-networks}
 NET=${OSDOS_FIREWALL_SYS:-/sys/class/net}
+SSHD=${OSDOS_FIREWALL_SSHD:-/etc/ssh}
 told=""
 
 # An Ethernet or a Wi-Fi interface (ARPHRD_ETHER), and no TAP of a VPN's.
@@ -61,11 +67,21 @@ also() {
     done | sort -u
 }
 
-# The lines nft is given for one set: emptied, then its networks.
+# The ports named besides, of tcp or udp: "8080", "5000-5010".
+ports() {
+    {
+        [ ! -r "$ALSO" ] || sed -n -e 's/#.*//' \
+            -e "s/^[[:space:]]*$1[[:space:]]\{1,\}\([0-9]\{1,5\}\(-[0-9]\{1,5\}\)\{0,1\}\)[[:space:]]*\$/\1/p" "$ALSO"
+        [ "$1" != tcp ] || sed -n -e 's/^[[:space:]]*[Pp][Oo][Rr][Tt][[:space:]]\{1,\}\([0-9]\{1,5\}\)[[:space:]]*$/\1/p' \
+            "$SSHD"/sshd_config "$SSHD"/sshd_config.d/*.conf 2> /dev/null
+    } | sort -u
+}
+
+# The lines nft is given for one set: emptied, then its networks or ports.
 set_lines() {
     echo "flush set $TABLE $1"
-    while read -r network; do
-        echo "add element $TABLE $1 { $network }"
+    while read -r one; do
+        echo "add element $TABLE $1 { $one }"
     done
 }
 
@@ -81,12 +97,14 @@ tell() {
     lines=$(set_lines near4 < <([ -z "$near4" ] || echo "$near4")
             set_lines near6 < <([ -z "$near6" ] || echo "$near6")
             set_lines also4 < <(also 4)
-            set_lines also6 < <(also 6))
+            set_lines also6 < <(also 6)
+            set_lines also_tcp < <(ports tcp)
+            set_lines also_udp < <(ports udp))
     [ "$lines" = "$told" ] && return 0
     # In one transaction; a line of the user's own that nft won't have doesn't
     # take the rest with it.
     if ! nft -f - <<< "$lines"; then
-        echo "$ALSO has a line that isn't a network: its networks are left out" >&2
+        echo "$ALSO has a line that is no network or port: what it names is left out" >&2
         nft -f - <<< "$(grep -v -e "^add element $TABLE also" <<< "$lines")" || return 1
     fi
     told=$lines

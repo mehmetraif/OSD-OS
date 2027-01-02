@@ -55,6 +55,8 @@ grep -q "^SSHD=$T/bin/sshd\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's sshd
 grep -q "^SSH_DIR=$T/ssh\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's /etc/ssh not found in $INSTALL_SH"; exit 1; }
 sed -i "s#^FIREWALL_NETWORKS=/etc/osdos-firewall-networks\$#FIREWALL_NETWORKS=$T/etc/firewall-networks#" "$T/osdos-stop"
 grep -q "^FIREWALL_NETWORKS=$T/etc/firewall-networks\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's firewall networks not found in $INSTALL_SH"; exit 1; }
+sed -i "s#^SECURITY_TIMER=/etc/systemd/system/osdos-security-updates.timer\$#SECURITY_TIMER=$T/etc/osdos-security-updates.timer#" "$T/osdos-stop"
+grep -q "^SECURITY_TIMER=$T/etc/osdos-security-updates.timer\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's security updates not found in $INSTALL_SH"; exit 1; }
 grep -q "^FIREWALL_UNIT=$T/etc/osdos-firewall.service\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's firewall unit not found in $INSTALL_SH"; exit 1; }
 grep -q "^NFT=$T/bin/nft\$" "$T/osdos-stop" || { echo "FAIL: osdos-stop's nft not found in $INSTALL_SH"; exit 1; }
 # systemctl names the app's service's user as app-user has it, and fails a
@@ -694,6 +696,44 @@ check "firewall off, no unit: refused" "the firewall isn't installed" "$(ssh_set
 check "firewall, no unit: systemctl not asked" "" "$(cat "$T/systemctl")"
 check "the helper never runs nft itself" "" "$(grep '^nft ' "$T/systemctl")"
 check "after the firewall, still no reboot" "" "$(grep -e reboot -e poweroff "$T/systemctl")"
+
+# The image's security updates: on, their timer enabled and started; off,
+# disabled and stopped, and a run under way told to end without waiting for
+# it, as it finishes the package it is at.
+timer=osdos-security-updates.timer
+check "security updates, none here: refused" "they aren't on this system" "$(ssh_setting 'security-updates on')"
+check "security updates, none here: off refused" "they aren't on this system" "$(ssh_setting 'security-updates off')"
+check "security updates, none here: systemctl not asked" "" "$(cat "$T/systemctl")"
+printf '[Timer]\nOnBootSec=5min\n' > "$T/etc/$timer"
+check "security updates on: answers ok" ok "$(ssh_setting 'security-updates on')"
+check "security updates on: enabled, then started" "enable $timer"$'\n'"start $timer" "$(changed)"
+check "security updates on: the journal says so" "osdos-stop system-setting: security updates on" "$(cat "$T/stderr")"
+check "security updates off: answers ok" ok "$(ssh_setting 'security-updates off')"
+check "security updates off: disabled, stopped, and a run told to end" \
+      "disable $timer"$'\n'"stop $timer"$'\nstop --no-block osdos-security-updates.service' "$(changed)"
+check "security updates off: the journal says so" "osdos-stop system-setting: security updates off" "$(cat "$T/stderr")"
+for bad in '' 'yes' 'ON' 'on off' 'now' 'on;reboot' '$(reboot)' 'mask'; do
+    check "security updates: '$bad' isn't one" "security updates are only on or off" "$(ssh_setting "security-updates $bad")"
+    check "security updates: '$bad': systemctl not asked" "" "$(cat "$T/systemctl")"
+done
+touch "$T/enable-fails"
+check "security updates: enable failing is a refusal" "systemctl couldn't enable them" "$(ssh_setting 'security-updates on')"
+check "security updates: enable failing, not started" "enable $timer" "$(changed)"
+rm "$T/enable-fails"
+touch "$T/start-fails"
+check "security updates: start failing is a refusal" "they didn't start" "$(ssh_setting 'security-updates on')"
+check "security updates: start failing, disabled again" "enable $timer"$'\n'"start $timer"$'\n'"disable $timer" "$(changed)"
+rm "$T/start-fails"
+touch "$T/disable-fails"
+check "security updates: disable failing is a refusal" "systemctl couldn't disable them" "$(ssh_setting 'security-updates off')"
+check "security updates: disable failing, not stopped" "disable $timer" "$(changed)"
+rm "$T/disable-fails"
+touch "$T/stop-fails"
+check "security updates: stop failing is a refusal" "they didn't stop" "$(ssh_setting 'security-updates off')"
+rm "$T/stop-fails" "$T/etc/$timer"
+# The timer named there is the one the image has.
+check "security updates: the image's timer" yes \
+      "$([ -f "$(dirname "$INSTALL_SH")/../os/stage-osdos/02-system/files/$timer" ] && echo yes || echo no)"
 
 # An arcade game's CPU governor (osdos-stop game, through osdos-game.socket),
 # on a stand-in for the kernel's files: one CPU frequency policy, the CPU's

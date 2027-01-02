@@ -354,19 +354,20 @@ Setting Wi-Fi before the first boot is in [Installation → Wi-Fi by hand](https
 
 ## A computer can't reach the Pi
 
-On the OSD/OS image, Settings → System → **Firewall** is on **This Network**: only devices on the network the Pi is connected to can connect. What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
+On the OSD/OS image, Settings → System → **Firewall** is on **This Network**: only devices on the network the Pi is connected to can connect, for SSH, LAN Play and its name. What the Pi itself connects to (streams, updates, the media servers, online games) is untouched.
 
 | What you see | Cause | Fix |
 |---|---|---|
 | `ssh pi@osdos.local` or a LAN game's join waits, then times out | The computer is on another network: behind a second router, on a guest Wi-Fi | Settings → System → **Firewall** → **Home Networks** |
 | The same, on one network | That network isn't on a home network's kind of address: a provider's `100.64.x`, public addresses on the LAN | Settings → System → **Firewall** → **Off**, or, before the card's first start, **Firewall** off on [OSD/OS Setup](https://github.com/mehmetraif/OSD-OS/wiki/Installation#osdos-setup-settings-on-the-card-before-the-first-boot) (`osdos-setup.log` on **bootfs** then says `Firewall: off`) |
 | It works from home, not over a VPN (WireGuard, Tailscale, ZeroTier) | A VPN's network isn't the one the Pi is connected to | Name it in `/etc/osdos-firewall-networks` (`10.8.0.0/24`, Tailscale's `100.64.0.0/10`), then `sudo systemctl restart osdos-firewall-networks` ([Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)); or **Firewall** → **Off**, and let the VPN decide who reaches the Pi |
+| SSH works, a program you installed on the Pi (a file share, a web page) doesn't answer | The firewall lets in OSD/OS's own ports alone | Name its port in `/etc/osdos-firewall-networks` (`tcp 445`), then `sudo systemctl restart osdos-firewall-networks` ([Firewall](https://github.com/mehmetraif/OSD-OS/wiki/The-OSD-OS-Image#firewall)) |
 | `ssh` to the Pi's IPv6 address times out, its IPv4 address works | A global IPv6 address (`2xxx:` or `3xxx:`) is refused; `osdos.local` gives IPv4 alone | Use the IPv4 address in System Information, or `ssh -4`. A router whose own names (`osdos.fritz.box`, `osdos.lan`) give IPv6 first does the same: `ssh -4`, or **Firewall** → **Off** |
 | `osdos.local` doesn't resolve at all | A network with IPv6 alone: the image publishes `osdos.local` by IPv4 alone | Use the address in System Information |
 | The row says **Its rules aren't loaded** | The firewall is on, but nftables didn't load its rules: anything can connect | `journalctl -u osdos-firewall -b` says why; `sudo systemctl restart osdos-firewall` tries again |
 | The Firewall row is dimmed | A card whose system is older than the app, a system without nftables, or `install.sh` couldn't fetch it | Write a new image, or run `install.sh` again |
 
-Locked out of SSH by it? The row is at the TV, with the remote: the firewall never keeps the device's own menus out. On a Pi set up with `install.sh` it is off until the row turns it on.
+Locked out of SSH by it? The row is at the TV, with the remote: the firewall never keeps the device's own menus out. On a Pi set up with `install.sh` it is as you answered there, and the row changes it.
 
 ## SSH on the image
 
@@ -496,7 +497,7 @@ Settings never hides a row. One that can't be used is dimmed, a checkerboard ove
 | Window Mode (Screen) | On Windows, or a Linux or BSD desktop (X11 or Wayland) |
 | Audio Output (Sound) | On Linux with ALSA's cards (`/proc/asound/cards`) and no sound server |
 | Music File, Music Volume (Sound) | Menu Music is File; Menu Music isn't Off |
-| Time Zone, Keyboard Layout, SSH, Firewall (System) | On the OSD/OS image, or a Raspberry Pi OS set up with `install.sh`, run by its service. SSH needs launcher level 11 and `ssh.service`; Firewall launcher level 12, `osdos-firewall.service` and nftables; Keyboard Layout on a PC launcher level 13 (`install.sh` run again) ([A computer can't reach the Pi](#a-computer-cant-reach-the-pi)) |
+| Time Zone, Keyboard Layout, SSH, Firewall, Security Updates (System) | On the OSD/OS image, or a Raspberry Pi OS set up with `install.sh`, run by its service. SSH needs launcher level 11 and `ssh.service`; Firewall launcher level 12, `osdos-firewall.service` and nftables; Keyboard Layout on a PC launcher level 13 (`install.sh` run again); Security Updates the image alone, launcher level 16 ([A computer can't reach the Pi](#a-computer-cant-reach-the-pi)) |
 | Wi-Fi (Network) | On Linux, in a build with Qt D-Bus, with NetworkManager running |
 | Bluetooth (Network) | On Linux, in a build with Qt D-Bus, with BlueZ running |
 | Network (the first screen) | Wi-Fi or Bluetooth can be used |
