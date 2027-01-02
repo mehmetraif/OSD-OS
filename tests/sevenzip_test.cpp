@@ -63,6 +63,16 @@ private slots:
         QVERIFY(error.endsWith(QStringLiteral("none.7z could not be opened")));
     }
 
+    // An archive of a few kilobytes whose table of files says it unpacks to
+    // half a gigabyte (data/arcade/table.7z, zeros) is refused before that
+    // is taken.
+    void aTableTooBigIsRefused() {
+        QVERIFY(QFileInfo(fixture("table.7z")).size() < 100 * 1024);
+        QString error;
+        QVERIFY(sevenzip::list(fixture("table.7z"), &error).isEmpty());
+        QCOMPARE(error, QStringLiteral("There isn't the memory to unpack the 7z archive"));
+    }
+
     // Each file's size and CRC-32 as the table gives them, nothing decoded:
     // what Check ROMs compares a set's ROMs with.
     void entries() {

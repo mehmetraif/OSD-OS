@@ -5,6 +5,8 @@
 #include <QScopeGuard>
 #include <QVarLengthArray>
 #include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <type_traits>
 
 // The LZMA SDK's 7z decoder (thirdparty/lzma): C, with its own guards.
@@ -131,6 +133,54 @@ SRes streamSeek(ISeekInStreamPtr p, Int64 *pos, ESzSeek origin) {
     return SZ_OK;
 }
 
+// The SDK's memory, counted: what it holds at once is never more than most,
+// past which it is told there is none (SZ_ERROR_MEM). An archive says itself
+// how big its table of files unpacks, and how much its method wants: one of a
+// few kilobytes, a game's fetched from another machine say, would otherwise
+// take all there is. ISzAlloc first, which the SDK hands back.
+struct CountedMemory {
+    ISzAlloc calls;
+    qint64 most;
+    qint64 held = 0;
+
+    explicit CountedMemory(qint64 mostBytes) : calls{ take, give }, most(mostBytes) {}
+
+    static CountedMemory *of(ISzAllocPtr p) {
+        return const_cast<CountedMemory *>(reinterpret_cast<const CountedMemory *>(p));
+    }
+    // Each block's size ahead of it, as far as keeps the block aligned.
+    static constexpr size_t kAhead = alignof(std::max_align_t) > sizeof(size_t) ? alignof(std::max_align_t) : sizeof(size_t);
+    static void *take(ISzAllocPtr p, size_t size) {
+        CountedMemory *memory = of(p);
+        if (size == 0 || qint64(size) < 0 || qint64(size) > memory->most - memory->held)
+            return nullptr;
+        auto *block = static_cast<char *>(std::malloc(size + kAhead));
+        if (!block)
+            return nullptr;
+        std::memcpy(block, &size, sizeof size);
+        memory->held += qint64(size);
+        return block + kAhead;
+    }
+    static void give(ISzAllocPtr p, void *address) {
+        if (!address)
+            return;
+        char *block = static_cast<char *>(address) - kAhead;
+        size_t size = 0;
+        std::memcpy(&size, block, sizeof size);
+        of(p)->held -= qint64(size);
+        std::free(block);
+    }
+};
+
+// What an archive's table of files may take, and how many files it may name:
+// RetroArch's for Windows, the most of any OSD/OS reads, has some twenty
+// thousand and takes a tenth of that.
+constexpr qint64 kTableMostBytes = qint64(64) << 20;
+constexpr UInt32 kMostFiles = 200000;
+// What unpacking takes beside the block itself: a PPMd archive's model, 192
+// MB at 7-Zip's strongest.
+constexpr qint64 kMethodMostBytes = qint64(256) << 20;
+
 // An archive open for reading, with the SDK's state around it, let go of as
 // it goes out of scope.
 struct Archive {
@@ -138,8 +188,8 @@ struct Archive {
     FileStream stream{};
     CLookToRead2 look{};
     CSzArEx db{};
-    ISzAlloc alloc = { SzAlloc, SzFree };
-    ISzAlloc allocTemp = { SzAlloc, SzFree };
+    CountedMemory memory{ kTableMostBytes };
+    const ISzAlloc &alloc = memory.calls;
     bool dbInit = false;
 
     // Opens it and reads its table of files: "" once read, else why not.
@@ -168,9 +218,11 @@ struct Archive {
         LookToRead2_INIT(&look)
         SzArEx_Init(&db);
         dbInit = true;
-        const SRes res = SzArEx_Open(&db, &look.vt, &alloc, &allocTemp);
+        const SRes res = SzArEx_Open(&db, &look.vt, &alloc, &alloc);
         if (res != SZ_OK)
             return describe(res);
+        if (db.NumFiles > kMostFiles)
+            return describe(SZ_ERROR_MEM);
         // Files without a table of names: the SDK would read their names
         // from nowhere (nameOf()).
         if (db.NumFiles > 0 && !db.FileNameOffsets)
@@ -264,6 +316,7 @@ void read(const QString &archivePath, const QStringList &names, qint64 mostBlock
     Archive archive;
     if (!archive.open(archivePath).isEmpty())
         return;
+    archive.memory.most += mostBlockBytes + kMethodMostBytes;
     const CSzArEx &db = archive.db;
     // The block last decoded, kept for the next file of it.
     UInt32 blockIndex = 0xFFFFFFFF;
@@ -285,7 +338,7 @@ void read(const QString &archivePath, const QStringList &names, qint64 mostBlock
         size_t offset = 0;
         size_t size = 0;
         if (SzArEx_Extract(&db, &archive.look.vt, i, &blockIndex, &outBuffer, &outBufferSize, &offset, &size,
-                           &archive.alloc, &archive.allocTemp) == SZ_OK)
+                           &archive.alloc, &archive.alloc) == SZ_OK)
             take(name, QByteArray(reinterpret_cast<const char *>(outBuffer + offset), qsizetype(size)));
     }
 }
@@ -296,6 +349,7 @@ QString extract(const QString &archivePath, const QString &folder, qint64 mostTo
     const QString problem = archive.open(archivePath);
     if (!problem.isEmpty())
         return problem;
+    archive.memory.most += mostBlockBytes + kMethodMostBytes;
     const CSzArEx &db = archive.db;
 
     // Its size, and its blocks', before anything is written.
@@ -340,7 +394,7 @@ QString extract(const QString &archivePath, const QString &folder, qint64 mostTo
         size_t size = 0;
         if (SzArEx_GetFileSize(&db, i) > 0) {
             const SRes res = SzArEx_Extract(&db, &archive.look.vt, i, &blockIndex, &outBuffer, &outBufferSize, &offset,
-                                            &size, &archive.alloc, &archive.allocTemp);
+                                            &size, &archive.alloc, &archive.alloc);
             if (res != SZ_OK)
                 return describe(res);
         }
